@@ -113,3 +113,46 @@ Measurements are in tools/xroar-ref/README.md ("Timing facts").
 8. Minor: M1 says "boots to OK" and "first 10 frames". The OK banner is only complete
    at frame 64 (tick ~18.5M), because the ROM's RAM test takes about 60 frames. The golden
    run therefore covers 70 frames. Frames 0-9 (ticks <= 3 107 184) are the prefix.
+
+## 2026-10-25 — VDG (vdg6847.v)
+
+1. **Mode input timing convention (consistent with PIA #2).** `gm/ag/css` must come straight
+   from PIA1's registered PB output. A value first present in the ce clk of tick u+1 is
+   treated as XRoar's `mc6847_set_mode()` at tick u. If the glue adds another register, the
+   VDG is one tick late. Only changes are acted on (set_mode with the same mode is a
+   no-op in XRoar). `vdg_fetch` is combinational from these inputs (¬INT/EXT = gm[0] and
+   the 32/16-byte decision), so there is a PIA-reg → VDG → SAM → RAM-address path in one clk.
+2. **Fetch bursts (deviation, 16→32-byte switch mid-line).** XRoar's nbytes arithmetic then
+   fetches up to ~20 bytes in one call, and the RTL strobes them one per tick, keeping
+   XRoar's count and ¬INT/EXT per byte. The known residual differences are:
+   a) strobes still outstanding at the next HS fall are dropped. That needs a switch less
+   than about (42 − bytes so far) ticks before the line end, typically in the last ~20–40
+   ticks of an active line. It includes XRoar's extra fetch inside `do_hs_fall` at
+   beam 912 with the mode set at 911.
+   b) If an earlier 32→16 switch on the same line let rendering overtake fetching, XRoar
+   renders a burst byte in the tick it fetches it. The RTL renders the stale `vram[]`
+   entry instead.
+   c) Burst bytes read RAM 1..20 ticks later than XRoar (only visible if the CPU writes
+   that byte in between).
+   The unit test excludes a)/b) from its stimulus and fails if b) is ever reached. A fully
+   exact fix needs a multi-byte fetch per tick (SAM `vdg_bytes(n)` plus n RAM reads). I don't
+   think it's worth it. *Proposed:* accept and document.
+3. **Pixel stream timing / frame definition.** `pixel` replays the line XRoar hands to
+   `render_line()` at HS fall T, as index i at tick T+2+i (registered). That is one line plus
+   2 ticks behind the beam. This is needed because border lines are memset with the border
+   colour at the *end* of the line. `frame_start` = the first line handed over after an FS
+   rise (XRoar `vo_vsync`). The line handed over *at* the FS-rise HS fall (scanline 261)
+   belongs to the previous frame, so §7 "lines from FS rise" should be read that way. A note
+   on xroar-ref #3: indices 878..911 are not always 0. XRoar writes them when rendering
+   overruns the right border (32→16 switch mid-line), and they then stay stale in later
+   lines. The RTL reproduces this.
+4. **Ports/parameters added to §6.2:** outputs `burst` (render_line burst argument, per emitted
+   line) and `pix_blank` (the "blank flag" of §7: index <134 or ≥878, or a padding line). Parameters `T1` (MC6847T1, adds a 1.5 KiB font ROM), `PAL_STOP0/1`, `PAL_DELAY0/1`.
+   `in_padding` is real-time (VDG paused), not aligned to the delayed pixel stream.
+5. **Not modelled:** A/nLPR (no effect on a Dragon: `vdg_fetch_handler` ignores A),
+   `inverted_text` (UI option, tied 0; a port is trivial if the OSD wants it), and
+   frameskip. A Dragon 200-E style chargen would need the `row` counter exported.
+6. **Reset (cf. xroar-ref #6):** `reset` clears the VDG and the vdg_pal line counter, and
+   hs_n=fs_n=1, matching cold boot. After reset, XRoar's machine-creation HS rise at tick 64
+   is not a pin edge here (hs_n is already 1). That only matters for the PIA's post-reset
+   cx1 latch (PIA #5).
