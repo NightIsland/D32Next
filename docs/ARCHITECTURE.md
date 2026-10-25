@@ -1,8 +1,23 @@
 # D32Next — Architecture & Engineering Spec
 
 Dragon 32/64 (and later CoCo 1/2) FPGA core for the ZX Spectrum Next.
-Target: **KS3 board, Artix-7 XC7A35T-2CSG324C** (pinout not yet published;
-first hardware test when the KS3 arrives, ~Nov 2026).
+Target: **KS3 board = PCB issue 5, Artix-7 XC7A35T-2CSG324C**; first hardware
+test when the KS3 arrives (~Nov 2026).
+
+Board reference (official, GPLv3): `Resources/ZX_Spectrum_Next_FPGA-master/cores/zxnext/`
+* `src/zxnext_pins_issue5.xdc` + `src/zxnext_top_issue5.vhd` — KS3 pinout and top
+  (`synth-zxnext/zxnext-issue5/*.xpr` confirms part xc7a35tcsg324-2).
+* Issue 5 vs issue 4: VGA is 4:4:4 RGB via ADV7125 + 74ALVC574 with DDR pins
+  (`vgaclk_o/vgaclkn_o`), SRAM is 2M×16 (`ram_addr_o[20:0]`), PS/2 pins moved,
+  +3 FDC strobes on the bus. Everything else as issue 4.
+* Reusable official blocks: `pll/A7-Issue-5/*` (50 MHz in), `video/hdmi/*`,
+  `input/membrane/*` (membrane scan), `input/md6_joystick_connector_x2.vhd`,
+  `input/keyboard/*` (PS/2), `misc/flashboot*.vhd` (reboot to another core slot).
+* Multicore loading: the Next firmware initialises SRAM for a core before
+  rebooting into it (safe in even multiples of 256 KiB; A10/A18 swapped; even
+  addresses on D7:0, odd on D15:8). Exact firmware-side file/config protocol is
+  **not in this repo** — see the QL core (ROM at SRAM 0, config word at 65537)
+  until documented. Open question for M3.
 
 Goal: **cycle-exact, XRoar-level emulation**. XRoar 1.12.1 (`Resources/xroar-1.12.1`)
 is the behavioural reference; where XRoar and the datasheets differ, **XRoar wins**
@@ -174,7 +189,7 @@ DAC PA2-7; single-bit sound PB1; cassette PA0/CA2; cartridge on S=3/S=6 + CB1.
 * **M1** Dragon 32 boots to `OK` in simulation; bus trace identical to XRoar
   for the first 10 frames; frame dump identical.
 * **M2** Keyboard input (scripted in sim) matches XRoar.
-* **M3** Board top for KS3 (when pinout available): video out (scan-doubled
+* **M3** Board top for KS3 (issue 5, starting from `zxnext_top_issue5.vhd`): video out (scan-doubled
   VGA + HDMI 720×576@50), Next membrane + PS/2 keyboard, joysticks, audio.
 * **M4** Cartridges (ROM pack from SD), then DragonDOS cartridge + WD2797 with
   disk images on the Next SD card; cassette (.CAS from SD; EAR/MIC real tape).
