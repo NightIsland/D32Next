@@ -1,0 +1,545 @@
+--- /dev/null
++++ b/src/xref.h
+@@ -0,0 +1,36 @@
++/** \file
++ *
++ *  \brief D32Next reference-trace instrumentation (xroar-ref patches).
++ *
++ *  Everything is controlled by environment variables read when a Dragon
++ *  machine is created; with none set the emulator behaves exactly as stock.
++ *  See tools/xroar-ref/README.md in the D32Next repository.
++ *
++ *  This file is part of the D32Next xroar-ref patch set (GPLv3, as XRoar).
++ */
++
++#ifndef XROAR_XREF_H_
++#define XROAR_XREF_H_
++
++#include <stdbool.h>
++#include <stdint.h>
++
++struct xref_vdg_hooks {
++	// Set by mc6847.c immediately before it calls fetch_data(): absolute
++	// event tick at which the *first* byte of the batch would be fetched
++	// by real hardware, the spacing between bytes (16 or 32 ticks), the
++	// VDG scanline and the index of the first byte within the line.
++	uint32_t vf_tick0;
++	unsigned vf_step;
++	unsigned vf_line;
++	unsigned vf_index;
++	// Set by mc6847.c in do_hs_fall() after advancing the scanline.
++	unsigned vdg_line;
++	// True while mc6847.c's own do_hs_fall() is signalling HS (as opposed
++	// to vdg_pal.c generating padding HS).
++	bool hs_from_vdg;
++};
++
++extern struct xref_vdg_hooks xref_vdg;
++
++#endif
+--- a/src/mc6883.h
++++ b/src/mc6883.h
+@@ -41,6 +41,10 @@
+ 	bool RAS0;
+ 	bool RAS1;
+ 
++	// xroar-ref: VDG address counter value (V15..V0) of the first byte of
++	// the most recent vdg_bytes() batch.
++	uint16_t xref_V;
++
+ 	DELEGATE_T0(void) vdg_update;
+ 
+ 	void (*reset)(struct MC6883 *);
+--- a/src/mc6883.c
++++ b/src/mc6883.c
+@@ -678,6 +678,7 @@
+ 	// CPU address changes.
+ 	uint16_t b3_0 = sam->vcounter[VC_B3_0].value;
+ 	uint32_t V = (sam->vcounter[VC_B15_5].value << 5) | (sam->vcounter[VC_B4].value << 4) | b3_0;
++	samp->xref_V = V;
+ 	if (sam->mpu_rate_fast) {
+ 		samp->Vrow = samp->Zrow;
+ 		samp->Vcol = samp->Zcol;
+--- a/src/mc6847/mc6847.c
++++ b/src/mc6847/mc6847.c
+@@ -36,6 +36,7 @@
+ #include "part.h"
+ #include "serialise.h"
+ #include "xroar.h"
++#include "xref.h"
+ 
+ // Convert VDG timings (measured in quarter-VDG-cycles) to event ticks:
+ #define EVENT_VDG_TIME(c) EVENT_TICKS_14M31818((c))
+@@ -370,9 +371,12 @@
+ 	event_set_abs(&vdg->hs_fall_event, vdg->scanline_start + EVENT_VDG_TIME(VDG_LINE_DURATION));
+ 
+ 	vdg->scanline = SCANLINE(vdg->scanline + 1);
++	xref_vdg.vdg_line = vdg->scanline;
+ 
+ 	// HS falling edge.
++	xref_vdg.hs_from_vdg = 1;
+ 	DELEGATE_CALL(vdg->public.signal_hs, 0);
++	xref_vdg.hs_from_vdg = 0;
+ 
+ 	vdg->vram_nbytes = 0;
+ 	vdg->vram_index = 0;
+@@ -407,7 +411,9 @@
+ static void do_hs_rise(void *data) {
+ 	struct MC6847_private *vdg = data;
+ 	// HS rising edge.
++	xref_vdg.hs_from_vdg = 1;
+ 	DELEGATE_CALL(vdg->public.signal_hs, 1);
++	xref_vdg.hs_from_vdg = 0;
+ }
+ 
+ // Renders current scanline up to the current time.
+@@ -423,6 +429,10 @@
+ 			nbytes = 42;
+ 		if (nbytes > vdg->vram_nbytes) {
+ 			unsigned nfetch = nbytes - vdg->vram_nbytes;
++			xref_vdg.vf_step = 16;
++			xref_vdg.vf_tick0 = vdg->scanline_start + VDG_tHBNK + 16 * (vdg->vram_nbytes + 1);
++			xref_vdg.vf_line = vdg->scanline;
++			xref_vdg.vf_index = vdg->vram_nbytes;
+ 			DELEGATE_CALL(vdg->public.fetch_data, vdg->A + vdg->vram_nbytes, nfetch, vdg->vram + vdg->vram_nbytes);
+ 			vdg->vram_nbytes = nbytes;
+ 		}
+@@ -432,6 +442,10 @@
+ 			nbytes = 22;
+ 		if (nbytes > vdg->vram_nbytes) {
+ 			unsigned nfetch = nbytes - vdg->vram_nbytes;
++			xref_vdg.vf_step = 32;
++			xref_vdg.vf_tick0 = vdg->scanline_start + VDG_tHBNK + 32 * (vdg->vram_nbytes + 1);
++			xref_vdg.vf_line = vdg->scanline;
++			xref_vdg.vf_index = vdg->vram_nbytes;
+ 			DELEGATE_CALL(vdg->public.fetch_data, vdg->A + vdg->vram_nbytes, nfetch, vdg->vram + vdg->vram_nbytes);
+ 			vdg->vram_nbytes = nbytes;
+ 		}
+--- a/src/dragon/dragon.c
++++ b/src/dragon/dragon.c
+@@ -63,6 +63,7 @@
+ #include "vo.h"
+ #include "xconfig.h"
+ #include "xroar.h"
++#include "xref.h"
+ 
+ // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+ 
+@@ -269,6 +270,341 @@
+ static void pia1b_data_preread(void *sptr);
+ static void pia1b_control_postwrite(void *sptr);
+ 
++
++// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
++
++// D32Next xroar-ref instrumentation.  Configured by environment variables
++// (see tools/xroar-ref/README.md in D32Next):
++//
++//   XREF_BUS=file          bus trace, one line per CPU cycle: "tick A RnW D"
++//   XREF_FRAMES=file       frame dump, 912 bytes per output line
++//   XREF_FRAMES_FROM_RESET=1  also dump lines before the first FS rise
++//   XREF_EVENTS=file       event trace (HS/FS, lines, SAM, VDG fetches...)
++//   XREF_RAMDUMP=file      RAM contents immediately after (last) hard reset
++//   XREF_STOP_FRAMES=N     exit when N complete frames have been seen
++//   XREF_STOP_TICKS=N      exit at the end of the first cycle ending >= N
++//   XREF_KEYS="F:TEXT;..." type TEXT starting at frame F
++//   XREF_KEY_HOLD=n, XREF_KEY_GAP=n   frames held / released per key (3/3)
++//
++// "tick" is crystal ticks (XRoar event ticks) since the last machine reset.
++
++struct xref_vdg_hooks xref_vdg;
++
++struct xref_key {
++	unsigned frame;
++	bool press;
++	unsigned code;
++};
++
++static struct {
++	bool enabled;
++	FILE *bus, *frames, *events;
++	char *ramdump;
++	bool frames_from_reset;
++	long stop_frames;
++	unsigned long long stop_ticks;
++	// time
++	uint32_t last32;
++	unsigned long long now;
++	// counters
++	long fs_count;           // FS rises since reset
++	unsigned long long line_count;  // render_line calls since reset
++	unsigned long long hazards, hazards_visible, hazards_in_frames;
++	bool stop;
++	bool irq, firq;
++	// RAM write ticks, for VDG late-fetch hazard detection
++	unsigned long long *wtick[2];
++	uint8_t *wold[2];  // value before that write
++	size_t wtick_n;
++	// scripted keys
++	struct xref_key *keys;
++	unsigned nkeys, nkeys_alloc;
++	unsigned key_hold, key_gap;
++} xref;
++
++static unsigned long long xref_tick(void) {
++	xref.now += (uint32_t)(event_current_tick - xref.last32);
++	xref.last32 = event_current_tick;
++	return xref.now;
++}
++
++// Convert an absolute event tick (possibly in the past) to reset-relative.
++static unsigned long long xref_rel(uint32_t t) {
++	unsigned long long now = xref_tick();
++	return now - (uint32_t)(event_current_tick - t);
++}
++
++static FILE *xref_open(const char *var, const char *mode) {
++	const char *fn = getenv(var);
++	if (!fn || !*fn)
++		return NULL;
++	FILE *f = fopen(fn, mode);
++	if (!f) {
++		LOG_ERROR("xref: %s: can't open '%s'\n", var, fn);
++		exit(EXIT_FAILURE);
++	}
++	xref.enabled = 1;
++	return f;
++}
++
++static void xref_add_key(unsigned frame, bool press, unsigned code) {
++	if (xref.nkeys == xref.nkeys_alloc) {
++		xref.nkeys_alloc = xref.nkeys_alloc ? 2 * xref.nkeys_alloc : 64;
++		xref.keys = xrealloc(xref.keys, xref.nkeys_alloc * sizeof(*xref.keys));
++	}
++	xref.keys[xref.nkeys++] = (struct xref_key){ frame, press, code };
++}
++
++static void xref_parse_keys(const char *spec) {
++	const char *p = spec;
++	while (p && *p) {
++		char *end;
++		unsigned frame = strtoul(p, &end, 0);
++		if (*end != ':') {
++			LOG_ERROR("xref: XREF_KEYS: expected FRAME:TEXT at '%s'\n", p);
++			exit(EXIT_FAILURE);
++		}
++		p = end + 1;
++		while (*p && *p != ';') {
++			unsigned c = (unsigned char)*p++;
++			if (c == '\\' && *p) {
++				switch (*p++) {
++				case 'n': case 'r': c = 0x0d; break;
++				case 'e': c = DKBD_U_BREAK; break;
++				case 'c': c = 0x0c; break;
++				case ';': c = ';'; break;
++				default: c = '\\'; p--; break;
++				}
++			} else if (c >= 'A' && c <= 'Z') {
++				c += 'a' - 'A';  // unshifted letter = upper case on a Dragon
++			}
++			xref_add_key(frame, 1, c);
++			xref_add_key(frame + xref.key_hold, 0, c);
++			frame += xref.key_hold + xref.key_gap;
++		}
++		if (*p == ';')
++			p++;
++	}
++}
++
++static void xref_init(void) {
++	static bool done = 0;
++	if (done)
++		return;
++	done = 1;
++	xref.bus = xref_open("XREF_BUS", "w");
++	xref.frames = xref_open("XREF_FRAMES", "wb");
++	xref.events = xref_open("XREF_EVENTS", "w");
++	const char *v;
++	if ((v = getenv("XREF_RAMDUMP")) && *v) {
++		xref.ramdump = xstrdup(v);
++		xref.enabled = 1;
++	}
++	xref.frames_from_reset = (v = getenv("XREF_FRAMES_FROM_RESET")) && atoi(v);
++	xref.stop_frames = ((v = getenv("XREF_STOP_FRAMES")) && *v) ? atol(v) : -1;
++	xref.stop_ticks = ((v = getenv("XREF_STOP_TICKS")) && *v) ? strtoull(v, NULL, 0) : 0;
++	xref.key_hold = ((v = getenv("XREF_KEY_HOLD")) && *v) ? (unsigned)atoi(v) : 3;
++	xref.key_gap = ((v = getenv("XREF_KEY_GAP")) && *v) ? (unsigned)atoi(v) : 3;
++	if ((v = getenv("XREF_KEYS")) && *v) {
++		xref_parse_keys(v);
++		xref.enabled = 1;
++	}
++	if (xref.stop_frames >= 0 || xref.stop_ticks)
++		xref.enabled = 1;
++}
++
++static void xref_exit(void) {
++	if (xref.events)
++		fprintf(xref.events, "%llu END frames=%ld lines=%llu hazards=%llu visible=%llu in_dumped_frames=%llu\n",
++			xref_tick(), xref.fs_count > 0 ? xref.fs_count - 1 : 0,
++			xref.line_count, xref.hazards, xref.hazards_visible, xref.hazards_in_frames);
++	if (xref.bus) fclose(xref.bus);
++	if (xref.frames) fclose(xref.frames);
++	if (xref.events) fclose(xref.events);
++	xref.bus = xref.frames = xref.events = NULL;
++	fprintf(stderr, "xref: stopped at tick %llu after %ld frames; VDG late-fetch hazards: %llu (%llu with changed data, %llu in dumped frames)\n",
++		xref.now, xref.fs_count > 0 ? xref.fs_count - 1 : 0, xref.hazards, xref.hazards_visible, xref.hazards_in_frames);
++	exit(EXIT_SUCCESS);
++}
++
++static void xref_reset(struct dragon *md, bool hard) {
++	xref_init();
++	if (!xref.enabled)
++		return;
++	xref.last32 = event_current_tick;
++	xref.now = 0;
++	xref.fs_count = 0;
++	xref.line_count = 0;
++	xref.hazards = xref.hazards_visible = xref.hazards_in_frames = 0;
++	xref.irq = xref.firq = 0;
++	if (md->RAM->bank_nelems != xref.wtick_n) {
++		for (int i = 0; i < 2; i++) {
++			free(xref.wtick[i]);
++			free(xref.wold[i]);
++			xref.wtick[i] = NULL;
++			xref.wold[i] = NULL;
++		}
++		xref.wtick_n = md->RAM->bank_nelems;
++	}
++	for (int i = 0; i < 2; i++) {
++		if (!xref.wtick[i]) {
++			xref.wtick[i] = xmalloc(xref.wtick_n * sizeof(**xref.wtick));
++			xref.wold[i] = xmalloc(xref.wtick_n);
++		}
++		// "never written" sorts before any fetch
++		memset(xref.wtick[i], 0, xref.wtick_n * sizeof(**xref.wtick));
++	}
++	if (xref.events)
++		fprintf(xref.events, "0 RESET %s sam=%04x vdgline=%u\n", hard ? "hard" : "soft",
++			(unsigned)DELEGATE_CALL(md->SAM->debug.part.get_register, 0), xref_vdg.vdg_line);
++	if (hard && xref.ramdump) {
++		FILE *f = fopen(xref.ramdump, "wb");
++		if (f) {
++			dragon_dump_ram(&md->public, f);
++			fclose(f);
++		}
++	}
++}
++
++// RAM bank index (bank<<24 | element) for a row/col, or -1
++static long xref_ram_index(struct dragon *md, unsigned bank, unsigned row, unsigned col) {
++	uint8_t *p = ram_a8(md->RAM, bank, row, col);
++	if (!p)
++		return -1;
++	return (long)(p - (uint8_t *)md->RAM->d[bank]);
++}
++
++static void xref_cpu_cycle(struct dragon *md, bool RnW, uint16_t A) {
++	unsigned long long t = xref_tick();
++	if (xref.bus)
++		fprintf(xref.bus, "%llu %04x %c %02x\n", t, A, RnW ? 'R' : 'W', md->CPU->D);
++	if (!RnW) {
++		if (xref.events && (A & 0xffe0) == 0xffc0)
++			fprintf(xref.events, "%llu SAM %04x reg=%04x\n", t, A,
++				(unsigned)DELEGATE_CALL(md->SAM->debug.part.get_register, 0));
++	}
++	if (xref.stop || (xref.stop_ticks && t >= xref.stop_ticks))
++		xref_exit();
++}
++
++// Called before the data transfer of a write cycle: remember when each RAM
++// byte was last written and what it held before.
++static void xref_pre_write(struct dragon *md) {
++	if (md->SAM->nWE)
++		return;
++	unsigned long long t = xref_tick();
++	for (unsigned b = 0; b < 2; b++) {
++		if (!(b ? md->SAM->RAS1 : md->SAM->RAS0))
++			continue;
++		long i = xref_ram_index(md, b, md->SAM->Zrow, md->SAM->Zcol);
++		if (i >= 0 && (size_t)i < xref.wtick_n) {
++			xref.wtick[b][i] = t;
++			xref.wold[b][i] = ((uint8_t *)md->RAM->d[b])[i];
++		}
++	}
++}
++
++static void xref_irqs(struct dragon *md) {
++	bool irq = md->PIA0->a.irq || md->PIA0->b.irq;
++	bool firq = md->PIA1->a.irq || md->PIA1->b.irq;
++	if (xref.events && irq != xref.irq)
++		fprintf(xref.events, "%llu IRQ %d pia0a=%d pia0b=%d\n", xref_tick(), irq, md->PIA0->a.irq, md->PIA0->b.irq);
++	if (xref.events && firq != xref.firq)
++		fprintf(xref.events, "%llu FIRQ %d\n", xref_tick(), firq);
++	xref.irq = irq;
++	xref.firq = firq;
++}
++
++static void xref_keys_frame(struct dragon *md, long frame) {
++	bool changed = 0;
++	for (unsigned i = 0; i < xref.nkeys; i++) {
++		if (xref.keys[i].frame != (unsigned long)frame)
++			continue;
++		// Not keyboard_unicode_press/release(): its release of an
++		// "unshifted" key presses SHIFT (restoring a host shift state).
++		struct keyboard_interface *ki = md->keyboard.interface;
++		struct dkey_chord ch = ki->keymap.unicode_to_dkey[xref.keys[i].code];
++		if (xref.keys[i].press) {
++			if (ch.dk_mod & DK_MOD_SHIFT)
++				KBD_MATRIX_PRESS(ki, DSCAN_SHIFT);
++			if (ch.dk_mod & DK_MOD_CLEAR)
++				KBD_MATRIX_PRESS(ki, DSCAN_CLEAR);
++			if (ch.dk_key != DSCAN_INVALID)
++				KBD_MATRIX_PRESS(ki, ch.dk_key);
++		} else {
++			if (ch.dk_key != DSCAN_INVALID)
++				KBD_MATRIX_RELEASE(ki, ch.dk_key);
++			if (ch.dk_mod & DK_MOD_SHIFT)
++				KBD_MATRIX_RELEASE(ki, DSCAN_SHIFT);
++			if (ch.dk_mod & DK_MOD_CLEAR)
++				KBD_MATRIX_RELEASE(ki, DSCAN_CLEAR);
++		}
++		changed = 1;
++	}
++	if (changed && xref.events) {
++		// Column masks: bit r clear = key at (col c, row r) pressed
++		fprintf(xref.events, "%llu KEYS", xref_tick());
++		for (int c = 0; c < 8; c++)
++			fprintf(xref.events, " %02x", md->keyboard.interface->keyboard_column[c] & 0xff);
++		fprintf(xref.events, "\n");
++	}
++}
++
++static void xref_hs(bool level) {
++	if (xref.events)
++		fprintf(xref.events, "%llu HS %d vdgline=%u pad=%d\n", xref_tick(), level,
++			xref_vdg.vdg_line, !xref_vdg.hs_from_vdg);
++}
++
++static void xref_fs(struct dragon *md, bool level) {
++	if (!xref.enabled)
++		return;
++	if (level)
++		xref.fs_count++;
++	if (xref.events)
++		fprintf(xref.events, "%llu FS %d frame=%ld\n", xref_tick(), level, xref.fs_count - 1);
++	if (level) {
++		if (xref.stop_frames >= 0 && xref.fs_count > xref.stop_frames)
++			xref.stop = 1;  // exit at end of this CPU cycle
++		else
++			xref_keys_frame(md, xref.fs_count - 1);
++	}
++}
++
++static void xref_line(struct dragon *md, unsigned npixels, uint8_t const *data) {
++	bool pad = (data == md->vdg_pal.blank_line);
++	if (xref.events)
++		fprintf(xref.events, "%llu LINE %llu frame=%ld vdgline=%u pad=%d\n", xref_tick(),
++			xref.line_count, xref.fs_count - 1, xref_vdg.vdg_line, pad);
++	xref.line_count++;
++	if (xref.frames && !xref.stop && (xref.fs_count > 0 || xref.frames_from_reset)) {
++		uint8_t buf[912];
++		memset(buf, VDG_BLACK, sizeof(buf));
++		memcpy(buf, data, npixels < 912 ? npixels : 912);
++		fwrite(buf, 1, sizeof(buf), xref.frames);
++	}
++}
++
++static void xref_vdg_fetch(struct dragon *md, int i, long idx, uint16_t D) {
++	unsigned long long lt = xref_rel(xref_vdg.vf_tick0 + (uint32_t)i * xref_vdg.vf_step);
++	char hz[48] = "";
++	if (idx >= 0 && (size_t)idx < xref.wtick_n && xref.wtick[0][idx] >= lt && xref.wtick[0][idx] > 0) {
++		// Written at or after the time real hardware fetches this byte,
++		// but before XRoar's (lazy) fetch: XRoar shows the new value.
++		uint8_t old = xref.wold[0][idx];
++		xref.hazards++;
++		if (old != (D & 0xff))
++			xref.hazards_visible++;
++		if (xref.fs_count > 0)
++			xref.hazards_in_frames++;
++		snprintf(hz, sizeof(hz), " HAZARD wt=%llu old=%02x", xref.wtick[0][idx], old);
++	}
++	if (xref.events)
++		fprintf(xref.events, "%llu VF lt=%llu vdgline=%u k=%u V=%04x phys=%04lx D=%02x%s\n",
++			xref_tick(), lt, xref_vdg.vf_line, xref_vdg.vf_index + i,
++			(md->SAM->xref_V + i) & 0xffff, idx, D & 0xff, hz);
++}
++
+ // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+ 
+ // Dragon part creation
+@@ -821,6 +1157,7 @@
+ 	mc6847_reset(md->VDG);
+ 	tape_reset(md->tape_interface);
+ 	printer_reset(md->printer_interface);
++	xref_reset(md, hard);
+ }
+ 
+ static enum machine_run_state dragon_run(struct machine *m, int ncycles) {
+@@ -1062,10 +1399,18 @@
+ 		dragon_advance_clock(md, ncycles);
+ 		MC6809_IRQ_SET(md->CPU, md->PIA0->a.irq || md->PIA0->b.irq);
+ 		MC6809_FIRQ_SET(md->CPU, md->PIA1->a.irq || md->PIA1->b.irq);
++		if (xref.enabled)
++			xref_irqs(md);
+ 	}
+ 
++	if (xref.enabled && !RnW && !md->clock_inhibit)
++		xref_pre_write(md);
++
+ 	// Common cycle handling
+ 	dragon_cpu_cycle(md, RnW, A, md->SAM->Zrow, md->SAM->Zcol);
++
++	if (xref.enabled && !md->clock_inhibit)
++		xref_cpu_cycle(md, RnW, A);
+ }
+ 
+ // Common routine called by cpu_cycle() (or override) to access RAM and devices
+@@ -1224,6 +1569,13 @@
+ 	while (nbytes > 0) {
+ 		int n = md->SAM->vdg_bytes(md->SAM, nbytes);
+ 		const uint8_t *Vp = ram_a8(md->RAM, 0, md->SAM->Vrow, md->SAM->Vcol);
++		if (xref.enabled && Vp) {
++			long idx = Vp - (uint8_t *)md->RAM->d[0];
++			for (int i = 0; i < n; i++)
++				xref_vdg_fetch(md, i, idx + i, Vp[i]);
++			xref_vdg.vf_tick0 += (uint32_t)n * xref_vdg.vf_step;
++			xref_vdg.vf_index += n;
++		}
+ 		if (dest && Vp) {
+ 			for (int i = n; i; i--) {
+ 				uint16_t D = *(Vp++) | attr;
+@@ -1379,6 +1731,8 @@
+ 	unsigned vmode = (md->PIA1->b.out_source & md->PIA1->b.out_sink) & 0xf8;
+ 	// ¬INT/EXT = GM0
+ 	vmode |= (vmode & 0x10) << 4;
++	if (xref.events)
++		fprintf(xref.events, "%llu VMODE %02x\n", xref_tick(), vmode & 0xff);
+ 	mc6847_set_mode(md->VDG, vmode);
+ }
+ 
+@@ -1435,6 +1789,8 @@
+ 
+ void dragon_vdg_hs(void *sptr, bool level) {
+ 	struct dragon *md = sptr;
++	if (xref.enabled)
++		xref_hs(level);
+ 	mc6821_set_cx1(&md->PIA0->a, level ^ md->hs_invert);
+ 	md->SAM->vdg_hsync(md->SAM, level);
+ 	if (!level) {
+@@ -1447,6 +1803,7 @@
+ 
+ void dragon_vdg_fs(void *sptr, bool level) {
+ 	struct dragon *md = sptr;
++	xref_fs(md, level);
+ 	mc6821_set_cx1(&md->PIA0->b, level);
+ 	md->SAM->vdg_fsync(md->SAM, level);
+ 	if (level) {
+@@ -1461,6 +1818,8 @@
+ static void vdg_render_line(void *sptr, unsigned burst, unsigned npixels, uint8_t const *data) {
+ 	struct dragon *md = sptr;
+ 	burst = (burst | md->ntsc_burst_mod) & 3;
++	if (xref.enabled)
++		xref_line(md, npixels, data);
+ 	DELEGATE_CALL(md->vo->render_line, burst, npixels, data);
+ }
+ 

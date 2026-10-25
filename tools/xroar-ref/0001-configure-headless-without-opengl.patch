@@ -1,0 +1,11 @@
+--- a/configure
++++ b/configure
+@@ -9487,7 +9487,7 @@
+ fi
+ 
+ 
+-unset with_opengl
++with_opengl=no  # xroar-ref: headless build, no OpenGL
+ 
+ #'
+ 
