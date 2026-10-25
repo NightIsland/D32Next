@@ -38,3 +38,30 @@
    other source. c) `mc6821_reset` clears neither the CRx bit 7/6 flags nor pending
    IRQ/strobe/restore events. d) An IRQ delay event already queued still raises
    irq after a PR read or CR write disables it.
+
+## 2026-10-25 — SAM (sam6883.v)
+
+1. **IRQ sampling point vs `q_fall`.** XRoar (`dragon.c::cpu_cycle`) sets IRQ/FIRQ
+   *after* advancing the clock through the whole cycle, i.e. with PIA state as of
+   the `e_fall` tick. Spec §3 has the 6809 sample interrupts on `q_fall`, which the
+   SAM places 4 ticks (fast cycle: 2 ticks) before `e_fall`. A PIA IRQ edge in those
+   last ticks (e.g. from HS/FS) would be seen one CPU cycle later than in XRoar.
+   Placement chosen: `q_fall` at position n-5 (n=15/16/17/25) or n-3 (n=8), with the
+   E-low half absorbing the 15/17/25 stretch. *Proposed:* Architect checks how XRoar's
+   mc6809 latches `irq`/`firq` against the bus trace, then either samples the
+   interrupt inputs for the CPU at `e_fall` in dragon_core, or moves `q_fall`.
+2. **XRoar lazy VDG fetch artefacts (not reproduced).** XRoar's VDG does its fetches
+   in batches (at HS fall, and via `vdg_update` before SAM writes to V (FFC0-C5) or
+   M (FFDA-DD) only). Two effects follow, and the RTL does not copy either because
+   it fetches at the true tick: (a) at fast rate (R1=1), Vrow/Vcol = Zrow/Zcol of the
+   CPU cycle *at the time XRoar catches up*, not at the fetch's own tick; (b) writes
+   to R (FFD6-D9) don't call `vdg_update`, so in XRoar fetches still pending see the
+   new R. These only matter in R1=1 mode or for mid-line R writes, and only for frame
+   dumps. *Proposed:* accept as a documented divergence, and exclude R1=1 frames from
+   frame-dump equality.
+3. **HS/FS edge timing convention.** The SAM acts on an `hs_n`/`fs_n` edge in the tick
+   during which the new level is first present on its input (combinational edge
+   detect against the previous tick's level). So the VDG must drive the new level in
+   the same tick as the XRoar event, not one tick later from a register. Likewise
+   `vrow`/`vcol` are combinational in the `vdg_fetch` tick, so the RAM port must take
+   the address in that tick.
