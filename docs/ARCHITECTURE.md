@@ -1,0 +1,182 @@
+# D32Next — Architecture & Engineering Spec
+
+Dragon 32/64 (and later CoCo 1/2) FPGA core for the ZX Spectrum Next.
+Target: **KS3 board, Artix-7 XC7A35T-2CSG324C** (pinout not yet published;
+first hardware test when the KS3 arrives, ~Nov 2026).
+
+Goal: **cycle-exact, XRoar-level emulation**. XRoar 1.12.1 (`Resources/xroar-1.12.1`)
+is the behavioural reference; where XRoar and the datasheets differ, **XRoar wins**
+unless we have hardware evidence.
+
+This document is owned by the Architect thread. Feature agents build against it;
+if a feature agent finds the spec wrong or ambiguous, it records the issue in its
+report (and in `docs/ISSUES.md`) rather than silently diverging.
+
+---
+
+## 1. Ground rules
+
+* **Language:** Verilog-2005 (synthesisable subset, Vivado + Verilator 5 clean,
+  `default_nettype none`). No vendor primitives outside `rtl/board/`.
+* **One clock domain for the machine.** All machine logic runs on `clk` with a
+  clock-enable `ce` = one **crystal tick** (14.218 MHz PAL Dragon, 14.31818 MHz
+  NTSC CoCo). In simulation `ce` is tied high. No derived clocks, no negedge.
+  Video output (scan-doubler/HDMI) lives in its own domain behind a line buffer.
+* **Time unit = crystal tick** (XRoar's "EVENT tick"; XRoar always counts
+  14.31818 MHz ticks, PAL Dragons just run the same tick counts on a 14.218 MHz
+  crystal). 1 VDG clock = 4 ticks, 1 dot = 2 ticks, 1 slow CPU cycle = 16 ticks,
+  1 scanline = 912 ticks, PAL frame = 312 × 912 = 284 544 ticks (49.97 Hz).
+* **Coding style:** minimalist. Don't extract single-use blocks into
+  modules/functions unless it removes real duplication or complexity.
+* **Licence:** the core ports XRoar logic (GPLv3) → the project is **GPLv3**.
+  Greg Miller's 6809 (BSD) is compatible. ROM images are **never** committed;
+  they are loaded at run time (sim: `roms/`, hardware: SD card).
+
+## 2. Repository layout (`/home/claude/d32next`, mirrored to `Projects/D32Next`)
+
+```
+docs/            ARCHITECTURE.md (this), ISSUES.md, per-module notes
+rtl/             machine RTL (board-agnostic)
+  mc6809i.v      Greg Miller cycle-exact 6809 core, modified for clock enables
+  sam6883.v      SAM            (owner: SAM agent)
+  vdg6847.v      VDG + PAL padding (owner: VDG agent)
+  pia6821.v      PIA            (owner: PIA agent)
+  dragon_core.v  machine glue   (owner: Architect / integration)
+rtl/board/       board tops (KS3 when pinout known), video out, SD, I/O
+sim/             Verilator testbenches; sim/<module>/ for unit tests
+tools/           scripts (ROM conversion, XRoar reference harness, trace diff)
+roms/            local ROM images (git-ignored)
+```
+Each feature agent owns only its files; shared files are edited by the Architect.
+
+## 3. The 6809 (`rtl/mc6809i.v`)
+
+Greg Miller's core with the three edge-triggered blocks converted to clock enables:
+ports `clk`, `e_fall`, `q_fall` replace `E`, `Q`. All registers latch on `e_fall`
+(end of bus cycle); interrupt/HALT inputs sample on `q_fall`. `ADDR`, `RnW`,
+`DOut`, `BA`, `BS` are combinational from state and become valid in the clock
+after `e_fall`. `D` must be stable during the `e_fall` clock.
+
+## 4. Timing model (matches XRoar `dragon.c::cpu_cycle`)
+
+For every CPU bus cycle with address A on the bus:
+
+1. **Cycle start** (first tick after the previous `e_fall`): SAM decodes A
+   → `S`, RAM row/col; SAM **control-register writes take effect here**
+   (XRoar applies them in `mc6883_mem_cycle` before advancing time); the cycle
+   length `n` is chosen (rate logic below).
+2. **During the cycle** all other machine events run in tick order (VDG HS/FS,
+   VDG fetches, PAL padding, tape, etc.).
+3. **Cycle end** (`e_fall`, last tick of the cycle): IRQ/FIRQ lines are
+   evaluated, then the data transfer happens: RAM read/write, PIA read/write
+   (with side effects), cartridge access. CPU latches read data.
+
+SAM cycle lengths (`mc6883_mem_cycle`):
+```
+fast_cycle = R[1] | (R==01 & !(is_RAM | is_IO0))      is_RAM = !A15 | (TY & !FFxx)
+prev slow, this slow  : 16          prev slow, this fast : 15 (running_fast=1)
+prev fast, this fast  : 8  (extend_slow_cycle ^= 1)
+prev fast, this slow  : 17, or 25 if extend_slow_cycle (then clear); running_fast=0
+```
+`q_fall` is placed 3/4 through the cycle (exact placement for 15/17/25-tick
+cycles to be confirmed against XRoar's CPU interrupt sampling by trace).
+
+## 5. Memory
+
+* 64 KiB RAM as **true dual-port BRAM** inside the core: port A = CPU (access on
+  `e_fall` per §4), port B = VDG fetch. No arbitration needed.
+* SAM translates CPU and VDG addresses to physical RAM addresses exactly like
+  XRoar (`RAM_TRANSLATE_ROW/COL`, M/P/TY, RAS0/RAS1). Physical index =
+  `{bank(RAS1), Zcol, Zrow}` folded onto the 64 KiB array per `ram.c`
+  (Dragon 32: 32 KiB fitted, Dragon 64: 64 KiB).
+* ROMs (BASIC 16 KiB D32 / 2×16 KiB D64, cartridge 16 KiB) in BRAM with a write
+  port for the loader. Sim: `$readmemh`/C++ preload.
+
+## 6. Module contracts
+
+### 6.1 SAM — `sam6883.v` (port of `mc6883.c`)
+```
+input  clk, ce, reset
+input  [15:0] a; input rnw            // CPU bus (valid from cycle start)
+output [2:0]  s                       // device select (combinational, '783 table)
+output        cycle_start, e_fall, q_fall   // one-clk strobes (ce-qualified)
+output        e, q                    // waveforms (observation/peripherals)
+output        ram_we_n, ras0, ras1; output [7:0] zrow, zcol   // CPU RAM addr
+input         vdg_fetch               // one-clk: VDG wants the next byte
+output [7:0]  vrow, vcol              // VDG RAM address for that byte (comb.)
+input         hs_n, fs_n              // from VDG (edge actions per mc6883.c)
+output [15:0] cr                      // control register (debug/snapshot)
+```
+* Port the vcounter network (B3_0, XDIV2/3, B4, YDIV2/3/4, B15_5, GROUND) **including
+  the "glitch" behaviour** in `update_from_register`, HS-fall clear modes
+  (CLR4/CLR3/CLRN) and FS-rise preset. `vdg_fetch` = one byte (`vdg_bytes(1)`).
+* In fast rate the VDG gets the CPU's row/col (XRoar behaviour).
+
+### 6.2 VDG — `vdg6847.v` (port of `mc6847.c` + `vdg_pal.c`)
+```
+input  clk, ce, reset
+input  [2:0] gm; input ag, css        // from PIA1 PB7..PB3 (applied when PIA writes, §4)
+output       vdg_fetch                // to SAM: fetch one byte now
+input  [7:0] vdata                    // RAM data for the fetch (1 clk later)
+output       hs_n, fs_n               // to SAM and PIA0 CA1/CB1
+output [3:0] pixel                    // XRoar colour index (vdg_colour enum), one per tick
+output       pix_valid, line_start, frame_start, in_padding   // for video out
+input        pal, pal_hs_inhibit      // Dragon 32: pal=1,inhibit=0; D64: 1,1; CoCo NTSC: 0
+```
+* Horizontal (ticks from HS fall): tWHS 64, tBP 70, tLB 120, tAV 512, tRB 112,
+  tFP 34 → 912. Vertical: VBLANK 0..12, top border 13..37, active 38..229,
+  bottom border to 255, retrace to 261. FS falls at HS-fall of line 230,
+  rises at HS-fall of line 0.
+* Fetch: 32-byte modes fetch byte k at tick 184+16k (k < 42); 16-byte modes at
+  200+32k (k < 22); only on active lines. Data byte gets Dragon attribute bits
+  as `vdg_fetch_handler`: ¬A/S = D7, INV = D6, ¬INT/EXT = PIA1 PB4 (GM0).
+* Rendering exactly as `render_scanline` (2-bit granularity, CSSa/CSSb pipeline,
+  border colour rules, mid-line mode changes, mode-change side effects of
+  `mc6847_set_mode` incl. row preset). Font from `font-6847.h`.
+* PAL padding exactly as `vdg_pal.c` with Dragon values stop_0 = 262/delay 25,
+  stop_1 = 254/delay 25 (counted HS falls since FS rise); VDG frozen while
+  padding; padding lines are black; HS generated (fall, rise +64) unless inhibit.
+
+### 6.3 PIA — `pia6821.v` (port of `mc6821.c`)
+```
+input  clk, ce, reset
+input  cs; input [1:0] rs; input rnw; input [7:0] din; output [7:0] dout
+input  access                          // = e_fall & cs : perform the access now
+input  [7:0] pa_in, pb_in; output [7:0] pa_out, pb_out, ddra, ddrb
+input  ca1, cb1, ca2_in, cb2_in; output ca2_out, cb2_out
+output irqa, irqb
+```
+Model XRoar's `in_sink/in_source/out_sink/out_source` pin semantics so port reads
+match XRoar (Dragon uses them for keyboard and RAM-size sense).
+
+### 6.4 Machine glue — `dragon_core.v` (Architect)
+Dragon memory map via SAM S; PIA0 @S=4 (A2 ignored on D32 per `relaxed_pia0_decode`
+rules), PIA1 @S=5; IRQ = PIA0 irqa|irqb, FIRQ = PIA1 irqa|irqb; keyboard matrix
+(Dragon layout) on PIA0 PA0-6/PB0-7; PA7 = joystick comparator; PIA1 PB7..3 → VDG;
+DAC PA2-7; single-bit sound PB1; cassette PA0/CA2; cartridge on S=3/S=6 + CB1.
+
+## 7. Verification strategy
+
+1. **Unit tests** per module (Verilator), each with its own `sim/<module>/` and
+   `make test`. Where practical, compare against XRoar's C code compiled as a
+   golden model with the same stimulus.
+2. **XRoar reference harness** (`tools/xroar-ref/`): headless XRoar build with
+   patches that emit (a) a **bus trace** — one line per CPU cycle:
+   `tick A RnW D` (tick = crystal tick at cycle end, decimal), and (b) **frame
+   dumps** — per line, 912 bytes of colour indices, lines from FS rise, PAL
+   padding included.
+3. **System test**: the Verilator model of `dragon_core` emits the same two
+   formats; `tools/tracediff` reports the first divergence. Milestones are
+   "identical bus trace for N frames" and "identical frame dumps".
+
+## 8. Milestones
+
+* **M1** Dragon 32 boots to `OK` in simulation; bus trace identical to XRoar
+  for the first 10 frames; frame dump identical.
+* **M2** Keyboard input (scripted in sim) matches XRoar.
+* **M3** Board top for KS3 (when pinout available): video out (scan-doubled
+  VGA + HDMI 720×576@50), Next membrane + PS/2 keyboard, joysticks, audio.
+* **M4** Cartridges (ROM pack from SD), then DragonDOS cartridge + WD2797 with
+  disk images on the Next SD card; cassette (.CAS from SD; EAR/MIC real tape).
+* **M5** Dragon 64 (ACIA, ROM banking, 64K), CoCo 1/2 (NTSC timing, keyboard
+  layout), SD-card integration (OSD menu and/or Pi accelerator).

@@ -1,0 +1,6 @@
+roms/
+obj_dir/
+*.ppm
+*.png
+build/
+sim/out/
