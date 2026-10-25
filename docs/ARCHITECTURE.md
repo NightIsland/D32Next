@@ -93,8 +93,20 @@ prev slow, this slow  : 16          prev slow, this fast : 15 (running_fast=1)
 prev fast, this fast  : 8  (extend_slow_cycle ^= 1)
 prev fast, this slow  : 17, or 25 if extend_slow_cycle (then clear); running_fast=0
 ```
-`q_fall` is placed 3/4 through the cycle (exact placement for 15/17/25-tick
-cycles to be confirmed against XRoar's CPU interrupt sampling by trace).
+**Interrupt rule (decided, from XRoar measurement):** the CPU's IRQ/FIRQ/NMI
+view is the PIA/cart line value at the *end* of each cycle (after all events up
+to and including the `e_fall` tick, before that cycle's data transfer). An
+interrupt is taken after an instruction iff the line was asserted at the end of
+the instruction's second-to-last cycle. The PIA raises `irq` 14 ticks after the
+active edge (already in `pia6821.v`). The glue registers the lines at `e_fall`
+and feeds the 6809 core so that its internal latch pipeline yields exactly this
+rule; any adjustment to `mc6809i.v` sampling depth is made by the integration
+owner and must be proven on the bus trace (vector-fetch ticks).
+
+**Reset/phase (decided, from XRoar cold boot):** SAM/VDG/PIAs start together at
+tick 0, VDG at scanline 0. First CPU cycle ends at tick 16 (dead cycle $FFFF),
+vector reads at 32/48, first opcode fetch at 80. HS falls at 912·n.
+SAM rate writes take effect from the following cycle.
 
 ## 5. Memory
 
@@ -180,14 +192,21 @@ DAC PA2-7; single-bit sound PB1; cassette PA0/CA2; cartridge on S=3/S=6 + CB1.
    `tick A RnW D` (tick = crystal tick at cycle end, decimal), and (b) **frame
    dumps** — per line, 912 bytes of colour indices, lines from FS rise, PAL
    padding included.
+   Implemented: `tools/xroar-ref/` (see its README). Golden cold boot:
+   `sim/golden/d32_boot/` (70 frames; `OK` complete at frame 64).
+   **Decided:** XRoar's lazy VDG fetches are not reproduced — the RTL fetches at
+   the true tick. Frame comparison skips bytes the XRoar event trace marks
+   HAZARD, and frames with R1=1 (fast rate). Outside the picture the RTL's
+   `pixel` output must equal XRoar's dump values (0 in blanking, 8 in padding)
+   so dumps compare byte-for-byte; video-out uses the blank flags, not `pixel`.
 3. **System test**: the Verilator model of `dragon_core` emits the same two
    formats; `tools/tracediff` reports the first divergence. Milestones are
    "identical bus trace for N frames" and "identical frame dumps".
 
 ## 8. Milestones
 
-* **M1** Dragon 32 boots to `OK` in simulation; bus trace identical to XRoar
-  for the first 10 frames; frame dump identical.
+* **M1** Dragon 32 boots to `OK` in simulation; bus trace and frame dumps
+  identical to `sim/golden/d32_boot` for all 70 frames (same RAM init pattern).
 * **M2** Keyboard input (scripted in sim) matches XRoar.
 * **M3** Board top for KS3 (issue 5, starting from `zxnext_top_issue5.vhd`): video out (scan-doubled
   VGA + HDMI 720×576@50), Next membrane + PS/2 keyboard, joysticks, audio.
