@@ -1,0 +1,36 @@
+#!/bin/sh
+# Build the headless, instrumented XRoar used as the D32Next reference.
+#
+#   tools/xroar-ref/build.sh [SRC_DIR [BUILD_DIR]]
+#
+# SRC_DIR   pristine XRoar 1.12.1 source   (default /home/claude/ref/xroar-1.12.1)
+# BUILD_DIR scratch copy, wiped each time  (default /home/claude/ref/xroar-build)
+#
+# Result: $BUILD_DIR/src/xroar.  Needs only gcc + make (zlib/libpng optional).
+set -eu
+
+HERE=$(cd "$(dirname "$0")" && pwd)
+SRC=${1:-/home/claude/ref/xroar-1.12.1}
+BUILD=${2:-/home/claude/ref/xroar-build}
+
+[ -f "$SRC/src/dragon/dragon.c" ] || { echo "build.sh: no XRoar source in $SRC" >&2; exit 1; }
+grep -qF 'AC_INIT([xroar],[1.12.1])' "$SRC/configure.ac" || echo "build.sh: warning: $SRC is not XRoar 1.12.1" >&2
+
+rm -rf "$BUILD"
+cp -a "$SRC" "$BUILD"
+chmod -R u+w "$BUILD"
+for p in "$HERE"/0*.patch; do
+	echo "applying $(basename "$p")"
+	patch -d "$BUILD" -p1 --no-backup-if-mismatch < "$p"
+done
+
+cd "$BUILD"
+# Everything optional off: null UI (incl. null video), null audio.
+./configure --disable-dependency-tracking \
+	--without-gtk3 --without-gtk2 --without-gtkgl --without-sdl3 --without-sdl2 \
+	--without-x --without-alsa --without-oss --without-pulse --without-jack \
+	--without-evdev --without-joydev --without-sndfile \
+	--disable-gdb-target > configure.out 2>&1 || { tail -20 configure.out; exit 1; }
+make -j"$(nproc 2>/dev/null || echo 2)" > make.out 2>&1 || { tail -40 make.out; exit 1; }
+./src/xroar -ui help | grep -q null
+echo "built $BUILD/src/xroar"

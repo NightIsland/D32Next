@@ -1,0 +1,117 @@
+#!/bin/sh
+# Run the instrumented headless XRoar and collect reference traces.
+#
+#   tools/xroar-ref/run.sh [options] --out DIR [-- extra xroar args]
+#
+#   --machine M        dragon32 (default) | dragon64
+#   --rom FILE         Extended BASIC ROM, 16K (default roms/d32.rom; for
+#                      dragon64 built from roms/dragon_{ext,bas}64.bin)
+#   --altbas FILE      Dragon 64 64K-mode ROM (default from dragon_alt_*64.bin)
+#   --frames N         stop after N complete frames (frame 0 starts at the
+#                      first FS rising edge after reset)       [default 10]
+#   --ticks N          stop at the end of the first CPU cycle ending at or
+#                      after tick N (overrides --frames)
+#   --ram-init M       pattern (XRoar default) | clear | set
+#   --keys SPEC        scripted typing, "FRAME:TEXT[;FRAME:TEXT]" (README)
+#   --key-hold N, --key-gap N   frames per key down / up       [3, 3]
+#   --frames-from-reset   frame dump also contains the lines before frame 0
+#   --no-bus, --no-events, --no-frames   skip that output
+#   --gzip             gzip bus.txt, events.txt and frames.bin afterwards
+#   --ppm              write last_frame.ppm (cropped, line-doubled) too
+#   --xroar PATH       binary (default /home/claude/ref/xroar-build/src/xroar)
+#
+# Outputs in DIR: bus.txt, events.txt, frames.bin, ram_init.bin, cmdline.txt
+set -eu
+
+HERE=$(cd "$(dirname "$0")" && pwd)
+REPO=$(cd "$HERE/../.." && pwd)
+XROAR=/home/claude/ref/xroar-build/src/xroar
+MACHINE=dragon32
+ROM= ALTBAS= OUT= FRAMES=10 TICKS= RAMINIT=pattern KEYS= HOLD=3 GAP=3
+FROMRESET=0 BUS=1 EVENTS=1 DUMP=1 GZIP=0 PPM=0
+
+while [ $# -gt 0 ]; do
+	case $1 in
+	--machine) MACHINE=$2; shift ;;
+	--rom) ROM=$2; shift ;;
+	--altbas) ALTBAS=$2; shift ;;
+	--frames) FRAMES=$2; shift ;;
+	--ticks) TICKS=$2; shift ;;
+	--ram-init) RAMINIT=$2; shift ;;
+	--keys) KEYS=$2; shift ;;
+	--key-hold) HOLD=$2; shift ;;
+	--key-gap) GAP=$2; shift ;;
+	--frames-from-reset) FROMRESET=1 ;;
+	--no-bus) BUS=0 ;;
+	--no-events) EVENTS=0 ;;
+	--no-frames) DUMP=0 ;;
+	--gzip) GZIP=1 ;;
+	--ppm) PPM=1 ;;
+	--out) OUT=$2; shift ;;
+	--xroar) XROAR=$2; shift ;;
+	--) shift; break ;;
+	-h|--help) sed -n '2,/^set -eu/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 0 ;;
+	*) echo "run.sh: unknown option $1" >&2; exit 2 ;;
+	esac
+	shift
+done
+
+[ -n "$OUT" ] || { echo "run.sh: --out DIR required" >&2; exit 2; }
+[ -x "$XROAR" ] || { echo "run.sh: $XROAR missing; run build.sh first" >&2; exit 1; }
+TMP=$(mktemp -d)
+trap 'rm -rf "$TMP"' EXIT
+case $MACHINE in
+dragon32) : "${ROM:=$REPO/roms/d32.rom}" ;;
+dragon64)
+	# Combine the 8K halves into temporary 16K images (never into --out)
+	if [ -z "$ROM" ]; then
+		ROM=$TMP/d64_1.rom
+		cat "$REPO/roms/dragon_ext64.bin" "$REPO/roms/dragon_bas64.bin" > "$ROM"
+	fi
+	if [ -z "$ALTBAS" ]; then
+		ALTBAS=$TMP/d64_2.rom
+		cat "$REPO/roms/dragon_alt_ext64.bin" "$REPO/roms/dragon_alt_bas64.bin" > "$ALTBAS"
+	fi ;;
+*) echo "run.sh: unsupported machine $MACHINE" >&2; exit 2 ;;
+esac
+[ -f "$ROM" ] || { echo "run.sh: ROM $ROM not found" >&2; exit 1; }
+mkdir -p "$OUT"
+OUT=$(cd "$OUT" && pwd)
+rm -f "$OUT"/bus.txt* "$OUT"/events.txt* "$OUT"/frames.bin* "$OUT"/ram_init.bin "$OUT"/last_frame.ppm
+
+# ROMs are given explicitly; -rompath points nowhere so nothing else (e.g. a
+# DOS ROM picked up as a default cartridge) can be found.
+set -- -ui null -ao null -no-ratelimit -q \
+	-default-machine "$MACHINE" -machine "$MACHINE" -tv-type pal \
+	-extbas "$ROM" ${ALTBAS:+-altbas "$ALTBAS"} -rompath "$TMP" \
+	-no-machine-cart -ram-init "$RAMINIT" "$@"
+[ "$MACHINE" = dragon32 ] && set -- "$@" -ram 32
+
+if [ -n "$TICKS" ]; then STOPF=; else STOPF=$FRAMES; fi
+env_set() { [ "$2" = 1 ] && echo "$OUT/$1" || echo ""; }
+XREF_BUS=$(env_set bus.txt $BUS) \
+XREF_EVENTS=$(env_set events.txt $EVENTS) \
+XREF_FRAMES=$(env_set frames.bin $DUMP) \
+XREF_FRAMES_FROM_RESET=$FROMRESET \
+XREF_RAMDUMP="$OUT/ram_init.bin" \
+XREF_STOP_FRAMES=$STOPF \
+XREF_STOP_TICKS=$TICKS \
+XREF_KEYS=$KEYS XREF_KEY_HOLD=$HOLD XREF_KEY_GAP=$GAP \
+	"$XROAR" "$@"
+
+{
+	echo "# xroar-ref run.sh"
+	echo "machine=$MACHINE rom_md5=$(md5sum < "$ROM" | cut -c1-32)${ALTBAS:+ altbas_md5=$(md5sum < "$ALTBAS" | cut -c1-32)} frames=$FRAMES ticks=$TICKS ram_init=$RAMINIT keys=$KEYS hold=$HOLD gap=$GAP"
+	echo "xroar $*" | sed "s|$TMP|<tmp>|g; s|$REPO/|<repo>/|g"
+} > "$OUT/cmdline.txt"
+
+if [ "$PPM" = 1 ] && [ "$DUMP" = 1 ] && [ -s "$OUT/frames.bin" ]; then
+	python3 "$HERE/frame2ppm.py" "$OUT/frames.bin" "$OUT/last" --last --crop --ydouble > /dev/null
+	mv "$OUT"/last_f*.ppm "$OUT/last_frame.ppm"
+fi
+if [ "$GZIP" = 1 ]; then
+	for f in bus.txt events.txt frames.bin; do
+		[ -f "$OUT/$f" ] && gzip -9nf "$OUT/$f"
+	done
+fi
+ls -l "$OUT"

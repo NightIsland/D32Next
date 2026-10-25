@@ -65,3 +65,51 @@
    the same tick as the XRoar event, not one tick later from a register. Likewise
    `vrow`/`vcol` are combinational in the `vdg_fetch` tick, so the RAM port must take
    the address in that tick.
+
+## 2026-10-25 xroar-ref (XRoar reference harness agent)
+
+Measurements are in tools/xroar-ref/README.md ("Timing facts").
+
+1. **§3/§4 interrupt sampling ("sample on q_fall, 3/4 through the cycle").** XRoar has no
+   q_fall. Each cycle K covers ticks (end[K-1], end[K]]. It runs all events with
+   tick <= end[K], then sets cpu->irq/firq from the PIA outputs, and only after that does
+   the K data transfer (PIA side effects). The CPU latches irq at the *start* of the next
+   cycle. At instruction end, `irq_active` = latch taken at the start of the last cycle,
+   so it is the level at the end of the **penultimate** cycle.
+   Proposed: register IRQ/FIRQ at every e_fall from the PIA outputs *before* that
+   cycle's access, including any event at tick == end[K] (beware same-clock
+   ordering). Decide at instruction end from the value registered at the e_fall that
+   ends the penultimate cycle. Drop the 3/4 q_fall placement for interrupts.
+   NMI: nmi_latch |= nmi_armed & nmi at each cycle start (sticky).
+2. **§6.2 VDG fetch timing vs XRoar's lazy fetch.** XRoar fetches the bytes up to
+   "now" only at HS fall, SAM V/M writes and PIA1 mode changes, not at 184+16k.
+   A CPU RAM write in between is displayed by XRoar but not by an RTL that fetches
+   at the true time. The golden boot has 3 such bytes in dumped frames, 2 of them visible:
+   frame 62 VDG scanline 42 k=0, and frame 63 scanline 62 k=19. Frames 0-9 have none.
+   Proposed: keep true-time fetch in the RTL and have tracediff ignore frame-dump
+   bytes that come from fetches flagged `HAZARD` in the XRoar event trace. That trace
+   records lt, the line, k and old/new data. Related: SAM R/P/TY writes do not render
+   first in XRoar, so an R1 (fast-rate) change mid-line changes the source of
+   already-elapsed VDG fetches in XRoar.
+3. **§6.2 blanking pixel values.** The spec does not say what `pixel` outputs
+   outside the border+active area. To match the frame dump: in VDG lines, ticks 0..133 and
+   878..911 after the HS fall are **0 (GREEN index)**, never written by XRoar. Padding lines are 8
+   (BLACK) for all 912 ticks. A line is emitted at its ending HS fall, and byte x =
+   tick HSfall+x.
+4. **§6.3 PIA details the spec omits** (mc6821.c): the Cx1 flag sets immediately, but the IRQ
+   output rises **14 ticks** later (EVENT_US(1)) when enabled. A CRx write enabling
+   with the flag set raises it at once. The Cx1 input latch resets to 0, so the first
+   FS fall at tick 209760 is *not* an edge.
+5. **§4 SAM write cycle length.** The length of the cycle that writes
+   $FFD6-$FFD9 uses the *old* R. The new rate applies from the next cycle.
+   V/M writes call `mc6847_update` (render up to cycle start) before the change.
+6. **Reset/HS phase (not in spec).** Cold boot: the VDG is at scanline 0, HS falls at
+   912n (n>=1) and HS rises at 64+912n (n>=0). The first CPU cycle ends at tick 16, so every
+   HS fall coincides with a slow-cycle end. The rise at 64 comes from machine creation,
+   not reset, so after a later reset the HS rise is not re-phased. `vdg_pal`'s line
+   counter is never cleared by reset. Only cold boot is defined for M1.
+7. Minor: §1 says the reference lives at `Resources/xroar-1.12.1`. In this container
+   it is /home/claude/ref/xroar-1.12.1.
+8. Minor: M1 says "boots to OK" and "first 10 frames". The OK banner is only complete
+   at frame 64 (tick ~18.5M), because the ROM's RAM test takes about 60 frames. The golden
+   run therefore covers 70 frames. Frames 0-9 (ticks <= 3 107 184) are the prefix.
