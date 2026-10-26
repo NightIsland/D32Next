@@ -32,3 +32,62 @@ set_false_path -to [get_ports {keyb_row_o[*] joyp7_o joysel_o audioext_l_o audio
 # issue 5 project: the SRAM is accessed from IOB registers with a full
 # 35 ns clk_sys period per phase (sram_ctl.v), the video pins come from
 # IOB ODDRs.
+
+# ---------------------------------------------------------------------------
+# dragon_core: 2-clk paths between ce-only flip-flops
+#
+# The core advances only on ce, which is high in every other clk_sys clk
+# (ks3_board.v: ce <= ~ce).  A flip-flop that loads only in ce clks changes
+# only on the edge that ends a ce clk, and the next edge on which another such
+# flip-flop loads is two clks later.  So every path between two of them has 2
+# clks: setup multicycle 2, hold back to the launch edge (hold 1).  The core's
+# critical path (CPU instruction/address -> SAM register-write "glitch" cone
+# -> sam/b15, ~34 ns, 55 levels) is one of them.
+#
+# The set: every FD* cell under board/core (the CPU, SAM, PIAs, VDG and the
+# glue flops), except those listed in ce_excl.  For each of them the RTL makes
+# the next state equal to the current one in a clk without ce (an "if (ce)"
+# enable, or an enable that includes ce: cycle_start, e_fall, q_fall,
+# vdg_fetch, the warm-reset strobes), apart from cold reset, during which
+# nothing they feed is used.  Memories (BRAM, LUTRAM, SRL) are not FD* cells
+# and keep single-cycle timing.  sim/board checks every clk that no flop of
+# the set changes on an edge that ends a clk without ce (tools/board/ce_flops.py
+# reads ce_excl below to build that list; docs/BOARD.md).
+#
+# Excluded (they load in clks without ce):
+#   kin, r_low, c_low, row_lo, col_lo, col_src
+#                 keyboard ghosting matrix: one iteration step per clk
+#   warm_req      reset_warm request latch: follows the board's reset_warm in
+#                 any clk
+#   ram_q, vdata, rom_q, cart_q
+#                 RAM/ROM read registers: read every clk (BRAM output
+#                 registers on the board; vdata is captured in the clk after
+#                 the SAM's VDG fetch, which has no ce on the board)
+#   vdg/fv, vdg/vram
+#                 VDG fetch capture: written in the clk after vdg_fetch, with
+#                 vdata
+#   pia*/side_*/data_postwrite, control_postwrite
+#                 one-clk hook strobes (unused by dragon_core, normally
+#                 removed by synthesis)
+set ce_excl {
+    board/core/kin_reg*
+    board/core/r_low_reg*
+    board/core/c_low_reg*
+    board/core/row_lo_reg*
+    board/core/col_lo_reg*
+    board/core/col_src_reg*
+    board/core/warm_req_reg*
+    board/core/ram_q_reg*
+    board/core/vdata_reg*
+    board/core/rom_q_reg*
+    board/core/cart_q_reg*
+    board/core/vdg/fv_reg*
+    board/core/vdg/vram_reg*
+    board/core/pia*/side_*/data_postwrite_reg*
+    board/core/pia*/side_*/control_postwrite_reg*
+}
+set ce_filter {NAME =~ board/core/* && REF_NAME =~ FD*}
+foreach p $ce_excl { append ce_filter " && NAME !~ $p" }
+set ce_ff [get_cells -hierarchical -filter $ce_filter]
+set_multicycle_path 2 -setup -from $ce_ff -to $ce_ff
+set_multicycle_path 1 -hold  -from $ce_ff -to $ce_ff

@@ -16,6 +16,10 @@
 //            function keys, joysticks
 //   buttons: (--test buttons) short/long reset button press
 //   audio  : the mixer output equals a C model of XRoar sound.c every clk
+//   ce     : every dragon_core flip-flop in the multicycle set of
+//            rtl/board/ks3_timing.xdc (build/ce_check.h, tools/board/ce_flops.py)
+//            changes only on the edge ending a ce clk (cold reset aside, if the
+//            edge after it is still in reset)
 // Outputs: frames.bin (core pixel stream, tracediff format), hdmi_fNNN.ppm.
 #include "Vks3_board.h"
 #include "Vks3_board___024root.h"
@@ -27,6 +31,7 @@
 #include <string>
 #include <vector>
 #include <map>
+#include "ce_check.h"
 
 static Vks3_board *top;
 static std::vector<uint16_t> sram(1 << 21, 0xa5a5);
@@ -76,6 +81,32 @@ static int mix_model(int prev, int dac, int sbs_en, int sbs_lv, int mux_en, int 
 	return prev;
 }
 
+// ce-only check (see header): snapshot of every listed flop, compared after
+// every clk_sys edge
+struct CeVar { const char *name; const void *p; size_t n; int mc; };
+static std::vector<CeVar> ce_vars;
+static std::vector<std::vector<uint8_t>> ce_snap;
+static std::vector<uint64_t> ce_nonce;      // changes on edges ending a clk without ce
+static uint64_t ce_edges, ce_rst_bad;
+static bool ce_rst_chg, ce_armed;     // armed by the first cold reset (power-on X values before)
+static void ce_check(bool ce_pre, bool rst_pre) {
+	ce_edges++;
+	ce_armed |= rst_pre;
+	// a change in a reset clk without ce is harmless only if this edge is still in reset
+	if (ce_rst_chg && !rst_pre && ce_rst_bad++ < 3) FAIL("ce check: multicycle flop changed in the last reset clk (no ce)");
+	bool chg = false;
+	for (size_t i = 0; i < ce_vars.size(); i++) {
+		if (!memcmp(ce_snap[i].data(), ce_vars[i].p, ce_vars[i].n)) continue;
+		memcpy(ce_snap[i].data(), ce_vars[i].p, ce_vars[i].n);
+		if (ce_pre || !ce_armed) continue;
+		if (rst_pre) { chg |= ce_vars[i].mc; continue; }
+		if (ce_vars[i].mc && ce_nonce[i] < 3)
+			FAIL("ce check: %s changed on an edge without ce (clk_sys edge %llu)", ce_vars[i].name, (unsigned long long)ce_edges);
+		ce_nonce[i]++;
+	}
+	ce_rst_chg = chg;
+}
+
 int main(int argc, char **argv) {
 	Verilated::commandArgs(argc, argv);
 	const char *romfn = nullptr, *cartfn = nullptr, *test = "video";
@@ -114,6 +145,11 @@ int main(int argc, char **argv) {
 	bool keytest = !strcmp(test, "keys"), btntest = !strcmp(test, "buttons");
 
 	top = new Vks3_board;
+	top->eval();
+	ce_vars = CE_VARS(R);
+	for (auto &v : ce_vars) ce_snap.emplace_back((const uint8_t *)v.p, (const uint8_t *)v.p + v.n);
+	ce_nonce.assign(ce_vars.size(), 0);
+	bool ce_pre = false, rst_pre = true;
 	top->locked = 0;
 	top->ps2_clk = 1; top->ps2_dat = 1;
 	top->btn_reset_n = 1; top->btn_mf_n = 1;
@@ -264,6 +300,8 @@ int main(int argc, char **argv) {
 						if (++in_x == 912 && in_frame >= 0 && in_frame < frames) fwrite(line.data(), 1, 912, ffr);
 					}
 				}
+				ce_pre = R->ks3_board__DOT__ce;
+				rst_pre = R->ks3_board__DOT__core_reset;
 				if (R->ks3_board__DOT__rom_we) {
 					int a = R->ks3_board__DOT__rom_addr;
 					if (R->ks3_board__DOT__rom_din != rom[a]) FAIL("ROM byte %04x: loaded %02x want %02x", a, R->ks3_board__DOT__rom_din, rom[a]);
@@ -290,6 +328,7 @@ int main(int argc, char **argv) {
 			prev_we = top->ram_we_n;
 			top->eval();
 			if (!top->clk_sys) continue;
+			ce_check(ce_pre, rst_pre);
 
 			// ---- post-edge checks, clk_sys
 			if (!R->ks3_board__DOT__loading && !R->ks3_board__DOT__rom_we && !R->ks3_board__DOT__cart_we && !load_done_seen) {
@@ -530,6 +569,17 @@ done:
 	if (v_frames_checked) printf("vga 15k: %ld frames checked\n", v_frames_checked);
 	printf("audio: %ld clks checked against the sound.c model (range %ld..%ld, %ld changes)\n",
 	       audio_checked, audio_stats[0], audio_stats[1], audio_stats[2]);
+	{
+		int nmc = 0;
+		std::string ex;
+		for (size_t i = 0; i < ce_vars.size(); i++) {
+			nmc += ce_vars[i].mc;
+			if (ce_nonce[i]) ex += std::string(" ") + ce_vars[i].name + "(" + std::to_string(ce_nonce[i]) + ")";
+		}
+		printf("ce check: %llu clk_sys edges, %d multicycle / %d excluded flop variables;"
+		       " changed on edges without ce:%s\n", (unsigned long long)ce_edges, nmc,
+		       (int)ce_vars.size() - nmc, ex.empty() ? " none" : ex.c_str());
+	}
 	printf(fails ? "RESULT: FAIL (%d)\n" : "RESULT: PASS\n", fails);
 	delete top;
 	return fails ? 1 : 0;
