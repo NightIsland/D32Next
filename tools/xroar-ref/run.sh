@@ -22,23 +22,27 @@
 #   --soft-reset T[,T] soft reset (reset button) after the CPU step that
 #                      contains the first cycle ending at or after tick T (0004)
 #   --soft-reset-vdg 0|1  0: the soft reset leaves the VDG alone   [1 = stock]
+#   --tape FILE        .CAS tape image in the input deck (-load-tape FILE, not
+#                      autorun) with XRoar's tape speed-ups off: -no-tape-fast
+#                      (no ROM-call traps), -no-tape-pad-auto (no leader
+#                      padding traps), -no-tape-rewrite; TAPE/MOTOR events (0006)
 #   --key-hold N, --key-gap N   frames per key down / up       [3, 3]
 #   --frames-from-reset   frame dump also contains the lines before frame 0
 #   --no-bus, --no-events, --no-frames   skip that output
 #   --gzip             gzip bus.txt, events.txt and frames.bin afterwards
 #   --ppm              write last_frame.ppm (cropped, line-doubled) too
-#   --xroar PATH       binary (default /home/claude/ref/xroar-build/src/xroar)
+#   --xroar PATH       binary (default $XROAR, else /home/claude/ref/xroar-build/src/xroar)
 #
 # Outputs in DIR: bus.txt, events.txt, frames.bin, ram_init.bin, cmdline.txt
 set -eu
 
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/../.." && pwd)
-XROAR=/home/claude/ref/xroar-build/src/xroar
+XROAR=${XROAR:-/home/claude/ref/xroar-build/src/xroar}
 MACHINE=dragon32
 ROM= ALTBAS= OUT= FRAMES=10 TICKS= RAMINIT=pattern KEYS= HOLD=3 GAP=3
 SIRQ= SFIRQ= SNMI= SHALT=
-CART= CARTAUTO=0 SRESET= SRVDG=1 KEYDOWN=
+CART= CARTAUTO=0 SRESET= SRVDG=1 KEYDOWN= TAPE=
 FROMRESET=0 BUS=1 EVENTS=1 DUMP=1 GZIP=0 PPM=0
 
 while [ $# -gt 0 ]; do
@@ -55,6 +59,7 @@ while [ $# -gt 0 ]; do
 	--nmi) SNMI=$2; shift ;;
 	--halt) SHALT=$2; shift ;;
 	--cart) CART=$2; shift ;;
+	--tape) TAPE=$2; shift ;;
 	--keydown) KEYDOWN=$2; shift ;;
 	--cart-autorun) CARTAUTO=1 ;;
 	--soft-reset) SRESET=$2; shift ;;
@@ -113,6 +118,12 @@ if [ -n "$CART" ]; then
 	set -- "$@" -cart d32next-cart -cart-type rom -cart-rom "$CART" $AR
 fi
 
+if [ -n "$TAPE" ]; then
+	[ -f "$TAPE" ] || { echo "run.sh: tape $TAPE not found" >&2; exit 1; }
+	TAPE=$(cd "$(dirname "$TAPE")" && pwd)/$(basename "$TAPE")
+	set -- "$@" -load-tape "$TAPE" -no-tape-fast -no-tape-pad-auto -no-tape-rewrite
+fi
+
 if [ -n "$TICKS" ]; then STOPF=; else STOPF=$FRAMES; fi
 env_set() { [ "$2" = 1 ] && echo "$OUT/$1" || echo ""; }
 XREF_BUS=$(env_set bus.txt $BUS) \
@@ -129,7 +140,7 @@ XREF_SOFT_RESET=$SRESET XREF_SOFT_RESET_VDG=$SRVDG XREF_KEYDOWN=$KEYDOWN \
 
 {
 	echo "# xroar-ref run.sh"
-	echo "machine=$MACHINE rom_md5=$(md5sum < "$ROM" | cut -c1-32)${CART:+ cart_md5=$(md5sum < "$CART" | cut -c1-32) cart_autorun=$CARTAUTO}${SRESET:+ soft_reset=$SRESET vdg=$SRVDG}${ALTBAS:+ altbas_md5=$(md5sum < "$ALTBAS" | cut -c1-32)} frames=$FRAMES ticks=$TICKS ram_init=$RAMINIT keys=$KEYS${KEYDOWN:+ keydown=$KEYDOWN} hold=$HOLD gap=$GAP"
+	echo "machine=$MACHINE rom_md5=$(md5sum < "$ROM" | cut -c1-32)${CART:+ cart_md5=$(md5sum < "$CART" | cut -c1-32) cart_autorun=$CARTAUTO}${SRESET:+ soft_reset=$SRESET vdg=$SRVDG}${TAPE:+ tape_md5=$(md5sum < "$TAPE" | cut -c1-32)}${ALTBAS:+ altbas_md5=$(md5sum < "$ALTBAS" | cut -c1-32)} frames=$FRAMES ticks=$TICKS ram_init=$RAMINIT keys=$KEYS${KEYDOWN:+ keydown=$KEYDOWN} hold=$HOLD gap=$GAP"
 	echo "xroar $*" | sed "s|$TMP|<tmp>|g; s|$REPO/|<repo>/|g"
 } > "$OUT/cmdline.txt"
 

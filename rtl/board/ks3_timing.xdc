@@ -69,6 +69,9 @@ set_false_path -to [get_ports {keyb_row_o[*] joyp7_o joysel_o audioext_l_o audio
 #   pia*/side_*/data_postwrite, control_postwrite
 #                 one-clk hook strobes (unused by dragon_core, normally
 #                 removed by synthesis)
+#   tape/rbyte, rvalid, rbusy, rdrop
+#                 CAS player media-port prefetch: loads on dsk_ack / dsk_req,
+#                 which may come in any clk (rtl/cas_player.v)
 set ce_excl {
     board/core/kin_reg*
     board/core/r_low_reg*
@@ -85,6 +88,10 @@ set ce_excl {
     board/core/vdg/vram_reg*
     board/core/pia*/side_*/data_postwrite_reg*
     board/core/pia*/side_*/control_postwrite_reg*
+    board/core/tape/rbyte_reg*
+    board/core/tape/rvalid_reg*
+    board/core/tape/rbusy_reg*
+    board/core/tape/rdrop_reg*
 }
 set ce_filter {NAME =~ board/core/* && REF_NAME =~ FD*}
 foreach p $ce_excl { append ce_filter " && NAME !~ $p" }

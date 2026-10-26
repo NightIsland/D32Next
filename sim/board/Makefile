@@ -20,7 +20,7 @@ GOLDEN  ?= $(ROOT)/sim/golden/d32_boot
 ROM     ?= $(ROOT)/roms/d32.rom
 B       := build
 RTL     := $(ROOT)/rtl/board/ks3_board.v $(ROOT)/rtl/board/sram_ctl.v \
-           $(addprefix $(ROOT)/rtl/,dragon_core.v mc6809i.v sam6883.v vdg6847.v pia6821.v)
+           $(addprefix $(ROOT)/rtl/,dragon_core.v mc6809i.v sam6883.v vdg6847.v pia6821.v cas_player.v)
 VFLAGS  := -O3 --x-assign fast --x-initial fast --noassert -Wno-fatal \
            -CFLAGS "-O2 -march=native -I$(abspath $(B))" $(ROOT)/rtl/lint.vlt public.vlt $(B)/ce_check.vlt \
            -GDB_PERIOD=19\'d255 -GLONG_PRESS=7\'d10
@@ -35,7 +35,7 @@ $(B)/ram_init.hex: $(GOLDEN)/ram_init.bin
 # dragon_core flip-flops (yosys proc) and the multicycle exclusions -> ce check
 $(B)/ce_check.h: $(RTL) $(ROOT)/rtl/board/ks3_timing.xdc $(ROOT)/tools/board/ce_flops.py
 	mkdir -p $(B)
-	yosys -q -p 'read_verilog $(filter %dragon_core.v %mc6809i.v %sam6883.v %vdg6847.v %pia6821.v,$(RTL)); hierarchy -top dragon_core; proc; flatten; write_json $(B)/ce_ff.json'
+	yosys -q -p 'read_verilog $(filter %dragon_core.v %mc6809i.v %sam6883.v %vdg6847.v %pia6821.v %cas_player.v,$(RTL)); hierarchy -top dragon_core; proc; flatten; write_json $(B)/ce_ff.json'
 	python3 $(ROOT)/tools/board/ce_flops.py $(B)/ce_ff.json $(ROOT)/rtl/board/ks3_timing.xdc $(B)
 
 $(B)/Vks3_board: tb.cpp public.vlt $(RTL) $(ROOT)/rtl/lint.vlt $(B)/ram_init.hex $(B)/ce_check.h

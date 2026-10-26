@@ -6,6 +6,15 @@
 //      [--hold N] [--gap N] [--events] [--no-bus] [--no-frames]
 //      [--irq SPEC] [--firq SPEC] [--nmi SPEC] [--halt SPEC]
 //      [--cart FILE [--cart-autorun]] [--warm-reset T[,T...]] [--keydown SPEC]
+//      [--tape FILE [--tape-size] [--tape-fill B] [--tape-seed N]]
+//
+// --tape: CAS image behind dragon_core's media port (dsk_*), tape_present=1.
+// The media model answers each dsk_req with dsk_ack after a random latency of
+// 1..63 clks (seed --tape-seed, default 1); bytes beyond the image read as
+// --tape-fill (default 0).  dsk_size = 0 (unknown, as the Next firmware) unless
+// --tape-size.  With --events, the tape motor and level are logged as XRoar's
+// patch 0006 does ("MOTOR l", "TAPE l"), at XRoar's tick: a motor change and
+// a level change made by a motor-on are logged one tick before they show.
 //
 // --keydown (or XREF_KEYDOWN): "F-G:SCAN[,SCAN][;...]" matrix keys (row*8+col)
 // held together from the FS rise starting frame F to the one starting G
@@ -165,6 +174,9 @@ int main(int argc, char **argv) {
 	const char *rom_fn = "../../roms/d32.rom", *out = "out", *keys = getenv("XREF_KEYS");
 	const char *cart_fn = nullptr, *keydown = getenv("XREF_KEYDOWN");
 	bool cart_autorun = false;
+	const char *tape_fn = nullptr;
+	bool tape_size = false;
+	unsigned tape_fill = 0, tape_seed = 1;
 	std::vector<uint64_t> warm;
 	const char *v;
 	unsigned frames = 70;
@@ -191,6 +203,10 @@ int main(int argc, char **argv) {
 		else if (a == "--cart") cart_fn = next();
 		else if (a == "--cart-autorun") cart_autorun = true;
 		else if (a == "--keydown") keydown = next();
+		else if (a == "--tape") tape_fn = next();
+		else if (a == "--tape-size") tape_size = true;
+		else if (a == "--tape-fill") tape_fill = strtoul(next(), nullptr, 0);
+		else if (a == "--tape-seed") tape_seed = strtoul(next(), nullptr, 0);
 		else if (a == "--warm-reset") {
 			for (const char *p = next(); *p; ) {
 				char *end;
@@ -225,6 +241,15 @@ int main(int argc, char **argv) {
 		for (size_t i = sz; i < cart.size(); i++) cart[i] = cart[i % sz];
 	}
 
+	std::vector<uint8_t> tape(3 << 16, tape_fill);   // 192 KiB media image
+	size_t tape_len = 0;
+	if (tape_fn) {
+		if (!(f = fopen(tape_fn, "rb"))) die("can't open tape ", tape_fn);
+		tape_len = fread(tape.data(), 1, tape.size(), f);
+		fclose(f);
+	}
+	srand(tape_seed);
+
 	std::string o = out;
 	FILE *fbus = want_bus ? fopen((o + "/bus.txt").c_str(), "w") : nullptr;
 	FILE *ffr = want_frames ? fopen((o + "/frames.bin").c_str(), "wb") : nullptr;
@@ -244,7 +269,31 @@ int main(int argc, char **argv) {
 	size_t warm_i = 0;
 	top->cart_present = cart_fn != nullptr;
 	top->cart_autorun = cart_autorun;
-	auto clock = [&]() { top->clk = 0; top->eval(); top->clk = 1; top->eval(); };
+	top->tape_present = tape_fn != nullptr;
+	top->dsk_size = tape_size ? tape_len : 0;
+	top->dsk_ack = 0;
+	top->dsk_rdata = 0;
+	uint64_t clk_n = 0, ack_at = 0;   // media model: clk count, pending ack
+	unsigned ack_addr = 0;
+	bool ack_pend = false;
+	// media model: dsk_ack (before the clk's eval) in clk ack_at for the
+	// request seen after the clk=0 eval ack_at - 1..63 clks earlier
+	auto media_ack = [&]() {
+		top->dsk_ack = ack_pend && clk_n == ack_at;
+		if (top->dsk_ack) { top->dsk_rdata = tape[ack_addr]; ack_pend = false; }
+	};
+	auto media_req = [&]() {
+		if (!top->dsk_req) return;
+		if (ack_pend || top->dsk_we || top->dsk_addr >= tape.size()) die("media: bad request");
+		ack_pend = true; ack_addr = top->dsk_addr; ack_at = clk_n + 1 + rand() % 63;
+	};
+	auto clock = [&]() {
+		media_ack();
+		top->clk = 0; top->eval();
+		media_req();
+		top->clk = 1; top->eval();
+		clk_n++;
+	};
 
 	// reset, loading the ROM through the loader port meanwhile
 	top->reset = 1;
@@ -262,6 +311,7 @@ int main(int argc, char **argv) {
 	long fs_count = 0;          // FS rises since reset
 	bool stop_bus = false, stopping = false;
 	int prev_fs = 1, prev_hs = 1, prev_irq = 0, prev_firq = 0, prev_vmode = 0;
+	int prev_motor = 0, prev_tlevel = 1;
 	long frames_seen = 0;       // frame_start lines seen in the pixel stream
 	std::vector<uint8_t> line(912);
 	int lpos = -1;
@@ -303,6 +353,11 @@ int main(int argc, char **argv) {
 			}
 		}
 		prev_fs = fs; prev_hs = hs;
+		int motor = top->cas_motor, tlevel = top->rootp->dragon_core__DOT__tape__DOT__level;
+		if (fev && motor != prev_motor) fprintf(fev, "%llu MOTOR %d\n", (unsigned long long)(t - 1), motor);
+		if (fev && tlevel != prev_tlevel)
+			fprintf(fev, "%llu TAPE %d\n", (unsigned long long)(t - (motor && !prev_motor)), tlevel);
+		prev_motor = motor; prev_tlevel = tlevel;
 		if (fev && top->vmode != prev_vmode) {   // PIA write at the end of tick t-1
 			fprintf(fev, "%llu VMODE %02x\n", (unsigned long long)(t - 1), top->vmode | ((top->vmode & 0x10) << 3));
 			prev_vmode = top->vmode;
@@ -333,8 +388,10 @@ int main(int argc, char **argv) {
 
 		// Combinational outputs for tick t.
 		top->reset_warm = warm_i < warm.size() && warm[warm_i] == t;
+		media_ack();
 		top->clk = 0;
 		top->eval();
+		media_req();
 		if (top->reset_warm) {
 			if (!top->cyc_end) die("--warm-reset tick is not a cycle end");
 			if (fev) fprintf(fev, "%llu RESET soft\n", (unsigned long long)t);
@@ -355,6 +412,7 @@ int main(int argc, char **argv) {
 		}
 		top->clk = 1;
 		top->eval();
+		clk_n++;
 		t++;
 		if (t > 400000000ull) die("runaway");
 	}
