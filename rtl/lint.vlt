@@ -1,0 +1,14 @@
+`verilator_config
+// D32Next Verilator waivers: verilator -Wall rtl/lint.vlt <rtl files>
+//
+// Greg Miller's 6809 (third-party, kept close to upstream) is not linted.
+lint_off -file "*/mc6809i.v"
+lint_off -rule SIDEEFFECT -file "*/mc6809i.v"
+lint_off -rule UNOPTFLAT -file "*/mc6809i.v"
+// mc6809i.v carries `timescale (upstream); the rest of the RTL has none.
+lint_off -rule TIMESCALEMOD
+// False loop: SAM e_fall is structurally a function of the CPU address at
+// cycle start (cycle length), and e_fall enables CPU registers.  No real
+// combinational path exists (e_fall is never high in the cycle-start tick of
+// a cycle >= 8 ticks); costs a little sim speed only.
+lint_off -rule UNOPTFLAT -file "*/dragon_core.v" -match "*cyc_end*"
