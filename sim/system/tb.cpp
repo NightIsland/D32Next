@@ -5,7 +5,11 @@
 //   tb --rom roms/d32.rom --frames 70 --out DIR [--keys 'F:TEXT;...']
 //      [--hold N] [--gap N] [--events] [--no-bus] [--no-frames]
 //      [--irq SPEC] [--firq SPEC] [--nmi SPEC] [--halt SPEC]
-//      [--cart FILE [--cart-autorun]]
+//      [--cart FILE [--cart-autorun]] [--warm-reset T[,T...]]
+//
+// --warm-reset: reset_warm is driven in the clk of tick T, which must be a
+// CPU cycle end (the tick of the "RESET soft" event of an xroar-ref run with
+// --soft-reset: XRoar resets after the cycle ending at T).
 //
 // --cart: ROM cartridge image loaded through the cart load port (XRoar
 // -cart-type rom -cart-rom FILE; an image of 8 KiB or less is mirrored as
@@ -136,6 +140,7 @@ int main(int argc, char **argv) {
 	const char *rom_fn = "../../roms/d32.rom", *out = "out", *keys = getenv("XREF_KEYS");
 	const char *cart_fn = nullptr;
 	bool cart_autorun = false;
+	std::vector<uint64_t> warm;
 	const char *v;
 	unsigned frames = 70;
 	unsigned hold = (v = getenv("XREF_KEY_HOLD")) && *v ? atoi(v) : 3;
@@ -160,6 +165,13 @@ int main(int argc, char **argv) {
 		else if (a == "--halt") stim_spec[3] = next();
 		else if (a == "--cart") cart_fn = next();
 		else if (a == "--cart-autorun") cart_autorun = true;
+		else if (a == "--warm-reset") {
+			for (const char *p = next(); *p; ) {
+				char *end;
+				warm.push_back(strtoull(p, &end, 0));
+				p = *end == ',' ? end + 1 : end;
+			}
+		}
 		else if (a[0] == '+') ;   // verilator plusargs
 		else die("unknown option ", argv[i]);
 	}
@@ -201,6 +213,8 @@ int main(int argc, char **argv) {
 	top->joy_axis = 0x7fff7fff7fff7fffull;   // XRoar: no joystick = 32767
 	top->joy_fire = 0;
 	top->cas_in = 1;                          // XRoar: no tape = level 0.5
+	top->reset_warm = 0;
+	size_t warm_i = 0;
 	top->cart_present = cart_fn != nullptr;
 	top->cart_autorun = cart_autorun;
 	auto clock = [&]() { top->clk = 0; top->eval(); top->clk = 1; top->eval(); };
@@ -290,8 +304,14 @@ int main(int argc, char **argv) {
 		}
 
 		// Combinational outputs for tick t.
+		top->reset_warm = warm_i < warm.size() && warm[warm_i] == t;
 		top->clk = 0;
 		top->eval();
+		if (top->reset_warm) {
+			if (!top->cyc_end) die("--warm-reset tick is not a cycle end");
+			if (fev) fprintf(fev, "%llu RESET soft\n", (unsigned long long)t);
+			warm_i++;
+		}
 		if (top->cyc_end) {
 			if (!stop_bus) {
 				if (fbus) fprintf(fbus, "%llu %04x %c %02x\n", (unsigned long long)t, top->cyc_addr,

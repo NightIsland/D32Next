@@ -314,3 +314,34 @@ and a plain one started with `EXEC 49152` (150 frames). Board: loader copies pag
    cartridge by CRC. For M4 DragonDOS work a ROM XRoar knows (DragonDOS 1.0 b44536f6, or SuperDOS E6) is preferable.
 6. **sim/board fix:** the 15 kHz VGA check counted rows from the moment 15 kHz mode was seen, not from vsync; with
    the longer (cartridge) load it started mid-frame and was 7 rows out. It now restarts the row count at vsync.
+
+### Warm reset (dragon_core.v `reset_warm`, ks3_board.v)
+Status: `sim/system make warm`: boot, `POKE30000,77`, warm reset at tick 43 100 032 (BASIC idle at OK), then
+`?PEEK(30000)` prints 77. Bus trace (4 462 359 cycles) and 250 frames identical to XRoar with patch 0004's
+`XREF_SOFT_RESET` and `XREF_SOFT_RESET_VDG=0`. Against stock XRoar the trace is identical through the whole BASIC
+warm-start path up to tick 43 460 512 (2 716 282 cycles, 360k ticks after the reset), where the first FS IRQ lands at a
+different time because stock XRoar restarts its VDG.
+
+1. **What XRoar's soft reset does** (`dragon_reset(m, RESET_SOFT)`, called between run slices, i.e. after a complete
+   CPU step: an instruction, or an interrupt entry's stacking): `mc6821_reset` x2, cart reset (nothing for a ROM cart;
+   the CART toggle event keeps running), `mc6883_reset` (CR=0, FS-rise preset, rate state), `mc6809_reset`
+   (state reset, interrupt latches cleared, registers kept), **`mc6847_reset`** (scanline 0 and HS fall re-phased to the
+   reset tick, HS rise not re-phased, FS level and the vdg_pal line counter kept), tape/printer reset. RAM is kept.
+2. **VDG not reset (deviation from stock XRoar, needs the Architect's OK).** The MC6847 has no reset pin, so
+   `mc6847_reset` on a soft reset is a model artefact; and vdg6847.v's `reset` is a full power-on reset (it also clears
+   the PAL padding line counter, forces FS/HS high and restarts the pixel stream), which matches neither. Exact stock
+   behaviour would need a soft-reset mode in vdg6847.v (pos/scan to 0 at the reset tick, keep HS-rise phase, FS level,
+   pal_line). With the VDG left running, the RTL equals XRoar-without-mc6847_reset exactly. *Proposed:* accept (it is
+   also what a real Dragon does), or have the VDG owner add the soft-reset mode.
+3. **SAM reset kept as XRoar** although it is not clear the real SN74LS783 has a reset input (hardware question).
+4. **CPU:** no mc6809i.v change. `nRESET` low at the e_fall ending the last cycle (that cycle still completes), one
+   extra e_fall in the next clk with `nRESET` high (as the cold path), and with ce = 1 the SAM's next cycle start is
+   forced to the $FFFF dead-cycle read in that clk. The board (ce = every other clk) gets the extra e_fall in the idle
+   clk.
+5. **PIA timing detail:** reset in the cycle-end clk, except a PIA that was read by that cycle is reset one tick later,
+   because pia6821.v gives reset priority over the access while XRoar does the read (flag clear) first. Residual: an
+   event of that PIA due exactly one tick after the reset (e.g. an IRQ delay ending then) is ordered the other way.
+6. **Lint:** the warm path adds a false combinational loop of the documented e_fall kind (through pia6821_side's single
+   always block); waived in rtl/lint.vlt.
+7. The reset point on hardware is any cycle end; XRoar's is a step boundary. The testbench drives `reset_warm` at the
+   cycle end XRoar logs (`RESET soft` event), so the two are compared at the same point.

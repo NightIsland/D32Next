@@ -7,6 +7,10 @@
 #   make cputest    6809 instruction-coverage ROMs on XRoar and the RTL, compared
 #   make cart       test cartridges (tools/cart/mkcart.py) on XRoar and the RTL:
 #                   autostart (CART FIRQ, keys) and a plain one run by EXEC
+#   make warm       warm reset: POKE a marker, soft reset (XRoar reset button,
+#                   xroar-ref --soft-reset), PRINT PEEK the marker; compared
+#                   with XRoar whose soft reset leaves the VDG alone (identical
+#                   required), then with stock XRoar (first divergence shown)
 #   FRAMES=n KEYS='F:TEXT' OUT=dir TBARGS='extra tb options'
 ROOT    := $(abspath ../..)
 FRAMES  ?= 70
@@ -20,7 +24,7 @@ RTL     := $(addprefix $(ROOT)/rtl/,dragon_core.v mc6809i.v sam6883.v vdg6847.v 
 VFLAGS  := -O3 --x-assign fast --x-initial fast --noassert -Wno-fatal \
            -CFLAGS "-O2 -march=native" $(ROOT)/rtl/lint.vlt
 
-.PHONY: all build run cmp lint clean m2 cart
+.PHONY: all build run cmp lint clean m2 cart warm
 all: cmp
 
 $(B)/ram_init.hex: $(GOLDEN)/ram_init.bin
@@ -54,7 +58,7 @@ m2:
 	  --frames out_m2/xroar/frames.bin out_m2/rtl/frames.bin --events out_m2/xroar/events.txt
 
 clean:
-	rm -rf $(B) out out_m2 out_cpu out_cart
+	rm -rf $(B) out out_m2 out_cpu out_cart out_warm
 
 # Cartridges: name, frames, keys, cart args (run.sh and tb take the same ones)
 CA := out_cart
@@ -124,3 +128,19 @@ cputest: $(B)/Vdragon_core
 	  python3 $(ROOT)/tools/cputest/gen.py $(CT)/y$$k.rom --seed $(SEED) --sync $$k --stim $(CT)/y$$k.stim --stim-ticks 3000000 > /dev/null || exit 1; \
 	  run y$$k $(CT)/y$$k.rom $(CT)/y$$k.stim 10 "" || fail=1; \
 	done; exit $$fail
+
+# Warm reset: the marker 77 at 30000 must survive; reset at tick WARM_T (mid-frame,
+# BASIC idle at OK), XRoar resets after the CPU step containing that tick.
+WARM_T    := 43100000
+WARM_KEYS := 66:POKE30000,77\n;160:?PEEK(30000)\n
+WO        := out_warm
+warm: $(B)/Vdragon_core
+	@mkdir -p $(WO)
+	$(ROOT)/tools/xroar-ref/run.sh --frames 250 --keys '$(WARM_KEYS)' --soft-reset $(WARM_T) --soft-reset-vdg 0 --out $(WO)/xroar > /dev/null 2>&1
+	$(ROOT)/tools/xroar-ref/run.sh --frames 250 --keys '$(WARM_KEYS)' --soft-reset $(WARM_T) --no-frames --no-events --out $(WO)/xroar_stock > /dev/null 2>&1
+	@t=$$(sed -n 's/^\([0-9]*\) RESET soft.*/\1/p' $(WO)/xroar/events.txt); echo "XRoar soft reset after the cycle ending at $$t"; \
+	$(MAKE) -s run FRAMES=250 KEYS='$(WARM_KEYS)' OUT=$(WO)/rtl TBARGS="--warm-reset $$t" > /dev/null
+	python3 $(ROOT)/tools/tracediff --bus $(WO)/xroar/bus.txt $(WO)/rtl/bus.txt \
+	  --frames $(WO)/xroar/frames.bin $(WO)/rtl/frames.bin --events $(WO)/xroar/events.txt
+	@echo "vs stock XRoar (its soft reset also re-phases the VDG; expected to diverge at the first VDG-timed event):"
+	-@python3 $(ROOT)/tools/tracediff --bus $(WO)/xroar_stock/bus.txt $(WO)/rtl/bus.txt | grep -E "IDENTICAL|identical prefix"

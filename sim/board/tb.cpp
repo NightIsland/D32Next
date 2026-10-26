@@ -322,7 +322,7 @@ int main(int argc, char **argv) {
 				pd = R->ks3_board__DOT__dac; pse = R->ks3_board__DOT__sbs_enabled; psl = R->ks3_board__DOT__sbs_level;
 				pme = R->ks3_board__DOT__mux_enabled; pms = R->ks3_board__DOT__mux_source; prst = R->ks3_board__DOT__core_reset;
 			}
-			int cr = R->ks3_board__DOT__core_reset;
+			int cr = R->ks3_board__DOT__core__DOT__warm;   // Dragon reset = core warm reset at a cycle end
 			if (cr && !prev_core_reset) resets_seen++;
 			prev_core_reset = cr;
 

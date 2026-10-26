@@ -469,11 +469,15 @@ wire [1:0] scan_w = cfg_scan + scan_t;
 // Core reset and the machine
 // ===========================================================================
 
+// Cold reset: power-on and loading.  The Dragon reset (RESET button short
+// press, F4/F12, NMI+4) is the core's warm reset (XRoar soft reset: RAM kept,
+// BASIC warm-starts); held keys keep the CPU in its reset sequence.
 reg  [9:0] rst_cnt = 10'd0;
 always @(posedge clk_sys)
-    if (por || loading || btn_reset_rq || fk[2]) rst_cnt <= 10'd1023;
+    if (por || loading) rst_cnt <= 10'd1023;
     else if (rst_cnt != 10'd0) rst_cnt <= rst_cnt - 10'd1;
 wire core_reset = rst_cnt != 10'd0;           // >= 1023 clks, released synchronously
+wire warm_reset = btn_reset_rq | fk[2];
 
 // Joysticks: Next left connector -> Dragon right joystick (port 0, fire PA0),
 // right connector -> Dragon left joystick (port 1, fire PA1).  Axes at the
@@ -494,7 +498,7 @@ wire [1:0]  mux_source;
 
 /* verilator lint_off PINCONNECTEMPTY */
 dragon_core #(.RAM_INIT(RAM_INIT)) core (
-    .clk(clk_sys), .ce(ce), .reset(core_reset),
+    .clk(clk_sys), .ce(ce), .reset(core_reset), .reset_warm(warm_reset),
     .rom_we(rom_we), .rom_addr(rom_addr), .rom_din(rom_din),
     .cart_we(cart_we), .cart_addr(rom_addr), .cart_din(rom_din),
     .cart_present(cfg_cart), .cart_autorun(CART_AUTORUN != 0),
