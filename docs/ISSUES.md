@@ -218,7 +218,9 @@ masked). `make m2` (`66:PRINT 1+1\n`, 150 frames) is identical to XRoar too (2 6
 
 Status: `make cputest` now covers everything XRoar 1.12.1's `mc6809.c` models (list in `tools/cputest/gen.py`
 and the `mc6809i.v` header) and is identical to XRoar: 8 coverage ROMs x {HS IRQ only, plus a random scripted
-IRQ/FIRQ/NMI/HALT schedule}, 9 HCF ROMs, 27 NMI-arming ROMs x 2 schedules (+1 with HALT over the reset vector).
+IRQ/FIRQ/NMI/HALT schedule}, 9 HCF ROMs, 27 NMI-arming ROMs x 2 schedules (+1 with HALT over the reset vector),
+2 SYNC ROMs with a HALT pulse swept around each wake-up. A mutation check (22 deliberate core bugs, one per
+new behaviour) found that all 22 are detected.
 This closes Integration #3, and the "NMI and HALT are not verified" and "known residual after a HALT" parts of
 Integration #1. `make cmp` and `make m2` are unchanged.
 
