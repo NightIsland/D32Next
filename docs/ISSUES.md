@@ -281,7 +281,7 @@ through Vivado.
    fallback would be a 625-line output, which needs a frame-rate converter (frame buffer in SRAM).
 5. **Licence note:** the official HDMI files (`hdmi.vhd`, `encoder.vhd`, `hdmidelay.vhd`, `hdmidataencoder.v`,
    (c) Alexey Spirkov) carry a "non-commercial use" notice rather than GPLv3, as they do in the Next
-   distribution. Fine for this project, but worth knowing before any commercial use.
+   distribution. **Resolved in M4a:** replaced by our own `rtl/board/hdmi_tx.v` and removed (see below).
 6. **Palette:** the board uses XRoar 1.12.1's actual default (palette "ideal", brightness/contrast 52). It is
    noticeably darker than the approximate table in `tools/xroar-ref/frame2ppm.py`, and BRIGHT ORANGE comes out
    equal to YELLOW. That is what XRoar's code produces, but it is worth a look on a real screen.
@@ -365,3 +365,22 @@ different time because stock XRoar restarts its VDG.
    the SAM captures at the next ce edge, 70 ns), so either a multicycle constraint (CPU → SAM/RAM-B, setup 2 /
    hold 1; the warm-reset extra e_fall in a non-ce clk would then need the SAM's address input held at $FFFF through
    the following cycle start, a one-line glue change) or pipelining the glitch model inside sam6883.v. Not done here.
+
+### Own HDMI/TMDS encoder (rtl/board/hdmi_tx.v, ks3_top.v)
+Status: `sim/hdmi make` PASS (3 frames: 1 244 160 pixels, every blanking clk's syncs, 1 875 data islands, all BCH
+and checksums, 2 884 audio samples equal to the input, N/CTS). `sim/board make synth` passes; Vivado not run yet.
+The official HDMI files (`hdmi.vhd`, `encoder.vhd`, `hdmidelay.vhd`, `hdmidataencoder.v`, `hdmi_out_xilinx_a7.vhd`)
+are removed; board-level interface (`hd_*` streams of ks3_board) and the 624-line 720x576 timing are unchanged.
+
+1. **Written from the specs, not checked against a real sink.** Points taken from memory of HDMI 1.3/1.4 that a
+   hardware test should confirm: channel 0 bit 3 = 0 on the first clk of *each packet* (widely used open encoders
+   do this; some readings say "of each data island"); BCH bit order (data in transmission order, parity sent low bit
+   first, generator x^8+x^7+x^6+1 with the first transmitted bit as the highest degree); the TERC4 table; IEC 60958
+   channel status bit 25 = 48 kHz. The sim/hdmi sink model checks the encoder against the same reading, so it proves
+   consistency and framing, not spec conformance.
+2. **Audio sample rate** follows N/CTS exactly (fs = 47 999.625 Hz, -8 ppm), as the official encoder did; an exact
+   48 kHz would need CTS to alternate 26940/26941. Sinks lock to N/CTS, so this is the safer choice.
+3. **Bandwidth:** one island per line (also in vertical blanking): 31.2k audio packets/s for 48k samples/s
+   (up to 4 per packet, queue of 4, never overflowed in sim) and 31.2k slots/s for ACR (1 kHz) and InfoFrames.
+4. **`dac.vhd` (official, still used)** has no licence or copyright notice at all (XAPP154-style sigma-delta DAC).
+   The other remaining official files (`membrane.vhd`, `md6_joystick_connector_x2.vhd`, `flashboot_256.vhd`) are GPLv3.
