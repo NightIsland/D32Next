@@ -227,7 +227,17 @@ DAC PA2-7; single-bit sound PB1; cassette PA0/CA2; cartridge on S=3/S=6 + CB1.
 * **M1 — DONE (191febb)** Dragon 32 boots to `OK` in simulation; bus trace and frame dumps
   identical to `sim/golden/d32_boot` for all 70 frames (same RAM init pattern).
 * **M2 — DONE** (`PRINT 1+1` identical, 150 frames) Keyboard input (scripted in sim) matches XRoar.
-* **M3** Board top for KS3 (issue 5, starting from `zxnext_top_issue5.vhd`): video out (scan-doubled
+* **M3 — DONE in sim (76b4bc7..0679de7)**, see `docs/BOARD.md`. Decisions:
+  clk_sys 28.4375 MHz (+53 ppm), clk_pix = 18/19 clk_sys; output is a genlocked
+  720x576p, **624 lines**, 49.97 Hz (no frame buffer, no tearing) — accepted;
+  sink compatibility is a hardware test item (fallback: 625-line output that
+  absorbs the extra line in vertical blanking). **HDMI encoder: replace the
+  official non-commercial-licensed files with our own GPLv3 TMDS/HDMI encoder**
+  (M4a). **SRAM layout revised:** firmware allows pages 0..31 but only even
+  256 KiB blocks survive a core reboot, so everything lives in pages 0-15:
+  disk image 0-11 (180 KiB single-sided 40-track DragonDOS), ROM 12-13 (D64 uses
+  both), config 14, cartridge 15. Larger disks need firmware support for pages
+  >= 32 (question for the Next team, v1.46). Board top for KS3 (issue 5, starting from `zxnext_top_issue5.vhd`): video out (scan-doubled
   VGA + HDMI 720×576@50), Next membrane + PS/2 keyboard, joysticks, audio.
 * **M4** Cartridges (ROM pack from SD), then DragonDOS cartridge + WD2797 with
   disk images on the Next SD card; cassette (.CAS from SD; EAR/MIC real tape).
