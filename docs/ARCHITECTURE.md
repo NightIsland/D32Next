@@ -271,6 +271,19 @@ DAC PA2-7; single-bit sound PB1; cassette PA0/CA2; cartridge on S=3/S=6 + CB1.
   features. Both remove the SRAM sharing: all 4 MB SRAM usable at run time,
   4 drives, DS/80-track images, write-back to SD, tape+disk+cart together.
 
+## Interruption guards (from 26 Oct)
+
+* `tools/backup.sh` snapshots every branch, worktree and uncommitted change into
+  refs/wip/auto-* and writes one bundle; the Architect copies it to the Mac
+  (`D32Next/backup/d32next.bundle`) after every milestone and on each watchdog.
+* Watchdog: a `send_later` check-in every 120 min (self-rescheduling) runs the
+  backup and resumes agents stopped by limits/restarts.
+* Every agent keeps `docs/progress/<name>.md` (≤60 lines: done/in progress/next
+  steps/how to test/pitfalls) and commits at least every ~40 min, WIP allowed.
+* Concurrency capped at 2 agents; agents keep tool output small.
+* Tape player lives on branch `worktree-agent-a7461640f31763c4f` (complete,
+  f023d25), merge pending (Thursday).
+
 ## Resume point (2026-10-26, paused by weekly usage limit until 2026-10-30 20:00)
 
 * `main` = 9dfb103 (all gates green). Unfinished M4b-prep work (multicycle-2
