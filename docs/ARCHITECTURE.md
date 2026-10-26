@@ -68,7 +68,11 @@ Each feature agent owns only its files; shared files are edited by the Architect
 
 Greg Miller's core with the three edge-triggered blocks converted to clock enables:
 ports `clk`, `e_fall`, `q_fall` replace `E`, `Q`. All registers latch on `e_fall`
-(end of bus cycle); interrupt/HALT inputs sample on `q_fall`. `ADDR`, `RnW`,
+(end of bus cycle). Interrupt/HALT/NMI sampling was moved to `e_fall` to give
+XRoar's interrupt rule (§4); `q_fall` now only feeds DMABREQ (tied off on Dragon).
+All D32Next changes to the core (timing, dead cycles, flag fixes, SWI3 vector
+bug) are listed in its header; each is justified by a measured XRoar divergence
+and covered by `make cputest`. `ADDR`, `RnW`,
 `DOut`, `BA`, `BS` are combinational from state and become valid in the clock
 after `e_fall`. `D` must be stable during the `e_fall` clock.
 
@@ -177,6 +181,10 @@ Model XRoar's `in_sink/in_source/out_sink/out_source` pin semantics so port read
 match XRoar (Dragon uses them for keyboard and RAM-size sense).
 
 ### 6.4 Machine glue — `dragon_core.v` (Architect)
+**As built:** the port list and semantics in the `dragon_core.v` header are
+normative. Reset contract: assert reset >= 2 clks; the first clk after release is
+tick 0 (cold boot only is defined).
+
 Dragon memory map via SAM S; PIA0 @S=4 (A2 ignored on D32 per `relaxed_pia0_decode`
 rules), PIA1 @S=5; IRQ = PIA0 irqa|irqb, FIRQ = PIA1 irqa|irqb; keyboard matrix
 (Dragon layout) on PIA0 PA0-6/PB0-7; PA7 = joystick comparator; PIA1 PB7..3 → VDG;
@@ -205,9 +213,9 @@ DAC PA2-7; single-bit sound PB1; cassette PA0/CA2; cartridge on S=3/S=6 + CB1.
 
 ## 8. Milestones
 
-* **M1** Dragon 32 boots to `OK` in simulation; bus trace and frame dumps
+* **M1 — DONE (191febb)** Dragon 32 boots to `OK` in simulation; bus trace and frame dumps
   identical to `sim/golden/d32_boot` for all 70 frames (same RAM init pattern).
-* **M2** Keyboard input (scripted in sim) matches XRoar.
+* **M2 — DONE** (`PRINT 1+1` identical, 150 frames) Keyboard input (scripted in sim) matches XRoar.
 * **M3** Board top for KS3 (issue 5, starting from `zxnext_top_issue5.vhd`): video out (scan-doubled
   VGA + HDMI 720×576@50), Next membrane + PS/2 keyboard, joysticks, audio.
 * **M4** Cartridges (ROM pack from SD), then DragonDOS cartridge + WD2797 with
