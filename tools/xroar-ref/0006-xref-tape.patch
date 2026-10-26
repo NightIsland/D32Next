@@ -1,0 +1,45 @@
+--- a/src/dragon/dragon.c
++++ b/src/dragon/dragon.c
+@@ -445,6 +445,12 @@
+ 	}
+ }
+ 
++// D32Next xroar-ref 0006: tape trace.  "<t> MOTOR <0|1>" when the tape
++// interface's motor state (PIA1 CA2 at a control postwrite; 0 after a reset)
++// changes, "<t> TAPE <0|1>" when the cassette input level seen by PIA1 PA0
++// changes (1 = level >= 0.5, PA0 pulled low; 0.5 = no tape or end of tape).
++static int xref_motor, xref_tape = 1;
++
+ static FILE *xref_open(const char *var, const char *mode) {
+ 	const char *fn = getenv(var);
+ 	if (!fn || !*fn)
+@@ -1331,6 +1337,9 @@
+ 	if (hard || xref_sr.vdg)
+ 		mc6847_reset(md->VDG);
+ 	tape_reset(md->tape_interface);
++	if (xref.events && xref_motor)
++		fprintf(xref.events, "%llu MOTOR 0\n", xref_tick());
++	xref_motor = 0;
+ 	printer_reset(md->printer_interface);
+ 	xref_reset(md, hard);
+ }
+@@ -1936,6 +1945,9 @@
+ 
+ static void pia1a_control_postwrite(void *sptr) {
+ 	struct dragon *md = sptr;
++	if (xref.events && PIA_VALUE_CA2(md->PIA1) != xref_motor)
++		fprintf(xref.events, "%llu MOTOR %d\n", xref_tick(), !xref_motor);
++	xref_motor = PIA_VALUE_CA2(md->PIA1);
+ 	tape_set_motor(md->tape_interface, PIA_VALUE_CA2(md->PIA1));
+ 	tape_update_output(md->tape_interface, md->PIA1->a.out_sink & 0xfc);
+ }
+@@ -2031,6 +2043,9 @@
+ static void update_audio_from_tape(void *sptr, float value) {
+ 	struct dragon *md = sptr;
+ 	sound_set_tape_level(md->snd, value);
++	if (xref.events && (value >= 0.5) != xref_tape)
++		fprintf(xref.events, "%llu TAPE %d\n", xref_tick(), value >= 0.5);
++	xref_tape = value >= 0.5;
+ 	if (value >= 0.5)
+ 		md->PIA1->a.in_sink &= ~(1<<0);
+ 	else

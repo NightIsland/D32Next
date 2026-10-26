@@ -1,5 +1,5 @@
 # logic depth of dragon_core (sim/board: make depth): synth_xilinx netlist for
 # tools/board/logic_depth.py
-read_verilog ../../rtl/mc6809i.v ../../rtl/sam6883.v ../../rtl/vdg6847.v ../../rtl/pia6821.v ../../rtl/dragon_core.v
+read_verilog ../../rtl/mc6809i.v ../../rtl/sam6883.v ../../rtl/vdg6847.v ../../rtl/pia6821.v ../../rtl/cas_player.v ../../rtl/dragon_core.v
 synth_xilinx -family xc7 -top dragon_core -abc9 -flatten
 write_json build/core_depth.json

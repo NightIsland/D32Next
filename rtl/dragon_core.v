@@ -53,10 +53,15 @@
 //   joy_axis      4 x 16-bit XRoar axis values {port1 y, port1 x, port0 y,
 //                 port0 x}; 16'd32767 = XRoar with no joystick
 //   joy_fire      fire buttons (pull PA0/PA1 rows)
-//   cas_in        cassette level >= 0.5 (XRoar with no tape: 0.5 -> 1)
+//   cas_in        cassette level >= 0.5 (XRoar with no tape: 0.5 -> 1), ANDed
+//                 with the CAS player's level (1 when no tape is present)
+//   dsk_*, tape_present  media port (TAPE: rtl/cas_player.v reads the CAS
+//                 image; dsk_we = 0).  dsk_req one clk, dsk_addr byte offset;
+//                 dsk_ack one clk with dsk_rdata, 1 <= latency < 64 clks.
+//                 dsk_size = image size, 0 = unknown (end found from content)
 //   pixel..hs_n   VDG outputs (see vdg6847.v)
 //   dac, sbs_*, mux_*, cas_motor  audio/cassette state as XRoar's sound and
-//                 tape hooks see it
+//                 tape hooks see it (cas_motor = XRoar's tape motor state)
 `default_nettype none
 
 module dragon_core #(
@@ -78,6 +83,15 @@ module dragon_core #(
     input  wire [63:0] joy_axis,
     input  wire [1:0]  joy_fire,
     input  wire        cas_in,
+    // TAPE: media port (on main the DOS agent owns these; see cas_player.v)
+    output wire        dsk_req,
+    output wire        dsk_we,
+    output wire [17:0] dsk_addr,
+    output wire [7:0]  dsk_wdata,
+    input  wire [7:0]  dsk_rdata,
+    input  wire        dsk_ack,
+    input  wire        tape_present,
+    input  wire [17:0] dsk_size,
     output wire [3:0]  pixel,
     output wire        pix_valid,
     output wire        line_start,
@@ -246,7 +260,8 @@ wire [7:0] p0_dout, p0_pa_out_sink, p0_pb_out_source, p0_pb_out_sink;
 /* verilator lint_off UNUSEDSIGNAL */
 wire [7:0] p1_dout, p1_pa_out_sink, p1_pb_out_source, p1_pb_out_sink;   // PA1-0, PB2/PB0 outputs unused
 /* verilator lint_on UNUSEDSIGNAL */
-wire       p0_ca2, p0_cb2_src, p0_cb2_snk, p1_ca2, p1_cb2_src, p1_cb2_snk;
+wire       p0_ca2, p0_cb2_src, p0_cb2_snk, p1_cb2_src, p1_cb2_snk;
+wire       tape_level;                // TAPE: CAS player level
 wire       p0_irqa, p0_irqb, p1_irqa, p1_irqb;
 wire [7:0] p0_pa_in_sink, p0_pb_in_source, p0_pb_in_sink;
 wire [7:0] p1_pb_in_source, p1_pb_in_sink;
@@ -278,12 +293,12 @@ pia6821 pia0 (
 pia6821 pia1 (
     .clk(clk), .ce(ce), .reset(reset | (warm & ~pia_rd[1]) | pia_late[1]),
     .access(e_fall && s_cyc == 3'd5), .rnw(rnw_cyc), .rs(a_cyc), .din(dout_cyc), .dout(p1_dout),
-    .pa_in_sink({7'h7f, ~cas_in}), .pa_out_sink(p1_pa_out_sink),
+    .pa_in_sink({7'h7f, ~(cas_in & tape_level)}), .pa_out_sink(p1_pa_out_sink),
     .pb_in_source(p1_pb_in_source), .pb_in_sink(p1_pb_in_sink),
     .pb_out_source(p1_pb_out_source), .pb_out_sink(p1_pb_out_sink),
     .ca1(1'b0), .cb1(cart_firq),            // printer ACK: none; CART
     .ca2_in_sink(1'b1), .cb2_in_source(1'b0), .cb2_in_sink(1'b1),
-    .ca2_out_sink(p1_ca2), .cb2_out_source(p1_cb2_src), .cb2_out_sink(p1_cb2_snk),
+    .ca2_out_sink(), .cb2_out_source(p1_cb2_src), .cb2_out_sink(p1_cb2_snk),
     .irqa(p1_irqa), .irqb(p1_irqb),
     .pa_preread(), .pb_preread(), .pa_postwrite(), .pb_postwrite(),
     .ca_postwrite(), .cb_postwrite(),
@@ -407,7 +422,21 @@ assign sbs_enabled = !(p1_pb_out_source[1] ^ p1_pb_out_sink[1]);
 assign sbs_level   = p1_pb_out_source[1] & p1_pb_out_sink[1];
 assign mux_enabled = p1_cb2_v;
 assign mux_source  = {p0_cb2_v, p0_ca2_v};
-assign cas_motor   = p1_ca2;
+
+// ---------------------------------------------------------------------------
+// TAPE: CAS player (rtl/cas_player.v).  XRoar's tape motor follows PIA1 CA2
+// at each CRA write (pia1a_control_postwrite); the value is decoded here from
+// the write data so the player acts in the write's own e_fall clk:
+// CA2 = 0 only for CRA[5:3] = 110 (output, reset).
+cas_player tape (
+    .clk(clk), .ce(ce), .reset(reset), .warm(warm),
+    .present(tape_present), .size(dsk_size),
+    .cra_wr(e_fall && s_cyc == 3'd5 && a_cyc == 2'd1 && !rnw_cyc),
+    .ca2_new(!(dout_cyc[5] & dout_cyc[4] & !dout_cyc[3])),
+    .level(tape_level), .motor(cas_motor),
+    .rd_req(dsk_req), .rd_addr(dsk_addr), .rd_data(dsk_rdata), .rd_ack(dsk_ack));
+assign dsk_we    = 1'b0;
+assign dsk_wdata = 8'h00;
 
 wire [10:0] snd_state = {sbs_enabled, sbs_level, mux_enabled,
                          mux_enabled ? mux_source : 2'd0,

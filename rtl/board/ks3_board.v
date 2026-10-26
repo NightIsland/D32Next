@@ -503,6 +503,8 @@ dragon_core #(.RAM_INIT(RAM_INIT)) core (
     .cart_we(cart_we), .cart_addr(rom_addr), .cart_din(rom_din),
     .cart_present(cfg_cart), .cart_autorun(CART_AUTORUN != 0),
     .keys(keys), .joy_axis(joy_axis), .joy_fire(joy_fire), .cas_in(1'b1),
+    .dsk_req(), .dsk_we(), .dsk_addr(), .dsk_wdata(), .dsk_rdata(8'h00), .dsk_ack(1'b0),   // TAPE: no media yet
+    .tape_present(1'b0), .dsk_size(18'd0),
     .pixel(pixel), .pix_valid(pix_valid), .line_start(line_start),
     .frame_start(frame_start), .burst(), .pix_blank(pix_blank), .in_padding(),
     .hs_n(), .fs_n(),

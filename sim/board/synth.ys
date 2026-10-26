@@ -3,7 +3,7 @@ ghdl --std=08 -frelaxed -fsynopsys ../../rtl/board/next/membrane.vhd -e membrane
 ghdl --std=08 -fsynopsys ../../rtl/board/next/md6_joystick_connector_x2.vhd -e md6_joystick_connector_x2
 ghdl --std=08 -fsynopsys ../../rtl/board/next/dac.vhd -gmsbi_g=11 -e dac
 read_verilog synth_stubs.v
-read_verilog ../../rtl/mc6809i.v ../../rtl/sam6883.v ../../rtl/vdg6847.v ../../rtl/pia6821.v ../../rtl/dragon_core.v
+read_verilog ../../rtl/mc6809i.v ../../rtl/sam6883.v ../../rtl/vdg6847.v ../../rtl/pia6821.v ../../rtl/cas_player.v ../../rtl/dragon_core.v
 read_verilog -DGHDL_GENERICS ../../rtl/board/sram_ctl.v ../../rtl/board/ks3_board.v ../../rtl/board/hdmi_tx.v ../../rtl/board/ks3_top.v
 synth_xilinx -family xc7 -top ks3_top -abc9
 tee -o build/synth_stat.txt stat
