@@ -253,6 +253,18 @@ DAC PA2-7; single-bit sound PB1; cassette PA0/CA2; cartridge on S=3/S=6 + CB1.
 * **M5** Dragon 64 (ACIA, ROM banking, 64K), CoCo 1/2 (NTSC timing, keyboard
   layout), SD-card integration (OSD menu and/or Pi accelerator).
 
+## Friday 30 Oct test build (decided 26 Oct)
+
+* Vivado run 3 (701965a): c1_sys WNS +6.0 ns, multicycle applied; safety net.
+* Media for Friday: chosen at core launch via firmware `userfile`. Disk
+  (userfile 1, flag +17) and tape (userfile 2, flag +18) share SRAM pages 0-11 —
+  choose one. Cart userfile 0 page 15. Core reads media through the `dsk_*`
+  port (DOS agent owns it; CAS player multiplexed in at merge).
+* Priorities: CAS tape from SD > EAR/MIC. **Run-time media selection** (SD/FAT
+  browser + OSD while the Dragon runs) is the next major milestone after the
+  test weekend — likely a small service processor (soft CPU + firmware) owning
+  the SD card; to be specified.
+
 ## Resume point (2026-10-26, paused by weekly usage limit until 2026-10-30 20:00)
 
 * `main` = 9dfb103 (all gates green). Unfinished M4b-prep work (multicycle-2
