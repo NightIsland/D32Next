@@ -443,3 +443,67 @@ are removed; board-level interface (`hd_*` streams of ks3_board) and the 624-lin
    (`golden_soft_reset`). Three hand mutants (HS-rise phase, padding VDG fall, tail memset) each fail it. sim/system
    `make warm` is identical to **stock** XRoar (XREF_SOFT_RESET_VDG=1): 4 470 727 cycles, 250 frames.
 6. sim/vdg Makefile: the tb binaries are now relinked when golden.a changes (Verilator did not track it).
+
+## 2026-10-26 — TAPE (rtl/cas_player.v, dragon_core media port, xroar-ref 0006)
+
+Status: `sim/system make tape` gives bus traces, frame dumps and tape MOTOR/TAPE event lists identical to XRoar
+1.12.1 (`run.sh --tape`, patch 0006) for 5 scenarios, all with the media model's random ack latency (1..63 clks):
+`basic` CLOAD + RUN, then CLOAD again at end of tape (5 351 559 cycles, 300 frames, 5 552 level changes);
+`mc` CLOADM + EXEC of a 3-block binary (7 307 799 cycles, 410 frames); `two` CLOAD"SECOND" from a two-file tape,
+dsk_size given (6 596 439 cycles, 370 frames); `gap` gapped ASCII program, motor stopped and restarted by BASIC
+between blocks (6 774 279 cycles, 380 frames); `warm` soft reset with the motor running, then CLOAD from the
+remaining tape (5 715 433 cycles, 320 frames, ?IO ERROR in both). Test tapes: `tools/tape/mkcas.py`.
+
+1. **XRoar tape options matched** (run.sh `--tape`): `-load-tape FILE -no-tape-fast -no-tape-pad-auto
+   -no-tape-rewrite`. XRoar's defaults are tape-fast **on** and tape-pad-auto **on** (both ROM-call breakpoint
+   traps: fast = BITIN/CBIN/sync emulated outside the CPU; pad = motor-delay/leader-sync skipped for CAS files with
+   < 114 leader bytes on a Dragon), rewrite off. `-load-tape` (not `-run`/autorun): no auto-typed CLOAD and no
+   CSRDON "press play" trap. The Dragon's deck starts playing (`default_paused = 0`), so only the motor controls it.
+   tape-pan/hysteresis/ao-rate only affect audio-file tapes. With these the tape is pure emulation, so cycle
+   exactness on hardware is possible.
+2. **CAS waveform (tape_cas.c, CAS with no CUE trailer = one raw section):** bytes LSB first, each bit = two
+   pulses, level 0 then level 1, each half the bit cycle. Cycle = IDIV_ROUND(813·16, 64) = 203 samples (bit 0)
+   or IDIV_ROUND(435·16, 64) = 109 samples (bit 1), 64 ticks per sample: **pulses of 6 496 / 3 488 ticks**, i.e.
+   1 102 / 2 052 Hz at 14.318 MHz (XRoar picks mid-window values for the ROM's detector, not 1200/2400 Hz).
+   Nothing is inserted between blocks: leaders, sync, block decoration all come from the file; no silence.
+   End of tape: the pulse read after the last byte returns -1: level **0.5** and the player stops (the motor
+   stays "on"); every later motor-on or CRA write with the motor on re-reads -1. Level 0.5 = no tape: PA0 pulled
+   low. CUE data (XRoar-written CAS with "[CUE" trailer), K7 and ASCII conversion are **not supported** (a CUE
+   file would play its trailer as data); timing silence in CUE files would need a silence entry.
+3. **Motor (tape.c update_motor/waggle_bit).** XRoar's motor = PIA1 CA2 at each CRA write (control_postwrite);
+   `tape_reset` (cold and warm reset) clears it without a postwrite, so CA2 = 1 after a PIA reset does **not**
+   start the tape. Motor on with no pulse running: the next pulse is read at the write tick T (level visible from
+   T+1), it ends at T+w. A pulse end at X is an event: the level changes before a PIA read at X. Motor off (or
+   reset) drops the running pulse's remainder; XRoar has already read it, so the tape position is the pulse after
+   it. The input level holds while the motor is off. **Cold boot with a tape:** the ROM switches the motor on at
+   tick 1024 and off at 1424, which reads the first pulse (level 0, PA0 then reads 1) and loses it, so a boot
+   with a tape inserted differs from one without from the first $FF20 read after 1024. The RTL decodes the new
+   CA2 from the CRA write data (`CA2 = 0` only for CRA[5:3] = 110) in the write's own e_fall clk, so a pulse
+   ending at T+1 is correctly not taken. Not followed: CA2 changes by the PIA strobe modes (CRA[5:4] = 10;
+   XRoar would call the motor hook from the strobe/restore events); BASIC never uses them on PIA1 CA2.
+4. **Tape position:** kept across warm resets (as XRoar, which never rewinds). A **cold reset rewinds** to
+   byte 0 (the board has no other way to rewind; XRoar's hard reset keeps the position, but every reference run
+   starts with a fresh tape).
+5. **End of image, dsk_size = 0 (firmware passes no size):** the image ends at the first byte *between blocks*
+   that is not $55, $AA or $3C (the player follows the block structure: $3C, type, length, data, checksum), or at
+   192 KiB. Exact for files made of leader/sync/blocks (all CSAVE-style and XRoar-written CAS files without CUE);
+   a CAS file with other bytes between blocks (junk, silence bytes) ends early, and SRAM contents after the file
+   that happen to start with $55/$AA/$3C extend it (only matters once BASIC reads past the last file: XRoar
+   then sits at level 0.5 forever). With dsk_size given: exactly `size` bytes. The sim uses fill 0 after the file
+   (`--tape-fill`); `two` runs with the size given, the others with size 0.
+6. **Media port use (cas_player rd_* = dsk_*):** read only (`dsk_we` = 0, `dsk_wdata` = 0); one outstanding
+   request; sequential addresses from 0, < $30000; one byte prefetched, so one request right after reset (needed
+   by tick 1024) and then one per byte played (every 56 000-104 000 ticks while the motor runs). `dsk_req` is
+   `ce`-qualified combinational (one clk). An ack for a request made before a cold reset is dropped. Assumes the
+   latency contract (< 64 clks): the next byte is needed >= 3 488 ticks after the previous request.
+7. **Merge notes (dragon_core.v, Architect).** TAPE lines: the `dsk_*`/`tape_present`/`dsk_size` port block
+   (the DOS agent's version replaces it), `wire tape_level`, PIA1 `pa_in_sink({7'h7f, ~(cas_in & tape_level)})`,
+   PIA1 `.ca2_out_sink()` (p1_ca2 no longer used), and the `cas_player tape (...)` instance with the
+   `dsk_we`/`dsk_wdata` assigns before the VDG section. With both media: feed `cas_player.rd_ack/rd_data` from the
+   mux (only one medium is present, so `tape_present` can select) and OR/mux `rd_req`/`rd_addr` into `dsk_*`.
+   **Semantic change:** `cas_motor` is now XRoar's tape motor state (was the CA2 pin; differs only after a
+   reset until the ROM writes CRA). Board: `ks3_board` ties the media port off (no tape on hardware until the
+   media controller and a tape `userfile` page exist); `ks3_timing.xdc` ce_excl gains `tape/rbyte, rvalid, rbusy,
+   rdrop` (load on dsk_ack/dsk_req in any clk); all other player state is ce-only.
+8. **Not done:** .WAV / real-tape EAR input (cas_in is ANDed with the player level, so an EAR comparator can
+   drive cas_in later), tape output (MIC, CSAVE to SD), XRoar's fast/pad options, CUE data.
