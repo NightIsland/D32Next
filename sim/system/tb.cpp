@@ -5,7 +5,11 @@
 //   tb --rom roms/d32.rom --frames 70 --out DIR [--keys 'F:TEXT;...']
 //      [--hold N] [--gap N] [--events] [--no-bus] [--no-frames]
 //      [--irq SPEC] [--firq SPEC] [--nmi SPEC] [--halt SPEC]
-//      [--cart FILE [--cart-autorun]] [--warm-reset T[,T...]]
+//      [--cart FILE [--cart-autorun]] [--warm-reset T[,T...]] [--keydown SPEC]
+//
+// --keydown (or XREF_KEYDOWN): "F-G:SCAN[,SCAN][;...]" matrix keys (row*8+col)
+// held together from the FS rise starting frame F to the one starting G
+// (xroar-ref patch 0004).
 //
 // --warm-reset: reset_warm is driven in the clk of tick T, which must be a
 // CPU cycle end (the tick of the "RESET soft" event of an xroar-ref run with
@@ -93,6 +97,27 @@ struct Stim {
 	}
 };
 
+enum { RAW = 0x10000 };
+static void parse_keydown(std::vector<KeyEv> &v, const char *p) {
+	while (p && *p) {
+		char *end;
+		unsigned f = strtoul(p, &end, 0), g;
+		if (*end != '-') die("keydown: expected F-G:SCAN at ", p);
+		g = strtoul(end + 1, &end, 0);
+		if (*end != ':') die("keydown: expected F-G:SCAN at ", p);
+		p = end;
+		do {
+			unsigned c = strtoul(p + 1, &end, 0);
+			if (end == p + 1 || c > 63) die("keydown: bad scan code at ", p);
+			v.push_back({ f, true, c | RAW });
+			v.push_back({ g, false, c | RAW });
+			p = end;
+		} while (*p == ',');
+		if (*p == ';') p++;
+		else if (*p) die("keydown: junk at ", p);
+	}
+}
+
 static std::vector<KeyEv> parse_keys(const char *spec, unsigned hold, unsigned gap) {
 	std::vector<KeyEv> v;
 	const char *p = spec;
@@ -138,7 +163,7 @@ static uint64_t kmatrix() {
 
 int main(int argc, char **argv) {
 	const char *rom_fn = "../../roms/d32.rom", *out = "out", *keys = getenv("XREF_KEYS");
-	const char *cart_fn = nullptr;
+	const char *cart_fn = nullptr, *keydown = getenv("XREF_KEYDOWN");
 	bool cart_autorun = false;
 	std::vector<uint64_t> warm;
 	const char *v;
@@ -165,6 +190,7 @@ int main(int argc, char **argv) {
 		else if (a == "--halt") stim_spec[3] = next();
 		else if (a == "--cart") cart_fn = next();
 		else if (a == "--cart-autorun") cart_autorun = true;
+		else if (a == "--keydown") keydown = next();
 		else if (a == "--warm-reset") {
 			for (const char *p = next(); *p; ) {
 				char *end;
@@ -176,6 +202,7 @@ int main(int argc, char **argv) {
 		else die("unknown option ", argv[i]);
 	}
 	std::vector<KeyEv> kev = parse_keys(keys, hold, gap);
+	parse_keydown(kev, keydown);
 	Stim stim[4];
 	bool any_stim = false;
 	for (int k = 0; k < 4; k++) {
@@ -253,6 +280,7 @@ int main(int argc, char **argv) {
 					bool changed = false;
 					for (auto &k : kev) {
 						if (k.frame != (unsigned)(fs_count - 1)) continue;
+						if (k.code & RAW) { kpress(k.code & 63, k.press); changed = true; continue; }
 						Chord ch = chord(k.code);
 						if (k.press) {
 							if (ch.mod & M_SHIFT) kpress(K_SHIFT, true);

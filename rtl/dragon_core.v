@@ -297,53 +297,95 @@ wire p1_cb2_v = p1_cb2_src & p1_cb2_snk;
 
 // ---------------------------------------------------------------------------
 // Keyboard (XRoar dragon_keyboard_update + keyboard_read_matrix, ghosting
-// included) and joystick comparator (joystick_update).  XRoar recomputes the
-// port inputs before every PIA0 port read; computing them combinationally is
-// equivalent.
+// included) and joystick comparator (joystick_update).
+//
+// keyboard_read_matrix's two "repeat until no change" loops compute the least
+// fixed point, from the PIA's initial row/column lows, of the two rules
+//   A: row r low and key (r,c) down -> column c low, and every row with a key
+//      down in column c low;
+//   B: column c low and key (r,c) down -> row r low, and every column with a
+//      key down in row r low.
+// (Loop 1 closes under A; loop 2 then closes under B, and a row it lowers also
+// gets all its key columns lowered, which is A's effect, so the result is
+// closed under both, and every change is forced, so it is the least fixed
+// point.)  Its final "sink" pass is then a no-op and its "source" pass is one
+// level of propagation.  The least fixed point does not depend on evaluation
+// order, so it is computed here by parallel half-steps, four per clk
+// (columns, rows, columns, rows), from registered inputs: a shortest path in
+// the 7+8 node row/column graph has at most 14 hops, which takes at most 4
+// clks (3 hops in the first if it starts at a column).
+//
+// Latency: an input change first seen in clk X (a PIA0 output register
+// written at e_fall W shows in clk W+1; keys/fire change any time) restarts
+// the iteration; the result registers hold the final value from clk X+5.  A
+// PIA0 read is at least one CPU cycle after the write, >= 8 ticks: >= 8 clks
+// with ce = 1, 16 on the board.  So every read after a PIA write sees XRoar's
+// value.  (XRoar recomputes before every read with the key state of that
+// moment; keys changing less than 5 clks before a read are seen late, which
+// only a scripted key change at the very tick of a read could show.)
+localparam KIN = 56 + 2 + 8 + 8 + 8;
+wire [KIN-1:0] kin_now = {keys, joy_fire, p0_pa_out_sink, p0_pb_out_source, p0_pb_out_sink};
+reg  [KIN-1:0] kin = {KIN{1'b0}};
+reg  [6:0] r_low = 7'd0, row_lo = 7'd0;     // 1 = row/column pulled low
+reg  [7:0] c_low = 8'd0, col_lo = 8'd0, col_src = 8'd0;
 
-reg [7:0] kcol [0:7];   // keyboard_column[c]: bit r clear = (r,c) pressed
-reg [7:0] krow [0:6];   // keyboard_row[r]:    bit c clear = (r,c) pressed
-reg [7:0] row_source, row_sink, col_source, col_sink;
-integer   ki, kj, kp;
+function [7:0] cstep(input [6:0] rl, input [7:0] cl, input [55:0] k);
+    integer c, r;
+    begin
+        cstep = cl;
+        for (c = 0; c < 8; c = c + 1)
+            for (r = 0; r < 7; r = r + 1)
+                if (rl[r] && k[r*8 + c]) cstep[c] = 1'b1;
+    end
+endfunction
+function [6:0] rstep(input [6:0] rl, input [7:0] cl, input [55:0] k);
+    integer c, r;
+    begin
+        rstep = rl;
+        for (r = 0; r < 7; r = r + 1)
+            for (c = 0; c < 8; c = c + 1)
+                if (cl[c] && k[r*8 + c]) rstep[r] = 1'b1;
+    end
+endfunction
+
+wire        k_new = kin_now != kin;
+wire [55:0] k_keys = k_new ? kin_now[KIN-1 -: 56] : kin[KIN-1 -: 56];
+wire [6:0]  rl0 = k_new ? ~kin_now[22:16] | {5'd0, kin_now[25:24]} : r_low;
+wire [7:0]  cl0 = k_new ? ~kin_now[7:0] : c_low;
+wire [7:0]  cl1 = cstep(rl0, cl0, k_keys);
+wire [6:0]  rl1 = rstep(rl0, cl1, k_keys);
+wire [7:0]  cl2 = cstep(rl1, cl1, k_keys);
+wire [6:0]  rl2 = rstep(rl1, cl2, k_keys);
+
+// source pass (from the registered inputs): rows sourced by sourcing columns,
+// then columns sourced by the sourcing rows
+reg  [7:0] row_src_n, col_src_n;
+integer    si, sj;
 always @* begin
-    for (ki = 0; ki < 8; ki = ki + 1) begin
-        kcol[ki] = 8'hff;
-        for (kj = 0; kj < 7; kj = kj + 1) kcol[ki][kj] = ~keys[kj*8 + ki];
-    end
-    for (kj = 0; kj < 7; kj = kj + 1) krow[kj] = ~keys[kj*8 +: 8];
-    row_source = p0_pa_out_sink;
-    row_sink   = p0_pa_out_sink & ~{6'd0, joy_fire};
-    col_source = p0_pb_out_source;
-    col_sink   = p0_pb_out_sink;
-    // "repeat until no change": 9 passes always suffice and extra passes
-    // are no-ops
-    for (kp = 0; kp < 9; kp = kp + 1)
-        for (ki = 0; ki < 8; ki = ki + 1)
-            if ((~row_sink & ~kcol[ki]) != 8'd0) begin
-                col_sink[ki] = 1'b0;
-                row_sink = row_sink & kcol[ki];
-            end
-    for (kp = 0; kp < 9; kp = kp + 1)
-        for (kj = 0; kj < 7; kj = kj + 1)
-            if ((~col_sink & ~krow[kj]) != 8'd0) begin
-                row_sink[kj] = 1'b0;
-                col_sink = col_sink & krow[kj];
-            end
-    for (ki = 0; ki < 8; ki = ki + 1) begin
-        if (!col_sink[ki]) row_sink = row_sink & kcol[ki];
-        if (col_source[ki]) row_source = row_source | ~kcol[ki];
-    end
-    for (kj = 0; kj < 7; kj = kj + 1) begin
-        if (!row_sink[kj]) col_sink = col_sink & krow[kj];
-        if (row_source[kj]) col_source = col_source | ~krow[kj];
-    end
+    row_src_n = kin[23:16];
+    for (si = 0; si < 8; si = si + 1)
+        for (sj = 0; sj < 7; sj = sj + 1)
+            if (kin[8 + si] && kin[KIN-56 + sj*8 + si]) row_src_n[sj] = 1'b1;
+    col_src_n = kin[15:8];
+    for (sj = 0; sj < 7; sj = sj + 1)
+        for (si = 0; si < 8; si = si + 1)
+            if (row_src_n[sj] && kin[KIN-56 + sj*8 + si]) col_src_n[si] = 1'b1;
+end
+
+always @(posedge clk) begin
+    kin <= kin_now;
+    r_low <= rl2;
+    c_low <= cl2;
+    row_lo <= r_low;
+    col_lo <= c_low;
+    col_src <= col_src_n;
 end
 
 wire [15:0] js_value  = joy_axis[{p0_cb2_v, p0_ca2_v}*16 +: 16];
 wire [15:0] dac_value = {p1_pa_out_sink[7:2], 2'b10, 8'h00};
-assign p0_pa_in_sink   = {js_value >= dac_value, row_sink[6:0]};
-assign p0_pb_in_source = col_source;
-assign p0_pb_in_sink   = col_sink;
+assign p0_pa_in_sink   = {js_value >= dac_value, ~row_lo};
+assign p0_pb_in_source = col_src;
+assign p0_pb_in_sink   = ~col_lo;
 
 // ---------------------------------------------------------------------------
 // PIA1 port B inputs: PB0 printer BUSY (pull-up source; no printer = not

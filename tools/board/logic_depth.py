@@ -1,0 +1,81 @@
+#!/usr/bin/env python3
+"""Logic depth per register endpoint of a yosys synth_xilinx netlist (JSON).
+
+usage: logic_depth.py NETLIST.json [TOP] [--top N]
+
+A proxy for Vivado timing: the deepest combinational cone into every
+FDRE/FDSE/RAMB input, counted as LUT levels (CARRY4 0.25, MUXF7/8 0.2, so a
+carry chain or wide mux counts less than a LUT).  Cones are walked back to a
+register, BRAM or port; combinational loops (the documented false e_fall
+loop) are cut where first met.  Endpoints are grouped by (destination
+register, source register) and the worst depth of each group is printed.
+sim/board: make depth.  At 28.4 MHz (35.2 ns) about 30 levels is the limit.
+"""
+import json, sys
+
+W = {'LUT1': 1, 'LUT2': 1, 'LUT3': 1, 'LUT4': 1, 'LUT5': 1, 'LUT6': 1,
+     'MUXF7': 0.2, 'MUXF8': 0.2, 'CARRY4': 0.25, 'INV': 0}
+SEQ = ('FDRE', 'FDSE', 'FDCE', 'FDPE', 'RAMB18E1', 'RAMB36E1', 'IBUF', 'OBUF', 'BUFG')
+
+
+def main():
+    args = [a for a in sys.argv[1:] if not a.startswith('--')]
+    ntop = int(sys.argv[sys.argv.index('--top') + 1]) if '--top' in sys.argv else 25
+    if '--top' in sys.argv:
+        args.remove(str(ntop))
+    d = json.load(open(args[0]))
+    m = d['modules'][args[1]] if len(args) > 1 else next(iter(d['modules'].values()))
+    sys.setrecursionlimit(1000000)
+    pub = {}
+    for n, v in m['netnames'].items():
+        if not v.get('hide_name'):
+            for i, b in enumerate(v['bits']):
+                if isinstance(b, int):
+                    pub.setdefault(b, n)
+    cells, drv = m['cells'], {}
+    for cn, c in cells.items():
+        for p, dd in c['port_directions'].items():
+            if dd == 'output':
+                for b in c['connections'][p]:
+                    if isinstance(b, int):
+                        drv[b] = cn
+    memo = {}
+
+    def depth(bit):
+        if not isinstance(bit, int):
+            return 0, 'const'
+        if bit in memo:
+            return memo[bit]
+        cn = drv.get(bit)
+        if cn is None or cells[cn]['type'] in SEQ:
+            memo[bit] = (0, pub.get(bit, cells[cn]['type'] if cn else 'port'))
+            return memo[bit]
+        memo[bit] = (0, 'loop')
+        c, best = cells[cn], (-1, None)
+        for p, dd in c['port_directions'].items():
+            if dd == 'input':
+                for b in c['connections'][p]:
+                    r = depth(b)
+                    if r[0] > best[0]:
+                        best = r
+        memo[bit] = (max(best[0], 0) + W.get(c['type'], 1), best[1])
+        return memo[bit]
+
+    res = {}
+    for cn, c in cells.items():
+        if c['type'] not in SEQ:
+            continue
+        q = c['connections'].get('Q', [None])[0]
+        dst = pub.get(q, cn) if c['type'].startswith('FD') else cn
+        for p, dd in c['port_directions'].items():
+            if dd == 'input' and p not in ('C', 'CLKARDCLK', 'CLKBWRCLK'):
+                for b in c['connections'][p]:
+                    dp, src = depth(b)
+                    k = (dst, src)
+                    res[k] = max(res.get(k, 0), dp)
+    for (dst, src), dp in sorted(res.items(), key=lambda x: -x[1])[:ntop]:
+        print('%6.2f  %-40s <- %s' % (dp, dst[:40], src))
+
+
+if __name__ == '__main__':
+    main()

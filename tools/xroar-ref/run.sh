@@ -15,6 +15,8 @@
 #   --keys SPEC        scripted typing, "FRAME:TEXT[;FRAME:TEXT]" (README)
 #   --irq/--firq/--nmi/--halt SPEC   scripted CPU lines, "A-B[,A-B]" tick
 #                      intervals in which the line is asserted (README, 0003)
+#   --keydown SPEC     matrix keys held together, "F-G:SCAN[,SCAN][;...]"
+#                      (DSCAN = row*8+col, pressed frame F, released frame G; 0004)
 #   --cart FILE        plain ROM cartridge (-cart-type rom -cart-rom FILE)
 #   --cart-autorun     ... with XRoar's autorun CART FIRQ toggle (default off)
 #   --soft-reset T[,T] soft reset (reset button) after the CPU step that
@@ -36,7 +38,7 @@ XROAR=/home/claude/ref/xroar-build/src/xroar
 MACHINE=dragon32
 ROM= ALTBAS= OUT= FRAMES=10 TICKS= RAMINIT=pattern KEYS= HOLD=3 GAP=3
 SIRQ= SFIRQ= SNMI= SHALT=
-CART= CARTAUTO=0 SRESET= SRVDG=1
+CART= CARTAUTO=0 SRESET= SRVDG=1 KEYDOWN=
 FROMRESET=0 BUS=1 EVENTS=1 DUMP=1 GZIP=0 PPM=0
 
 while [ $# -gt 0 ]; do
@@ -53,6 +55,7 @@ while [ $# -gt 0 ]; do
 	--nmi) SNMI=$2; shift ;;
 	--halt) SHALT=$2; shift ;;
 	--cart) CART=$2; shift ;;
+	--keydown) KEYDOWN=$2; shift ;;
 	--cart-autorun) CARTAUTO=1 ;;
 	--soft-reset) SRESET=$2; shift ;;
 	--soft-reset-vdg) SRVDG=$2; shift ;;
@@ -121,12 +124,12 @@ XREF_STOP_FRAMES=$STOPF \
 XREF_STOP_TICKS=$TICKS \
 XREF_KEYS=$KEYS XREF_KEY_HOLD=$HOLD XREF_KEY_GAP=$GAP \
 XREF_IRQ=$SIRQ XREF_FIRQ=$SFIRQ XREF_NMI=$SNMI XREF_HALT=$SHALT \
-XREF_SOFT_RESET=$SRESET XREF_SOFT_RESET_VDG=$SRVDG \
+XREF_SOFT_RESET=$SRESET XREF_SOFT_RESET_VDG=$SRVDG XREF_KEYDOWN=$KEYDOWN \
 	"$XROAR" "$@"
 
 {
 	echo "# xroar-ref run.sh"
-	echo "machine=$MACHINE rom_md5=$(md5sum < "$ROM" | cut -c1-32)${CART:+ cart_md5=$(md5sum < "$CART" | cut -c1-32) cart_autorun=$CARTAUTO}${SRESET:+ soft_reset=$SRESET vdg=$SRVDG}${ALTBAS:+ altbas_md5=$(md5sum < "$ALTBAS" | cut -c1-32)} frames=$FRAMES ticks=$TICKS ram_init=$RAMINIT keys=$KEYS hold=$HOLD gap=$GAP"
+	echo "machine=$MACHINE rom_md5=$(md5sum < "$ROM" | cut -c1-32)${CART:+ cart_md5=$(md5sum < "$CART" | cut -c1-32) cart_autorun=$CARTAUTO}${SRESET:+ soft_reset=$SRESET vdg=$SRVDG}${ALTBAS:+ altbas_md5=$(md5sum < "$ALTBAS" | cut -c1-32)} frames=$FRAMES ticks=$TICKS ram_init=$RAMINIT keys=$KEYS${KEYDOWN:+ keydown=$KEYDOWN} hold=$HOLD gap=$GAP"
 	echo "xroar $*" | sed "s|$TMP|<tmp>|g; s|$REPO/|<repo>/|g"
 } > "$OUT/cmdline.txt"
 

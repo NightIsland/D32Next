@@ -44,7 +44,54 @@
  static FILE *xref_open(const char *var, const char *mode) {
  	const char *fn = getenv(var);
  	if (!fn || !*fn)
-@@ -486,6 +523,7 @@
+@@ -429,6 +466,39 @@
+ 	xref.keys[xref.nkeys++] = (struct xref_key){ frame, press, code };
+ }
+ 
++// 0004: XREF_KEYDOWN="F-G:SCAN[,SCAN...][;...]": Dragon matrix keys (DSCAN
++// code = row*8 + col, decimal or 0x hex) pressed together at the FS rise
++// that starts frame F and released at the one that starts frame G.
++#define XREF_KEY_RAW 0x10000
++static void xref_parse_keydown(const char *p) {
++	while (*p) {
++		char *end;
++		unsigned f = strtoul(p, &end, 0), g;
++		if (*end != '-')
++			goto bad;
++		g = strtoul(end + 1, &end, 0);
++		if (*end != ':')
++			goto bad;
++		p = end + 1;
++		do {
++			unsigned c = strtoul(p, &end, 0);
++			if (end == p || c > 63)
++				goto bad;
++			xref_add_key(f, 1, c | XREF_KEY_RAW);
++			xref_add_key(g, 0, c | XREF_KEY_RAW);
++			p = *end == ',' ? end + 1 : end;
++		} while (*end == ',');
++		if (*p == ';')
++			p++;
++		else if (*p)
++			goto bad;
++	}
++	return;
++bad:
++	LOG_ERROR("xref: XREF_KEYDOWN: expected F-G:SCAN[,SCAN] at '%s'\n", p);
++	exit(EXIT_FAILURE);
++}
++
+ static void xref_parse_keys(const char *spec) {
+ 	const char *p = spec;
+ 	while (p && *p) {
+@@ -483,9 +553,14 @@
+ 		xref_parse_keys(v);
+ 		xref.enabled = 1;
+ 	}
++	if ((v = getenv("XREF_KEYDOWN")) && *v) {
++		xref_parse_keydown(v);
++		xref.enabled = 1;
++	}
  	if (xref.stop_frames >= 0 || xref.stop_ticks)
  		xref.enabled = 1;
  	xref_parse_stim();
@@ -52,7 +99,7 @@
  }
  
  static void xref_exit(void) {
-@@ -506,6 +544,12 @@
+@@ -506,6 +581,12 @@
  	xref_init();
  	if (!xref.enabled)
  		return;
@@ -65,7 +112,7 @@
  	xref.last32 = event_current_tick;
  	xref.now = 0;
  	xref.fs_count = 0;
-@@ -564,6 +608,11 @@
+@@ -564,6 +645,11 @@
  	}
  	if (xref.stop || (xref.stop_ticks && t >= xref.stop_ticks))
  		xref_exit();
@@ -77,7 +124,23 @@
  }
  
  // Called before the data transfer of a write cycle: remember when each RAM
-@@ -1233,7 +1282,8 @@
+@@ -602,6 +688,15 @@
+ 		// Not keyboard_unicode_press/release(): its release of an
+ 		// "unshifted" key presses SHIFT (restoring a host shift state).
+ 		struct keyboard_interface *ki = md->keyboard.interface;
++		if (xref.keys[i].code & XREF_KEY_RAW) {
++			unsigned c = xref.keys[i].code & 63;
++			if (xref.keys[i].press)
++				KBD_MATRIX_PRESS(ki, c);
++			else
++				KBD_MATRIX_RELEASE(ki, c);
++			changed = 1;
++			continue;
++		}
+ 		struct dkey_chord ch = ki->keymap.unicode_to_dkey[xref.keys[i].code];
+ 		if (xref.keys[i].press) {
+ 			if (ch.dk_mod & DK_MOD_SHIFT)
+@@ -1233,7 +1328,8 @@
  	}
  	md->SAM->reset(md->SAM);
  	md->CPU->reset(md->CPU);
@@ -87,7 +150,7 @@
  	tape_reset(md->tape_interface);
  	printer_reset(md->printer_interface);
  	xref_reset(md, hard);
-@@ -1270,6 +1320,10 @@
+@@ -1270,6 +1366,10 @@
  		md->cycles += ncycles;
  		md->CPU->running = 1;
  		md->CPU->run(md->CPU);
@@ -98,7 +161,7 @@
  		return machine_run_state_ok;
  #ifdef WANT_GDB_TARGET
  	}
-@@ -1941,6 +1995,8 @@
+@@ -1941,6 +2041,8 @@
  
  static void cart_firq(void *sptr, bool level) {
  	struct dragon *md = sptr;
