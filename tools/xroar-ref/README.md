@@ -16,6 +16,7 @@ tools/xroar-ref/frame2ppm.py sim/out/boot/frames.bin /tmp/f --all --crop --ydoub
 | `build.sh [SRC [BUILD]]` | copies pristine source (default `/home/claude/ref/xroar-1.12.1`) to BUILD (default `/home/claude/ref/xroar-build`, wiped), applies `0*.patch`, configures with every UI/audio driver off, builds. Needs only gcc + make. zlib/libpng are used if present. |
 | `0001-configure-headless-without-opengl.patch` | XRoar 1.12.1's `configure` has no `--without-opengl` option and fails without GL headers. This patch forces `with_opengl=no`. |
 | `0002-xref-trace-instrumentation.patch` | The trace hooks: `src/xref.h` (new), `dragon/dragon.c` (most of the code), `mc6847/mc6847.c` (fetch timing and line number), `mc6883.[ch]` (exposes the VDG address counter). When no `XREF_*` variable is set, behaviour is exactly stock. |
+| `0003-xref-scripted-cpu-lines.patch` | Test stimulus for the 6809 coverage tests (`sim/system make cputest`): `XREF_IRQ/FIRQ/NMI/HALT` drive the CPU lines from tick-interval scripts (below), in `dragon.c` only. Inactive unless one of those variables is set. |
 | `run.sh` | Wrapper: `--machine dragon32\|dragon64 --rom F --frames N \| --ticks N --ram-init pattern\|clear\|set --keys SPEC --gzip --ppm --out DIR`. Passes ROMs explicitly (`-extbas`), points `-rompath` at an empty temporary directory (so no DOS cartridge is picked up automatically) and adds `-no-machine-cart -tv-type pal -ram 32 -no-ratelimit -ui null -ao null`. `run.sh --help` lists every option. |
 | `frame2ppm.py` | Frame dump to PPM (P6). `--crop` keeps ticks 134..877, `--ydouble` doubles lines, `--frame N\|--last\|--all`. |
 
@@ -34,6 +35,7 @@ Headless invocation without run.sh:
 | `XREF_STOP_FRAMES=N` | exit at the end of the CPU cycle in which the FS rise that starts frame N happens. That gives frames 0..N-1 complete. |
 | `XREF_STOP_TICKS=N` | exit at the end of the first CPU cycle whose end tick is >= N |
 | `XREF_KEYS="F:TEXT[;F:TEXT]"` | scripted typing. Each character is pressed at the FS rise that starts frame F, held for `XREF_KEY_HOLD` frames (default 3) and released for `XREF_KEY_GAP` frames (default 3). Letters are typed unshifted, which gives upper case on a Dragon. Escapes: `\n` = ENTER, `\e` = BREAK, `\c` = CLEAR, `\;` = `;`. |
+| `XREF_IRQ`, `XREF_FIRQ`, `XREF_NMI`, `XREF_HALT` `="A-B[,A-B...]"` | (0003) scripted CPU lines: sorted tick intervals [A,B) in which the line is asserted, evaluated at the end of every CPU cycle (where XRoar collects IRQ/FIRQ from the PIAs). IRQ/FIRQ are ORed with the PIA outputs. NMI and HALT are driven like a cartridge drives them (`MC6809_NMI_SET`/`MC6809_HALT_SET` on a level change only), so NMI is edge-like (XRoar clears `cpu->nmi` at dispatch). Changes are logged as `tick NMI l` / `tick HALT l` events. `sim/system/tb.cpp` takes the same specs (`--irq/--firq/--nmi/--halt` or the same variables). |
 
 XRoar's own `-type` / `-load-text` are **not** used: they inject text by
 intercepting ROM calls with breakpoints, so the bus trace would not be

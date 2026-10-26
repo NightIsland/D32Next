@@ -53,18 +53,47 @@ m2:
 clean:
 	rm -rf $(B) out out_m2 out_cpu
 
-# 6809 instruction coverage vs XRoar (tools/cputest/gen.py): PARTS ROMs, both
-# run on XRoar (tools/xroar-ref) and the RTL, bus traces compared.
-PARTS ?= 3
+# 6809 instruction coverage vs XRoar (tools/cputest/gen.py): PARTS ROMs, each
+# run on XRoar (tools/xroar-ref) and the RTL twice, bus traces compared:
+#   p<k>  HS IRQ only;   s<k>  plus the random scripted IRQ/FIRQ/NMI/HALT
+#   schedule gen.py writes (xroar-ref patch 0003 / tb.cpp --irq/--firq/--nmi/--halt);
+#   h<k>  HCF ROMs ($14/$15/$CD on pages 0/2/3) under the same kind of schedule;
+#   a<k>_<v>  NMI arming ROMs (gen.py --arm k) with NMI asserted from tick 0
+#         (v=0: held; v=1: released before the candidate, again at 60000);
+#         a0_2 also holds HALT over the reset vector fetch.
+PARTS ?= 8
 SEED  ?= 1
+CPUFRAMES ?= 22
 CT    := out_cpu
+HCF   := 14 15 cd 10,14 10,15 10,cd 11,14 11,15 11,cd
 .PHONY: cputest
 cputest: $(B)/Vdragon_core
 	@mkdir -p $(CT); fail=0; \
+	run() { n=$$1; rom=$$2; st=$$3; fr=$$4; end=$$5; set --; \
+	  [ -n "$$st" ] && set -- --irq "$$(sed -n 's/^irq //p' $$st)" --firq "$$(sed -n 's/^firq //p' $$st)" \
+	    --nmi "$$(sed -n 's/^nmi //p' $$st)" --halt "$$(sed -n 's/^halt //p' $$st)"; \
+	  $(ROOT)/tools/xroar-ref/run.sh --rom $$rom --frames $$fr --no-frames --no-events "$$@" --out $(CT)/x$$n > /dev/null 2>&1 || return 1; \
+	  mkdir -p $(CT)/r$$n; $(B)/Vdragon_core --rom $$rom --frames $$fr --no-frames "$$@" --out $(CT)/r$$n > /dev/null || return 1; \
+	  x=$(CT)/x$$n/bus.txt; \
+	  echo "$$n: IRQ $$(grep -c ' fff8 R' $$x), FIRQ $$(grep -c ' fff6 R' $$x), NMI $$(grep -c ' fffc R' $$x)," \
+	    "SWIx $$(grep -c ' fff[24a] R' $$x), RESET $$(grep -c ' fffe R' $$x) vector reads;" \
+	    "$$(grep -c ' ffff R' $$x) NVMA cycles; $$(if [ -z "$$end" ]; then echo "no end check"; elif grep -q " $$end R" $$x; then echo completed; else echo 'DID NOT COMPLETE'; fi)"; \
+	  python3 $(ROOT)/tools/tracediff --bus $$x $(CT)/r$$n/bus.txt --context 12 | sed 's/^/    /'; \
+	  python3 $(ROOT)/tools/tracediff --bus $$x $(CT)/r$$n/bus.txt > /dev/null; }; \
 	for p in $$(seq 0 $$(($(PARTS)-1))); do \
-	  end=$$(python3 $(ROOT)/tools/cputest/gen.py $(CT)/t$$p.rom --seed $(SEED) --part $$p --parts $(PARTS) | sed 's/.*end loop at .//') || exit 1; \
-	  $(ROOT)/tools/xroar-ref/run.sh --rom $(CT)/t$$p.rom --frames 6 --no-frames --no-events --out $(CT)/x$$p > /dev/null 2>&1 || exit 1; \
-	  mkdir -p $(CT)/r$$p; $(B)/Vdragon_core --rom $(CT)/t$$p.rom --frames 6 --no-frames --out $(CT)/r$$p > /dev/null; \
-	  echo "part $$p: $$(grep -c ' fff8 R' $(CT)/x$$p/bus.txt) IRQs, $$(grep -c ' fff[24a] R' $(CT)/x$$p/bus.txt) SWI vector reads, $$(grep -q " $$end R" $(CT)/x$$p/bus.txt && echo completed || echo 'DID NOT COMPLETE')"; \
-	  python3 $(ROOT)/tools/tracediff --bus $(CT)/x$$p/bus.txt $(CT)/r$$p/bus.txt --context 12 || fail=1; \
+	  end=$$(python3 $(ROOT)/tools/cputest/gen.py $(CT)/p$$p.rom --seed $(SEED) --part $$p --parts $(PARTS) --list $(CT)/p$$p.lst | sed 's/.*end loop at .//') || exit 1; \
+	  run p$$p $(CT)/p$$p.rom "" $(CPUFRAMES) $$end || fail=1; \
+	  end=$$(python3 $(ROOT)/tools/cputest/gen.py $(CT)/s$$p.rom --seed $(SEED) --part $$p --parts $(PARTS) --list $(CT)/s$$p.lst \
+	    --stim $(CT)/s$$p.stim --stim-ticks $$(($(CPUFRAMES)*284544+300000)) | sed 's/.*end loop at .//') || exit 1; \
+	  run s$$p $(CT)/s$$p.rom $(CT)/s$$p.stim $(CPUFRAMES) $$end || fail=1; \
+	done; \
+	i=0; for h in $(HCF); do \
+	  python3 $(ROOT)/tools/cputest/gen.py $(CT)/h$$i.rom --seed $(SEED) --part $$i --hcf $$h --stim $(CT)/h$$i.stim --stim-ticks 600000 > /dev/null || exit 1; \
+	  echo "h$$i = HCF $$h"; run h$$i $(CT)/h$$i.rom $(CT)/h$$i.stim 1 "" || fail=1; i=$$((i+1)); \
+	done; \
+	printf 'nmi 0-100000\n' > $(CT)/a_0.stim; printf 'nmi 0-40,60000-60100\n' > $(CT)/a_1.stim; \
+	printf 'nmi 0-100000\nhalt 0-300\n' > $(CT)/a_2.stim; \
+	k=0; while python3 $(ROOT)/tools/cputest/gen.py $(CT)/a$$k.rom --arm $$k 2> /dev/null; do \
+	  for v in 0 1; do run a$${k}_$$v $(CT)/a$$k.rom $(CT)/a_$$v.stim 1 "" || fail=1; done; \
+	  [ $$k = 0 ] && { run a0_2 $(CT)/a0.rom $(CT)/a_2.stim 1 "" || fail=1; }; k=$$((k+1)); \
 	done; exit $$fail

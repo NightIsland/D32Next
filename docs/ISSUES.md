@@ -213,3 +213,37 @@ masked). `make m2` (`66:PRINT 1+1\n`, 150 frames) is identical to XRoar too (2 6
    gprof: about 40% is Verilator's input-combinational settle, which runs on every eval. Not optimised further.
 9. Spec §6.4 port list: proposed = dragon_core.v header (ROM load port, keys[56], joy_axis/joy_fire, cas_in,
    VDG stream, audio state, cyc_* bus observation, irq/firq, sam_cr, vmode).
+
+## 2026-10-26 — CPU fidelity (mc6809i.v: undocumented behaviour, NMI, HALT)
+
+Status: `make cputest` now covers everything XRoar 1.12.1's `mc6809.c` models (list in `tools/cputest/gen.py`
+and the `mc6809i.v` header) and is identical to XRoar: 8 coverage ROMs x {HS IRQ only, plus a random scripted
+IRQ/FIRQ/NMI/HALT schedule}, 9 HCF ROMs, 27 NMI-arming ROMs x 2 schedules (+1 with HALT over the reset vector).
+This closes Integration #3, and the "NMI and HALT are not verified" and "known residual after a HALT" parts of
+Integration #1. `make cmp` and `make m2` are unchanged.
+
+1. **Stimulus hook (test only).** XRoar: new patch `tools/xroar-ref/0003-xref-scripted-cpu-lines.patch`
+   (`XREF_IRQ/FIRQ/NMI/HALT` tick-interval scripts, level taken at each cycle end; NMI/HALT driven on change, as a
+   cartridge does). RTL: `dragon_core.v` has a 4-bit `tst_lines` register that `tb.cpp` writes through Verilator's
+   public access. It is not a port, so the `rtl/board/` instantiation is unaffected; nothing drives it in RTL, so it
+   is constant 0 in synthesis. *Proposed:* keep it that way. If ports are preferred, the board top must tie them to 0.
+2. **XRoar facts the spec may want (§3/§4):**
+   a) Prefix chains: the **first** prefix wins (`$10 $11 op` = page 2, `$11 $10 op` = page 3; XRoar cases
+   0x0211/0x0310). Greg's core already did this.
+   b) NMI is armed only by the S-writing instructions XRoar lists (LDS, TFR/EXG to S, LEAS, PSHS, PULS, PULU S, RTI,
+   S auto-inc/dec in an indexed mode). Interrupt/SWI stacking, JSR/BSR/RTS and PSHU S do not arm it. Greg armed on
+   "S changed". An NMI edge before arming stays pending and is taken once armed, unless the line is released
+   first. XRoar's dispatch clears an NMI edge seen during the stacking.
+   c) No interrupt is taken before the first instruction after any vector fetch, including IRQ/FIRQ/NMI/RESET and
+   not only SWIx. After a HALT, and after SYNC, the next decision uses the interrupt state from before the
+   halt/wait. SYNC resumes without a HALT check, and CWAI wait cycles dispatch only with HALT released.
+   d) HALT asserted at reset does not delay the reset vector: `mc6809_reset` clears `cpu->halt`, and the CPU halts
+   after the vector fetch. Reset keeps A, B, X, Y, U, S and the other CC bits; they power up as 0. The S=$FFFD
+   reset value is gone. Warm reset is implemented but untested, because the testbench does cold boot only.
+3. **Not matched, or not observable** (nothing on the traced bus differs):
+   BA/BS/AVMA/BUSY/LIC are left as Greg's (XRoar has no such outputs). DMABREQ is left as Greg's: XRoar's MC6809 has
+   no DMA input, and the Dragon ties it off. XRoar's own TODOs (`$8F/$CF` flags when unprefixed, the address used
+   by 1RRI1010 [dfffffff], whether `$18` advances PC) follow XRoar's code as written. An NMI/HALT/IRQ pulse
+   that does not span a cycle end is invisible on both sides by construction.
+4. *Hardware question* (as Integration #2): the undocumented set is XRoar's model of the hoglet67/dfffffff
+   findings. A real-6809 capture would settle `$18`, `$3E`/`$103E`/`$113E`, `$8F/$CF` and the 1RRI1010/1RRI1110 timings.
