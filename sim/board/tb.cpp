@@ -154,7 +154,7 @@ int main(int argc, char **argv) {
 		const char *Dg = "\x45\x16\x1e\x26\x25\x2e\x36\x3d\x3e\x46";
 		if (c >= 'A' && c <= 'Z') return (uint8_t)L[c - 'A'];
 		if (c >= '0' && c <= '9') return (uint8_t)Dg[c - '0'];
-		if (c == ' ') return 0x29; if (c == ',') return 0x41; if (c == '\n') return 0x5a;
+		if (c == ' ') return 0x29; if (c == ',') return 0x41; if (c == '\n' || c == '|') return 0x5a;
 		return -1;
 	};
 	long audio_checked = 0;
@@ -270,12 +270,6 @@ int main(int argc, char **argv) {
 					rom_seen[a]++;
 				}
 				sys_clks++;
-				if (getenv("TBDEBUG") && R->ks3_board__DOT__keys && R->ks3_board__DOT__core__DOT__cyc_end && R->ks3_board__DOT__ce
-				    && (R->ks3_board__DOT__core__DOT__cyc_addr & 0xfffc) == 0xff00) {
-					static int n = 0;
-					if (n++ < 60) fprintf(stderr, "frame %ld %04x %c %02x\n", in_frame, R->ks3_board__DOT__core__DOT__cyc_addr,
-					        R->ks3_board__DOT__core__DOT__cyc_rnw ? 'R' : 'W', R->ks3_board__DOT__core__DOT__cyc_data);
-				}
 				if (sys_clks == 40) top->locked = 1;
 			}
 			top->eval();
@@ -337,11 +331,13 @@ int main(int argc, char **argv) {
 			// ---- typing (video test): one key per 2 frames' worth of clks
 			// (press, hold, release, gap: the ROM debounces)
 			if (!type_str.empty() && type_pos < 2 * type_str.size() && in_frame >= type_frame && ps2_idle && now >= keyphase_t) {
-				int c = ps2_code(type_str[type_pos / 2]);
-				if (c >= 0) {
+				char ch = type_str[type_pos / 2];
+				int c = ps2_code(ch);
+				if (ch == '+') {                   // PC Shift+= (symbolic map: Dragon SHIFT+;)
+					if (type_pos & 1) ps2_send({0xf0, 0x55, 0xf0, 0x12}); else ps2_send({0x12, 0x55});
+				} else if (c >= 0) {
 					if (type_pos & 1) ps2_send({0xf0, (uint8_t)c}); else ps2_send({(uint8_t)c});
 				}
-				if (getenv("TBDEBUG")) fprintf(stderr, "type %zu c=%d frame %ld keys=%014llx\n", type_pos, c, in_frame, (unsigned long long)R->ks3_board__DOT__keys);
 				type_pos++;
 				keyphase_t = now + 36ull * 2 * 284544 * 3;   // hold 3 frames, gap 3 (as sim/system M2)
 			}

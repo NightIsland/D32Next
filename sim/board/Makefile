@@ -8,7 +8,7 @@
 #   make nocfg      no firmware config block (defaults), pix clock phase 30
 #   make keys       PS/2 + membrane -> Dragon matrix, function keys, joysticks
 #   make buttons    reset button short / long press
-#   make sound      type "SOUND 100,5" and "PRINT 1+1" over PS/2 after boot
+#   make sound      type "PRINT 1+1" and "SOUND 100,5" over PS/2 after boot
 ROOT    := $(abspath ../..)
 FRAMES  ?= 70
 GOLDEN  ?= $(ROOT)/sim/golden/d32_boot
@@ -33,25 +33,25 @@ $(B)/Vks3_board: tb.cpp public.vlt $(RTL) $(ROOT)/rtl/lint.vlt $(B)/ram_init.hex
 build: $(B)/Vks3_board
 
 video: $(B)/Vks3_board
-	mkdir -p out/video
+	mkdir -p out/video && rm -f out/video/*.ppm
 	$(B)/Vks3_board --rom $(ROM) --frames $(FRAMES) --out out/video --ppm -1
 	python3 $(ROOT)/tools/tracediff --frames $(GOLDEN)/frames.bin.gz out/video/frames.bin \
 	  --events $(GOLDEN)/events.txt.gz
 
 scan: $(B)/Vks3_board
-	mkdir -p out/scan
+	mkdir -p out/scan && rm -f out/scan/*.ppm
 	$(B)/Vks3_board --rom $(ROM) --frames 6 --scan 2 --sd 0 --out out/scan --ppm 4
 
 nocfg: $(B)/Vks3_board
-	mkdir -p out/nocfg
+	mkdir -p out/nocfg && rm -f out/nocfg/*.ppm
 	$(B)/Vks3_board --rom $(ROM) --frames 6 --nocfg --phase 30 --out out/nocfg
 
 keys: $(B)/Vks3_board
-	mkdir -p out/keys
+	mkdir -p out/keys && rm -f out/keys/*.ppm
 	$(B)/Vks3_board --rom $(ROM) --test keys --out out/keys
 
 buttons: $(B)/Vks3_board
-	mkdir -p out/buttons
+	mkdir -p out/buttons && rm -f out/buttons/*.ppm
 	$(B)/Vks3_board --rom $(ROM) --test buttons --out out/buttons
 
 lint:
@@ -63,5 +63,5 @@ clean:
 # end to end: type SOUND 100,5 over PS/2 at frame 66 (after OK) and check
 # the frames and the mixer while the DAC plays; the last frame shows the line
 sound: $(B)/Vks3_board
-	mkdir -p out/sound
-	$(B)/Vks3_board --rom $(ROM) --frames 230 --type 66 'SOUND 100,5'$$'\n''PRINT 1+1'$$'\n' --out out/sound --ppm -1
+	mkdir -p out/sound && rm -f out/sound/*.ppm
+	$(B)/Vks3_board --rom $(ROM) --frames 230 --type 66 'PRINT 1+1|SOUND 100,5|' --out out/sound --ppm -1
