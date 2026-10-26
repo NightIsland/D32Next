@@ -78,7 +78,12 @@ ports `clk`, `e_fall`, `q_fall` replace `E`, `Q`. All registers latch on `e_fall
 XRoar's interrupt rule (§4); `q_fall` now only feeds DMABREQ (tied off on Dragon).
 All D32Next changes to the core (timing, dead cycles, flag fixes, SWI3 vector
 bug) are listed in its header; each is justified by a measured XRoar divergence
-and covered by `make cputest`. `ADDR`, `RnW`,
+and covered by `make cputest`. Since d296084 the core matches XRoar's MC6809 for
+everything XRoar models: all undocumented opcodes/postbytes (NGC, XDEC, $18,
+$1B, $38, $3E, $8F/$CF, XADDD/U, HCF), prefix chains (first prefix wins),
+undefined TFR/EXG codes, XRoar's NMI arming rules, no interrupt check after a
+vector fetch, HALT/SYNC/CWAI interplay. Not modelled by XRoar and left as Greg's:
+BA/BS/AVMA/BUSY/LIC/DMABREQ. Real-6809 captures would settle remaining doubts. `ADDR`, `RnW`,
 `DOut`, `BA`, `BS` are combinational from state and become valid in the clock
 after `e_fall`. `D` must be stable during the `e_fall` clock.
 
