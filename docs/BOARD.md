@@ -94,9 +94,9 @@ start, with the SAM address held at $FFFF until then (`warm_d`). With ce = 1
 
 **Simulation check.** Every sim/board run (`make` and each target) checks,
 after every clk_sys edge, every dragon_core flip-flop and small memory listed
-by `tools/board/ce_flops.py` (yosys `proc; flatten` of the RTL, 242
+by `tools/board/ce_flops.py` (yosys `proc; flatten` of the RTL, 248
 variables, Verilator public signals, `build/ce_check.h`): a variable in the
-multicycle set (221) may change only on an edge that ends a ce clk. The
+multicycle set (227) may change only on an edge that ends a ce clk. The
 exceptions are power-on, before the first cold reset, and cold-reset clks,
 provided the next edge is still in reset. The run prints which excluded
 variables changed on edges without ce. In the full `make`, all of them
@@ -105,10 +105,9 @@ warm-reset strobe (extra `e_fall` in the clk without ce) and runs `buttons`.
 The check must fail it, and it does: `cpu.CpuState` and `cpu.rnRESET` change
 on an edge without ce.
 
-**Depth** (`make depth`, yosys proxy, LUT levels): unchanged by the
-constraint. CPU -> `sam.b15` is 78.75, CPU -> `sam.vin` 45, CPU -> RAM port B
-address 43.25, CPU -> `sam.vcol_q`/`vrow_q` 43.25/42.5, and everything else
-is <= 35. All of these except the BRAM address are now multicycle paths.
+**Depth** (`make depth`, yosys proxy, LUT levels): logic is unchanged by the
+constraint. CPU -> `sam.b15` is 79.75, CPU -> `sam.vin` 45, CPU -> RAM port B
+address and `sam.vcol_q`/`vrow_q` 44, and everything else is <= 35. All of these except the BRAM address are now multicycle paths.
 
 ## Video
 
@@ -274,10 +273,11 @@ config byte +6.
   held in reset while the loader runs and for 1023 clks after it. Release is
   synchronous; the first ce clk after release is tick 0 (core reset contract).
 * Dragon reset (RESET short press, F4, F12, NMI+4): the core's **warm reset**
-  (`reset_warm`), i.e. XRoar's soft reset: CPU, both PIAs and the SAM are
-  reset at the end of the current CPU cycle; RAM, ROMs, cartridge, VDG and
-  the CART timer keep running, so BASIC warm-starts (program and variables
-  kept). F4/F12 held keep the CPU in its reset sequence until released.
+  (`reset_warm`), i.e. XRoar's soft reset: CPU, both PIAs, the SAM and the
+  VDG (`mc6847_reset`: the line restarts, so the picture loses sync for a
+  frame, as a real Dragon whose SAM reset stops the VDG clock) are reset at
+  the end of the current CPU cycle; RAM, ROMs, cartridge and the CART timer
+  keep running, so BASIC warm-starts (program and variables kept). F4/F12 held keep the CPU in its reset sequence until released.
 * Reboot into the Next: F1, NMI+1, or RESET held ≥ 1 s. The official
   `flashboot_256` issues ICAPE2 IPROG to flash slot 1 (the ZX Next core), as
   the Next core's own hard reset does.

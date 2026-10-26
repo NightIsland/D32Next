@@ -39,6 +39,22 @@
 //    2 ticks, which is what makes border lines (memset at the *end* of the
 //    line) and lazy rendering exact.
 //
+//  * soft_reset (D32Next addition): XRoar's machine soft reset calls
+//    mc6847_reset() (on a real Dragon the reset button also resets the SAM,
+//    which stops the VDG clock).  High in the ce clk of tick R = the end of
+//    the CPU cycle after which XRoar resets (all events at R done), it does
+//    what mc6847_reset() does at R: the line restarts at R (next HS fall at
+//    R+912; a pending HS rise keeps its time; FS level and the PAL padding
+//    line count are kept), scanline 0, row 0, set_mode(0), and the line being
+//    built is cleared (memset) and restarted at the left border.  The PIA
+//    reset at R already gives gm/ag/css = 0; set_mode(0) is forced anyway.
+//    During PAL padding XRoar's VDG is paused: with one padding line left the
+//    unpause re-phases the VDG as usual; with more, the queued VDG HS fall at
+//    R+912 still runs (a VDG line, HS fall, scanline 1) and re-phases the
+//    padding, as here.  Deviation: if that fall coincides with a padding HS
+//    fall (reset at the tick of a padding fall), XRoar hands over two lines
+//    in one tick, the RTL only the blank one.
+//
 // Not modelled (no observable effect on a Dragon): the A address counter
 // and nLPR (the Dragon fetch handler ignores A), frameskip, inverted_text
 // (UI option, constant 0), serialisation.
@@ -54,6 +70,7 @@ module vdg6847 #(
     input  wire       clk,
     input  wire       ce,
     input  wire       reset,
+    input  wire       soft_reset,      // D32Next: mc6847_reset() at this tick
     input  wire [2:0] gm,              // PIA1 PB6..4
     input  wire       ag,              // PIA1 PB7 (¬A/G)
     input  wire       css,             // PIA1 PB3
@@ -89,6 +106,9 @@ reg [8:0] pal_line;     // vdg_pal pal_scanline
 reg       vfall, pfall; // a VDG / padding HS fall happened at this tick
 reg [5:0] nb;           // XRoar vram_nbytes
 reg [5:0] issued;       // bytes strobed so far on this line
+reg [5:0] hr;           // HS rises at pos hr+1 (63; less after a soft reset)
+reg       vq_on;        // soft reset in padding: a VDG HS fall is queued
+reg [9:0] vq;           //   in vq+1 ticks
 
 wire       active  = scan >= 9'd38 && scan < 9'd230;
 wire       is32_in = !ag || !(gm == 3'd0 || (gm[0] && gm != 3'd7));
@@ -99,8 +119,10 @@ wire [5:0] tgt     = !active ? 6'd0 : is32_in ? t32 : t16;
 wire [5:0] nb_now  = tgt > nb ? tgt : nb;
 wire       fetch_ok = issued < nb_now;
 wire [8:0] scan_inc = scan == 9'd261 ? 9'd0 : scan + 9'd1;
-wire [8:0] pal_inc  = pal_line + 9'd1;
+wire [8:0] pal_inc  = pal_line + {8'd0, ~&pal_line};  // saturates (soft resets can delay FS rise)
 wire       unused_ok = &{1'b0, pm[3:0]};
+// VDG HS fall now: end of line, or the one queued by a soft reset in padding
+wire       v_hs = ((pos == 10'd911 && pad == 5'd0) || (vq_on && vq == 10'd0)) && !soft_reset;
 
 assign vdg_fetch  = ce && !reset && fetch_ok;
 assign in_padding = pad != 5'd0;
@@ -109,37 +131,52 @@ always @(posedge clk) begin
     if (reset) begin
         pos <= 10'd0; scan <= 9'd0; pad <= 5'd0; pal_line <= 9'd0;
         vfall <= 1'b0; pfall <= 1'b0; nb <= 6'd0; issued <= 6'd0;
-        hs_n <= 1'b1; fs_n <= 1'b1;
+        hs_n <= 1'b1; fs_n <= 1'b1; hr <= 6'd63; vq_on <= 1'b0; vq <= 10'd0;
     end else if (ce) begin
         vfall <= 1'b0;
         pfall <= 1'b0;
         nb <= nb_now;
         issued <= issued + {5'd0, fetch_ok};
-        if (pos == 10'd911) begin
-            pos <= 10'd0;
-            if (pad != 5'd0) begin
-                // vdg_pal_hs_fall(): blank line, maybe HS, unpause at 0
-                pfall <= 1'b1;
-                pad <= pad - 5'd1;
-                if (!pal_hs_inhibit) hs_n <= 1'b0;
-            end else begin
-                // do_hs_fall()
-                vfall <= 1'b1;
-                hs_n <= 1'b0;
-                nb <= 6'd0;
-                issued <= 6'd0;
-                scan <= scan_inc;
-                if (scan_inc == 9'd230) fs_n <= 1'b0;
-                if (scan_inc == 9'd0)   fs_n <= 1'b1;
-                if (pal) begin          // vdg_pal_signal_hs/fs()
-                    pal_line <= scan_inc == 9'd0 ? 9'd0 : pal_inc;
-                    if (pal_inc == PAL_STOP0)      pad <= PAL_DELAY0;
-                    else if (pal_inc == PAL_STOP1) pad <= PAL_DELAY1;
-                end
+        pos <= pos + 10'd1;
+        if (pos == {4'd0, hr}) hs_n <= 1'b1;
+        if (vq_on) vq <= vq - 10'd1;
+        if (pos == 10'd911 && pad != 5'd0) begin
+            // vdg_pal_hs_fall(): blank line, maybe HS, unpause at 0
+            pfall <= 1'b1;
+            pad <= pad - 5'd1;
+            if (!pal_hs_inhibit) hs_n <= 1'b0;
+        end
+        if (v_hs) begin
+            // do_hs_fall()
+            vfall <= 1'b1;
+            vq_on <= 1'b0;
+            hs_n <= 1'b0;
+            nb <= 6'd0;
+            issued <= 6'd0;
+            scan <= scan_inc;
+            if (scan_inc == 9'd230) fs_n <= 1'b0;
+            if (scan_inc == 9'd0)   fs_n <= 1'b1;
+            if (pal) begin          // vdg_pal_signal_hs/fs()
+                pal_line <= scan_inc == 9'd0 ? 9'd0 : pal_inc;
+                if (pal_inc == PAL_STOP0)      pad <= PAL_DELAY0;
+                else if (pal_inc == PAL_STOP1) pad <= PAL_DELAY1;
             end
-        end else begin
-            pos <= pos + 10'd1;
-            if (pos == 10'd63) hs_n <= 1'b1;
+        end
+        if (pos == 10'd911 || v_hs) begin
+            pos <= 10'd0;
+            hr <= 6'd63;
+        end
+        if (soft_reset) begin
+            // D32Next: mc6847_reset() (see the header)
+            scan <= 9'd0;
+            nb <= 6'd0;
+            issued <= 6'd0;
+            vq_on <= pad > 5'd1;
+            vq <= 10'd910;
+            if (pad == 5'd0) begin
+                pos <= 10'd1;
+                hr <= pos < {4'd0, hr} ? hr - pos[5:0] : 6'd63;
+            end
         end
     end
 end
@@ -182,13 +219,13 @@ end
 
 reg [9:0] d_pos;
 reg [8:0] d_scan;
-reg       d_vfall, d_pfall;
+reg       d_vfall, d_pfall, d_soft;
 
 always @(posedge clk) begin
     if (reset) begin
-        d_pos <= 10'd0; d_scan <= 9'd0; d_vfall <= 1'b0; d_pfall <= 1'b0;
+        d_pos <= 10'd0; d_scan <= 9'd0; d_vfall <= 1'b0; d_pfall <= 1'b0; d_soft <= 1'b0;
     end else if (ce) begin
-        d_pos <= pos; d_scan <= scan; d_vfall <= vfall; d_pfall <= pfall;
+        d_pos <= pos; d_scan <= scan; d_vfall <= vfall; d_pfall <= pfall; d_soft <= soft_reset;
     end
 end
 
@@ -384,6 +421,9 @@ reg       ho_burst;
 // temporaries
 reg [3:0] c0, c1, w;
 reg       inv, nas, ext, mode_chg;
+wire      m_ag  = ag & ~d_soft;
+wire [2:0] m_gm = gm & {3{~d_soft}};
+wire      m_css = css & ~d_soft;
 reg [3:0] nbp;
 
 always @* begin
@@ -533,12 +573,12 @@ always @* begin
         n_h_idx = beam_pos + 10'd1;
     end
 
-    // 4. mc6847_set_mode() for a mode change at g
-    mode_chg = {ag, gm, css} != {nA_G, GM, CSS};
+    // 4. mc6847_set_mode() for a mode change at g (soft reset: set_mode(0))
+    mode_chg = {m_ag, m_gm, m_css} != {nA_G, GM, CSS};
     if (mode_chg) begin
-        n_GM = gm;
-        n_CSS = css;
-        if (!ag) begin
+        n_GM = m_gm;
+        n_CSS = m_css;
+        if (!m_ag) begin
             if (nA_G) begin
                 n_row = 4'd0;           // row preset
                 n_rm = RM_RG;
@@ -551,16 +591,22 @@ always @* begin
                     n_bg = n_CSSb ? DORANGE : DGREEN;
                 end
             end
-            n_border = ((T1 != 0) && !gm[1] && gm[2]) ? (n_CSSb ? BRIGHT : GREEN) : BLACK;
+            n_border = ((T1 != 0) && !m_gm[1] && m_gm[2]) ? (n_CSSb ? BRIGHT : GREEN) : BLACK;
         end else begin
             if (!nA_G) begin
                 n_border = n_cg;
                 n_fg = n_CSSb ? WHITE : GREEN;
                 n_bg = n_CSSb ? BLACK : DGREEN;
             end
-            n_rm = gm[0] ? RM_RG : RM_CG;
+            n_rm = m_gm[0] ? RM_RG : RM_CG;
         end
-        n_nA_G = ag;
+        n_nA_G = m_ag;
+    end
+
+    // 5. D32Next: rest of mc6847_reset() at g (pixel_data memset: bcol, tail0)
+    if (d_soft) begin
+        n_beam = 10'd134; n_row = 4'd0; n_vidx = 6'd0; n_vram_bit = 4'd0;
+        n_lb = 7'd120; n_vrem = 6'd32; n_rb = 7'd112; n_h_rem = 4'd0;
     end
 end
 
@@ -582,7 +628,7 @@ always @(posedge clk) begin
         vram_bit <= n_vram_bit; vram_g_data <= n_g; vram_sg_data <= n_sg;
         s_fg_colour <= n_sfg; s_bg_colour <= n_sbg; fg_colour <= n_fg;
         bg_colour <= n_bg; cg_colours <= n_cg; border_colour <= n_border;
-        bcol <= n_bcol; render_mode <= n_rm; vram_index <= n_vidx;
+        bcol <= d_soft ? GREEN : n_bcol; render_mode <= n_rm; vram_index <= n_vidx;
         vram_remaining <= n_vrem; lborder_remaining <= n_lb;
         rborder_remaining <= n_rb; beam_pos <= n_beam;
         h_rem <= n_h_rem; h_half <= n_h_half; h_c0 <= n_h_c0; h_c1 <= n_h_c1; h_idx <= n_h_idx;
@@ -601,6 +647,7 @@ reg [3:0] lbuf [0:743];
 reg [3:0] tail [0:33];
 reg [3:0] lb_rd;
 reg       o_on, o_new, o_burst, o_frame, fs_pend;
+reg       tail0, o_tail0;   // tail is all GREEN (soft reset memset) / for the output line
 reg [1:0] o_kind;
 reg [3:0] o_bcol;
 reg [9:0] o_i;
@@ -609,6 +656,7 @@ wire [9:0] lb_wa  = widx - 10'd134;
 wire [9:0] lb_ra  = o_i_n - 10'd134;
 wire [5:0] t_wa   = widx[5:0] - 6'd46;     // (widx - 878) mod 64
 wire [5:0] t_ra   = o_i[5:0] - 6'd46;
+wire       t_we   = we && widx >= 10'd878 && widx < 10'd912;
 
 always @(posedge clk) begin
     if (ce) begin
@@ -620,12 +668,17 @@ end
 always @(posedge clk) begin
     if (reset) begin
         for (m = 0; m < 34; m = m + 1) tail[m] <= GREEN;
+        tail0 <= 1'b0; o_tail0 <= 1'b0;
         o_on <= 1'b0; o_new <= 1'b0; o_burst <= 1'b0; o_frame <= 1'b0;
         fs_pend <= 1'b0; o_kind <= L_BLANK; o_bcol <= GREEN; o_i <= 10'd0;
         pixel <= GREEN; pix_valid <= 1'b0; line_start <= 1'b0;
         frame_start <= 1'b0; burst <= 1'b0; pix_blank <= 1'b1;
     end else if (ce) begin
-        if (we && widx >= 10'd878 && widx < 10'd912) tail[t_wa] <= wcol;
+        if (t_we) begin
+            if (tail0) for (m = 0; m < 34; m = m + 1) tail[m] <= GREEN;
+            tail[t_wa] <= wcol;
+        end
+        tail0 <= d_soft | (tail0 & ~t_we);
         // stage 1: index for render tick g
         o_i <= o_i_n;
         o_new <= handover;
@@ -633,6 +686,7 @@ always @(posedge clk) begin
             o_on <= 1'b1;
             o_kind <= ho_kind;
             o_bcol <= n_bcol;
+            o_tail0 <= tail0 & ~t_we;
             o_burst <= ho_burst;
             o_frame <= fs_pend;
             fs_pend <= d_vfall && d_scan == 9'd0;
@@ -645,7 +699,7 @@ always @(posedge clk) begin
         pix_blank <= o_kind == L_BLANK || o_i < 10'd134 || o_i >= 10'd878;
         pixel <= o_kind == L_BLANK ? BLACK
                : o_i < 10'd134 ? GREEN
-               : o_i >= 10'd878 ? tail[t_ra]
+               : o_i >= 10'd878 ? (o_tail0 ? GREEN : tail[t_ra])
                : o_kind == L_BORDER ? o_bcol : lb_rd;
     end
 end

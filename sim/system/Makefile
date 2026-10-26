@@ -9,8 +9,7 @@
 #                   autostart (CART FIRQ, keys) and a plain one run by EXEC
 #   make warm       warm reset: POKE a marker, soft reset (XRoar reset button,
 #                   xroar-ref --soft-reset), PRINT PEEK the marker; compared
-#                   with XRoar whose soft reset leaves the VDG alone (identical
-#                   required), then with stock XRoar (first divergence shown)
+#                   with stock XRoar (its soft reset includes mc6847_reset)
 #   make ghost      several keys held at once (ghosting rectangles, a 14-key
 #                   row/column chain, SHIFT combinations, SHIFT held while
 #                   typing) on XRoar (xroar-ref --keydown) and the RTL, compared
@@ -139,14 +138,11 @@ WARM_KEYS := 66:POKE30000,77\n;160:?PEEK(30000)\n
 WO        := out_warm
 warm: $(B)/Vdragon_core
 	@mkdir -p $(WO)
-	$(ROOT)/tools/xroar-ref/run.sh --frames 250 --keys '$(WARM_KEYS)' --soft-reset $(WARM_T) --soft-reset-vdg 0 --out $(WO)/xroar > /dev/null 2>&1
-	$(ROOT)/tools/xroar-ref/run.sh --frames 250 --keys '$(WARM_KEYS)' --soft-reset $(WARM_T) --no-frames --no-events --out $(WO)/xroar_stock > /dev/null 2>&1
+	$(ROOT)/tools/xroar-ref/run.sh --frames 250 --keys '$(WARM_KEYS)' --soft-reset $(WARM_T) --out $(WO)/xroar > /dev/null 2>&1
 	@t=$$(sed -n 's/^\([0-9]*\) RESET soft.*/\1/p' $(WO)/xroar/events.txt); echo "XRoar soft reset after the cycle ending at $$t"; \
 	$(MAKE) -s run FRAMES=250 KEYS='$(WARM_KEYS)' OUT=$(WO)/rtl TBARGS="--warm-reset $$t" > /dev/null
 	python3 $(ROOT)/tools/tracediff --bus $(WO)/xroar/bus.txt $(WO)/rtl/bus.txt \
 	  --frames $(WO)/xroar/frames.bin $(WO)/rtl/frames.bin --events $(WO)/xroar/events.txt
-	@echo "vs stock XRoar (its soft reset also re-phases the VDG; expected to diverge at the first VDG-timed event):"
-	-@python3 $(ROOT)/tools/tracediff --bus $(WO)/xroar_stock/bus.txt $(WO)/rtl/bus.txt | grep -E "IDENTICAL|identical prefix"
 
 # Ghosting: DSCAN = row*8+col held together (the ghost key in brackets).
 # Row 6 only has ENTER, CLEAR, BREAK and SHIFT (cols 0,1,2,7; XRoar unmaps

@@ -7,8 +7,15 @@
 // hand-over tick.
 //
 // usage: tb [--pal 0|1] [--inhibit 0|1] [--frames N] [--seed S] [--ce-gaps N]
-//           [--trace-line L] [--verbose]
+//           [--soft-resets N] [--trace-line L] [--verbose]
 // --ce-gaps N inserts 0..N idle (ce=0) clks before every tick.
+// --soft-resets N: about N machine soft resets per 100 frames (soft_reset vs
+// XRoar's dragon_reset(soft): PIA1 reset -> set_mode(0), SAM counter preset,
+// mc6847_reset()), at random ticks and at chosen ones: HS low / HS rise
+// edge / line end, during PAL padding (last line or not), and bursts every 16
+// ticks (reset button held).  A line cut short by the re-phased HS fall is
+// compared up to the cut.  Skipped (documented deviation): a reset at the
+// tick of a padding HS fall with >= 2 padding lines left.
 
 #include <cstdio>
 #include <cstdlib>
@@ -91,7 +98,7 @@ static void init_ram() {
 int main(int argc, char **argv) {
 	int pal = 1, inhibit = 0, verbose = 0, trace_line = -1;
 	unsigned ce_gaps = 0;
-	unsigned frames = 50, seed = 1;
+	unsigned frames = 50, seed = 1, soft_rate = 0;
 	for (int i = 1; i < argc; i++) {
 		if (!strcmp(argv[i], "--pal") && i + 1 < argc) pal = atoi(argv[++i]);
 		else if (!strcmp(argv[i], "--inhibit") && i + 1 < argc) inhibit = atoi(argv[++i]);
@@ -100,6 +107,7 @@ int main(int argc, char **argv) {
 		else if (!strcmp(argv[i], "--verbose")) verbose = 1;
 		else if (!strcmp(argv[i], "--ce-gaps") && i + 1 < argc) ce_gaps = atoi(argv[++i]);
 		else if (!strcmp(argv[i], "--trace-line") && i + 1 < argc) trace_line = atoi(argv[++i]);
+		else if (!strcmp(argv[i], "--soft-resets") && i + 1 < argc) soft_rate = atoi(argv[++i]);
 	}
 	rng.seed(seed);
 	init_ram();
@@ -136,6 +144,9 @@ int main(int argc, char **argv) {
 	Line rline;
 	int rcollect = -1;
 	uint64_t n_lines = 0, n_fetch = 0, n_changes = 0, n_skipped = 0, n_frames = 0, n_pad_lines = 0;
+	uint64_t n_soft = 0, n_soft_pad = 0, n_soft_hs = 0, n_soft_skip = 0, n_short = 0;
+	uint64_t soft_next = soft_rate ? 1000 + rnd(frame_ticks) : ~0ull;
+	unsigned soft_kind = 0, soft_burst = 0;
 
 	static const unsigned hot[] = {0, 1, 2, 63, 64, 65, 132, 133, 134, 135, 136, 182, 183, 184, 185,
 		198, 199, 200, 201, 252, 253, 254, 255, 256, 257, 258, 764, 765, 766, 767, 768, 769,
@@ -143,10 +154,10 @@ int main(int argc, char **argv) {
 
 	for (uint64_t tt = 0; tt < nticks; tt++) {
 		uint32_t t = (uint32_t)tt;
-		unsigned pos = t % 912;
-
 		// ---- golden: events + per-tick update ----
 		golden_tick(t);
+		// position in the current VDG (or padding) line; soft resets re-phase it
+		unsigned pos = golden.pal_count ? (t + 912 - golden.pal_fall_at) % 912 : golden.vpos % 912;
 		if (pos == 0) {
 			if (q) FAIL("golden fetch queue %u at line end (stimulus rule broken)", q);
 			line_fetched = 0;
@@ -222,7 +233,34 @@ int main(int argc, char **argv) {
 			n_changes++;
 		}
 
+		// ---- soft reset at the end of tick t (after the mode change) ----
+		bool soft = false;
+		if (tt >= soft_next) {
+			switch (soft_kind) {
+			case 0: soft = true; break;                                   // anywhere
+			case 1: soft = pos < 64; break;                               // HS low, rise pending
+			case 2: soft = pos == 0 || pos == 1 || pos == 62 || pos == 63 || pos == 64 || pos >= 910; break;
+			case 3: soft = golden.pal_count >= 2; break;                       // padding, more lines left
+			case 4: soft = golden.pal_count == 1; break;                 // last padding line
+			default: soft = true; if (!soft_burst) soft_burst = 4 + rnd(30); break;
+			}
+			if (soft && golden.pal_count >= 2 && golden.pal_fall_at == t + 912) {
+				soft = false;                                             // deviation case
+				n_soft_skip++;
+			}
+			if (soft) {
+				if (soft_burst > 1) { soft_burst--; soft_next = tt + 16; }
+				else {
+					soft_burst = 0;
+					soft_next = tt + 1000 + rnd(2 * 100 * frame_ticks / soft_rate);
+					soft_kind = rnd(6);
+					if (!pal && (soft_kind == 3 || soft_kind == 4)) soft_kind = 0;   // no padding
+				}
+			}
+		}
+
 		// ---- RTL: clk of tick t ----
+		top->soft_reset = soft;
 		top->ag = (rtl_mode >> 7) & 1;
 		top->gm = (rtl_mode >> 4) & 7;
 		top->css = (rtl_mode >> 3) & 1;
@@ -230,6 +268,7 @@ int main(int argc, char **argv) {
 		// valid in the single clk after a strobe, garbage otherwise
 		for (unsigned gap = ce_gaps ? rnd(ce_gaps + 1) : 0; gap; gap--) {
 			top->ce = 0;
+			top->soft_reset = rnd(2);      // ignored without ce
 			top->vdata = vdata_valid ? vdata_next : (uint8_t)rng();
 			vdata_valid = 0;
 			top->clk = 0; top->eval();
@@ -237,6 +276,7 @@ int main(int argc, char **argv) {
 			top->clk = 1; top->eval();
 		}
 		top->ce = 1;
+		top->soft_reset = soft;
 		top->vdata = vdata_valid ? vdata_next : (uint8_t)rng();
 		vdata_valid = 0;
 		top->clk = 0;
@@ -244,6 +284,11 @@ int main(int argc, char **argv) {
 		if (top->hs_n != golden.hs) FAIL("hs_n rtl=%d golden=%d", top->hs_n, golden.hs);
 		if (top->fs_n != golden.fs) FAIL("fs_n rtl=%d golden=%d", top->fs_n, golden.fs);
 		if (top->in_padding != golden.padding) FAIL("in_padding rtl=%d golden=%d", top->in_padding, golden.padding);
+		if (top->rootp->vdg6847__DOT__pad != golden.pal_count) FAIL("pal_count rtl=%u golden=%u", top->rootp->vdg6847__DOT__pad, golden.pal_count);
+		if (!golden.pal_count && top->rootp->vdg6847__DOT__pos != golden.vpos) FAIL("line position rtl=%u golden=%u", top->rootp->vdg6847__DOT__pos, golden.vpos);
+		if (top->rootp->vdg6847__DOT__scan != golden.scanline) FAIL("scanline rtl=%u golden=%u", top->rootp->vdg6847__DOT__scan, golden.scanline);
+		if (pal && top->rootp->vdg6847__DOT__pal_line != std::min(golden.pal_line, 511u))   // RTL saturates
+			FAIL("pal_line rtl=%u golden=%u", top->rootp->vdg6847__DOT__pal_line, golden.pal_line);
 		if (top->fs_n && !prev_fs) rctr = golden.ctr_reload;
 		prev_fs = top->fs_n;
 		int exp_fetch = q > 0;
@@ -275,11 +320,56 @@ int main(int argc, char **argv) {
 				r->vdg6847__DOT__vram_g_data, r->vdg6847__DOT__render_mode, r->vdg6847__DOT__fg_colour,
 				r->vdg6847__DOT__bg_colour, r->vdg6847__DOT__CSSa, r->vdg6847__DOT__CSSb, r->vdg6847__DOT__row);
 		}
+		top->soft_reset = 0;
+		if (soft) {
+			n_soft++;
+			if (verbose) fprintf(stderr, "soft reset t=%u pos=%u kind=%u pal_count=%u pal_fall_at=%u hs=%d\n",
+			                     t, pos, soft_kind, golden.pal_count, golden.pal_fall_at, golden.hs);
+			n_soft_pad += golden.pal_count != 0;
+			n_soft_hs += pos < 64;
+			golden_soft_reset();
+			gmode = 0;
+			q = 0;
+			line_fetched = 0;
+			rctr = golden.ctr_reload;
+		}
 		rtl_mode = gmode;
 
 		// ---- RTL pixel stream ----
+		auto compare = [&](int n) {
+			if (glines.empty()) {
+				FAIL("RTL line at %u with no golden line", rline.tick);
+				return;
+			}
+			Line &g = glines.front();
+			if (g.tick + 2 != rline.tick) FAIL("line tick rtl=%u golden=%u(+2)", rline.tick, g.tick);
+			if (g.burst != rline.burst) FAIL("burst rtl=%u golden=%u (line handed at %u)", rline.burst, g.burst, g.tick);
+			if (g.fs != rline.fs) FAIL("frame_start rtl=%d golden=%d (line handed at %u)", rline.fs, g.fs, g.tick);
+			for (int i = 0; i < n; i++) {
+				if (g.d[i] != rline.d[i]) {
+					FAIL("pixel[%d] rtl=%u golden=%u (line handed at %u, line %u)", i, rline.d[i], g.d[i], g.tick, g.tick / 912);
+					dump_line(g.tick / 912 - 1, g.d, rline.d, i);
+					break;
+				}
+			}
+			for (int i = 0; i < n; i++) {
+				if (rline.blank[i] != (g.pad || i < 134 || i >= 878)) {
+					FAIL("pix_blank[%d]=%d (padding line %d)", i, rline.blank[i], g.pad);
+					break;
+				}
+			}
+			n_pad_lines += g.pad;
+			n_frames += g.fs;
+			glines.pop_front();
+			n_lines++;
+		};
 		if (top->line_start) {
-			if (rcollect >= 0) FAIL("line_start after %d pixels", rcollect);
+			if (rcollect >= 0) {
+				// HS fall re-phased by a soft reset: the line is cut short
+				if (!n_soft) FAIL("line_start after %d pixels", rcollect);
+				compare(rcollect);
+				n_short++;
+			}
 			if (!top->pix_valid) FAIL("line_start without pix_valid");
 			rline.tick = t;
 			rline.burst = top->burst;
@@ -291,31 +381,7 @@ int main(int argc, char **argv) {
 			rline.d[rcollect++] = top->pixel;
 			if (rcollect == 912) {
 				rcollect = -1;
-				if (glines.empty()) {
-					FAIL("RTL line at %u with no golden line", rline.tick);
-				} else {
-					Line &g = glines.front();
-					if (g.tick + 2 != rline.tick) FAIL("line tick rtl=%u golden=%u(+2)", rline.tick, g.tick);
-					if (g.burst != rline.burst) FAIL("burst rtl=%u golden=%u (line handed at %u)", rline.burst, g.burst, g.tick);
-					if (g.fs != rline.fs) FAIL("frame_start rtl=%d golden=%d (line handed at %u)", rline.fs, g.fs, g.tick);
-					for (int i = 0; i < 912; i++) {
-						if (g.d[i] != rline.d[i]) {
-							FAIL("pixel[%d] rtl=%u golden=%u (line handed at %u, line %u)", i, rline.d[i], g.d[i], g.tick, g.tick / 912);
-							dump_line(g.tick / 912 - 1, g.d, rline.d, i);
-							break;
-						}
-					}
-					for (int i = 0; i < 912; i++) {
-						if (rline.blank[i] != (g.pad || i < 134 || i >= 878)) {
-							FAIL("pix_blank[%d]=%d (padding line %d)", i, rline.blank[i], g.pad);
-							break;
-						}
-					}
-					n_pad_lines += g.pad;
-					n_frames += g.fs;
-					glines.pop_front();
-					n_lines++;
-				}
+				compare(912);
 			}
 		}
 
@@ -332,6 +398,10 @@ int main(int argc, char **argv) {
 	       T1, pal, inhibit, ce_gaps, seed, (unsigned long long)nticks, (unsigned long long)n_lines,
 	       (unsigned long long)n_pad_lines, (unsigned long long)n_frames, (unsigned long long)n_fetch,
 	       (unsigned long long)n_changes, (unsigned long long)n_skipped, errors);
+	if (soft_rate)
+		printf("     soft resets: %llu (%llu in padding, %llu with HS low), %llu lines cut short, %llu skipped (deviation case)\n",
+		       (unsigned long long)n_soft, (unsigned long long)n_soft_pad, (unsigned long long)n_soft_hs,
+		       (unsigned long long)n_short, (unsigned long long)n_soft_skip);
 	delete top;
 	return errors ? 1 : 0;
 }
