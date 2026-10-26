@@ -262,8 +262,14 @@ DAC PA2-7; single-bit sound PB1; cassette PA0/CA2; cartridge on S=3/S=6 + CB1.
   port (DOS agent owns it; CAS player multiplexed in at merge).
 * Priorities: CAS tape from SD > EAR/MIC. **Run-time media selection** (SD/FAT
   browser + OSD while the Dragon runs) is the next major milestone after the
-  test weekend — likely a small service processor (soft CPU + firmware) owning
-  the SD card; to be specified.
+  test weekend: a **media service** behind one block protocol with two back
+  ends — (1) FPGA helper (PicoRV32 + C firmware + FatFs) owning the Next SD
+  card, primary, works on every Next; (2) optional Pi Zero accelerator, which on
+  KS3 connects over a dedicated SPI interface (not the old UART) on `accel_io`:
+  Pi as SPI master polling an FPGA-side mailbox, plus an attention GPIO, in the
+  spirit of the BBC core's Tube link (PiTubeDirect). Pi adds network/WAV/library
+  features. Both remove the SRAM sharing: all 4 MB SRAM usable at run time,
+  4 drives, DS/80-track images, write-back to SD, tape+disk+cart together.
 
 ## Resume point (2026-10-26, paused by weekly usage limit until 2026-10-30 20:00)
 
