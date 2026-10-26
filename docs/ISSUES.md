@@ -156,3 +156,60 @@ Measurements are in tools/xroar-ref/README.md ("Timing facts").
    hs_n=fs_n=1, matching cold boot. After reset, XRoar's machine-creation HS rise at tick 64
    is not a pin edge here (hs_n is already 1). That only matters for the PIA's post-reset
    cx1 latch (PIA #5).
+
+## 2026-10-26 — Integration (dragon_core.v, M1/M2)
+
+Status: `sim/system` `make cmp` gives a bus trace identical to `sim/golden/d32_boot` (1 261 239/1 261 239
+cycles) and identical frame dumps (70/70 frames; the 2 differing bytes are both XRoar HAZARD bytes, which are
+masked). `make m2` (`66:PRINT 1+1\n`, 150 frames) is identical to XRoar too (2 683 959 cycles, 150 frames).
+`make cputest` (tools/cputest/gen.py) gives identical traces on 4 seeds x 3 ROMs.
+
+1. **Interrupt rule implemented in mc6809i.v (answers PIA #3, SAM #1, xroar-ref #1).** nIRQ/nFIRQ come
+   combinationally from the PIAs and are sampled straight into `*Sample2` at `e_fall` (the q_fall stage
+   was removed), so `*Latched` during cycle K = the level at the end of K-2. Glue-side registering alone could
+   not work: the core's pipeline is one stage too deep. Proof: with Greg's original q_fall pipeline the boot
+   diverges at line 1 186 858 (IRQ taken one instruction late); with the change, all 9 golden IRQ vector
+   fetches match, and so do ~1 500 HS IRQs per test ROM in `make cputest` (IRQs at every point of every
+   instruction). NMI: first stage moved to e_fall (same rule as IRQ, edge latch kept). HALT: latched at
+   e_fall, and halted cycles are NVMA `$FFFF`, re-checked each cycle. **NMI and HALT are not verified**
+   because nothing drives them in XRoar's Dragon 32 without a cartridge. Re-check both when the DragonDOS
+   cartridge arrives (M4, HALT/NMI from the WD2797). Known residual: after a HALT, XRoar decides interrupts on
+   its stale `irq_active`; the core uses the current latch.
+   `q_fall` is now used only by DMABREQ, which the Dragon ties off. Proposed: drop q_fall from §3/§4.
+2. **CPU bus-cycle differences, Greg Miller vs XRoar (all fixed in mc6809i.v, marked D32Next; list in its
+   header).** Where these were measured from the boot, M2 or cputest: reset dead cycle after the vector; n16,R
+   / [n16] / D,R / BSR / LBSR dummy addresses; TSTA/TSTB = 3 cycles; SWIx / CWAI NVMA counts; PSHx #0; DAA V;
+   SEX N/Z; TFR/EXG CC/DP widening and overlap order; no IRQ check before a SWIx handler's first instruction.
+   Upstream bug: **SWI3 used the SWI vector**. *Hardware question:* several of these differ from Greg's
+   logic-analyser-derived behaviour (BSR target peek, n16,R PC peek, TSTA 2 cycles, DAA V). Per §1 XRoar
+   wins, but a real-6809 capture would settle it.
+3. **Undocumented opcodes not aligned.** XRoar models them per hoglet67 (e.g. $02 = NGC: NEG or COM
+   by carry, $14/$15 HCF, $87/$8F immediate stores, $3E reset). Greg's "GHOST" mapping differs: a stray $02
+   gave COM where XRoar gave NEG. cputest skips them. Proposed: a follow-up extends gen.py with the
+   undocumented set and aligns the core. It matters only for software that relies on them.
+4. **PIA wiring details (dragon_core.v).**
+   a) Cassette input: XRoar's tape module calls `update_audio(0.5)` at connect, which pulls PIA1 PA0 low
+   (`in_sink` bit0 = 0) with no tape. Golden `1568 ff20 R 00` confirms it. Port `cas_in` = level >= 0.5.
+   b) PB1 single-bit-sound feedback: full sound.c rule incl. float thresholds (DAC >= 17/28/3 x4 by SBS
+   state, tape always high, cart/AY low) and the hold state. Before the first `sound_update` (first FS rise
+   or sound-state change) the pin is unconnected, so it reads 0. After that it is pulled high. Golden PB reads
+   `00` at 1680 and `02` from 17.96M confirm this.
+   c) Joystick: XRoar without a joystick returns 32767; `joy_axis` input, 16-bit XRoar scale.
+   d) PIA0 CB1 (FS) is presented only after FS has been low once (PIA latch 0 at power-on, first FS fall
+   is not an edge). PIA0 CA1 (HS) latch rises at tick 1 instead of XRoar's tick 64 (unobservable).
+   e) No glue-convention mismatches found in SAM/VDG/PIA: **no changes to sam6883.v, vdg6847.v or
+   pia6821.v.**
+5. **Reset/tick phasing.** The first ce clk after `reset` is tick 0 (VDG at scanline 0). The SAM is held
+   for that clk so that its first cycle ends at tick 16. The CPU gets extra e_fall strobes during reset and
+   at tick 0 so that it starts in its RESET state with /RESET latched high. Reset must last >= 2 clks. Only
+   cold boot is defined (as xroar-ref #6).
+6. **Bus transfer** follows dragon_cpu_cycle: S3/S6 (no cartridge) and S7 reads leave the data bus
+   unchanged (not $FF). An absent RAS1 bank reads $FF. S1/S2 *writes* put the ROM byte on the bus
+   (`unexpanded_dragon32`), and that byte is what a TY=1 RAM write stores. A, R/W and the write data are
+   captured at cycle start so that there is no combinational CPU -> SAM/PIA -> CPU D path.
+7. **tracediff frame mask**: frames.bin byte i = tick (first FS rise) + i. A HAZARD fetch at logical tick lt
+   masks [lt+54, lt+94) on its line. SAM R1=1 intervals mask whole lines (none in the boot).
+8. **Sim speed**: about 1.1 Mticks/s (0.08x real time). 70 frames take 18 s, Verilator -O3, 1 thread.
+   gprof: about 40% is Verilator's input-combinational settle, which runs on every eval. Not optimised further.
+9. Spec §6.4 port list: proposed = dragon_core.v header (ROM load port, keys[56], joy_axis/joy_fire, cas_in,
+   VDG stream, audio state, cyc_* bus observation, irq/firq, sam_cr, vmode).

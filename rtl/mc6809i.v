@@ -3,6 +3,22 @@
 // Company: 
 // Engineer: Greg Miller
 // D32Next modification: E/Q edge triggers replaced by clock enables (single clock domain)
+// D32Next modification: bus-cycle and flag behaviour aligned with XRoar 1.12.1
+//   (the project's reference; verified by sim/system make cputest/cmp/m2).
+//   Every change is marked "D32Next" in place:
+//   - IRQ/FIRQ/NMI/HALT sampled at e_fall (XRoar's "level at the end of the
+//     instruction's second-to-last cycle" rule); CWAI wait timing likewise
+//   - dead cycles: after the reset vector; n16,R and [n16] are NVMA;
+//     D,R = PC, PC+1, 3x NVMA; BSR/LBSR all NVMA; TSTA/TSTB = 2 NVMA;
+//     SWIx single NVMA before the pushes; CWAI 2 NVMA before the pushes and
+//     one before the vector; PSHx with an empty mask ends after the S/U read;
+//     halted cycles are NVMA and HALT is re-checked every cycle
+//   - flags/data: DAA sets V = N ^ C; SEX sets N,Z; TFR/EXG widen CC/DP as
+//     {r,r} on the source side, invalid register = $FFFF; EXG writes the
+//     destination first (source wins on overlap)
+//   - SWI3 vector fixed (upstream used $FFFA); no interrupt check before the
+//     first instruction of a SWIx handler (XRoar)
+//   Undocumented opcodes are NOT aligned with XRoar (see docs/ISSUES.md).
 // Copyright (c) 2016, Greg Miller
 // 
 // Create Date:    14:26:59 08/13/2016 
