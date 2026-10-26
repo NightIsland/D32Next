@@ -125,17 +125,30 @@ reg [7:0]  f_wd = 8'd0;
 reg        f_done = 1'b0;
 reg [7:0]  f_q = 8'd0;
 
+// command written at t, run in the next clk (see "Pipelining" below)
+reg        cmd_p = 1'b0;
+reg [4:0]  c_rk = 5'd0;  reg [8:0] c_rr = 9'd0;      // rotation at t
+// schedule pipeline
+reg        p1 = 1'b0, p2 = 1'b0, ev_rdy = 1'b0;
+reg [1:0]  p_kind = 2'd0;
+reg [4:0]  p_k = 5'd0;  reg [8:0] p_r = 9'd0, p_x = 9'd0;
+reg [31:0] p_dt = 32'd0, p_now = 32'd0, p_ts = 32'd0, p_ix = 32'd0;
+reg [12:0] p_q = 13'd0;
+// precomputed from the registers (one clk behind cyl/side/head)
+reg [22:0] trk_off = 23'd0;
+reg [15:0] idc = 16'd0;
+
 // next-state copies
-reg [31:0] n_ev_at, n_idx_at, n_ridx_at, n_tstart;
+reg [31:0] n_idx_at, n_ridx_at, n_tstart;
 reg [7:0]  n_st, n_tr, n_sr, n_dr, n_cr, n_tmp, n_cyl;
-reg [4:0]  n_state, n_hk, n_rk;
-reg [8:0]  n_hr, n_rr, n_rrem;
+reg [4:0]  n_state, n_hk, n_rk, n_c_rk;
+reg [8:0]  n_hr, n_rr, n_rrem, n_c_rr;
 reg        n_ev_q, n_dir, n_side, n_dden, n_type1, n_int_idx, n_int_imm, n_is_step;
 reg [1:0]  n_sdel, n_sel;
 reg [9:0]  n_bl;
 reg [2:0]  n_holes;
 reg        n_nmi, n_drq, n_idx_st, n_idx_q, n_ridx_q, n_fdc_first, n_nmi_en, n_pres;
-reg        n_f_tog, n_f_we;
+reg        n_f_tog, n_f_we, n_cmd_p, n_ev_rdy;
 reg [17:0] n_f_off;
 reg [7:0]  n_f_wd;
 reg        nmi_cpu;
@@ -162,31 +175,52 @@ function [4:0] secno(input [4:0] k);
 endfunction
 
 // ---------------------------------------------------------------------------
-// Combinational next state
+// Pipelining.  An access is applied in the clk of its cycle end t (phase A,
+// shallow: register writes and side effects only).  The FDC state event of
+// t+1 and the index events of t+1 are evaluated in the same clk (phase E),
+// with every decision taken from the registers, so nothing deep hangs off
+// the CPU's e_fall: the only access effects an event of t+1 sees are the
+// DRQ handshake (status bit 1 cleared by a data register access, the data
+// register written), which is what DragonDOS does next to a byte event.  An
+// access at t that changes anything else an event of t+1 reads (TR, SR, CR,
+// the latch, a force interrupt) is reported in simulation.  A command
+// written at t runs its zero-time chain in the next clk (now = t; no FDC
+// event can be pending then, as the FDC was not busy); its immediate INTRQ
+// cases are predicted for the CPU's NMI view at t.  The time of a scheduled
+// event (time_to_next_byte / _idam: track_start + (head_pos-128)*458) is
+// computed in a two-clk pipeline; every event DragonDOS causes is far
+// enough ahead (the warning reports one that isn't).
 
-wire        ready_w = pres & ~g_bad & (sel == 2'd0);
 wire [31:0] tick1 = tick + 32'd1;
-reg  [31:0] nw;                    // XRoar's "now" for the current phase
-reg         ready, rz;             // rz: track_start set in this clk
-reg         rz_t1;                 // ... at t+1 (else at t)
-reg         cmd, ev_due, idx_due, ridx_due, ridx_late;
-reg  [1:0]  sk;                    // schedule kind
-reg  [31:0] sk_dt;
-reg  [4:0]  sk_k;  reg [8:0] sk_r;
-reg  [8:0]  sk_x;                  // extra ticks after time(head)
-reg  [4:0]  nid_k; reg nid_ok;     // next IDAM after the head
-reg  [4:0]  tk; reg [8:0] tr9;     // ttni rotation
-reg         g_t11, g_t12, g_t13, g_v1, g_t21, g_t31;
-reg  [7:0]  fdata;
-reg  [17:0] off_now;
-reg  [15:0] idc;
-reg  [31:0] tmh;
-reg  [12:0] sk_q;
-reg         warn_unsup, warn_miss, warn_retrig;
-
+wire        rdy = pres & ~g_bad & (sel == 2'd0);                 // drive 0 has a disk
 wire        trk_ok = (cyl < g_ncyl) && !g_nh0 && !(side && !g_nh2);
+wire        tr00 = cyl == 8'd0 || sel != 2'd0;
+wire        ev_due = ev_q && ev_rdy && ev_at == tick1 && !cmd_p;
+wire        idx_due = idx_q && idx_at == tick1;
+wire        ridx_due = ridx_q && ridx_at == tick1;
+// rotation at t+1 (no restart): the head is under byte (rk1, rr1)
+wire        r_wrap = rrem == 9'd457;
+wire [4:0]  rk1 = r_wrap && rr == 9'd337 ? rk + 5'd1 : rk;
+wire [8:0]  rr1 = !r_wrap ? rr : rr == 9'd337 ? 9'd0 : rr + 9'd1;
 
-// SET_INTRQ / RESET_INTRQ (dragondos set_intrq -> CPU NMI)
+reg  [1:0]  rz;                    // track_start restarted: 0 no, 1 at t+1, 2 at t, 3 at t-1
+reg         a_dr, a_latch, a_force;
+reg  [1:0]  sk;                    // schedule kind
+reg  [31:0] sk_dt, sk_now;
+reg  [4:0]  sk_k;  reg [8:0] sk_r, sk_x;
+reg  [4:0]  nid_k; reg nid_ok;     // next IDAM after the head
+reg  [4:0]  tk;    reg [8:0] tr9;
+reg  [7:0]  e_tr, e_dr;
+reg         e_dir, ready;
+reg  [7:0]  e_cyl;
+reg  [4:0]  e_hk;  reg [8:0] e_hr;
+reg         g_t11, g_t12, g_t13, g_v1, g_t21, g_t31, imm_set;
+reg  [7:0]  fdata;
+reg  [22:0] off_full;
+reg         off_ok;
+reg         warn_unsup, warn_miss, warn_retrig, warn_order;
+
+// SET_INTRQ (dragondos set_intrq -> CPU NMI if the latch enables it)
 task set_intrq;
     begin
         if (n_nmi_en) begin
@@ -207,16 +241,15 @@ task index_on;
     end
 endtask
 
-// vdrive update_signals (the part with state): restart the rotation if the
-// index event isn't running and the drive is ready
-task upd(input at_t1);
+// vdrive update_signals: restart the rotation if the index event isn't
+// running and the drive is ready.  when: 1 = t+1, 2 = t, 3 = t-1.
+task upd(input [1:0] when, input r);
     begin
-        ready = n_pres & ~g_bad & (n_sel == 2'd0);
-        if (ready && !n_idx_q) begin
-            n_hk = 5'd0; n_hr = 9'd233;
-            n_tstart = at_t1 ? tick1 : tick;
+        if (r && !n_idx_q) begin
+            n_hk = 5'd0; n_hr = 9'd233; e_hk = 5'd0; e_hr = 9'd233;
+            n_tstart = when == 2'd1 ? tick1 : when == 2'd2 ? tick : tick - 32'd1;
             n_idx_at = n_tstart + TPER; n_idx_q = 1'b1;
-            rz = 1'b1; rz_t1 = at_t1;
+            rz = when;
         end
     end
 endtask
@@ -226,13 +259,13 @@ task do_idx;
     begin
         n_idx_q = 1'b0;
         index_on;
-        if (ready) begin
-            n_hk = 5'd0; n_hr = 9'd233;
+        if (rdy) begin
+            n_hk = 5'd0; n_hr = 9'd233; e_hk = 5'd0; e_hr = 9'd233;
             n_tstart = tick1;
             n_idx_at = tick1 + TPER; n_idx_q = 1'b1;
             n_ridx_at = tick1 + TRIDX; n_ridx_q = 1'b1;
             n_fdc_first = n_ev_q;
-            rz = 1'b1; rz_t1 = 1'b1;
+            rz = 2'd1;
         end
     end
 endtask
@@ -247,7 +280,7 @@ endtask
 task nid(input [4:0] k, input [8:0] r);
     begin
         nid_k = k == 5'd0 ? 5'd1 : r < 9'd11 ? k : k + 5'd1;
-        nid_ok = ready && n_dden && trk_ok && nid_k >= 5'd1 && nid_k <= 5'd18;
+        nid_ok = ready && dden && trk_ok && nid_k <= 5'd18;
     end
 endtask
 
@@ -257,10 +290,9 @@ task ttni(input [4:0] s);
         if (!ready) begin
             sk = K_DT; sk_dt = MS200;
         end else begin
-            if (rz) begin tk = 5'd0; tr9 = 9'd233; end
-            else if (nw == tick || rrem != 9'd457) begin tk = rk; tr9 = rr; end
-            else if (rr == 9'd337) begin tk = rk + 5'd1; tr9 = 9'd0; end
-            else begin tk = rk; tr9 = rr + 9'd1; end
+            if (rz != 2'd0) begin tk = 5'd0; tr9 = 9'd233; end
+            else if (cmd_p) begin tk = c_rk; tr9 = c_rr; end
+            else begin tk = rk1; tr9 = rr1; end
             n_hk = tk; n_hr = tr9;
             nid(tk, tr9);
             if (nid_ok) begin sk = K_HEAD; sk_k = nid_k; sk_r = 9'd11; sk_x = 9'd0; end
@@ -270,17 +302,18 @@ task ttni(input [4:0] s);
     end
 endtask
 
-// time_to_next_byte + NEXT_STATE
+// time_to_next_byte + NEXT_STATE (head in e_hk/e_hr)
 task tnb(input [4:0] s, input [8:0] x);
     begin
-        sk = K_HEAD; sk_k = n_hk; sk_r = n_hr; sk_x = x; n_state = s;
+        n_hk = e_hk; n_hr = e_hr;
+        sk = K_HEAD; sk_k = e_hk; sk_r = e_hr; sk_x = x; n_state = s;
     end
 endtask
 
 task head_add(input [8:0] n);
     begin
-        if (n_hr + n >= 9'd338) begin n_hk = n_hk + 5'd1; n_hr = n_hr + n - 9'd338; end
-        else n_hr = n_hr + n;
+        if (e_hr + n >= 9'd338) begin e_hk = e_hk + 5'd1; e_hr = e_hr + n - 9'd338; end
+        else e_hr = e_hr + n;
     end
 endtask
 
@@ -292,35 +325,29 @@ task done;   // command complete: BUSY off, INTRQ
 endtask
 
 // image offset of the data byte under the head (off_ok: inside the image)
-reg  [25:0] off_full;
-reg         off_ok;
 task data_off;
     begin
-        off_full = {10'd0, g_base}
-                 + {((g_nh2 ? {9'd0, n_cyl, n_side} : {10'd0, n_cyl}) * 18'd18
-                    + {13'd0, secno(n_hk)} - 18'd1), 8'd0}
-                 + {17'd0, n_hr - 9'd56};
-        off_now = off_full[17:0];
-        off_ok = off_full < (dsk_size == 18'd0 ? 26'h40000 : {8'd0, dsk_size});
+        off_full = trk_off + {10'd0, secno(e_hk) - 5'd1, 8'd0} + {14'd0, e_hr} - 23'd56;
+        off_ok = off_full < (dsk_size == 18'd0 ? 23'h40000 : {5'd0, dsk_size});
     end
 endtask
 task fetch;   // look-ahead read of the data byte under the head
     begin
         data_off;
-        n_f_tog = ~f_tog; n_f_we = 1'b0; n_f_off = off_now;
+        n_f_tog = ~f_tog; n_f_we = 1'b0; n_f_off = off_full[17:0];
     end
 endtask
 task get_data;
     begin
         data_off;
         if (!off_ok) fdata = 8'd0;
-        else if (f_tog == f_done && !f_we && f_off == off_now) fdata = f_q;
+        else if (f_tog == f_done && !f_we && f_off == off_full[17:0]) fdata = f_q;
         else begin fdata = 8'd0; warn_miss = 1'b1; end
     end
 endtask
 
 always @* begin
-    n_ev_at = ev_at; n_idx_at = idx_at; n_ridx_at = ridx_at; n_tstart = tstart;
+    n_idx_at = idx_at; n_ridx_at = ridx_at; n_tstart = tstart;
     n_st = st; n_tr = tr; n_sr = sr; n_dr = dr; n_cr = cr; n_tmp = tmp; n_cyl = cyl;
     n_state = state; n_hk = hk; n_hr = hr; n_rk = rk; n_rr = rr; n_rrem = rrem;
     n_ev_q = ev_q; n_dir = dir; n_side = side; n_dden = dden; n_type1 = type1;
@@ -328,166 +355,171 @@ always @* begin
     n_bl = bl; n_holes = holes; n_nmi = nmi_q; n_drq = drq; n_idx_st = idx_st; n_idx_q = idx_q;
     n_ridx_q = ridx_q; n_fdc_first = fdc_first; n_nmi_en = nmi_en; n_pres = pres;
     n_f_tog = f_tog; n_f_we = f_we; n_f_off = f_off; n_f_wd = f_wd;
-    ready = ready_w; rz = 1'b0; rz_t1 = 1'b0; nw = tick;
-    sk = K_NONE; sk_dt = 32'd0; sk_k = 5'd0; sk_r = 9'd0; sk_x = 9'd0;
-    nid_k = 5'd0; nid_ok = 1'b0; tk = 5'd0; tr9 = 9'd0; fdata = 8'd0; off_now = 18'd0;
+    n_cmd_p = 1'b0; n_c_rk = c_rk; n_c_rr = c_rr; n_ev_rdy = ev_rdy;
+    rz = 2'd0; ready = rdy;
+    sk = K_NONE; sk_dt = 32'd0; sk_k = 5'd0; sk_r = 9'd0; sk_x = 9'd0; sk_now = tick1;
+    nid_k = 5'd0; nid_ok = 1'b0; tk = 5'd0; tr9 = 9'd0; fdata = 8'd0;
+    off_full = 23'd0; off_ok = 1'b0;
+    e_tr = tr; e_dr = dr; e_dir = dir; e_cyl = cyl; e_hk = hk; e_hr = hr;
     g_t11 = 1'b0; g_t12 = 1'b0; g_t13 = 1'b0; g_v1 = 1'b0; g_t21 = 1'b0; g_t31 = 1'b0;
-    warn_unsup = 1'b0; warn_miss = 1'b0; warn_retrig = 1'b0;
-    cmd = 1'b0; idc = 16'd0; tmh = 32'd0; sk_q = 13'd0; off_full = 26'd0; off_ok = 1'b0; nmi_cpu = 1'b0;
+    warn_unsup = 1'b0; warn_miss = 1'b0; warn_retrig = 1'b0; warn_order = 1'b0;
+    a_dr = 1'b0; a_latch = 1'b0; a_force = 1'b0; imm_set = 1'b0;
 
     // ---- A: the CPU access at t ----
     if (access) begin
-        if (rnw) begin
-            if (a[3:2] == 2'b00) case (a[1:0])
-            2'd0: begin
-                if (!int_imm) n_nmi = 1'b0;
-                n_st[7] = 1'b0;                  // READY tied high
-                if (type1) begin n_st[2] = cyl == 8'd0 || sel != 2'd0; n_st[1] = idx_st; end
-            end
-            2'd3: begin n_st[1] = 1'b0; n_drq = 1'b0; end
-            default: ;
-            endcase
-        end else if (a[3:2] == 2'b00) begin
-            case (a[1:0])
+        if (a[3:2] == 2'b00) begin
+            a_dr = a[1:0] == 2'd3;
+            if (rnw) begin
+                if (a[1:0] == 2'd0) begin                // status
+                    if (!int_imm) n_nmi = 1'b0;
+                    n_st[7] = 1'b0;                      // READY tied high
+                    if (type1) begin n_st[2] = tr00; n_st[1] = idx_st; end
+                end
+            end else case (a[1:0])
             2'd0: begin
                 n_cr = din;
-                if (din[7:4] == 4'hd) begin      // FORCE INTERRUPT
+                if (din[7:4] == 4'hd) begin              // FORCE INTERRUPT
+                    a_force = 1'b1;
                     n_int_idx = din[2]; n_int_imm = din[3];
                     if (!st[0]) n_type1 = 1'b1;
                     n_ev_q = 1'b0;
                     n_st[0] = 1'b0;
                     if (din[3]) set_intrq;
-                end else if (!st[0]) cmd = 1'b1;
+                end else if (!st[0]) begin               // accepted: runs next clk
+                    n_cmd_p = 1'b1; n_c_rk = rk; n_c_rr = rr;
+                    if (!int_imm) n_nmi = 1'b0;
+                    imm_set = (din[7:4] == 4'h1 && dr == tr && !din[2]) ||
+                              (din[7:6] == 2'b10 && !din[2] && din[5] && g_wp) ||
+                              ((din & 8'hf9) == 8'he0 && !din[2]) ||
+                              ((din & 8'hf9) == 8'hf0 && !din[2] && g_wp);
+                end
             end
             2'd1: n_tr = din;
             2'd2: n_sr = din;
-            2'd3: begin n_st[1] = 1'b0; n_drq = 1'b0; n_dr = din; end
+            2'd3: n_dr = din;
             endcase
-        end else if (a[3]) begin                  // latch
+            if (a_dr) begin n_st[1] = 1'b0; n_drq = 1'b0; end   // RESET_DRQ
+        end else if (a[3] && !rnw) begin                  // latch
+            a_latch = 1'b1;
             n_sel = din[1:0]; n_dden = !din[3]; n_nmi_en = din[5];
-            upd(1'b0);
+            upd(2'd2, pres & ~g_bad & din[1:0] == 2'd0);
         end
     end
-    if (soft_reset) begin                         // dragondos_reset
-        cmd = 1'b0;
-        n_ev_q = 1'b0;
+    nmi_cpu = n_nmi | (imm_set & nmi_en);
+    if (soft_reset) begin                                 // dragondos_reset
+        n_cmd_p = 1'b0; n_ev_q = 1'b0;
         n_st = 8'd0; n_tr = 8'd0; n_sr = 8'd0; n_dr = 8'd0; n_cr = 8'd0;
         n_dir = 1'b0; n_side = 1'b0;
         n_sel = 2'd0; n_dden = 1'b1; n_nmi_en = 1'b0;
-        upd(1'b0);
-        n_nmi = 1'b0;                             // mc6809_reset clears cpu->nmi
+        upd(2'd2, pres & ~g_bad);
+        n_nmi = 1'b0;                                     // mc6809_reset clears cpu->nmi
     end
-    if (dsk_present != pres) begin                // insert / eject
+    if (dsk_present != pres) begin                        // insert / eject
         n_pres = dsk_present;
-        upd(1'b0);
+        upd(2'd2, dsk_present & ~g_bad & sel == 2'd0);
     end
-    ready = n_pres & ~g_bad & (n_sel == 2'd0);
-    nmi_cpu = n_nmi;
+    // an event of t+1 reads registers an access at t changed (see Pipelining)
+    if ((ev_due || idx_due || ridx_due) && (a_latch || a_force || soft_reset || (access && !rnw && a[3:2] == 2'b00 && a[1:0] != 2'd3)))
+        warn_order = 1'b1;
+    if ((ev_due || idx_due || ridx_due) && cmd_p) warn_order = 1'b1;
 
-    // ---- X1: vdrive events at t+1 before the FDC event ----
-    idx_due  = idx_q && idx_at == tick1;
-    ridx_due = ridx_q && ridx_at == tick1;
-    ev_due   = !cmd && ev_q && ev_at == tick1 && !soft_reset;
-    ridx_late = cmd || (fdc_first && ev_due);
-    if (idx_due && !cmd) begin nw = tick1; do_idx; end
-    if (ridx_due && !ridx_late) do_ridx;
-
-    // ---- F: command chain (now = t) or FDC event (now = t+1) ----
-    nw = cmd ? tick : tick1;
-    if (ev_due && n_ev_q) n_ev_q = 1'b0;          // dispatched (unless dequeued)
-    else ev_due = 1'b0;
-
-    if (cmd) begin                                // accept_command
-        if (!int_imm) n_nmi = 1'b0;
-        if (!n_cr[7]) begin
+    // ---- E: the command written at t-1 (now = t-1) ----
+    if (cmd_p) begin
+        sk_now = tick - 32'd1;
+        if (!cr[7]) begin
             n_type1 = 1'b1; n_st[0] = 1'b1; n_st[4] = 1'b0; n_st[3] = 1'b0;
             n_st[1] = 1'b0; n_drq = 1'b0;
-            n_sdel = n_cr[1:0];
-            n_is_step = n_cr[6:5] != 2'b00;
-            if (n_cr[6:5] == 2'b10) n_dir = 1'b1;
-            if (n_cr[6:5] == 2'b11) n_dir = 1'b0;
-            if (n_is_step) begin
-                if (n_cr[4]) g_t12 = 1'b1; else g_t13 = 1'b1;
+            n_sdel = cr[1:0];
+            n_is_step = cr[6:5] != 2'b00;
+            if (cr[6:5] == 2'b10) e_dir = 1'b1;
+            if (cr[6:5] == 2'b11) e_dir = 1'b0;
+            if (cr[6:5] != 2'b00) begin
+                if (cr[4]) g_t12 = 1'b1; else g_t13 = 1'b1;
             end else begin
-                if (n_cr[7:4] == 4'h0) begin n_tr = 8'hff; n_dr = 8'h00; end
+                if (cr[7:4] == 4'h0) begin e_tr = 8'hff; e_dr = 8'h00; n_dr = 8'h00; end
                 g_t11 = 1'b1;
             end
-        end else if (n_cr[7:6] == 2'b10 || (n_cr & 8'hf9) == 8'hc0 || (n_cr & 8'hf9) == 8'he0 ||
-                     (n_cr & 8'hf9) == 8'hf0) begin
+        end else if (cr[7:6] == 2'b10 || (cr & 8'hf9) == 8'hc0 || (cr & 8'hf9) == 8'he0 ||
+                     (cr & 8'hf9) == 8'hf0) begin
             n_type1 = 1'b0; n_st[0] = 1'b1;
-            if (n_cr[7:6] == 2'b10) begin
-                n_st[2] = 1'b0; n_st[4] = 1'b0; n_st[5] = 1'b0; n_st[6] = 1'b0;
-                n_st[1] = 1'b0; n_drq = 1'b0;
-            end else begin
-                n_st[2] = 1'b0; n_st[4] = 1'b0; n_st[5] = 1'b0;
-                if (n_cr[7:4] == 4'hf) begin n_st[1] = 1'b0; n_drq = 1'b0; end
-            end
-            n_side = n_cr[1];
-            upd(1'b0);
-            if (n_cr[2]) begin
-                sk = K_DT; sk_dt = MS30; n_state = n_cr[6] ? S_T31 : S_T21;
-            end else if (n_cr[6]) g_t31 = 1'b1;
+            n_st[2] = 1'b0; n_st[4] = 1'b0; n_st[5] = 1'b0;
+            if (cr[7:6] == 2'b10) n_st[6] = 1'b0;
+            if (cr[7:6] == 2'b10 || cr[7:4] == 4'hf) begin n_st[1] = 1'b0; n_drq = 1'b0; end
+            n_side = cr[1];                               // SET_SIDE -> update_signals
+            upd(2'd3, rdy);
+            if (cr[2]) begin
+                sk = K_DT; sk_dt = MS30; n_state = cr[6] ? S_T31 : S_T21;
+            end else if (cr[6]) g_t31 = 1'b1;
             else g_t21 = 1'b1;
         end
     end
-    if (ev_due) case (state)
-        S_T11: g_t11 = 1'b1;
-        S_V1:  g_v1 = 1'b1;
-        S_T21: g_t21 = 1'b1;
-        S_T31: g_t31 = 1'b1;
-        default: ;
-    endcase
+
+    // ---- E: vdrive events and the FDC event of t+1 (now = t+1) ----
+    if (!cmd_p) begin
+        if (idx_due) do_idx;
+        if (ridx_due && !(fdc_first && ev_due)) do_ridx;
+        if (ev_due) begin
+            n_ev_q = 1'b0;                                // dispatched
+            case (state)
+            S_T11: g_t11 = 1'b1;
+            S_V1:  g_v1 = 1'b1;
+            S_T21: g_t21 = 1'b1;
+            S_T31: g_t31 = 1'b1;
+            default: ;
+            endcase
+        end
+    end
 
     if (g_t11) begin
-        if (n_dr == n_tr) g_v1 = 1'b1;
-        else begin n_dir = n_dr > n_tr; g_t12 = 1'b1; end
+        if (e_dr == e_tr) g_v1 = 1'b1;
+        else begin e_dir = e_dr > e_tr; g_t12 = 1'b1; end
     end
     if (g_t12) begin
-        n_tr = n_dir ? n_tr + 8'd1 : n_tr - 8'd1;
+        e_tr = e_dir ? e_tr + 8'd1 : e_tr - 8'd1;
         g_t13 = 1'b1;
     end
     if (g_t13) begin
         sk = K_DT;
         sk_dt = n_sdel == 2'd0 ? 32'd85909 : n_sdel == 2'd1 ? 32'd171818 :
                 n_sdel == 2'd2 ? 32'd286363 : MS30;
-        if ((n_cyl == 8'd0 || n_sel != 2'd0) && !n_dir) begin
-            n_tr = 8'd0; n_state = S_V1;
+        if (tr00 && !e_dir) begin
+            e_tr = 8'd0; n_state = S_V1;
         end else begin
-            if (ready && (n_dir || n_cyl != 8'd0))
-                n_cyl = n_dir ? (n_cyl == 8'hff ? 8'hff : n_cyl + 8'd1) : n_cyl - 8'd1;
-            upd(!cmd);
+            if (rdy && (e_dir || cyl != 8'd0))
+                e_cyl = e_dir ? (cyl == 8'hff ? 8'hff : cyl + 8'd1) : cyl - 8'd1;
+            upd(cmd_p ? 2'd3 : 2'd1, rdy);
             n_state = n_is_step ? S_V1 : S_T11;
         end
     end
+    if (g_t11 || g_t12 || g_t13) begin n_tr = e_tr; n_dir = e_dir; n_cyl = e_cyl; end
     if (g_v1) begin
-        if (!n_cr[2]) begin sk = K_NONE; done; end
+        if (!cr[2]) begin sk = K_NONE; done; end
         else begin n_holes = 3'd0; ttni(S_V2); end
     end
     if (ev_due && state == S_V2) begin
-        nid(n_hk, n_hr);
+        nid(hk, hr);
         if (nid_ok) begin n_hk = nid_k; n_hr = 9'd11; end
         else if (ready) index_on;
         if (n_holes >= 3'd5) begin n_st[4] = 1'b1; done; end
-        else if (!nid_ok) ttni(S_V2);
-        else if (n_tr != n_cyl) begin n_hr = 9'd13; ttni(S_V2); end
+        else if (!nid_ok || tr != cyl) ttni(S_V2);
         else begin n_hr = 9'd18; n_st[3] = 1'b0; done; end
     end
     if (ev_due && state == S_RS1) begin
         get_data;
-        n_dr = fdata; n_bl = n_bl - 10'd1;
+        n_dr = fdata; n_bl = bl - 10'd1;
         n_st[1] = 1'b1; n_drq = 1'b1;
         head_add(9'd1);
-        if (n_bl != 10'd0) fetch;
+        if (bl != 10'd1) fetch;
         tnb(S_RS2, 9'd0);
     end
     if (ev_due && state == S_RS2) begin
-        if (n_bl != 10'd0) begin
-            if (n_st[1]) n_st[2] = 1'b1;
+        if (bl != 10'd0) begin
+            if (n_st[1]) n_st[2] = 1'b1;                 // DRQ not serviced: LOST DATA
             get_data;
-            n_dr = fdata; n_bl = n_bl - 10'd1;
+            n_dr = fdata; n_bl = bl - 10'd1;
             n_st[1] = 1'b1; n_drq = 1'b1;
             head_add(9'd1);
-            if (n_bl != 10'd0) fetch;
+            if (bl != 10'd1) fetch;
             tnb(S_RS2, 9'd0);
         end else begin
             head_add(9'd2);
@@ -495,7 +527,7 @@ always @* begin
         end
     end
     if (ev_due && state == S_RS3) begin
-        if (n_cr[4]) begin n_sr = n_sr + 8'd1; g_t21 = 1'b1; end
+        if (cr[4]) begin n_sr = sr + 8'd1; g_t21 = 1'b1; end
         else done;
     end
     if (ev_due && state == S_WS1) begin
@@ -512,25 +544,25 @@ always @* begin
         end
     end
     if (ev_due && state == S_WS3) begin
-        if (!n_dden) warn_unsup = 1'b1;
+        if (!dden) warn_unsup = 1'b1;
         head_add(9'd23);
         tnb(S_WS4, 9'd0);
     end
     if (ev_due && state == S_WS4) begin
-        if (n_cr[0]) warn_unsup = 1'b1;           // deleted data mark
+        if (cr[0]) warn_unsup = 1'b1;                    // deleted data mark
         head_add(9'd4);
         tnb(S_WS5, 9'd0);
     end
     if (ev_due && state == S_WS5) begin
-        n_f_wd = n_dr;
-        if (n_st[1]) begin n_f_wd = 8'd0; n_st[2] = 1'b1; n_st[1] = 1'b0; n_drq = 1'b0; end
         data_off;
         if (off_ok) begin
-            n_f_tog = ~f_tog; n_f_we = 1'b1; n_f_off = off_now;
+            n_f_tog = ~f_tog; n_f_we = 1'b1; n_f_off = off_full[17:0];
         end
+        n_f_wd = n_dr;
+        if (n_st[1]) begin n_f_wd = 8'd0; n_st[2] = 1'b1; n_st[1] = 1'b0; n_drq = 1'b0; end
         head_add(9'd1);
-        n_bl = n_bl - 10'd1;
-        if (n_bl != 10'd0) begin
+        n_bl = bl - 10'd1;
+        if (bl != 10'd1) begin
             n_st[1] = 1'b1; n_drq = 1'b1;
             tnb(S_WS5, 9'd0);
         end else begin
@@ -539,111 +571,101 @@ always @* begin
         end
     end
     if (ev_due && state == S_WS6) begin
-        head_add(9'd1);
-        if (n_cr[4]) begin n_sr = n_sr + 8'd1; g_t21 = 1'b1; end
+        head_add(9'd1); n_hk = e_hk; n_hr = e_hr;
+        if (cr[4]) begin n_sr = sr + 8'd1; g_t21 = 1'b1; end
         else done;
     end
     if (g_t21) begin
-        if (n_cr[5] && g_wp) begin n_st[6] = 1'b1; done; end
+        if (cr[5] && g_wp) begin n_st[6] = 1'b1; done; end
         else begin n_holes = 3'd0; ttni(S_T22); end
     end
     if (ev_due && state == S_T22) begin
-        nid(n_hk, n_hr);
-        if (nid_ok) begin n_hk = nid_k; n_hr = 9'd11; end
+        nid(hk, hr);
+        if (nid_ok) begin n_hk = nid_k; n_hr = 9'd11; e_hk = nid_k; end
         else if (ready) index_on;
         if (n_holes >= 3'd5) begin n_st[4] = 1'b1; done; end
-        else if (!nid_ok || n_tr != n_cyl || n_sr != {3'd0, secno(nid_k)}) ttni(S_T22);
+        else if (!nid_ok || tr != cyl || sr != {3'd0, secno(nid_k)}) ttni(S_T22);
         else begin
             n_bl = 10'd256;
-            if (!n_cr[3]) begin n_bl = 10'd512; warn_unsup = 1'b1; end
-            if (!n_cr[5]) begin
-                n_hr = 9'd56;
+            if (!cr[3]) begin n_bl = 10'd512; warn_unsup = 1'b1; end
+            if (!cr[5]) begin
+                e_hr = 9'd56;
                 fetch;
                 tnb(S_RS1, 9'd0);
             end else begin
-                n_hr = 9'd20;
+                e_hr = 9'd20;
                 tnb(S_WS1, 9'd0);
             end
         end
     end
     if (g_t31) begin
-        case (n_cr[7:4])
+        case (cr[7:4])
         4'hc: begin n_holes = 3'd0; ttni(S_RA1); end
-        4'he: set_intrq;                          // read track: XRoar's stub
-        default: warn_unsup = 1'b1;               // write track
+        4'he: set_intrq;                                  // read track: XRoar's stub
+        default: if (g_wp) begin n_st[6] = 1'b1; done; end
+                 else warn_unsup = 1'b1;                  // write track
         endcase
     end
     if (ev_due && state == S_RA1) begin
-        nid(n_hk, n_hr);
+        nid(hk, hr);
         if (nid_ok) begin n_hk = nid_k; n_hr = 9'd11; end
         else if (ready) index_on;
         if (n_holes >= 3'd6) begin n_st[4] = 1'b1; done; end
         else if (!nid_ok) ttni(S_RA1);
-        else begin n_hr = 9'd12; tnb(S_RA2, 9'd0); end
+        else begin e_hk = nid_k; e_hr = 9'd12; tnb(S_RA2, 9'd0); end
     end
     if (ev_due && (state == S_RA2 || state == S_RA3)) begin
-        idc = crc_b(crc_b(crc_b(crc_b(16'hb230, n_cyl), {7'd0, n_side}), {3'd0, secno(n_hk)}), 8'h01);
-        case (n_hr)
-        9'd12:   fdata = n_cyl;
-        9'd13:   fdata = {7'd0, n_side};
-        9'd14:   fdata = {3'd0, secno(n_hk)};
+        case (hr)
+        9'd12:   fdata = cyl;
+        9'd13:   fdata = {7'd0, side};
+        9'd14:   fdata = {3'd0, secno(hk)};
         9'd15:   fdata = 8'h01;
         9'd16:   fdata = idc[15:8];
         default: fdata = idc[7:0];
         endcase
-        if (state == S_RA2) begin
-            n_bl = 10'd5; n_dr = fdata; n_tmp = fdata;
-            n_st[1] = 1'b1; n_drq = 1'b1; head_add(9'd1); tnb(S_RA3, 9'd0);
-        end else if (n_bl != 10'd0) begin
-            n_dr = fdata; n_bl = n_bl - 10'd1;
+        if (state == S_RA2 || bl != 10'd0) begin
+            n_bl = state == S_RA2 ? 10'd5 : bl - 10'd1;
+            n_dr = fdata;
+            if (state == S_RA2) n_tmp = fdata;
             n_st[1] = 1'b1; n_drq = 1'b1; head_add(9'd1); tnb(S_RA3, 9'd0);
         end else begin
-            n_sr = n_tmp; done;
+            n_sr = tmp; done;
         end
     end
-    if (cmd) nmi_cpu = n_nmi;     // the CPU's view at this cycle end
 
-    // ---- schedule (the FDC event of F) ----
-    sk_q = {sk_k, 8'd0} + {2'd0, sk_k, 6'd0} + {4'd0, sk_k, 4'd0} + {7'd0, sk_k, 1'b0} + {4'd0, sk_r};
-    tmh = n_tstart + {19'd0, sk_q} * 32'd458 - 32'd106714 + {23'd0, sk_x};
-    case (sk)
-    K_DT:   begin n_ev_q = 1'b1; n_ev_at = (cmd ? tick : tick1) + sk_dt; end
-    K_HEAD: begin
-        n_ev_q = 1'b1;
-        n_ev_at = $signed(tmh - (cmd ? tick : tick1)) > 0 ? tmh : (cmd ? tick : tick1) + 32'd1;
-        if (tmh == (cmd ? tick : tick1)) warn_unsup = 1'b1;
-    end
-    K_IDX:  begin n_ev_q = 1'b1; n_ev_at = n_idx_at; end
-    default: ;
+    // vdrive events of t+1 after the command of t-1 / the FDC event
+    if (cmd_p && idx_due) do_idx;
+    if (ridx_due && (cmd_p || (fdc_first && ev_due))) do_ridx;
+
+    // schedule: NEXT_STATE goes into the time pipeline
+    if (sk != K_NONE) begin n_ev_q = 1'b1; n_ev_rdy = 1'b0; n_fdc_first = 1'b0; end
+
+    // rotation counter for tick t+1
+    case (rz)
+    2'd1: begin n_rk = 5'd0; n_rr = 9'd233; n_rrem = 9'd0; end
+    2'd2: begin n_rk = 5'd0; n_rr = 9'd233; n_rrem = 9'd1; end
+    2'd3: begin n_rk = 5'd0; n_rr = 9'd233; n_rrem = 9'd2; end
+    default: begin n_rk = rk1 == 5'd31 ? 5'd30 : rk1; n_rr = rr1; n_rrem = r_wrap ? 9'd0 : rrem + 9'd1; end
     endcase
-    if (sk != K_NONE) n_fdc_first = 1'b0;
-    if (cmd && sk != K_NONE && n_ev_at == tick1) warn_unsup = 1'b1;   // due at once
-
-    // ---- X2: vdrive events at t+1 after a command written at t / FDC event ----
-    nw = tick1;
-    if (idx_due && cmd) do_idx;
-    if (ridx_due && ridx_late) do_ridx;
-
-    // ---- rotation counter for tick t+1 ----
-    if (rz) begin
-        n_rk = 5'd0; n_rr = 9'd233; n_rrem = rz_t1 ? 9'd0 : 9'd1;
-    end else if (rrem == 9'd457) begin
-        n_rrem = 9'd0;
-        if (rr == 9'd337) begin n_rr = 9'd0; if (rk != 5'd31) n_rk = rk + 5'd1; end
-        else n_rr = rr + 9'd1;
-    end else n_rrem = rrem + 9'd1;
 end
 
 assign nmi = access ? nmi_cpu : nmi_q;
 assign dout_en = a[3:2] == 2'b00;
 always @* begin
     case (a[1:0])
-    2'd0: dout = {1'b0, st[6:3], type1 ? {cyl == 8'd0 || sel != 2'd0, idx_st} : st[2:1], st[0]};
+    2'd0: dout = {1'b0, st[6:3], type1 ? {tr00, idx_st} : st[2:1], st[0]};
     2'd1: dout = tr;
     2'd2: dout = sr;
     default: dout = dr;
     endcase
 end
+
+wire [15:0] idc_n = crc_b(crc_b(crc_b(crc_b(16'hb230, cyl), {7'd0, side}), {3'd0, secno(hk)}), 8'h01);
+
+// time pipeline: q = 338*k + r, then t = track_start + (q-233)*458 + x
+wire [31:0] p_tmh = p_ts + {19'd0, p_q} * 32'd458 - 32'd106714 + {23'd0, p_x};
+wire [31:0] p_at = p_kind == K_DT ? p_now + p_dt : p_kind == K_IDX ? p_ix :
+                   $signed(p_tmh - p_now) > 0 ? p_tmh : p_now + 32'd1;
 
 `ifdef VERILATOR
 reg trace = 1'b0;
@@ -653,18 +675,18 @@ always @(posedge clk)
     if (reset) begin
         tick <= 32'd0;
         st <= 8'd0; tr <= 8'd0; sr <= 8'd0; dr <= 8'd0; cr <= 8'd0; tmp <= 8'd0;
-        state <= 5'd0; ev_q <= 1'b0; ev_at <= 32'd0;
+        state <= 5'd0; ev_q <= 1'b0; ev_at <= 32'd0; ev_rdy <= 1'b0; p1 <= 1'b0; p2 <= 1'b0;
         dir <= 1'b0; side <= 1'b0; dden <= 1'b1; type1 <= 1'b0; int_idx <= 1'b0; int_imm <= 1'b0;
         is_step <= 1'b0; sdel <= 2'd0; bl <= 10'd0; holes <= 3'd0;
         nmi_q <= 1'b0; drq <= 1'b0; idx_st <= 1'b0; idx_q <= 1'b0; ridx_q <= 1'b0; fdc_first <= 1'b0;
         idx_at <= 32'd0; ridx_at <= 32'd0; tstart <= 32'd0;
         hk <= 5'd0; hr <= 9'd233; rk <= 5'd0; rr <= 9'd233; rrem <= 9'd0;
-        cyl <= 8'd0; sel <= 2'd0; nmi_en <= 1'b0; pres <= 1'b0;
+        cyl <= 8'd0; sel <= 2'd0; nmi_en <= 1'b0; pres <= 1'b0; cmd_p <= 1'b0;
         f_tog <= 1'b0; f_we <= 1'b0; f_off <= 18'd0; f_wd <= 8'd0;
     end else if (ce) begin
         tick <= tick1;
         st <= n_st; tr <= n_tr; sr <= n_sr; dr <= n_dr; cr <= n_cr; tmp <= n_tmp;
-        state <= n_state; ev_q <= n_ev_q; ev_at <= n_ev_at;
+        state <= n_state; ev_q <= n_ev_q;
         dir <= n_dir; side <= n_side; dden <= n_dden; type1 <= n_type1;
         int_idx <= n_int_idx; int_imm <= n_int_imm; is_step <= n_is_step; sdel <= n_sdel;
         bl <= n_bl; holes <= n_holes; nmi_q <= n_nmi; drq <= n_drq;
@@ -672,17 +694,36 @@ always @(posedge clk)
         idx_at <= n_idx_at; ridx_at <= n_ridx_at; tstart <= n_tstart;
         hk <= n_hk; hr <= n_hr; rk <= n_rk; rr <= n_rr; rrem <= n_rrem;
         cyl <= n_cyl; sel <= n_sel; nmi_en <= n_nmi_en; pres <= n_pres;
+        cmd_p <= n_cmd_p; c_rk <= n_c_rk; c_rr <= n_c_rr;
         f_tog <= n_f_tog; f_we <= n_f_we; f_off <= n_f_off; f_wd <= n_f_wd;
+        // time pipeline
+        ev_rdy <= n_ev_rdy;
+        p1 <= sk != K_NONE;
+        if (sk != K_NONE) begin
+            p_kind <= sk; p_k <= sk_k; p_r <= sk_r; p_x <= sk_x; p_dt <= sk_dt; p_now <= sk_now;
+            p_ts <= n_tstart; p_ix <= n_idx_at;
+        end
+        p2 <= p1 && sk == K_NONE;
+        if (p1) p_q <= {p_k, 8'd0} + {2'd0, p_k, 6'd0} + {4'd0, p_k, 4'd0} + {7'd0, p_k, 1'b0} + {4'd0, p_r};
+        if (p2 && sk == K_NONE) begin
+            ev_at <= p_at; ev_rdy <= 1'b1;
+        end
+        // precomputed offsets
+        trk_off <= {7'd0, g_base} + {((g_nh2 ? {6'd0, cyl, side} : {7'd0, cyl}) * 15'd18), 8'd0};
+        idc <= idc_n;
 `ifdef VERILATOR
+        if (p2 && sk == K_NONE && $signed(p_at - tick) < 2 && ev_q)
+            $display("wd2797: tick %0d: event at %0d scheduled too close", tick, p_at);
         if (trace && ev_due) $display("%0d FDC s=%0d CR=%02x ST=%02x TR=%02x SR=%02x DR=%02x hk=%0d hr=%0d",
                                       tick1, state, cr, st, tr, sr, dr, hk, hr);
-        if (trace && cmd) $display("%0d FDCW 0 %02x", tick, n_cr);
+        if (trace && cmd_p) $display("%0d FDCW 0 %02x", tick - 1, cr);
         if (trace && idx_due) $display("%0d IDX", tick1);
         if (trace && n_drq != drq) $display("%0d CART %0d", n_drq ? tick1 : tick, n_drq);
         if (trace && n_nmi != nmi_q) $display("%0d NMI %0d", tick, n_nmi);
-        if (warn_unsup)  $display("wd2797: tick %0d: unsupported case (state %0d CR %02x)", tick, state, n_cr);
+        if (warn_unsup)  $display("wd2797: tick %0d: unsupported case (state %0d CR %02x)", tick, state, cr);
         if (warn_miss)   $display("wd2797: tick %0d: data byte not fetched in time", tick);
         if (warn_retrig) $display("wd2797: tick %0d: INTRQ set again while NMI high", tick);
+        if (warn_order)  $display("wd2797: tick %0d: access next to an event (ordering not modelled)", tick);
 `endif
     end
 

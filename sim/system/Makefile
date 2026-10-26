@@ -10,6 +10,7 @@
 #   make warm       warm reset: POKE a marker, soft reset (XRoar reset button,
 #                   xroar-ref --soft-reset), PRINT PEEK the marker; compared
 #                   with stock XRoar (its soft reset includes mc6847_reset)
+#   make dos        DragonDOS 1.0 and 1.2a cartridge + disk vs XRoar (below)
 #   make ghost      several keys held at once (ghosting rectangles, a 14-key
 #                   row/column chain, SHIFT combinations, SHIFT held while
 #                   typing) on XRoar (xroar-ref --keydown) and the RTL, compared
@@ -60,7 +61,7 @@ m2:
 	  --frames out_m2/xroar/frames.bin out_m2/rtl/frames.bin --events out_m2/xroar/events.txt
 
 clean:
-	rm -rf $(B) out out_m2 out_cpu out_cart out_warm out_ghost
+	rm -rf $(B) out out_m2 out_cpu out_cart out_warm out_ghost out_dos
 
 # Cartridges: name, frames, keys, cart args (run.sh and tb take the same ones)
 CA := out_cart
@@ -161,3 +162,36 @@ ghost: $(B)/Vdragon_core
 	@echo "XRoar key matrix changes: $$(grep -c KEYS $(GO)/xroar/events.txt)"
 	python3 $(ROOT)/tools/tracediff --bus $(GO)/xroar/bus.txt $(GO)/rtl/bus.txt \
 	  --frames $(GO)/xroar/frames.bin $(GO)/rtl/frames.bin --events $(GO)/xroar/events.txt
+
+# DragonDOS (rtl/wd2797.v) vs XRoar's DragonDOS cartridge, for each DOS ROM:
+#   a<v>  boot with the DOS and no disk (200 frames)
+#   d<v>  test disk (tools/dos/mkdisk.py --test) in drive 0: DIR, LOAD"HELLO",
+#         RUN, SAVE"NEW", DIR; bus trace and frames compared, and the image
+#         after the run (XRoar writes it back to its copy) compared with the
+#         RTL's disk memory.  Disk-port acks come after random 1..63 clks.
+# The runs of one ROM go in parallel.  DOS_ROMS: ddos10 = DragonDOS 1.0,
+# ddos12a = DragonDOS 1.2a (roms/, not committed).
+DOS_ROMS ?= ddos10 ddos12a
+DOS_KEYS := 130:DIR\n;300:LOAD"HELLO"\n;450:RUN\n;550:SAVE"NEW"\n;750:DIR\n
+DOS_FRAMES := 900
+DO := out_dos
+.PHONY: dos
+dos: $(B)/Vdragon_core
+	@mkdir -p $(DO); python3 $(ROOT)/tools/dos/mkdisk.py $(DO)/test.dsk --test || exit 1; \
+	one() { n=$$1; fr=$$2; rom=$$3; disk=$$4; k=$$5; \
+	  $(ROOT)/tools/xroar-ref/run.sh --frames $$fr --dos $(ROOT)/roms/$$rom.rom $${disk:+--disk $$disk} --keys "$$k" \
+	    --out $(DO)/x$$n > /dev/null 2>&1 || { echo "$$n: xroar failed"; return 1; }; \
+	  mkdir -p $(DO)/r$$n; $(B)/Vdragon_core --rom $(ROM) --frames $$fr --dos $(ROOT)/roms/$$rom.rom --keys "$$k" \
+	    $${disk:+--disk $$disk --disk-out $(DO)/r$$n/disk.dsk} --out $(DO)/r$$n > $(DO)/r$$n/tb.log || return 1; \
+	  python3 $(ROOT)/tools/tracediff --bus $(DO)/x$$n/bus.txt $(DO)/r$$n/bus.txt \
+	    --frames $(DO)/x$$n/frames.bin $(DO)/r$$n/frames.bin --events $(DO)/x$$n/events.txt > $(DO)/r$$n/diff.txt; r=$$?; \
+	  if [ -n "$$disk" ]; then if cmp -s $(DO)/x$$n/disk.dsk $(DO)/r$$n/disk.dsk; then echo "disk image: IDENTICAL" >> $(DO)/r$$n/diff.txt; \
+	    else echo "disk image: DIFFERENT" >> $(DO)/r$$n/diff.txt; r=1; fi; fi; \
+	  return $$r; }; \
+	fail=0; for v in $(DOS_ROMS); do \
+	  one a$$v 200 $$v "" "" & pa=$$!; \
+	  one d$$v $(DOS_FRAMES) $$v $(DO)/test.dsk '$(DOS_KEYS)' & pd=$$!; \
+	  wait $$pa || fail=1; wait $$pd || fail=1; \
+	  for n in a$$v d$$v; do echo "$$n: $$(grep -c ' ff4[0-3] [RW]' $(DO)/x$$n/bus.txt) FDC accesses, $$(grep -c ' fffc R' $(DO)/x$$n/bus.txt) NMIs, $$(grep -c ' fff6 R' $(DO)/x$$n/bus.txt) FIRQs"; \
+	    sed 's/^/    /' $(DO)/r$$n/diff.txt; grep -h wd2797 $(DO)/r$$n/tb.log | sed 's/^/    /'; done; \
+	done; exit $$fail
