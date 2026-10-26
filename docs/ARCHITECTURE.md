@@ -239,6 +239,15 @@ DAC PA2-7; single-bit sound PB1; cassette PA0/CA2; cartridge on S=3/S=6 + CB1.
   both), config 14, cartridge 15. Larger disks need firmware support for pages
   >= 32 (question for the Next team, v1.46). Board top for KS3 (issue 5, starting from `zxnext_top_issue5.vhd`): video out (scan-doubled
   VGA + HDMI 720×576@50), Next membrane + PS/2 keyboard, joysticks, audio.
+* **Vivado status:** run 2 (5790a4d, Vivado 2026.1) meets timing, c1_sys WNS
+  +0.633 ns, 6-minute build. **Decided:** add margin with multicycle-2
+  constraints on provably ce-only flop-to-flop paths (audited, sim-checked), not
+  SAM pipelining. VDG soft reset follows XRoar (SAM reset stops VClk on real
+  hardware).
+* **M4a — DONE (aecf09e, b4498fd, 44d3016):** ROM cartridges (XRoar ROM cart,
+  CART autorun timing), warm reset, own GPLv3 HDMI/TMDS encoder with audio.
+  `dratrs.bin` is SuperDOS E7T, not DragonDOS 1.0 — M4 DOS work needs a ROM
+  XRoar knows.
 * **M4** Cartridges (ROM pack from SD), then DragonDOS cartridge + WD2797 with
   disk images on the Next SD card; cassette (.CAS from SD; EAR/MIC real tape).
 * **M5** Dragon 64 (ACIA, ROM banking, 64K), CoCo 1/2 (NTSC timing, keyboard
