@@ -29,7 +29,7 @@ $(B)/Vdragon_core: tb.cpp $(RTL) $(ROOT)/rtl/lint.vlt $(B)/ram_init.hex
 build: $(B)/Vdragon_core
 
 run: $(B)/Vdragon_core
-	mkdir -p $(OUT)
+	mkdir -p $(OUT) && rm -f $(OUT)/last_*.ppm
 	$(B)/Vdragon_core --rom $(ROM) --frames $(FRAMES) --out $(OUT) --events $(if $(KEYS),--keys '$(KEYS)')
 	python3 $(ROOT)/tools/xroar-ref/frame2ppm.py $(OUT)/frames.bin $(OUT)/last --last --crop --ydouble > /dev/null
 	mv $(OUT)/last_f*.ppm $(OUT)/last_frame.ppm
