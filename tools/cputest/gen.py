@@ -4,6 +4,8 @@
 usage: gen.py OUT.rom [--seed N] [--part K --parts P] [--stim FILE [--stim-ticks N]] [--list FILE]
        gen.py OUT.rom --hcf BYTES          (e.g. --hcf 10,14: HCF lock-up ROM)
        gen.py OUT.rom --arm K              (NMI arming case K, see ARM_CASES)
+       gen.py OUT.rom --sync K --stim F    (SYNC loop, K=0 masked / 1 unmasked, with a
+                                            HALT pulse swept around each wake-up)
 
 The ROM replaces BASIC at $8000-$BFFF.  It runs a list of tests three times:
 pass 1 with CC.F=CC.I=1 (masked), pass 2 with CC.I=0, pass 3 with CC.F=CC.I=0,
@@ -373,12 +375,20 @@ def emit_test(t, r, stim=False):
         masks = (0xEF, 0xAF, 0xBF, 0xFF) if stim else (0xEF, 0xAF)
         header(); d_and_cc(); b(*op, r.choice(masks)); dump(); return b
     if k == 'reset3e':
-        cc |= 0x80                                      # pushed without setting E: E=1 lets RTI return
+        if eff[0] == 3:
+            cc |= 0x80              # $113E -> FIRQ vector (RTI handler): E=1 makes RTI pull the full frame
         header(); d_and_cc(); b(*op); dump(); return b
     if k in ('sync', 'swi', 'plain'):
         header(); d_and_cc(); b(*op); dump(); return b
-    if k == 'stimm':                                    # reads PC, writes X/U low byte to PC+1 (ROM)
-        header(); d_and_cc(); b(*op, r.randrange(256), r.randrange(256)); dump(); return b
+    if k == 'stimm':        # reads PC, writes X/U low byte to PC+1: run it from RAM so the store lands
+        ea = r.randrange(0x3800, 0x6000)
+        header()
+        for i, v in enumerate(op + [r.randrange(256), r.randrange(256), 0x7E]):
+            b(0x86, v, 0xB7).w(ea + i)
+        b(0x8E).w('next'); b(0xBF).w(ea + len(op) + 3)  # ... JMP next
+        b(*LD16['X']).w(regs['X'])
+        d_and_cc()
+        b(0x7E).w(ea).label('next'); dump(); return b
     if k == 'psh':
         m = t['m']
         header()
@@ -529,13 +539,13 @@ def build(tests, r, stim=False, hcf=None, listing=None):
     tail.label('rti')(0x3B)
     # Reset vector: cold start (S = 0 at power-on) or the $3E "reset" (S in RAM)
     tail.label('reset')(0x11, 0x8C, 0x10, 0x00, 0x24, 0x03, 0x7E).w(ORG)
-    tail(0x3B)
+    tail.label('pull')(0x35, 0xFF)                 # $3E/$103E push all regs without setting E
     code, lab = tail.assemble(ORG + len(out))
     out += code
     if len(out) > 0x3FF0:
         raise SystemExit(f"ROM overflow: {len(out)} bytes; use more --parts")
     rom = out + bytearray([0x12] * (0x3FF0 - len(out)))
-    for v in (0, lab['rti'], lab['rti'], lab['rti'], lab['irq'], lab['rti'], lab['rti'], lab['reset']):
+    for v in (0, lab['rti'], lab['pull'], lab['rti'], lab['irq'], lab['rti'], lab['rti'], lab['reset']):
         rom += bytes([v >> 8, v & 0xff])
     return rom, len(out), len(blocks), lab
 
@@ -592,6 +602,37 @@ ARM_CASES = [
 ]
 
 
+def build_sync(k):
+    """SYNC loop (k=0: I,F masked, SYNC just resumes; k=1: unmasked, the line
+    is taken); woken by the scripted lines of sync_stimulus()."""
+    b = Blk()
+    b(0xB7, 0xFF, 0xDD, 0x10, 0xCE).w(STACK)              # SAM M=2; LDS
+    b(0x1A, 0x50) if k == 0 else b(0x1C, 0xAF)
+    b.label('loop')(0x13, 0x12, 0x4C, 0x5A, 0x12, 0x20)  # SYNC NOP INCA DECB NOP BRA loop
+    b.items.append(0xF8)
+    b.label('rti')(0x3B)
+    code, lab = b.assemble(ORG)
+    rom = code + bytearray([0x12] * (0x3FF0 - len(code)))
+    for v in (0, lab['rti'], lab['rti'], lab['rti'], lab['rti'], lab['rti'], lab['rti'], ORG):
+        rom += bytes([v >> 8, v & 0xff])
+    return rom, lab
+
+
+def sync_stimulus(r, ticks):
+    """A wake-up (IRQ, FIRQ or NMI pulse) every 3000 ticks, with a HALT pulse
+    swept from 400 ticks before to 500 after it (HALT during the wait, at
+    the exit, after it)."""
+    out = dict(irq=[], firq=[], nmi=[], halt=[])
+    t, i = 30000, 0
+    while t < ticks:
+        out[('irq', 'firq', 'nmi')[i % 3]].append(f"{t}-{t + r.randint(4, 40)}")
+        h = t - 400 + (i * 7) % 900
+        out['halt'].append(f"{h}-{h + r.randint(1, 250)}")
+        t += 3000
+        i += 1
+    return {k: ','.join(v) for k, v in out.items()}
+
+
 def build_arm(k):
     """Cold start without LDS; NMI handler: LDS #STACK; BRA *."""
     setup, insn = ARM_CASES[k]
@@ -625,9 +666,19 @@ def main():
     ap.add_argument('--hcf', help='HCF ROM: init, then these opcode bytes (hex, comma separated)')
     ap.add_argument('--list', help='write test start addresses and instruction bytes to this file')
     ap.add_argument('--arm', type=int, help=f'NMI arming ROM 0..{len(ARM_CASES) - 1}')
+    ap.add_argument('--sync', type=int, help='SYNC/HALT ROM: 0 masked, 1 unmasked (with --stim)')
     a = ap.parse_args()
     r = random.Random(a.seed * 1000 + a.part)
     stim = a.stim is not None
+    if a.sync is not None:
+        rom, lab = build_sync(a.sync)
+        open(a.out, 'wb').write(rom)
+        if a.stim:
+            with open(a.stim, 'w') as f:
+                for name, v in sync_stimulus(random.Random(a.seed * 1000 + a.sync), a.stim_ticks).items():
+                    f.write(f"{name} {v}\n")
+        print(f"{a.out}: SYNC/HALT ROM {a.sync}")
+        return
     if a.arm is not None:
         rom, lab = build_arm(a.arm)
         open(a.out, 'wb').write(rom)

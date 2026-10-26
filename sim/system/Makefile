@@ -60,7 +60,9 @@ clean:
 #   h<k>  HCF ROMs ($14/$15/$CD on pages 0/2/3) under the same kind of schedule;
 #   a<k>_<v>  NMI arming ROMs (gen.py --arm k) with NMI asserted from tick 0
 #         (v=0: held; v=1: released before the candidate, again at 60000);
-#         a0_2 also holds HALT over the reset vector fetch.
+#         a0_2 also holds HALT over the reset vector fetch;
+#   y<k>  SYNC loops (gen.py --sync k) woken every 3000 ticks with a HALT pulse
+#         swept around each wake-up.
 PARTS ?= 8
 SEED  ?= 1
 CPUFRAMES ?= 22
@@ -96,4 +98,8 @@ cputest: $(B)/Vdragon_core
 	k=0; while python3 $(ROOT)/tools/cputest/gen.py $(CT)/a$$k.rom --arm $$k 2> /dev/null; do \
 	  for v in 0 1; do run a$${k}_$$v $(CT)/a$$k.rom $(CT)/a_$$v.stim 1 "" || fail=1; done; \
 	  [ $$k = 0 ] && { run a0_2 $(CT)/a0.rom $(CT)/a_2.stim 1 "" || fail=1; }; k=$$((k+1)); \
+	done; \
+	for k in 0 1; do \
+	  python3 $(ROOT)/tools/cputest/gen.py $(CT)/y$$k.rom --seed $(SEED) --sync $$k --stim $(CT)/y$$k.stim --stim-ticks 3000000 > /dev/null || exit 1; \
+	  run y$$k $(CT)/y$$k.rom $(CT)/y$$k.stim 10 "" || fail=1; \
 	done; exit $$fail
