@@ -13,11 +13,17 @@ Board reference (official, GPLv3): `Resources/ZX_Spectrum_Next_FPGA-master/cores
 * Reusable official blocks: `pll/A7-Issue-5/*` (50 MHz in), `video/hdmi/*`,
   `input/membrane/*` (membrane scan), `input/md6_joystick_connector_x2.vhd`,
   `input/keyboard/*` (PS/2), `misc/flashboot*.vhd` (reboot to another core slot).
-* Multicore loading: the Next firmware initialises SRAM for a core before
-  rebooting into it (safe in even multiples of 256 KiB; A10/A18 swapped; even
-  addresses on D7:0, odd on D15:8). Exact firmware-side file/config protocol is
-  **not in this repo** — see the QL core (ROM at SRAM 0, config word at 65537)
-  until documented. Open question for M3.
+* Multicore loading (firmware `tbblue-master/docs/extracores/extracoresinstructions.txt`,
+  `src/firmware/app/src/cores.c`): `machines/<core>/core.bit` + `core.cfg` with
+  `resource=FILE,PAGE`, `userfile=SUBDIR,DESC,PAGE,FLAGS,OFFSET` (user picks a
+  file at launch) and `config=PAGE,OFFSET` (256-byte block: video/scandoubler/
+  50-60/PS2/scanlines/speaker/HDMI-sound, userfile-selected flags, core path).
+  16 KiB pages 0..31, **avoid 16, 18, 21**. 8.3 filenames. Public firmware only
+  enables multicore on issue 2; fw v1.46 (in progress) reworks this — page
+  numbers are parameters. **Decided layout:** D32 ROM page 0, D64 ROMs pages 1-2,
+  cartridge `userfile` page 4, config page 3, DragonDOS disk image `userfile` in a
+  contiguous range free of reserved pages (board agent proposes). Cartridges and
+  disk images therefore come from the Next SD card with no core-side SD/FAT code.
 
 Goal: **cycle-exact, XRoar-level emulation**. XRoar 1.12.1 (`Resources/xroar-1.12.1`)
 is the behavioural reference; where XRoar and the datasheets differ, **XRoar wins**
