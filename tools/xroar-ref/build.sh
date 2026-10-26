@@ -6,6 +6,9 @@
 # SRC_DIR   pristine XRoar 1.12.1 source   (default /home/claude/ref/xroar-1.12.1)
 # BUILD_DIR scratch copy, wiped each time  (default /home/claude/ref/xroar-build)
 #
+# Applies 0*.patch in order: 0001 headless configure, 0002 trace hooks,
+# 0003 scripted CPU IRQ/FIRQ/NMI/HALT lines (cputest stimulus).
+#
 # Result: $BUILD_DIR/src/xroar.  Needs only gcc + make (zlib/libpng optional).
 set -eu
 

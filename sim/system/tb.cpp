@@ -4,11 +4,17 @@
 //
 //   tb --rom roms/d32.rom --frames 70 --out DIR [--keys 'F:TEXT;...']
 //      [--hold N] [--gap N] [--events] [--no-bus] [--no-frames]
+//      [--irq SPEC] [--firq SPEC] [--nmi SPEC] [--halt SPEC]
+//
+// --irq/--firq/--nmi/--halt (or XREF_IRQ/...): scripted CPU lines, "A-B[,A-B]"
+// tick intervals [A,B) in which the line is asserted (tools/xroar-ref patch
+// 0003 semantics: the level at each cycle-end tick is what the CPU sees).
 //
 // XREF_KEYS / XREF_KEY_HOLD / XREF_KEY_GAP are read from the environment when
 // the options are not given.  Ticks are crystal ticks from reset (tick 0 is
 // the first ce clk after reset), as in XRoar's traces.
 #include "Vdragon_core.h"
+#include "Vdragon_core___024root.h"
 #include "verilated.h"
 #include <chrono>
 #include <cstdint>
@@ -56,6 +62,27 @@ static Chord chord(unsigned c) {   // dkbd_map_init(), Dragon layout + dragon_ch
 }
 
 struct KeyEv { unsigned frame; bool press; unsigned code; };
+
+// Scripted line: sorted tick intervals [a,b); level() is called with
+// non-decreasing t.
+struct Stim {
+	std::vector<std::pair<uint64_t, uint64_t>> iv;
+	size_t i = 0;
+	void parse(const char *p, const char *name) {
+		while (p && *p) {
+			char *end;
+			uint64_t a = strtoull(p, &end, 0);
+			if (*end != '-') die("expected A-B in ", name);
+			uint64_t b = strtoull(end + 1, &end, 0);
+			iv.push_back({ a, b });
+			p = *end == ',' ? end + 1 : end;
+		}
+	}
+	bool level(uint64_t t) {
+		while (i < iv.size() && t >= iv[i].second) i++;
+		return i < iv.size() && t >= iv[i].first;
+	}
+};
 
 static std::vector<KeyEv> parse_keys(const char *spec, unsigned hold, unsigned gap) {
 	std::vector<KeyEv> v;
@@ -107,6 +134,7 @@ int main(int argc, char **argv) {
 	unsigned hold = (v = getenv("XREF_KEY_HOLD")) && *v ? atoi(v) : 3;
 	unsigned gap = (v = getenv("XREF_KEY_GAP")) && *v ? atoi(v) : 3;
 	bool want_events = false, want_bus = true, want_frames = true;
+	const char *stim_spec[4] = { getenv("XREF_IRQ"), getenv("XREF_FIRQ"), getenv("XREF_NMI"), getenv("XREF_HALT") };
 	for (int i = 1; i < argc; i++) {
 		std::string a = argv[i];
 		auto next = [&]() { if (i + 1 >= argc) die("missing value for ", argv[i]); return argv[++i]; };
@@ -119,10 +147,20 @@ int main(int argc, char **argv) {
 		else if (a == "--events") want_events = true;
 		else if (a == "--no-bus") want_bus = false;
 		else if (a == "--no-frames") want_frames = false;
+		else if (a == "--irq") stim_spec[0] = next();
+		else if (a == "--firq") stim_spec[1] = next();
+		else if (a == "--nmi") stim_spec[2] = next();
+		else if (a == "--halt") stim_spec[3] = next();
 		else if (a[0] == '+') ;   // verilator plusargs
 		else die("unknown option ", argv[i]);
 	}
 	std::vector<KeyEv> kev = parse_keys(keys, hold, gap);
+	Stim stim[4];
+	bool any_stim = false;
+	for (int k = 0; k < 4; k++) {
+		stim[k].parse(stim_spec[k], "stimulus");
+		any_stim |= !stim[k].iv.empty();
+	}
 
 	std::vector<uint8_t> rom(16384, 0xff);
 	FILE *f = fopen(rom_fn, "rb");
@@ -221,6 +259,13 @@ int main(int argc, char **argv) {
 			}
 		}
 		if (frames_seen > (long)frames && stop_bus) break;
+
+		// Scripted CPU lines: level at tick t (seen by the CPU at a cycle end).
+		if (any_stim) {
+			int l = 0;
+			for (int k = 0; k < 4; k++) l |= stim[k].level(t) << k;
+			top->rootp->dragon_core__DOT__tst_lines = l;
+		}
 
 		// Combinational outputs for tick t.
 		top->clk = 0;

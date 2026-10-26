@@ -1,0 +1,111 @@
+--- a/src/dragon/dragon.c
++++ b/src/dragon/dragon.c
+@@ -334,6 +334,80 @@
+ 	return now - (uint32_t)(event_current_tick - t);
+ }
+ 
++// D32Next xroar-ref 0003: scripted CPU interrupt and HALT lines (test
++// stimulus for the 6809 coverage tests).  XREF_IRQ, XREF_FIRQ, XREF_NMI and
++// XREF_HALT each hold "A-B[,A-B...]": sorted, non-overlapping tick intervals
++// [A,B) in which that line is asserted.  The level is evaluated at the end
++// of every CPU cycle, where XRoar collects IRQ/FIRQ from the PIAs:
++//   IRQ, FIRQ  ORed with the PIA outputs (level, every cycle)
++//   NMI, HALT  driven as a cartridge drives them: MC6809_NMI_SET() /
++//              MC6809_HALT_SET() called when the scripted level changes
++// (a change inside cycle K is seen by the CPU at the start of cycle K+1,
++// exactly as for a cartridge event at any tick of cycle K).
++
++enum { XREF_S_IRQ, XREF_S_FIRQ, XREF_S_NMI, XREF_S_HALT, XREF_S_N };
++static const char *const xref_stim_var[XREF_S_N] = { "XREF_IRQ", "XREF_FIRQ", "XREF_NMI", "XREF_HALT" };
++
++static struct {
++	unsigned long long *iv;  // 2n ticks
++	unsigned n, i;
++	bool level;
++} xref_stim[XREF_S_N];
++
++static void xref_parse_stim(void) {
++	for (int k = 0; k < XREF_S_N; k++) {
++		const char *p = getenv(xref_stim_var[k]);
++		if (!p || !*p)
++			continue;
++		xref.enabled = 1;
++		while (*p) {
++			char *end;
++			unsigned long long a = strtoull(p, &end, 0), b;
++			if (*end != '-') {
++				LOG_ERROR("xref: %s: expected A-B at '%s'\n", xref_stim_var[k], p);
++				exit(EXIT_FAILURE);
++			}
++			b = strtoull(end + 1, &end, 0);
++			xref_stim[k].iv = xrealloc(xref_stim[k].iv, 2 * (xref_stim[k].n + 1) * sizeof(*xref_stim[k].iv));
++			xref_stim[k].iv[2 * xref_stim[k].n] = a;
++			xref_stim[k].iv[2 * xref_stim[k].n + 1] = b;
++			xref_stim[k].n++;
++			p = end;
++			if (*p == ',')
++				p++;
++		}
++	}
++}
++
++// Level of scripted line k at tick t (t never decreases between resets).
++static bool xref_stim_level(int k, unsigned long long t) {
++	while (xref_stim[k].i < xref_stim[k].n && t >= xref_stim[k].iv[2 * xref_stim[k].i + 1])
++		xref_stim[k].i++;
++	return xref_stim[k].i < xref_stim[k].n && t >= xref_stim[k].iv[2 * xref_stim[k].i];
++}
++
++static void xref_stim_cycle(struct dragon *md) {
++	unsigned long long t = xref_tick();
++	if (xref_stim[XREF_S_IRQ].n && xref_stim_level(XREF_S_IRQ, t))
++		MC6809_IRQ_SET(md->CPU, 1);
++	if (xref_stim[XREF_S_FIRQ].n && xref_stim_level(XREF_S_FIRQ, t))
++		MC6809_FIRQ_SET(md->CPU, 1);
++	for (int k = XREF_S_NMI; k <= XREF_S_HALT; k++) {
++		if (!xref_stim[k].n)
++			continue;
++		bool level = xref_stim_level(k, t);
++		if (level == xref_stim[k].level)
++			continue;
++		xref_stim[k].level = level;
++		if (k == XREF_S_NMI)
++			MC6809_NMI_SET(md->CPU, level);
++		else
++			MC6809_HALT_SET(md->CPU, level);
++		if (xref.events)
++			fprintf(xref.events, "%llu %s %d\n", t, k == XREF_S_NMI ? "NMI" : "HALT", level);
++	}
++}
++
+ static FILE *xref_open(const char *var, const char *mode) {
+ 	const char *fn = getenv(var);
+ 	if (!fn || !*fn)
+@@ -411,6 +485,7 @@
+ 	}
+ 	if (xref.stop_frames >= 0 || xref.stop_ticks)
+ 		xref.enabled = 1;
++	xref_parse_stim();
+ }
+ 
+ static void xref_exit(void) {
+@@ -437,6 +512,10 @@
+ 	xref.line_count = 0;
+ 	xref.hazards = xref.hazards_visible = xref.hazards_in_frames = 0;
+ 	xref.irq = xref.firq = 0;
++	for (int k = 0; k < XREF_S_N; k++) {
++		xref_stim[k].i = 0;
++		xref_stim[k].level = 0;
++	}
+ 	if (md->RAM->bank_nelems != xref.wtick_n) {
+ 		for (int i = 0; i < 2; i++) {
+ 			free(xref.wtick[i]);
+@@ -1400,6 +1479,8 @@
+ 		MC6809_IRQ_SET(md->CPU, md->PIA0->a.irq || md->PIA0->b.irq);
+ 		MC6809_FIRQ_SET(md->CPU, md->PIA1->a.irq || md->PIA1->b.irq);
+ 		if (xref.enabled)
++			xref_stim_cycle(md);
++		if (xref.enabled)
+ 			xref_irqs(md);
+ 	}
+ 

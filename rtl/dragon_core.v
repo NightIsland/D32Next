@@ -119,12 +119,18 @@ always @(posedge clk)
         s_cyc <= s; ras0_cyc <= ras0;
     end
 
+// D32Next TEST ONLY: scripted CPU lines {HALT, NMI, FIRQ, IRQ} (1 = asserted),
+// written by sim/system/tb.cpp through Verilator's public access (cputest
+// stimulus, matching tools/xroar-ref patch 0003).  Nothing in the RTL drives
+// it, so it is constant 0 in synthesis and the core is unchanged.
+reg [3:0] tst_lines /*verilator public_flat_rw*/ = 4'd0;
+
 /* verilator lint_off PINCONNECTEMPTY */
 mc6809i cpu (
     .D(rnw_cyc ? rd : dout_cyc), .DOut(cpu_dout), .ADDR(a), .RnW(rnw),
     .clk(clk), .e_fall(e_fall | reset | (ce & ~started)), .q_fall(q_fall),
-    .BS(), .BA(), .nIRQ(~irq), .nFIRQ(~firq), .nNMI(1'b1),
-    .AVMA(), .BUSY(), .LIC(), .nHALT(1'b1), .nRESET(~reset), .nDMABREQ(1'b1),
+    .BS(), .BA(), .nIRQ(~(irq | tst_lines[0])), .nFIRQ(~(firq | tst_lines[1])), .nNMI(~tst_lines[2]),
+    .AVMA(), .BUSY(), .LIC(), .nHALT(~tst_lines[3]), .nRESET(~reset), .nDMABREQ(1'b1),
     .RegData());
 
 sam6883 sam (

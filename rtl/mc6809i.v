@@ -17,8 +17,36 @@
 //     {r,r} on the source side, invalid register = $FFFF; EXG writes the
 //     destination first (source wins on overlap)
 //   - SWI3 vector fixed (upstream used $FFFA); no interrupt check before the
-//     first instruction of a SWIx handler (XRoar)
-//   Undocumented opcodes are NOT aligned with XRoar (see docs/ISSUES.md).
+//     first instruction after any vector fetch (XRoar leaves its *_active stale)
+//   Undocumented behaviour = XRoar mc6809.c (verified by make cputest, which
+//   covers every opcode of pages 0/2/3).  Where Greg's GHOST decoding or
+//   logic-analyser notes disagree, XRoar wins (ARCHITECTURE.md section 1):
+//   - x2 (02/42/52/62/72) is NGC (NEG if C=0 else COM), not a COM ghost; xB is
+//     XDEC (DEC with C = (in==0)), not a DEC ghost; 4E/5E = CLR keeping C
+//   - $1B = NOP; $18: CC = (CC & [PC]) << 1, V |= N, PC not advanced, + NVMA;
+//     $38 = ANDCC + 1 NVMA; $87/$C7 = read immediate, N=1 Z=0 V=0
+//   - $8F/$CF: read PC, write X/U low byte at PC+1, PC += 2, N=1 Z=0 V=0
+//   - $14/$15/$CD (any page): HCF, NVMA until reset, interrupts/HALT ignored
+//   - $3E: push all (E not set), vector $FFFE, no mask; $103E: same via $FFF4;
+//     $113E: same via $FFF6 (hoglet67 via XRoar)
+//   - page 2/3: XRoar's op|page decode (PageDecode): fall-through to the page-0
+//     op; $108D/$118D = LBRA; $10C3-F3 XADDD / $11C3-F3 XADDU (flags only, U as
+//     U|$FF00); opcodes with no XRoar case = one NVMA; page 3 $2x is one of
+//     them (Greg ran it as a short branch, and $118D as BSR); further prefixes
+//     keep the first prefix's page (as Greg)
+//   - indexed 1RRI0111 = A,R; 1RRI1010: ea = PC|$FF, peek + 3 NVMA;
+//     1RRI1110: ea = $FFFF, peek + 4 NVMA (Greg: illegal, fetched next op)
+//   - NMI: XRoar's nmi/nmi_armed/nmi_latch model replaces NMIMask and the
+//     edge latch: armed only by the S-writing instructions XRoar lists (LDS,
+//     TFR/EXG to S, LEAS, PSHS, PULS, PULU S, RTI, S auto-inc/dec), not by
+//     "S changed" (interrupt pushes, JSR do not arm); an edge before arming
+//     stays pending unless released; dispatch clears an edge seen during the
+//     stacking
+//   - reset keeps A,B,X,Y,U,S and CC's other bits (XRoar); they power up as 0
+//   - HALT/SYNC/CWAI as XRoar's state machine: the decision after a HALT and
+//     after SYNC uses the interrupt state from before (stale *_active); SYNC
+//     exits without a HALT check, halts in sync_check_halt; CWAI wait cycles
+//     dispatch only with HALT released
 // Copyright (c) 2016, Greg Miller
 // 
 // Create Date:    14:26:59 08/13/2016 
@@ -124,15 +152,16 @@ assign RnW = RnWOut;
 //
 
 // The last-latched copy.
-reg     [7:0]           a;
-reg     [7:0]           b;
-reg     [15:0]          x;
-reg     [15:0]          y;
-reg     [15:0]          u;
-reg     [15:0]          s;
+// D32Next: power-on value 0 (XRoar); reset itself keeps them (see CPUSTATE_RESET)
+reg     [7:0]           a = 8'H00;
+reg     [7:0]           b = 8'H00;
+reg     [15:0]          x = 16'H0000;
+reg     [15:0]          y = 16'H0000;
+reg     [15:0]          u = 16'H0000;
+reg     [15:0]          s = 16'H0000;
 reg     [15:0]          pc;
-reg     [7:0]           dp;
-reg     [7:0]           cc;
+reg     [7:0]           dp = 8'H00;
+reg     [7:0]           cc = 8'H00;
 reg     [15:0]          tmp;
 reg     [15:0]          addr;
 reg     [15:0]          ea;
@@ -205,17 +234,24 @@ reg     [15:0] ea_p1;
 //////////////////////////////////////////////////////
 // NMI Mask
 //
-// NMI is supposed to be masked - despite the name - until the 6809 loads a value into S.
-// Frankly, I'm cheating slightly.  If someone does a LDS #$0, it won't disable the mask.  Pretty much anything else 
-// that changes the value of S from the default (which is currently $0) will clear the mask.  A reset will set the mask again.
-reg     NMIMask = 1'b1;
-
-reg     NMILatched = 1'b1;   // D32Next: power-up inactive
-reg     NMISample = 1'b1;   // D32Next: power-up inactive
-reg     NMISample2 = 1'b1;   // D32Next: power-up inactive
-reg     NMIClear = 1'b0;
-reg     NMIClear_nxt;
-wire    wNMIClear = NMIClear;
+// D32Next: NMI as XRoar (replaces NMIMask/NMISample*/NMILatched/NMIClear).  XRoar
+// variables, all as seen at the start of the following cycle (updated at e_fall):
+//   NmiPin    /NMI level at the end of the previous cycle (edge detect)
+//   NmiVar    cpu->nmi: set by an asserting edge, cleared by a releasing edge or
+//             by the NMI dispatch (a cartridge only calls MC6809_NMI_SET on change)
+//   NmiArmed  cpu->nmi_armed: set by the instructions that write S (XRoar's list,
+//             not "S changed"), cleared only by reset
+//   NmiLatch  cpu->nmi_latch |= armed & nmi at every cycle start; cleared by dispatch
+//   NmiLatchD NmiLatch one cycle earlier = XRoar's nmi_active at a decision point
+reg     NmiPin = 1'b1;
+reg     NmiVar = 1'b0;
+reg     NmiArmed = 1'b0;
+reg     NmiLatch = 1'b0;
+reg     NmiLatchD = 1'b0;
+reg     NmiArm_nxt;         // this cycle's end arms NMI
+reg     NmiDispatch_nxt;    // this cycle's end is XRoar's NMI dispatch
+reg     IdxArm = 1'b0;      // indexed mode auto-inc/dec on S (XRoar: armed |= S changed)
+reg     IdxArm_nxt;
 
 reg     IRQLatched = 1'b1;   // D32Next: power-up inactive
 
@@ -235,8 +271,20 @@ localparam INTTYPE_SWI      = 3'H3 ;
 localparam INTTYPE_SWI2     = 3'H4 ;
 localparam INTTYPE_SWI3     = 3'H5 ;
 
+localparam INTTYPE_RESET    = 3'H6 ;   // D32Next: $3E (vector $FFFE, no mask)
+localparam INTTYPE_FIRQNM   = 3'H7 ;   // D32Next: $113E (vector $FFF6, no mask)
+
 reg [2:0] IntType;
-reg       SwiNoInt = 1'b0;   // D32Next: first fetch of a SWI/SWI2/SWI3 handler (no interrupt check, as XRoar)
+reg       SwiNoInt = 1'b0;   // D32Next: first fetch after any vector fetch (XRoar: stale *_active, never taken)
+reg       SwiNoInt_nxt;
+// D32Next: interrupt state held for the next FETCH_I1 decision when it does not
+// directly follow an instruction's last cycle (XRoar's *_active are not
+// refreshed): after HALT (label_a loop) and after SYNC (sync -> label_b).
+reg       UseHeld = 1'b0, UseHeld_nxt;
+reg       SkipHalt = 1'b0, SkipHalt_nxt;   // SYNC exit goes to label_b: no HALT check
+reg       HeldNMI = 1'b0, HeldFIRQ = 1'b0, HeldIRQ = 1'b0;
+reg       HeldNMI_nxt, HeldFIRQ_nxt, HeldIRQ_nxt;
+reg       IllNvma, IllNvma_nxt;   // D32Next: XRoar "Illegal instruction" (page 2/3 default): one NVMA
 reg [2:0] IntType_nxt;
 
 //////////////////////////////////////////////////////
@@ -387,6 +435,10 @@ localparam CPUSTATE_SYNC_EXIT           =  7'd114;
 
 localparam CPUSTATE_INT_DONTCARE        =  7'd115;
 
+localparam CPUSTATE_HCF                 =  7'd116;   // D32Next: $14/$15/$CD lock-up
+localparam CPUSTATE_STIMM               =  7'd117;   // D32Next: $8F/$CF store immediate
+localparam CPUSTATE_SYNC_HALT           =  7'd118;   // D32Next: XRoar sync_check_halt
+
 
 reg     [6:0]    CpuState = CPUSTATE_RESET;
 reg     [6:0]    CpuState_nxt = CPUSTATE_RESET;
@@ -449,14 +501,48 @@ begin
     begin
         if (btmnyb == 4'H1)
             newinst = {topnyb, 4'H0};
-        if (btmnyb == 4'H2)
-            newinst = {topnyb, 4'H3};
+        // D32Next: XRoar: x2 = NGC, xB = XDEC (ALU ops 2, 11) are not ghosts of COM/DEC
         if (btmnyb == 4'H5)
             newinst = {topnyb, 4'H4};
-        if (btmnyb == 4'HB)
-            newinst = {topnyb, 4'HA};
     end
+    if (i == 8'H1B)                     // D32Next: XRoar $1B = NOP
+        newinst = 8'H12;
     MapInstruction = newinst;
+end
+endfunction
+
+// D32Next: XRoar page 2/3 decode (mc6809.c: op | page).  Returns
+// {IllNvma, InstPage2, InstPage3, Inst1}: page-specific opcodes keep their page;
+// opcodes XRoar runs as their page-0 form drop it; $108D/$118D become LBRA ($16);
+// those with no case in XRoar ("Illegal instruction") get IllNvma.
+function [10:0] PageDecode(input p2, input p3, input [7:0] op);
+reg [3:0] hi, lo;
+reg keep, ill;
+begin
+    hi = op[7:4];
+    lo = op[3:0];
+    keep = 1'b0;
+    ill = 1'b0;
+    if (p2 | p3)
+    begin
+        if (op == 8'H3E || op == 8'H3F)                     // $3E variants, SWI2/SWI3
+            keep = 1'b1;
+        else if (hi == 4'H2)                                // LBcc / page 3: illegal
+            begin keep = p2; ill = p3; end
+        else if (hi == 4'H3 && lo <= 4'H3)                  // LEA / page 3: illegal
+            ill = p3;
+        else if (op[7] && lo == 4'H3)                       // CMPD/CMPU, XADDD/XADDU
+            keep = 1'b1;
+        else if (op[7] && lo == 4'HC)                       // CMPY/CMPS; xCC: illegal
+            begin keep = (hi < 4'HC); ill = (hi >= 4'HC); end
+        else if (op[7] && lo == 4'HD && hi >= 4'HD)         // xDD-xFD: illegal
+            ill = 1'b1;
+        else if (op[7] && lo == 4'HE)                       // LDY/LDS / page 3: illegal
+            begin keep = p2; ill = p3; end
+        else if (op[7] && lo == 4'HF && hi != 4'H8 && hi != 4'HC)   // STY/STS / page 3: illegal
+            begin keep = p2; ill = p3; end
+    end
+    PageDecode = {ill, p2 & keep, p3 & keep, (op == 8'H8D && (p2 | p3)) ? 8'H16 : MapInstruction(op)};
 end
 endfunction
 
@@ -465,7 +551,7 @@ wire [7:0] MappedInstruction;
 generate
 if (ILLEGAL_INSTRUCTIONS=="GHOST")
 begin : ghost
-    assign MappedInstruction = MapInstruction(D);  
+    assign MappedInstruction = MapInstruction(D);   // D32Next: page 0 only; FETCH_I1V2 uses PageDecode
 end
 else
 begin
@@ -548,15 +634,8 @@ endgenerate
 ///////////////////////////////////////////////////////////////////////
 
 
-// D32Next: synchronous equivalent of the original
-//   always @(negedge NMISample2 or posedge wNMIClear)
-always @(posedge clk)
-begin
-    if (wNMIClear == 1)
-        NMILatched <= 1;
-    else if (e_fall && NMISample2 && !NMISample)   // NMISample2 about to fall
-        NMILatched <= NMIMask;
-end
+// D32Next: the edge-triggered NMILatched block is replaced by the XRoar NMI model
+// (NmiVar/NmiLatch, updated in the e_fall block below).
 
 //
 // The 6809 specs say that the CPU control signals are sampled on the falling edge of Q.
@@ -585,6 +664,7 @@ end
 // straight into *Sample2 at e_fall), NMI's first stage samples at e_fall, and
 // HALT is latched at e_fall (XRoar checks halt at the instruction boundary).
 // (IRQSample, FIRQSample, HALTSample and HALTSample2 removed.)
+// NMI follows XRoar's nmi/nmi_armed/nmi_latch variables (see the declarations).
 always @(posedge clk) if (q_fall)  // D32Next: was @(negedge Q)
 begin
     DMABREQSample <= nDMABREQ;
@@ -595,9 +675,6 @@ reg rnRESET=0; // The latched version of /RESET, useful 1 clock after it's latch
 always @(posedge clk) if (e_fall)  // D32Next: was @(negedge E)
 begin
     rnRESET <= nRESET;
-    
-    NMISample <= nNMI;                // D32Next: was sampled at q_fall
-    NMISample2 <= NMISample;
     
     IRQSample2 <= nIRQ;               // D32Next: was IRQSample (q_fall)
     IRQLatched <= IRQSample2;
@@ -640,24 +717,47 @@ begin
         Inst1 <= Inst1_nxt;
         Inst2 <= Inst2_nxt;
         Inst3 <= Inst3_nxt;
-        NMIClear <= NMIClear_nxt;
+        IllNvma <= IllNvma_nxt;
         
         IntType <= IntType_nxt;
-        // D32Next: XRoar does not refresh its *_active flags after SWIx, so no
-        // interrupt is taken before the handler's first instruction.
-        SwiNoInt <= (CpuState == CPUSTATE_INT_DONTCARE) &&
-                    (IntType == INTTYPE_SWI || IntType == INTTYPE_SWI2 || IntType == INTTYPE_SWI3);
-        
-        if (s != s_nxt)                 // Once S changes at all (default is '0'), release the NMI Mask.
-            NMIMask <= 1'b0;
+        // D32Next: XRoar does not refresh its *_active flags after a vector fetch,
+        // so no interrupt is taken before the handler's first instruction.
+        SwiNoInt <= SwiNoInt_nxt;
+        UseHeld <= UseHeld_nxt;
+        SkipHalt <= SkipHalt_nxt;
+        HeldNMI <= HeldNMI_nxt;
+        HeldFIRQ <= HeldFIRQ_nxt;
+        HeldIRQ <= HeldIRQ_nxt;
+        IdxArm <= IdxArm_nxt;
+
+        // D32Next: XRoar NMI (mc6809_common.c fetch_byte/store_byte, dispatch_irq)
+        NmiPin <= nNMI;
+        NmiVar <= ~NmiDispatch_nxt & ((NmiPin & ~nNMI) | (NmiVar & ~(~NmiPin & nNMI)));
+        NmiArmed <= NmiArmed | NmiArm_nxt;
+        NmiLatchD <= NmiLatch;
+        NmiLatch <= ~NmiDispatch_nxt & (NmiLatch | ((NmiArmed | NmiArm_nxt) &
+                    ((NmiPin & ~nNMI) | (NmiVar & ~(~NmiPin & nNMI)))));
     end
     else
     begin
         CpuState <= CPUSTATE_RESET; 
-        NMIMask <= 1'b1; // Mask NMI until S is loaded.
-        NMIClear <= 1'b0; // Mark us as not having serviced NMI
+        // D32Next: XRoar mc6809_reset: nmi, nmi_armed, nmi_latch, *_active cleared
+        NmiPin <= 1'b1;
+        NmiVar <= 1'b0;
+        NmiArmed <= 1'b0;
+        NmiLatch <= 1'b0;
+        NmiLatchD <= 1'b0;
+        SwiNoInt <= 1'b0;
+        UseHeld <= 1'b0;
+        SkipHalt <= 1'b0;
+        IdxArm <= 1'b0;
     end
 end
+
+// D32Next: XRoar's *_active at a decision point (active high)
+wire nmi_eff  = UseHeld ? HeldNMI  : NmiLatchD;
+wire firq_eff = UseHeld ? HeldFIRQ : ~FIRQLatched;
+wire irq_eff  = UseHeld ? HeldIRQ  : ~IRQLatched;
 
 
 /////////////////////////////////////////////////////////////////
@@ -683,6 +783,8 @@ localparam IDX_MODE_D_OFFSET       =  4'd11;
 localparam IDX_MODE_8BIT_OFFSET_PC =  4'd12;
 localparam IDX_MODE_16BIT_OFFSET_PC=  4'd13;
 localparam IDX_MODE_EXTENDED_INDIRECT  =  4'd15;
+localparam IDX_MODE_PCFF       =  4'd10;   // D32Next: XRoar 1RRI1010: ea = PC | $FF
+localparam IDX_MODE_FFFF       =  4'd14;   // D32Next: XRoar 1RRI1110: ea = $FFFF
 
 // Return:
 //     Register base [3 bits]
@@ -704,6 +806,8 @@ begin
     else
     begin
         mode   =  postbyte[3:0];
+        if (mode == 4'H7)           // D32Next: XRoar 1RRI0111 = A,R (mode code 7 is the 5-bit offset here)
+            mode = IDX_MODE_A_OFFSET;
         indirect   =  postbyte[4];
     end            
     if ((mode != IDX_MODE_8BIT_OFFSET_PC) && (mode != IDX_MODE_16BIT_OFFSET_PC))
@@ -842,7 +946,7 @@ begin
     end
     else if (hi == 4'H3)
     begin
-        if ( (lo >= 4'H3) && (lo <= 4'H7) )     // PSHS, PULS, PSHU, PULU
+        if ( ((lo >= 4'H3) && (lo <= 4'H7)) || (lo == 4'H8) )     // PSHS, PULS, PSHU, PULU; D32Next: $38
             is =  1;
     end
     else
@@ -891,6 +995,7 @@ localparam ALU16_REG_Y =  3'd1;
 localparam ALU16_REG_U =  3'd2;
 localparam ALU16_REG_S =  3'd3;
 localparam ALU16_REG_D =  3'd4;
+localparam ALU16_REG_UFF = 3'd5;   // D32Next: XRoar XADDU operand U | $FF00
 
 function [2:0] ALU16RegFromInst(input   Page2, input   Page3, input   [7:0] inst);
 reg     [2:0] srcreg;
@@ -910,6 +1015,10 @@ begin
         
         10'b0011xx0011:         // C3, D3, E3, F3 ADDD
             srcreg =  ALU16_REG_D;
+        10'b1011xx0011:         // D32Next: 10C3-10F3 XADDD (XRoar illegal, flags only)
+            srcreg =  ALU16_REG_D;
+        10'b0111xx0011:         // D32Next: 11C3-11F3 XADDU (XRoar illegal, flags only)
+            srcreg =  ALU16_REG_UFF;
         
         10'b0011xx1100:         // CC, DC, EC, FC LDD
             srcreg =  ALU16_REG_D;            
@@ -985,6 +1094,12 @@ begin
         
         10'b0011xx0011:         // C3, D3, E3, F3 ADDD
             aluop  =  ALUOP16_ADD;
+        10'b1011xx0011,         // D32Next: XADDD
+        10'b0111xx0011:         // D32Next: XADDU
+        begin
+            aluop      =  ALUOP16_ADD;
+            writeback  =  1'b0;
+        end
         
         10'b0011xx1100:         // CC, DC, EC, FC LDD
             aluop  =  ALUOP16_LD;                
@@ -1078,6 +1193,10 @@ wire    [23:0] ALU16   =  ALU16Inst(ALU16_OP, ALU16_A, ALU16_B, ALU16_CC);
 
 // The ops are organized from the 4 low-order bits of the instructions for the first set of ops, then 16-31 are the second set - even though bit 4 isn't representative.
 localparam        ALUOP_NEG  =  5'd0;
+localparam        ALUOP_NGC  =  5'd2;    // D32Next: XRoar illegal x2: NEG if C=0, else COM (flags as op_ngc)
+localparam        ALUOP_XDEC =  5'd11;   // D32Next: XRoar illegal xB: DEC that also sets C = (in == 0)
+localparam        ALUOP_XCLR =  5'd14;   // D32Next: XRoar illegal 4E/5E: CLR with C unchanged
+localparam        ALUOP_DISCARD = 5'd23; // D32Next: XRoar illegal 87/C7 imm: N=1, Z=0, V=0, register kept
 localparam        ALUOP_COM  =  5'd3;
 localparam        ALUOP_LSR  =  5'd4;
 localparam        ALUOP_ROR  =  5'd6;
@@ -1268,13 +1387,39 @@ begin
             cc_out[CC_V_BIT]   =   (a_arg[7] & ~b_arg[7] & ~ALUFn[7]) | (~a_arg[7] & b_arg[7] & ALUFn[7]);
         end
         
+        ALUOP_NGC:
+        begin
+            {carry, ALUFn} =  {1'b1, ~a_arg} + {8'H00, ~cc_arg[CC_C_BIT]};
+            cc_out[CC_C_BIT]   =  carry;
+            cc_out[CC_V_BIT]   =  a_arg[7] ^ ALUFn[7] ^ carry;
+        end
+        
+        ALUOP_XDEC:
+        begin
+            ALUFn  =  a_arg - 8'H1;
+            cc_out[CC_V_BIT]   =  (a_arg == 8'H80);
+            cc_out[CC_C_BIT]   =  (a_arg == 8'H00);
+        end
+        
+        ALUOP_XCLR:
+        begin
+            ALUFn  =  8'H00;
+            cc_out[CC_V_BIT]   =  1'b0;
+        end
+        
+        ALUOP_DISCARD:
+        begin
+            ALUFn  =  a_arg;
+            cc_out[CC_V_BIT]   =  1'b0;
+        end
+        
         default:
             ALUFn = 8'H00;
     
     endcase
     
-    cc_out[CC_N_BIT]   =  ALUFn[7];
-    cc_out[CC_Z_BIT]   =  (ALUFn == 8'H00);
+    cc_out[CC_N_BIT]   =  ALUFn[7] | (operation == ALUOP_DISCARD);
+    cc_out[CC_Z_BIT]   =  (ALUFn == 8'H00) & (operation != ALUOP_DISCARD);
     ALUInst    =  {cc_out[7:0], ALUFn[7:0]};
 end
 endfunction
@@ -1362,6 +1507,12 @@ begin
         4'b1111:
             addressing_mode_type   =  TYPE_INHERENT;
         
+        4'b1110:                                // D32Next: $3E (XRoar: reset/SWI2/FIRQ-like)
+            addressing_mode_type   =  TYPE_INHERENT;
+        
+        4'b1000:                                // D32Next: $38 (XRoar: ANDCC + 1 cycle)
+            addressing_mode_type   =  TYPE_IMMEDIATE;
+        
         default:
             addressing_mode_type   =  TYPE_INVALID;
         endcase
@@ -1376,7 +1527,7 @@ begin
     8'b1000????:
     begin
         casex (inst[3:0])
-        4'b0111:                addressing_mode_type   =  TYPE_INVALID;
+        4'b0111:                addressing_mode_type   =  TYPE_IMMEDIATE;   // D32Next: $87 (XRoar discard)
         4'b1111:                addressing_mode_type   =  TYPE_INVALID;
         4'b1101:                addressing_mode_type   =  TYPE_RELATIVE;
         default:                addressing_mode_type   =  TYPE_IMMEDIATE;
@@ -1454,7 +1605,7 @@ begin
     lo =  instr[3:0];
     if ( (hi == 4'H0) || (hi == 4'H4) || (hi == 4'H5) || (hi == 4'H6) || (hi == 4'H7) )
     begin
-        if ( (lo != 4'H1) && (lo != 4'H2) && (lo != 4'H5) && (lo != 4'HB) && (lo != 4'HE) )     // permit NEG, COM, LSR, ROR, ASR, ASL/LSL, ROL, DEC, INC, TST, CLR 
+        if ( (lo != 4'HE) || (hi == 4'H4) || (hi == 4'H5) )     // D32Next: all but JMP (XRoar NGC/XDEC/XCLR too)
             result =  1;
         else
             result =  0;
@@ -1492,7 +1643,7 @@ begin
 end
 endfunction
 
-wire    Is8BitInst     =  ALU8BitOp(Inst1);
+wire    Is8BitInst     =  ALU8BitOp(Inst1) | (Inst1 == 8'H87) | (Inst1 == 8'HC7);   // D32Next: discard imm
 
 function IsRegA(input   [7:0] instr);
 reg     result;
@@ -1695,8 +1846,17 @@ begin
     // These may be overridden below, but the "next" version by default should be
     // the last latched version.
     IntType_nxt = IntType;
-    NMIClear_nxt = NMIClear;
     NextState_nxt = NextState;
+    NmiArm_nxt = 1'b0;               // D32Next
+    NmiDispatch_nxt = 1'b0;
+    IdxArm_nxt = IdxArm;
+    SwiNoInt_nxt = SwiNoInt;
+    UseHeld_nxt = UseHeld;
+    SkipHalt_nxt = SkipHalt;
+    HeldNMI_nxt = HeldNMI;
+    HeldFIRQ_nxt = HeldFIRQ;
+    HeldIRQ_nxt = HeldIRQ;
+    IllNvma_nxt = IllNvma;
     a_nxt      =  a;
     b_nxt      =  b;
     x_nxt      =  x;
@@ -1734,21 +1894,18 @@ begin
     CPUSTATE_RESET:
     begin
         addr_nxt   =  16'HFFFF;
-        a_nxt      =  0;
-        b_nxt      =  0;
-        x_nxt      =  0;
-        y_nxt      =  0;
-        s_nxt      =  16'HFFFD;    // Take care about removing the reset of S.  There's logic depending on the delta between s and s_nxt to clear NMIMask.
-        u_nxt      =  0;
-        cc_nxt     =  CC_F | CC_I; // reset disables interrupts
+        // D32Next: XRoar mc6809_state_reset: DP = 0, CC |= F|I, other registers
+        // kept (they power up as 0); was A,B,X,Y,U = 0, S = $FFFD, CC = F|I
+        cc_nxt     =  cc | CC_F | CC_I; // reset disables interrupts
         dp_nxt     =  0;
         ea_nxt     =  16'HFFFF;
         
         RnWOut     =  1;        // read
         rLIC       =  1'b0;     // Instruction incomplete
-        NMIClear_nxt= 1'b0;
         IntType_nxt = 3'b111;
         rAVMA = 1'b1;
+        // (No HALT check: XRoar's mc6809_reset clears cpu->halt, so its
+        // reset_check_halt always fetches the vector first.)
         CpuState_nxt   =  CPUSTATE_RESET0;
     end
     
@@ -1786,7 +1943,7 @@ begin
             rLIC           = 1'b1;
             CpuState_nxt  = CPUSTATE_DMABREQ;
         end
-        else if (~HALTLatched)
+        else if (~HALTLatched && !SkipHalt)   // D32Next: no HALT check after SYNC (XRoar goes to label_b)
         begin
             addr_nxt       = 16'HFFFF;   // D32Next: XRoar runs halted cycles as NVMA ($FFFF); was pc
             RnWOut         = 1'b1;
@@ -1795,6 +1952,14 @@ begin
             BA_nxt         = 1'b1;
             rLIC           = 1'b1;            
             CpuState_nxt = nHALT ? CPUSTATE_FETCH_I1 : CPUSTATE_HALTED;   // D32Next: re-check at the end of this NVMA cycle (was HALTED)
+            // D32Next: XRoar keeps the *_active of the instruction before the halt
+            if (!UseHeld)
+            begin
+                UseHeld_nxt = 1'b1;
+                HeldNMI_nxt = NmiLatchD;
+                HeldFIRQ_nxt = ~FIRQLatched;
+                HeldIRQ_nxt = ~IRQLatched;
+            end
         end
         else // not halting, run the inst byte fetch
         begin
@@ -1804,21 +1969,26 @@ begin
             Inst1_nxt  =  MappedInstruction;
             InstPage2_nxt  =  0;
             InstPage3_nxt  =  0;
+            IllNvma_nxt    =  0;
+            SwiNoInt_nxt   =  0;    // D32Next
+            UseHeld_nxt    =  0;
+            SkipHalt_nxt   =  0;
             
             // New instruction fetch; service interrupts pending
-            if ((NMILatched == 0) && !SwiNoInt)   // D32Next: SwiNoInt
+            // D32Next: XRoar label_b with nmi/firq/irq_eff = its *_active
+            if (nmi_eff && !SwiNoInt)   // D32Next: SwiNoInt
             begin
                 pc_nxt = pc;        
                 rAVMA = 1'b1;
                 CpuState_nxt = CPUSTATE_NMI_START;
             end
-            else if ((FIRQLatched == 0) && (cc[CC_F_BIT] == 0) && !SwiNoInt)
+            else if (firq_eff && (cc[CC_F_BIT] == 0) && !SwiNoInt)
             begin
                 pc_nxt = pc;
                 rAVMA = 1'b1;
                 CpuState_nxt = CPUSTATE_FIRQ_START;
             end
-            else if ((IRQLatched == 0) && (cc[CC_I_BIT] == 0) && !SwiNoInt)
+            else if (irq_eff && (cc[CC_I_BIT] == 0) && !SwiNoInt)
             begin
                 pc_nxt = pc; 
                 rAVMA = 1'b1;                
@@ -1851,24 +2021,16 @@ begin
         addr_nxt   =  pc;            // Set the address bus for the next instruction, first byte
         pc_nxt     =  pc_p1;
         RnWOut     =  1;            // Set for a READ
-        Inst1_nxt  =  MappedInstruction;
 
-        if (Inst1_nxt == 8'H10)         // Page 2  Note, like the 6809, $10 $10 $10 $10 has the same effect as a single $10.
+        // Further prefixes keep the first one's page (XRoar: $1010/$1011 -> page 2, $1110/$1111 -> page 3)
+        if ((D == 8'H10) || (D == 8'H11))
         begin
-            if (InstPage3 == 0)             // $11 $11 $11 $11 ... $11 $10 still = Page 3
-                InstPage2_nxt  =  1;
-            rAVMA = 1'b1;
-            CpuState_nxt   =  CPUSTATE_FETCH_I1V2;
-        end
-        else if (Inst1_nxt == 8'H11)    // Page 3
-        begin
-            if (InstPage2 == 0)             // $10 $10 ... $10 $11 still = Page 2
-                InstPage3_nxt  =  1;
             rAVMA = 1'b1;
             CpuState_nxt   =  CPUSTATE_FETCH_I1V2;
         end
         else
         begin
+            {IllNvma_nxt, InstPage2_nxt, InstPage3_nxt, Inst1_nxt} = PageDecode(InstPage2, InstPage3, D);   // D32Next
             rAVMA = 1'b1;
             CpuState_nxt   =  CPUSTATE_FETCH_I2;
         end
@@ -1882,8 +2044,33 @@ begin
         Inst2_nxt  =  D[7:0];
         rAVMA = 1'b1;
         CpuState_nxt   =  CPUSTATE_FETCH_I1;
+        IdxArm_nxt     =  1'b0;   // D32Next
 
-        if (IsIllegalInstruction)           // Skip illegal instructions
+        // D32Next: XRoar undocumented opcodes without a documented counterpart
+        if (IllNvma)                        // page 2/3 "Illegal instruction": one NVMA
+        begin
+            addr_nxt = 16'HFFFF;
+            pc_nxt = pc;
+            rLIC = 1'b1;
+        end
+        else if ((Inst1 == 8'H14) || (Inst1 == 8'H15) || (Inst1 == 8'HCD))   // HCF: NVMA until reset
+        begin
+            addr_nxt = 16'HFFFF;
+            pc_nxt = pc;
+            CpuState_nxt = CPUSTATE_HCF;
+        end
+        else if (Inst1 == 8'H18)            // CC = (CC & PC byte) << 1, V |= N; PC not advanced; NVMA
+        begin
+            pc_nxt = pc;
+            cc_nxt = {cc[6:0] & D[6:0], 1'b0};
+            cc_nxt[CC_V_BIT] = cc_nxt[CC_V_BIT] | cc_nxt[CC_N_BIT];
+            CpuState_nxt = CPUSTATE_ABX_DONTCARE;
+        end
+        else if ((Inst1 == 8'H8F) || (Inst1 == 8'HCF))   // store X/U low byte immediate
+        begin
+            CpuState_nxt = CPUSTATE_STIMM;
+        end
+        else if (IsIllegalInstruction)           // Skip illegal instructions
         begin
             
             rAVMA = 1'b1;
@@ -1916,7 +2103,7 @@ begin
                 
                 TYPE_INHERENT:
                 begin
-                    if (Inst1 == OPCODE_INH_NOP)
+                    if (Inst1 == OPCODE_INH_NOP)        // D32Next: also $1B (MapInstruction)
                     begin
                         rLIC = 1'b1; // Instruction done!
                         rAVMA = 1'b1;
@@ -1976,7 +2163,7 @@ begin
                         CpuState_nxt = CPUSTATE_PUL_ACTION;
                         NextState_nxt = CPUSTATE_FETCH_I1;
                     end
-                    else if (Inst1 == OPCODE_INH_SWI)
+                    else if ((Inst1 == OPCODE_INH_SWI) || (Inst1 == 8'H3E))   // D32Next: $3E variants (SWI_START)
                     begin
                         rAVMA = 1'b1;
                         CpuState_nxt = CPUSTATE_SWI_START;
@@ -2038,7 +2225,7 @@ begin
                 begin
                     if (IsSpecialImmediate)
                     begin
-                        if (Inst1 == OPCODE_IMM_ANDCC)
+                        if ((Inst1 == OPCODE_IMM_ANDCC) || (Inst1 == 8'H38))   // D32Next: $38 = ANDCC + NVMA (CC_DONTCARE)
                         begin
                             pc_nxt = pc_p1;
                             cc_nxt = cc & D; //cc_nxt & Inst2_nxt;
@@ -2078,6 +2265,7 @@ begin
                         else if (Inst1 == OPCODE_IMM_TFR)
                         begin
                             // The second byte lists the registers; Top nybble is reg #1, bottom is reg #2.
+                            NmiArm_nxt = (Inst2_nxt[3:0] == EXGTFR_REG_S);   // D32Next: XRoar arms NMI on TFR r,S
 
                             case (Inst2_nxt[3:0])
                                 EXGTFR_REG_D:
@@ -2112,6 +2300,7 @@ begin
                         begin
                             // The second byte lists the registers; Top nybble is reg #1, bottom is reg #2.
                               
+                            NmiArm_nxt = (Inst2_nxt[3:0] == EXGTFR_REG_S) || (Inst2_nxt[7:4] == EXGTFR_REG_S);   // D32Next
                             // D32Next: dest written first, then source (XRoar order: the source wins on overlap, e.g. EXG D,A)
                             case (Inst2_nxt[3:0])
                                 EXGTFR_REG_D:
@@ -2479,6 +2668,8 @@ begin
                 ALU16_A    =  u;
             ALU16_REG_S:
                 ALU16_A    =  s;
+            ALU16_REG_UFF:
+                ALU16_A    =  {8'HFF, u[7:0]};   // D32Next: XADDU
             default:
                 ALU16_A    =  16'H0;
         endcase
@@ -2506,6 +2697,7 @@ begin
 
         if (ALU16_OP == ALUOP16_LD)
         begin
+            NmiArm_nxt = (ALU16Reg == ALU16_REG_S);   // D32Next: LDS arms NMI after its last cycle
             rLIC = 1'b1; // Instruction done!        
             rAVMA = 1'b1;
             CpuState_nxt   =  CPUSTATE_FETCH_I1;
@@ -2755,7 +2947,10 @@ begin
                 ALU16_REG_U:
                     u_nxt = ALU16[15:0];
                 ALU16_REG_S:
+                begin
                     s_nxt = ALU16[15:0];
+                    NmiArm_nxt = 1'b1;   // D32Next: XRoar LEAS arms NMI
+                end
                 default:
                 begin
                 end
@@ -2829,6 +3024,7 @@ begin
         ALU16_A        =    8'H00;        
         ALU16_B[7:0]   =    D[7:0];
         cc_nxt         =    ALU16[23:16];
+        NmiArm_nxt     =    (ALU16Reg == ALU16_REG_S);   // D32Next: LDS
         
         rLIC = 1'b1; // Instruction done!        
         rAVMA = 1'b1;
@@ -2881,6 +3077,8 @@ begin
                 ALU16_A        =  s;                                
             ALU16_REG_U:
                 ALU16_A        =  u;      
+            ALU16_REG_UFF:
+                ALU16_A        =  {8'HFF, u[7:0]};   // D32Next: XADDU
             default:
                 ALU16_A        =  16'H0;
                 
@@ -2978,6 +3176,8 @@ begin
         addr_nxt       =  pc;
 
         Inst3_nxt      =  D[7:0];
+        // D32Next: XRoar ea_indexed: armed |= (S changed) for ,S+ ,S++ ,-S ,--S
+        IdxArm_nxt     =  (IndexedRegister == IDX_REG_S) && (IndexedMode <= IDX_MODE_PREDEC2);
         
         case (IndexedRegister)
             IDX_REG_X:
@@ -3195,6 +3395,20 @@ begin
                 CpuState_nxt   =  CPUSTATE_IDX_EXTIND_LO;
             end
             
+            IDX_MODE_PCFF:      // D32Next: XRoar: peek PC, 3 NVMA
+            begin
+                ea_nxt = pc | 16'H00FF;
+                rAVMA = 1'b0;
+                CpuState_nxt   =  CPUSTATE_IDX_16OFF_DONTCARE0;
+            end
+            
+            IDX_MODE_FFFF:      // D32Next: XRoar: peek PC, 4 NVMA
+            begin
+                ea_nxt = 16'HFFFF;
+                rAVMA = 1'b0;
+                CpuState_nxt   =  CPUSTATE_IDX_16OFF_DONTCARE0;
+            end
+            
             default:
             begin
                 rLIC = 1'b1;
@@ -3305,7 +3519,7 @@ begin
     CPUSTATE_IDX_16OFF_DONTCARE2:
     begin
         addr_nxt       =  16'HFFFF;
-        if (IndexedRegister == IDX_REG_PC)
+        if ((IndexedRegister == IDX_REG_PC) || (IndexedMode == IDX_MODE_FFFF))   // D32Next: 1RRI1110 one more NVMA
         begin
             rAVMA = 1'b0;
             CpuState_nxt = CPUSTATE_IDX_PC16OFF_DONTCARE;
@@ -3492,6 +3706,7 @@ begin
         if (tmp[7:0] == 8'H00)   // D32Next: nothing to push: done after the S/U read, as XRoar (was one more cycle)
         begin
             rLIC = (NextState == CPUSTATE_FETCH_I1);
+            NmiArm_nxt = ~tmp[14];   // D32Next: PSHS arms NMI at its end
             CpuState_nxt = NextState;
         end
     end    
@@ -3643,9 +3858,12 @@ begin
             begin
                 rAVMA = 1'b1;
                 rLIC = 1'b1;
+                NmiArm_nxt = ~tmp[14];   // D32Next: PSHS arms NMI at its end
             end
             else
                 rAVMA = 1'b0;
+            // D32Next: XRoar dispatch_irq for NMI clears nmi/nmi_latch after the pushes
+            NmiDispatch_nxt = (NextState == CPUSTATE_IRQ_DONTCARE2) && (IntType == INTTYPE_NMI);
             CpuState_nxt  = NextState;
         end                                           
     end
@@ -3781,6 +3999,7 @@ begin
                 s_nxt[7:0] = D[7:0];
             else
                 u_nxt[7:0] = D[7:0];
+            NmiArm_nxt = tmp[14];   // D32Next: PULU S arms NMI
             tmp_nxt[6] = 1'b0;
             tmp_nxt[15] = 1'b0;            
         end
@@ -3804,10 +4023,12 @@ begin
             pc_nxt[7:0] = D[7:0];
             tmp_nxt[7] = 1'b0;
             tmp_nxt[15] = 1'b0;            
+            NmiArm_nxt = tmp[12];   // D32Next: XRoar RTI arms NMI before its final S read
         end
         else
         begin
             addr_nxt = (tmp[14]) ? u : s;
+            NmiArm_nxt = ~tmp[14] & ~tmp[12];   // D32Next: PULS arms NMI at its end
             if (NextState == CPUSTATE_FETCH_I1)
             begin
                 rAVMA = 1'b1;
@@ -3821,7 +4042,6 @@ begin
                                       
     CPUSTATE_NMI_START:
     begin
-        NMIClear_nxt = 1'b1;
         addr_nxt = pc;
         // tmp stands as the bits to push to the stack
         tmp_nxt = 16'H20FF; // Save to the S stack, PC, U, Y, X, DP, B, A, CC; set LIC on every push 
@@ -3863,18 +4083,18 @@ begin
         rAVMA = 1'b1;
         CpuState_nxt = CPUSTATE_PSH_ACTION;   // D32Next: was IRQ_DONTCARE
         if (InstPage3)
-            IntType_nxt = INTTYPE_SWI3;
+            IntType_nxt = (Inst1 == 8'H3E) ? INTTYPE_FIRQNM : INTTYPE_SWI3;   // D32Next: $113E
         else if (InstPage2)   // D32Next: 'else' added (SWI3 vectored through $FFFA)
             IntType_nxt = INTTYPE_SWI2;
         else
-            IntType_nxt = INTTYPE_SWI;        
+            IntType_nxt = (Inst1 == 8'H3E) ? INTTYPE_RESET : INTTYPE_SWI;      // D32Next: $3E
             
-        cc_nxt[CC_E_BIT] = 1'b1;
+        if (Inst1 == OPCODE_INH_SWI)   // D32Next: the $3E variants push CC without setting E
+            cc_nxt[CC_E_BIT] = 1'b1;
     end
     
     CPUSTATE_IRQ_DONTCARE:
     begin
-        NMIClear_nxt = 1'b0;    
         addr_nxt = 16'HFFFF;
         rAVMA = 1'b1;
         CpuState_nxt = CPUSTATE_PSH_ACTION;
@@ -3919,6 +4139,10 @@ begin
             begin
                 addr_nxt = `SWI3_VECTOR;
             end
+            INTTYPE_RESET:                          // D32Next
+                addr_nxt = `RESET_VECTOR;
+            INTTYPE_FIRQNM:                         // D32Next
+                addr_nxt = `FIRQ_VECTOR;
             default: // make the default an IRQ, even though it really should never happen 
             begin
                 addr_nxt = `IRQ_VECTOR;
@@ -3975,6 +4199,10 @@ begin
                 addr_nxt = `SWI3_VECTOR+16'H1;
                 rLIC = 1'b1;
             end                
+            INTTYPE_RESET:                          // D32Next: no mask
+                addr_nxt = `RESET_VECTOR+16'H1;
+            INTTYPE_FIRQNM:                         // D32Next: no mask
+                addr_nxt = `FIRQ_VECTOR+16'H1;
             default:
             begin
             end
@@ -3991,6 +4219,7 @@ begin
         addr_nxt = 16'HFFFF;
         rAVMA = 1'b1;
         rLIC = 1'b1;
+        SwiNoInt_nxt = 1'b1;   // D32Next: after every vector fetch (XRoar: stale *_active)
         CpuState_nxt = CPUSTATE_FETCH_I1;
     end
 
@@ -4000,6 +4229,11 @@ begin
         rLIC = 1'b1;
         rAVMA = 1'b1;
         CpuState_nxt = CPUSTATE_FETCH_I1;
+        if (Inst1 == 8'H38)          // D32Next: XRoar $38 takes one more (NVMA) cycle
+        begin
+            rLIC = 1'b0;
+            CpuState_nxt = CPUSTATE_ABX_DONTCARE;
+        end
     end
 
     CPUSTATE_TST_DONTCARE1:
@@ -4040,10 +4274,49 @@ begin
         rLIC   = 1'b1;
         rAVMA  = 1'b0;
 
-        if (~(NMILatched & FIRQLatched & IRQLatched))
+        // D32Next: XRoar sync: exit on any active line (masks ignored); the next
+        // decision (label_b, no HALT check) uses these same *_active values.
+        if (NmiLatchD | ~FIRQLatched | ~IRQLatched)
         begin
+            UseHeld_nxt = 1'b1;
+            SkipHalt_nxt = 1'b1;
+            HeldNMI_nxt = NmiLatchD;
+            HeldFIRQ_nxt = ~FIRQLatched;
+            HeldIRQ_nxt = ~IRQLatched;
             CpuState_nxt = CPUSTATE_SYNC_EXIT;
         end
+        else if (~nHALT)
+            CpuState_nxt = CPUSTATE_SYNC_HALT;   // D32Next: XRoar sync_check_halt
+    end
+
+    CPUSTATE_SYNC_HALT:   // D32Next: NVMA while halted, then back to SYNC
+    begin
+        addr_nxt = 16'HFFFF;
+        BA_nxt = 1'b1;
+        BS_nxt = 1'b1;
+        rAVMA  = 1'b0;
+        if (nHALT)
+            CpuState_nxt = CPUSTATE_SYNC;
+    end
+
+    CPUSTATE_HCF:         // D32Next: XRoar mc6809_state_hcf: NVMA until reset
+    begin
+        addr_nxt = 16'HFFFF;
+        rAVMA  = 1'b0;
+    end
+
+    CPUSTATE_STIMM:       // D32Next: XRoar $8F/$CF: write X/U low byte at PC+1, PC += 2
+    begin
+        addr_nxt = pc;
+        pc_nxt = pc_p1;
+        RnWOut = 1'b0;
+        DOutput = Inst1[6] ? u[7:0] : x[7:0];
+        cc_nxt[CC_N_BIT] = 1'b1;
+        cc_nxt[CC_Z_BIT] = 1'b0;
+        cc_nxt[CC_V_BIT] = 1'b0;
+        rLIC = 1'b1;
+        rAVMA = 1'b1;
+        CpuState_nxt = CPUSTATE_FETCH_I1;
     end
 
     CPUSTATE_SYNC_EXIT:
@@ -4155,10 +4428,16 @@ begin
         // D32Next: XRoar timing: the first wait cycle decides on the level at
         // the end of the previous cycle (IRQSample2), later ones on IRQLatched;
         // the vector fetch is preceded by one NVMA (IRQ_DONTCARE2).
-        if (NMILatched == 0)
+        // D32Next: later wait cycles dispatch only with HALT released at their
+        // end (XRoar cwai_check_halt); the first (after the pushes) ignores HALT.
+        if (tmp[8] && ~nHALT)
+        begin
+        end
+        else if (tmp[8] ? NmiLatchD : NmiLatch)
         begin
             rAVMA = 1'b1;
             IntType_nxt = INTTYPE_NMI;
+            NmiDispatch_nxt = 1'b1;   // D32Next
             cc_nxt[CC_F_BIT] = 1'b1;
             cc_nxt[CC_I_BIT] = 1'b1;
             CpuState_nxt = CPUSTATE_IRQ_DONTCARE2;
@@ -4186,6 +4465,11 @@ begin
     end
     
     endcase
+
+    // D32Next: an indexed S auto-inc/dec arms NMI at the end of the address
+    // calculation (the indexed states hand over to ALU_EA, or JMP to FETCH_I1)
+    if (IdxArm && ((CpuState_nxt == CPUSTATE_ALU_EA) || (CpuState_nxt == CPUSTATE_FETCH_I1)))
+        NmiArm_nxt = 1'b1;
 end
 
 endmodule

@@ -13,6 +13,8 @@
 #                      after tick N (overrides --frames)
 #   --ram-init M       pattern (XRoar default) | clear | set
 #   --keys SPEC        scripted typing, "FRAME:TEXT[;FRAME:TEXT]" (README)
+#   --irq/--firq/--nmi/--halt SPEC   scripted CPU lines, "A-B[,A-B]" tick
+#                      intervals in which the line is asserted (README, 0003)
 #   --key-hold N, --key-gap N   frames per key down / up       [3, 3]
 #   --frames-from-reset   frame dump also contains the lines before frame 0
 #   --no-bus, --no-events, --no-frames   skip that output
@@ -28,6 +30,7 @@ REPO=$(cd "$HERE/../.." && pwd)
 XROAR=/home/claude/ref/xroar-build/src/xroar
 MACHINE=dragon32
 ROM= ALTBAS= OUT= FRAMES=10 TICKS= RAMINIT=pattern KEYS= HOLD=3 GAP=3
+SIRQ= SFIRQ= SNMI= SHALT=
 FROMRESET=0 BUS=1 EVENTS=1 DUMP=1 GZIP=0 PPM=0
 
 while [ $# -gt 0 ]; do
@@ -39,6 +42,10 @@ while [ $# -gt 0 ]; do
 	--ticks) TICKS=$2; shift ;;
 	--ram-init) RAMINIT=$2; shift ;;
 	--keys) KEYS=$2; shift ;;
+	--irq) SIRQ=$2; shift ;;
+	--firq) SFIRQ=$2; shift ;;
+	--nmi) SNMI=$2; shift ;;
+	--halt) SHALT=$2; shift ;;
 	--key-hold) HOLD=$2; shift ;;
 	--key-gap) GAP=$2; shift ;;
 	--frames-from-reset) FROMRESET=1 ;;
@@ -97,6 +104,7 @@ XREF_RAMDUMP="$OUT/ram_init.bin" \
 XREF_STOP_FRAMES=$STOPF \
 XREF_STOP_TICKS=$TICKS \
 XREF_KEYS=$KEYS XREF_KEY_HOLD=$HOLD XREF_KEY_GAP=$GAP \
+XREF_IRQ=$SIRQ XREF_FIRQ=$SFIRQ XREF_NMI=$SNMI XREF_HALT=$SHALT \
 	"$XROAR" "$@"
 
 {
