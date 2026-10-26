@@ -252,3 +252,21 @@ DAC PA2-7; single-bit sound PB1; cassette PA0/CA2; cartridge on S=3/S=6 + CB1.
   disk images on the Next SD card; cassette (.CAS from SD; EAR/MIC real tape).
 * **M5** Dragon 64 (ACIA, ROM banking, 64K), CoCo 1/2 (NTSC timing, keyboard
   layout), SD-card integration (OSD menu and/or Pi accelerator).
+
+## Resume point (2026-10-26, paused by weekly usage limit until 2026-10-30 20:00)
+
+* `main` = 9dfb103 (all gates green). Unfinished M4b-prep work (multicycle-2
+  audit/constraints, VDG soft reset, sim checks) is saved as commit
+  `refs/wip/m4b-prep` (0a2bc25) — unverified; resume it, don't merge blindly.
+* Backup on the user's Mac: `D32Next/backup/d32next.bundle` (full history incl.
+  the WIP ref; `git clone` it) and `backup/d32next-roms.tgz`. Synced sources:
+  `D32Next/core/` = 9dfb103. XRoar reference source: `Resources/xroar-1.12.1`
+  (rebuild with `tools/xroar-ref/build.sh`).
+* ROMs (user, `Resources/roms/`, CRC32): d32 e3879310, ddos10 b44536f6,
+  ddos12a d4041f0a, dplus49b 7c6dfca8, alpha-basic 84f68bf9 (= XRoar d64_1),
+  alpha-boot-v1.0 c3dab585, CoCo bas13 d8f4d15e, extbas11 a82a6254,
+  RSDOS disk11 0b9c5415. d64_2 17893a42 rebuilt from the CoCo2 core.
+* Next steps, in order: (1) finish M4b-prep, user runs Vivado (first build for
+  KS3); (2) DragonDOS: WD2797 port of XRoar wd279x.c + DragonDOS cart + disk
+  image in SRAM pages 0-11, verified vs XRoar with ddos10/ddos12a;
+  (3) cassette (.CAS from SD + EAR/MIC); (4) Dragon 64; (5) CoCo 1/2.
