@@ -16,12 +16,10 @@ set_part xc7a35tcsg324-2
 read_verilog [list \
     $root/rtl/mc6809i.v $root/rtl/sam6883.v $root/rtl/vdg6847.v $root/rtl/pia6821.v \
     $root/rtl/dragon_core.v \
-    $root/rtl/board/sram_ctl.v $root/rtl/board/ks3_board.v $root/rtl/board/ks3_top.v \
-    $root/rtl/board/next/hdmidataencoder.v]
-# official ZX Next blocks (VHDL, GPLv3 headers in the files)
+    $root/rtl/board/sram_ctl.v $root/rtl/board/ks3_board.v $root/rtl/board/hdmi_tx.v \
+    $root/rtl/board/ks3_top.v]
+# official ZX Next blocks (VHDL; licence notes in docs/BOARD.md)
 read_vhdl [list \
-    $root/rtl/board/next/hdmidelay.vhd $root/rtl/board/next/encoder.vhd \
-    $root/rtl/board/next/hdmi.vhd $root/rtl/board/next/hdmi_out_xilinx_a7.vhd \
     $root/rtl/board/next/membrane.vhd $root/rtl/board/next/md6_joystick_connector_x2.vhd \
     $root/rtl/board/next/flashboot_256.vhd $root/rtl/board/next/dac.vhd]
 read_xdc $root/rtl/board/ks3.xdc

@@ -3,7 +3,8 @@
 //
 // Port names and directions follow zxnext_top_issue5.vhd / zxnext_pins_issue5.xdc
 // (official ZX Next FPGA source, GPLv3) so rtl/board/ks3.xdc applies as is.
-// This file holds only clocking, I/O primitives, the official VHDL blocks
+// This file holds only clocking, I/O primitives (incl. the TMDS serialisers),
+// the HDMI encoder (hdmi_tx.v), the official input/DAC/flashboot blocks
 // (rtl/board/next/) and pin tie-offs; the logic is in ks3_board.v.
 //
 // Clocks (docs/BOARD.md "Clocking"):
@@ -11,7 +12,7 @@
 //          /40 = 28.4375 MHz clk_sys (2 x crystal; +52.8 ppm vs 2 x 14.218 MHz)
 //          /4  = 284.375 MHz to MMCM2,  /80 = 14.21875 MHz ICAP clock
 //   MMCM2: 284.375 / 19 x 63 = 942.93 MHz VCO
-//          /7  = 134.70 MHz clk_pix5 (TMDS, DDR -> 269.4 Mb/s per lane)
+//          /7  = 134.70 MHz clk_pix5 (OSERDESE2 CLK, DDR -> 269.4 Mb/s per lane)
 //          /35 = 26.940789 MHz clk_pix, and clk_pix_ph (+29.6 deg = +3.05 ns,
 //          ADV7125 hold time, as the official CLK_28_PH)
 //   clk_pix / clk_sys = 1137.5/40 ... = 18/19 exactly.
@@ -299,25 +300,59 @@ always @(posedge clk_sys) begin
 end
 
 // ---------------------------------------------------------------------------
-// HDMI: official encoder (data islands carry audio) + A7 serialiser.
-// CTS = FREQ/1000 and N = 6144 keep the audio clock regeneration consistent
-// with the encoder's sample timer (fs = 48 x f_pix / 26941 = 47999.6 Hz).
+// HDMI: our encoder (hdmi_tx.v: TMDS, data islands with audio, InfoFrames)
+// and four 10:1 serialisers (UG471 OSERDESE2, DDR, DATA_WIDTH 10 = master +
+// slave): CLKDIV = clk_pix, CLK = clk_pix5 (5x, same MMCM, so phase-aligned);
+// master D1..D8 = symbol bits 0..7 (D1 is sent first), slave D3/D4 = bits 8/9
+// via SHIFTOUT -> SHIFTIN.  Lane 3 is the TMDS clock (5 ones, 5 zeros).
+// hdmi_p_o/hdmi_n_o: [0] blue, [1] green, [2] red, [3] clock (ks3.xdc).
 
-wire [9:0] tmds_r, tmds_g, tmds_b;
-hdmi
-`ifndef GHDL_GENERICS    // sim/board/synth.ys elaborates the VHDL with these values
-    #(.FREQ(26941000), .FS(48000), .CTS(26941), .N(6144))
-`endif
-    hdmi_enc (
-    .I_CLK_PIXEL(clk_pix), .I_R(hd_r), .I_G(hd_g), .I_B(hd_b),
-    .I_BLANK(!hd_de), .I_HSYNC(hd_hs_n), .I_VSYNC(hd_vs_n), .I_576P_N(1'b0),
-    .I_AUDIO_ENABLE(hd_audio_en), .I_AUDIO_PCM_L(hd_audio), .I_AUDIO_PCM_R(hd_audio),
-    .O_RED(tmds_r), .O_GREEN(tmds_g), .O_BLUE(tmds_b));
+wire [9:0] tmds [0:3];
+hdmi_tx hdmi_enc (
+    .clk(clk_pix), .r(hd_r), .g(hd_g), .b(hd_b), .de(hd_de), .hs_n(hd_hs_n), .vs_n(hd_vs_n),
+    .audio_en(hd_audio_en), .audio_l(hd_audio), .audio_r(hd_audio),
+    .tmds0(tmds[0]), .tmds1(tmds[1]), .tmds2(tmds[2]));
+assign tmds[3] = 10'b0000011111;
 
-hdmi_out_xilinx_a7 hdmi_ser (
-    .clock_pixel_i(clk_pix), .clock_tdms_i(clk_pix5), .clock_tdms_n_i(1'b0),
-    .red_i(tmds_r), .green_i(tmds_g), .blue_i(tmds_b),
-    .tmds_out_p(hdmi_p_o), .tmds_out_n(hdmi_n_o));
+// serialiser reset: held for 16 clk_pix after both MMCMs lock, released
+// synchronously to CLKDIV (UG471: RST asserted with CLKDIV running)
+reg [1:0] lk_p = 2'b00;
+reg [4:0] ser_rst_cnt = 5'd0;
+always @(posedge clk_pix) begin
+    lk_p <= {lk_p[0], locked};
+    if (!lk_p[1]) ser_rst_cnt <= 5'd0;
+    else if (!ser_rst_cnt[4]) ser_rst_cnt <= ser_rst_cnt + 5'd1;
+end
+wire ser_rst = !ser_rst_cnt[4];
+
+/* verilator lint_off PINCONNECTEMPTY */
+generate for (gi = 0; gi < 4; gi = gi + 1) begin : g_tmds
+    wire sh1, sh2, ser;
+    OSERDESE2 #(
+        .DATA_RATE_OQ("DDR"), .DATA_RATE_TQ("SDR"), .DATA_WIDTH(10), .TRISTATE_WIDTH(1),
+        .SERDES_MODE("MASTER"), .INIT_OQ(1'b0), .INIT_TQ(1'b0), .SRVAL_OQ(1'b0), .SRVAL_TQ(1'b0),
+        .TBYTE_CTL("FALSE"), .TBYTE_SRC("FALSE")
+    ) ser_m (
+        .OQ(ser), .OFB(), .TQ(), .TFB(), .SHIFTOUT1(), .SHIFTOUT2(), .TBYTEOUT(),
+        .CLK(clk_pix5), .CLKDIV(clk_pix), .RST(ser_rst), .OCE(1'b1),
+        .D1(tmds[gi][0]), .D2(tmds[gi][1]), .D3(tmds[gi][2]), .D4(tmds[gi][3]),
+        .D5(tmds[gi][4]), .D6(tmds[gi][5]), .D7(tmds[gi][6]), .D8(tmds[gi][7]),
+        .SHIFTIN1(sh1), .SHIFTIN2(sh2),
+        .T1(1'b0), .T2(1'b0), .T3(1'b0), .T4(1'b0), .TBYTEIN(1'b0), .TCE(1'b0));
+    OSERDESE2 #(
+        .DATA_RATE_OQ("DDR"), .DATA_RATE_TQ("SDR"), .DATA_WIDTH(10), .TRISTATE_WIDTH(1),
+        .SERDES_MODE("SLAVE"), .INIT_OQ(1'b0), .INIT_TQ(1'b0), .SRVAL_OQ(1'b0), .SRVAL_TQ(1'b0),
+        .TBYTE_CTL("FALSE"), .TBYTE_SRC("FALSE")
+    ) ser_s (
+        .OQ(), .OFB(), .TQ(), .TFB(), .SHIFTOUT1(sh1), .SHIFTOUT2(sh2), .TBYTEOUT(),
+        .CLK(clk_pix5), .CLKDIV(clk_pix), .RST(ser_rst), .OCE(1'b1),
+        .D1(1'b0), .D2(1'b0), .D3(tmds[gi][8]), .D4(tmds[gi][9]),
+        .D5(1'b0), .D6(1'b0), .D7(1'b0), .D8(1'b0),
+        .SHIFTIN1(1'b0), .SHIFTIN2(1'b0),
+        .T1(1'b0), .T2(1'b0), .T3(1'b0), .T4(1'b0), .TBYTEIN(1'b0), .TCE(1'b0));
+    OBUFDS obuf_tmds (.I(ser), .O(hdmi_p_o[gi]), .OB(hdmi_n_o[gi]));
+end endgenerate
+/* verilator lint_on PINCONNECTEMPTY */
 
 // ---------------------------------------------------------------------------
 // VGA / RGB, issue 5: ADV7125 (upper nibble, vgaclk_o rising) + 74ALVC574

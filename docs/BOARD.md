@@ -5,10 +5,11 @@ and `rtl/dragon_core.v`. Owner: board agent. Spec: ARCHITECTURE.md.
 
 | file | what |
 |---|---|
-| `rtl/board/ks3_top.v` | Top level. Port names are those of the official `zxnext_top_issue5.vhd`. It holds clocking, the I/O primitives (ODDR, OBUFDS, ICAPE2 via flashboot), the official VHDL blocks and the pin tie-offs. |
+| `rtl/board/ks3_top.v` | Top level. Port names are those of the official `zxnext_top_issue5.vhd`. It holds clocking, the I/O primitives (ODDR, OSERDESE2 TMDS serialisers, OBUFDS, ICAPE2 via flashboot), the HDMI encoder instance, the official VHDL blocks and the pin tie-offs. |
+| `rtl/board/hdmi_tx.v` | Our HDMI transmitter (GPLv3): TMDS 8b/10b, control/preamble/guard-band periods, data islands (TERC4, BCH) with audio sample, ACR, AVI and Audio InfoFrame packets. Tested in `sim/hdmi`. |
 | `rtl/board/ks3_board.v` | All board logic in plain Verilog, simulated in `sim/board`: SRAM loader, video (scan-doubler, genlock, palette, HDMI/VGA streams), keyboard map, PS/2 receiver, joysticks, audio mixer, buttons, and the `dragon_core` instance. |
 | `rtl/board/sram_ctl.v` | Byte port onto the 2M×16 SRAM. It is a separate module so the future WD2797 can reuse it. |
-| `rtl/board/next/*` | Official ZX Next files, unmodified, GPLv3 headers kept: `hdmi.vhd`, `encoder.vhd`, `hdmidelay.vhd`, `hdmidataencoder.v`, `hdmi_out_xilinx_a7.vhd`, `membrane.vhd`, `md6_joystick_connector_x2.vhd`, `flashboot_256.vhd`, `dac.vhd`. |
+| `rtl/board/next/*` | Official ZX Next files, unmodified: `membrane.vhd`, `md6_joystick_connector_x2.vhd`, `flashboot_256.vhd` (GPLv3 headers kept) and `dac.vhd` (no licence notice, see Licences). |
 | `rtl/board/ks3.xdc` | Official `zxnext_pins_issue5.xdc` with the pins, I/O standards and bitstream/SPI configuration unchanged. It drops the Next core's `CLK_i0/1` route lines and its 16.9 ns clock. |
 | `rtl/board/ks3_timing.xdc` | Clock and asynchronous-group constraints, plus false paths for the asynchronous pins. |
 | `tools/vivado/build.tcl` | Non-project Vivado build that produces the bitstream. |
@@ -28,9 +29,9 @@ and `rtl/dragon_core.v`. Owner: board agent. Spec: ARCHITECTURE.md.
                  │                    └─ line buffers (write: 4 lines x 1024 x 4 bit, x2)
                  ├─ 284.375 ─ MMCM2 ─┬─ clk_pix 26.9408 ── 864x624 timing, genlock,
                  │                   │                     read pipes, palette, scanlines
-                 │                   │      ├─ hdmi.vhd (+audio) ─ hdmi_out_xilinx_a7 ─ TMDS
+                 │                   │      ├─ hdmi_tx.v (+audio) ─ 4 x OSERDESE2 10:1 ─ TMDS
                  │                   │      └─ VGA: 31 kHz copy or 15 kHz + csync ─ ODDR
-                 │                   ├─ clk_pix5 134.70 (TMDS DDR)
+                 │                   ├─ clk_pix5 134.70 (OSERDESE2 CLK, DDR)
                  │                   └─ clk_pix_ph (+3.05 ns, ADV7125 RGB ODDRs)
                  └─ 14.21875 ─ flashboot_256 (ICAPE2 IPROG → slot 1)
 ```
@@ -52,7 +53,7 @@ steps of 0.125, fractional divide only on CLKOUT0.
 | clk_x | VCO / 4 = 284.375 MHz → MMCM2 | BUFG ≤ 628 MHz |
 | clk_icap | VCO / 80 = 14.21875 MHz | ICAPE2 < 20 MHz |
 | MMCM2 | 284.375 / 19 × 63 → **VCO 942.93 MHz** | PFD 14.97 MHz |
-| clk_pix5 | VCO / 7 = 134.704 MHz | TMDS 269.4 Mb/s per lane (DDR) |
+| clk_pix5 | VCO / 7 = 134.704 MHz | OSERDESE2 CLK: TMDS 269.4 Mb/s per lane (DDR, 10:1 with CLKDIV = clk_pix) |
 | clk_pix | VCO / 35 = **26.940789 MHz** = clk_sys × **18/19 exactly** | −0.219 % vs CEA 27 MHz (±0.5 % allowed) |
 | clk_pix_ph | VCO / 35, phase 29.571° = +3.05 ns | as the official `CLK_28_PH` |
 
@@ -76,9 +77,24 @@ might not. Only hardware will tell.
 
 **Timing.** hsync hc 12..75 (64 px), active hc 144..863 (720), vsync vc 5..9,
 active vc 48..623 (576). Both syncs are negative, as CEA 576p. The AVI
-InfoFrame says VIC 17 (4:3). Audio is sent in HDMI data islands (official
-encoder) at 48 kHz, with N = 6144 and CTS = 26941 = FREQ/1000, which matches the
-encoder's own sample timer (fs = 47 999.6 Hz).
+InfoFrame says VIC 17 (4:3), RGB, full range. Audio is sent in HDMI data
+islands at 48 kHz with N = 6144 and CTS = 26941: `hdmi_tx` takes a sample
+every 128·CTS/N pixel clocks (an accumulator), so 128·fs·CTS = f_pix·N
+holds exactly and fs = 47 999.6 Hz.
+
+**HDMI encoder (`hdmi_tx.v`).** Video, syncs and audio go through a 10-clk
+delay, so the video preamble (8 clks, CTL0..3 = 1,0,0,0) and guard band (2)
+can be placed before `de`. One data island per line, at 20..95 clks after the
+HSYNC fall: preamble (CTL = 1,0,1,0), guard band, two packets, guard band.
+Packet 0 carries the queued audio samples (up to 4; about 1.54 per line), or
+is a null packet. Packet 1 is an ACR packet every 31 lines (~1 kHz), else the
+AVI and then the Audio InfoFrame once per frame (after the VSYNC fall), else
+null. Packet headers and subpackets carry BCH parity (x^8+x^7+x^6+1); channel
+0 bit 3 is 0 on each packet's first clk. Audio is L-PCM, 16-bit samples in
+24-bit words, IEC 60958 channel status "consumer, PCM, 48 kHz". The TMDS
+symbols are serialised in `ks3_top.v` by four OSERDESE2 master/slave pairs
+(10:1 DDR, CLKDIV = clk_pix, CLK = clk_pix5, bit 0 first; lane 3 is the
+clock, `0000011111`), held in reset for 16 clk_pix after lock.
 
 **Genlock.** The output counters free-run. The first input `frame_start`
 (toggle, 2-FF synchronised) presets them to vc = 16, hc = 1. That puts output
@@ -199,8 +215,9 @@ XRoar `sound.c` levels (measured on a Dragon, scaled so 4095 = 4.70 V):
 Tape is XRoar's idle 0.5 level (no tape yet, M4). Cartridge and AY give 0.
 The 12-bit result drives the official first-order sigma-delta `dac.vhd` on
 both jack channels and the internal speaker. It also reaches HDMI as
-`{0, level, 000}` (unsigned, as the Next core does), through a snapshot and
-toggle handshake at 55.5 kHz. HDMI audio follows config byte +6.
+`{0, level, 000}` (a non-negative signed sample, as the Next core does),
+through a snapshot and toggle handshake at 55.5 kHz. HDMI audio follows
+config byte +6.
 
 ## Reset and reboot
 
@@ -335,19 +352,36 @@ does it.
   prints 2, and the mixer matches a C model of `sound.c` on every clk while
   the DAC plays (level 0..4094).
 
+`sim/hdmi` (`make`, 3 frames, seconds): `hdmi_tx` against an independent sink
+model. Every symbol must be legal for its period (control codes, preambles of
+exactly 8, guard bands of exactly 2, TERC4, 8b/10b); decoded RGB equals the
+input for every pixel (latency 10 clks); HSYNC/VSYNC recovered from control
+codes and TERC4 equal the input at every blanking clk; disparity stays within
+±8; every packet's header and subpackets pass a BCH check by polynomial
+division; ACR carries N = 6144, CTS = 26941 at least every 1 ms; one AVI and
+one Audio InfoFrame per frame with valid checksums and fields; every audio
+sample arrives in order and equals the input at the transmitter's sample clock
+(fs = f_pix·N/(128·CTS) = 47 999.625 Hz), with IEC 60958 parity, channel
+status bit 25 and B flags every 192 frames. A mutation check (wrong BCH
+polynomial, bit 3 rule, InfoFrame checksum, channel status bit) makes it fail.
+
+`make depth` reports the logic depth of every register endpoint of
+`dragon_core` (yosys netlist, tools/board/logic_depth.py), a proxy for the
+c1_sys timing paths.
+
 `make synth` (yosys + GHDL plugin, `synth_xilinx -family xc7`) synthesises
-the whole top, VHDL included (stubs: `hdmi_out_xilinx_a7`, `flashboot_256`,
-which need unisim). It completes with no errors or latches. It needs `-abc9`:
+the whole top, VHDL included (stub: `flashboot_256`, which needs unisim). It completes with no errors or latches. It needs `-abc9`:
 the default `abc` mapper did not finish on the `dragon_core` glue partition
 (the keyboard-ghosting network) in 40 minutes.
 
 | (yosys estimate) | whole design | board layer only | xc7a35t |
 |---|---|---|---|
-| LUT (+SRL) | 9 330 + 42 (45 %) | 1 670 + 42 | 20 800 |
-| FF | 2 510 (6 %) | 1 160 | 41 600 |
+| LUT (+SRL) | 7 450 + 29 (36 %) | 1 590 + 29 (incl. hdmi_tx 560 + 27) | 20 800 |
+| FF | 3 130 (8 %) | 1 210 (incl. hdmi_tx 670) | 41 600 |
 | BRAM36 equiv. | 25.5 = 24 RAMB36 + 3 RAMB18 (51 %) | 1 = 2 RAMB18 (line buffers) | 50 |
 | DSP48 | 1 (audio gain) | 1 | 90 |
 | MMCM / BUFG | 2 / 6 | | 5 / 32 |
+| OSERDESE2 | 8 (4 lanes x master/slave) | 8 | 150 |
 
 The core's BRAM is mostly its 64 KiB RAM array (16 RAMB36), of which a
 Dragon 32 uses 32 KiB, plus the 16 KiB ROM and the 16 KiB cartridge (4 RAMB36 each). Vivado's numbers
@@ -357,6 +391,18 @@ will differ somewhat (LUT packing, SRL inference).
 core at 28.4 MHz, and the clk_pix5 serialiser), MMCM lock with these
 parameters, Vivado's elaboration of the official VHDL, the SRAM pin
 timing, ADV7125 colour/sync alignment, HDMI sink acceptance of a
-624-line 576p at 26.94 MHz, PS/2 keyboards that need host commands, the
+624-line 576p at 26.94 MHz and of our encoder (data-island details are
+checked only against our reading of the HDMI 1.3 spec), PS/2 keyboards that need host commands, the
 membrane row/column polarity, the firmware loading protocol on KS3, and
 the reboot to slot 1.
+
+## Licences
+
+The project is GPLv3. Our own HDMI encoder (`hdmi_tx.v`, plus the serialisers
+in `ks3_top.v`) replaced the official ZX Next HDMI files (`hdmi.vhd`,
+`encoder.vhd`, `hdmidelay.vhd`, `hdmidataencoder.v`: "non-commercial use"
+notice; `hdmi_out_xilinx_a7.vhd`: BSD 2-clause), which are no longer in the
+tree. Remaining official files: `membrane.vhd`, `md6_joystick_connector_x2.vhd`
+and `flashboot_256.vhd` are GPLv3 (header notices). **`dac.vhd` carries no
+licence or copyright notice** (a sigma-delta DAC after Xilinx XAPP154); its
+status should be settled or the ~20-line DAC rewritten.
