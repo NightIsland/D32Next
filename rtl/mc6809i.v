@@ -1999,6 +1999,12 @@ begin
                         rLIC = 1'b1; // Instruction done!
                         rAVMA = 1'b1;
                         CpuState_nxt = CPUSTATE_FETCH_I1;  
+                        if (ALU8Op == ALUOP_TST)   // D32Next: XRoar TSTA/TSTB = fetch + 2 NVMA (was fetch + peek PC)
+                        begin
+                            addr_nxt = 16'HFFFF;
+                            rLIC = 1'b0;
+                            CpuState_nxt = CPUSTATE_TST_DONTCARE2;
+                        end
                     end
                     if (IsOneByteInstruction(Inst1))        // This check is probably superfluous.  Every inherent instruction is 1 byte on the 6809.
                         pc_nxt =  pc;                       // The 6809 auto-reads 2 bytes for every instruction.  :(  Adjust by not incrementing PC on the 2nd byte read.
@@ -2289,7 +2295,7 @@ begin
     
     CPUSTATE_BSR_DONTCARE1:
     begin
-        addr_nxt   =  pc;
+        addr_nxt   =  16'HFFFF;   // D32Next: XRoar BSR/LBSR dummies are all NVMA; was pc (branch target)
         rAVMA = 1'b0;
         CpuState_nxt   =  CPUSTATE_BSR_DONTCARE2;
     end
@@ -3259,7 +3265,7 @@ begin
     
     CPUSTATE_IDX_16OFF_DONTCARE1:
     begin
-        addr_nxt       =  pc;
+        addr_nxt       =  (IndexedRegister == IDX_REG_PC) ? pc : 16'HFFFF;   // D32Next: n16,R dummy is NVMA as XRoar (n16,PC peeks PC); was pc
         rAVMA = 1'b0;
         CpuState_nxt   =  CPUSTATE_IDX_16OFF_DONTCARE2;
     end
