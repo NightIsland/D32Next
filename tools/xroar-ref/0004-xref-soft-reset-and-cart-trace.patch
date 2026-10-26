@@ -1,0 +1,109 @@
+--- a/src/dragon/dragon.c
++++ b/src/dragon/dragon.c
+@@ -408,6 +408,43 @@
+ 	}
+ }
+ 
++// D32Next xroar-ref 0004: scripted soft reset (the Dragon reset button) and
++// cartridge line trace.
++//   XREF_SOFT_RESET="T[,T...]"  sorted ticks: at the end of the first CPU
++//       cycle ending at or after T the CPU is stopped (CPU->running = 0, as
++//       when a UI run slice ends), so the current mc6809_run() step finishes;
++//       then dragon_run() calls machine reset(soft), as xroar_soft_reset()
++//       does between run slices.  Logged as "<t> RESET soft"; the trace time
++//       base and frame/line counters are NOT restarted by a soft reset.
++//   XREF_SOFT_RESET_VDG=0  soft reset skips mc6847_reset() (a real MC6847
++//       has no reset pin); default 1 = stock XRoar.
++//   Cartridge FIRQ (CART) line changes are logged as "<t> CART <level>".
++
++static struct {
++	unsigned long long *t;
++	unsigned n, i;
++	bool pending;
++	bool vdg;
++} xref_sr = { .vdg = 1 };
++
++static void xref_parse_soft_reset(void) {
++	const char *p = getenv("XREF_SOFT_RESET");
++	const char *v = getenv("XREF_SOFT_RESET_VDG");
++	if (v && *v)
++		xref_sr.vdg = atoi(v) != 0;
++	while (p && *p) {
++		char *end;
++		xref_sr.t = xrealloc(xref_sr.t, (xref_sr.n + 1) * sizeof(*xref_sr.t));
++		xref_sr.t[xref_sr.n++] = strtoull(p, &end, 0);
++		if (end == p || (*end && *end != ',')) {
++			LOG_ERROR("xref: XREF_SOFT_RESET: bad tick at '%s'\n", p);
++			exit(EXIT_FAILURE);
++		}
++		xref.enabled = 1;
++		p = *end == ',' ? end + 1 : end;
++	}
++}
++
+ static FILE *xref_open(const char *var, const char *mode) {
+ 	const char *fn = getenv(var);
+ 	if (!fn || !*fn)
+@@ -486,6 +523,7 @@
+ 	if (xref.stop_frames >= 0 || xref.stop_ticks)
+ 		xref.enabled = 1;
+ 	xref_parse_stim();
++	xref_parse_soft_reset();
+ }
+ 
+ static void xref_exit(void) {
+@@ -506,6 +544,12 @@
+ 	xref_init();
+ 	if (!xref.enabled)
+ 		return;
++	if (!hard) {
++		if (xref.events)
++			fprintf(xref.events, "%llu RESET soft sam=%04x vdgline=%u vdg=%d\n", xref_tick(),
++				(unsigned)DELEGATE_CALL(md->SAM->debug.part.get_register, 0), xref_vdg.vdg_line, xref_sr.vdg);
++		return;
++	}
+ 	xref.last32 = event_current_tick;
+ 	xref.now = 0;
+ 	xref.fs_count = 0;
+@@ -564,6 +608,11 @@
+ 	}
+ 	if (xref.stop || (xref.stop_ticks && t >= xref.stop_ticks))
+ 		xref_exit();
++	if (xref_sr.i < xref_sr.n && t >= xref_sr.t[xref_sr.i]) {
++		xref_sr.i++;
++		xref_sr.pending = 1;
++		md->CPU->running = 0;
++	}
+ }
+ 
+ // Called before the data transfer of a write cycle: remember when each RAM
+@@ -1233,7 +1282,8 @@
+ 	}
+ 	md->SAM->reset(md->SAM);
+ 	md->CPU->reset(md->CPU);
+-	mc6847_reset(md->VDG);
++	if (hard || xref_sr.vdg)
++		mc6847_reset(md->VDG);
+ 	tape_reset(md->tape_interface);
+ 	printer_reset(md->printer_interface);
+ 	xref_reset(md, hard);
+@@ -1270,6 +1320,10 @@
+ 		md->cycles += ncycles;
+ 		md->CPU->running = 1;
+ 		md->CPU->run(md->CPU);
++		if (xref_sr.pending) {
++			xref_sr.pending = 0;
++			dragon_reset(m, RESET_SOFT);
++		}
+ 		return machine_run_state_ok;
+ #ifdef WANT_GDB_TARGET
+ 	}
+@@ -1941,6 +1995,8 @@
+ 
+ static void cart_firq(void *sptr, bool level) {
+ 	struct dragon *md = sptr;
++	if (xref.events)
++		fprintf(xref.events, "%llu CART %d\n", xref_tick(), level);
+ 	mc6821_set_cx1(&md->PIA1->b, level);
+ }
+ 

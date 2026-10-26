@@ -14,12 +14,13 @@
 // in the modules), the CPU's IRQ/FIRQ pipeline takes the PIA outputs of that
 // clk (see the D32Next notes in mc6809i.v), then the transfer happens:
 //   read : S0 RAM (bank 0 only; RAS1 = absent bank -> $FF), S1/S2 ROM,
-//          S4/S5 PIA0/PIA1 (A2 ignored: relaxed decode, unexpanded D32),
-//          S3/S6 (no cartridge) and S7: data bus unchanged (XRoar leaves
-//          CPU->D as it was).
-//   write: S1/S2 put the ROM byte on the bus (XRoar write_byte with
-//          unexpanded_dragon32), S4/S5 PIA write; RAM written when the SAM
-//          drives nWE low with RAS0, with the bus value.
+//          S3 cartridge ROM (A13..0) if fitted, S4/S5 PIA0/PIA1 (A2
+//          ignored: relaxed decode, unexpanded D32), S3 without a cartridge,
+//          S6 (P2: a ROM cartridge doesn't drive it) and S7: data bus
+//          unchanged (XRoar leaves CPU->D as it was).
+//   write: S1/S2 (and S3 with a cartridge) put the ROM byte on the bus
+//          (XRoar write_byte with unexpanded_dragon32), S4/S5 PIA write; RAM
+//          written when the SAM drives nWE low with RAS0, with the bus value.
 // cyc_* outputs report each cycle in the e_fall clk: the value actually
 // transferred (XRoar CPU->D after the cycle).
 //
@@ -27,10 +28,19 @@
 // as ram.c with RAM_ORG_32Kx1; A15 mirrors in M=2 maps).  Port A (CPU) reads
 // every clk with the SAM's held Zrow/Zcol (data ready by e_fall, cycles are
 // >= 8 ticks) and writes at e_fall; port B is addressed by Vrow/Vcol in the
-// vdg_fetch clk, data in the next clk.  16 KiB ROM with a load port.
+// vdg_fetch clk, data in the next clk.  16 KiB BASIC ROM and 16 KiB
+// cartridge ROM, each with a load port.
 //
 // Ports
 //   rom_we/rom_addr/rom_din  ROM loader (any time; BASIC at $8000-$BFFF)
+//   cart_we/cart_addr/cart_din  cartridge ROM loader (any time; $C000-$FEFF
+//                 via S=3, A13..0; an 8 KiB image must be loaded twice, as
+//                 XRoar mirrors it)
+//   cart_present  a ROM cartridge is fitted (XRoar cart type "rom"; EXTMEM
+//                 never asserted, P2/S=6 not decoded)
+//   cart_autorun  its CART line drives PIA1 CB1 as XRoar's autorun model: set
+//                 to 0, 1, 0, 1, ... at ticks k*1431818 (k >= 1, EVENT_MS(100))
+//                 counted from the cold reset; else CART stays low
 //   keys[r*8+c]   1 = key at PIA0 PA row r, PB column c pressed (Dragon
 //                 layout: XRoar scan code = r*8+c, e.g. SHIFT = 55)
 //   joy_axis      4 x 16-bit XRoar axis values {port1 y, port1 x, port0 y,
@@ -51,6 +61,11 @@ module dragon_core #(
     input  wire        rom_we,
     input  wire [13:0] rom_addr,
     input  wire [7:0]  rom_din,
+    input  wire        cart_we,
+    input  wire [13:0] cart_addr,
+    input  wire [7:0]  cart_din,
+    input  wire        cart_present,
+    input  wire        cart_autorun,
     input  wire [55:0] keys,
     input  wire [63:0] joy_axis,
     input  wire [1:0]  joy_fire,
@@ -147,10 +162,12 @@ sam6883 sam (
 
 reg [7:0] ram [0:65535];
 reg [7:0] rom [0:16383];
-reg [7:0] ram_q, vdata, rom_q;
+reg [7:0] cart [0:16383];
+reg [7:0] ram_q, vdata, rom_q, cart_q;
 initial if (RAM_INIT != "") $readmemh(RAM_INIT, ram, 0, 32767);
 
-wire [7:0] xfer = (s_cyc == 3'd1 || s_cyc == 3'd2) ? rom_q : dout_cyc;   // write cycle bus value
+wire       cart_s = s_cyc == 3'd3 && cart_present;
+wire [7:0] xfer = (s_cyc == 3'd1 || s_cyc == 3'd2) ? rom_q : cart_s ? cart_q : dout_cyc;   // write cycle bus value
 
 always @(posedge clk) begin
     ram_q <= ram[{1'b0, zcol[6:0], zrow}];
@@ -158,7 +175,27 @@ always @(posedge clk) begin
     if (e_fall && !ram_we_n && ras0) ram[{1'b0, zcol[6:0], zrow}] <= xfer;
     rom_q <= rom[a[13:0]];
     if (rom_we) rom[rom_addr] <= rom_din;
+    cart_q <= cart[a[13:0]];
+    if (cart_we) cart[cart_addr] <= cart_din;
 end
+
+// CART line (XRoar cart_rom_attach/do_firq, autorun): a toggle every
+// EVENT_MS(100) = 1431818 ticks from machine creation (= our cold reset),
+// starting with level 0.  Register values hold the level for the current tick.
+localparam [20:0] CART_T = 21'd1431818;
+reg [20:0] cart_cnt = 21'd0;
+reg        cart_tgl = 1'b0, cart_lvl = 1'b0;
+always @(posedge clk)
+    if (reset) begin
+        cart_cnt <= 21'd0; cart_tgl <= 1'b0; cart_lvl <= 1'b0;
+    end else if (ce) begin
+        cart_cnt <= cart_cnt == CART_T - 21'd1 ? 21'd0 : cart_cnt + 21'd1;
+        if (cart_cnt == CART_T - 21'd1) begin
+            cart_tgl <= 1'b1;
+            if (cart_tgl) cart_lvl <= ~cart_lvl;
+        end
+    end
+wire cart_firq = cart_lvl & cart_autorun & cart_present;
 
 // ---------------------------------------------------------------------------
 // PIAs
@@ -202,7 +239,7 @@ pia6821 pia1 (
     .pa_in_sink({7'h7f, ~cas_in}), .pa_out_sink(p1_pa_out_sink),
     .pb_in_source(p1_pb_in_source), .pb_in_sink(p1_pb_in_sink),
     .pb_out_source(p1_pb_out_source), .pb_out_sink(p1_pb_out_sink),
-    .ca1(1'b0), .cb1(1'b0),                 // printer ACK, cartridge FIRQ: none
+    .ca1(1'b0), .cb1(cart_firq),            // printer ACK: none; CART
     .ca2_in_sink(1'b1), .cb2_in_source(1'b0), .cb2_in_sink(1'b1),
     .ca2_out_sink(p1_ca2), .cb2_out_source(p1_cb2_src), .cb2_out_sink(p1_cb2_snk),
     .irqa(p1_irqa), .irqb(p1_irqb),
@@ -343,9 +380,10 @@ always @* begin
     3'd0:    rd = ras0_cyc ? ram_q : 8'hff;   // RAS1: bank absent on a 32K machine
     3'd1,
     3'd2:    rd = rom_q;
+    3'd3:    rd = cart_present ? cart_q : dbus;
     3'd4:    rd = p0_dout;
     3'd5:    rd = p1_dout;
-    default: rd = dbus;                   // no cartridge / no device
+    default: rd = dbus;                   // P2 (S6) / no device
     endcase
 end
 
