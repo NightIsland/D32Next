@@ -1,0 +1,256 @@
+// D32Next system testbench: rtl/dragon_core.v booting the Dragon 32 ROM.
+// Emits the xroar-ref formats (tools/xroar-ref/README.md) so the run can be
+// compared with tools/tracediff against an XRoar golden.
+//
+//   tb --rom roms/d32.rom --frames 70 --out DIR [--keys 'F:TEXT;...']
+//      [--hold N] [--gap N] [--events] [--no-bus] [--no-frames]
+//
+// XREF_KEYS / XREF_KEY_HOLD / XREF_KEY_GAP are read from the environment when
+// the options are not given.  Ticks are crystal ticks from reset (tick 0 is
+// the first ce clk after reset), as in XRoar's traces.
+#include "Vdragon_core.h"
+#include "verilated.h"
+#include <chrono>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <vector>
+
+static void die(const char *m, const char *a = "") { fprintf(stderr, "tb: %s%s\n", m, a); exit(1); }
+
+// ---- scripted keys (same semantics as the xroar-ref XREF_KEYS patch) ----
+// Dragon scan code = row*8 + col (XRoar dkbd.h DSCAN_*).
+enum { K_0 = 0x00, K_1 = 0x01, K_COLON = 0x0a, K_COMMA = 0x0c, K_AT = 0x10, K_A = 0x11,
+       K_UP = 0x2b, K_DOWN = 0x2c, K_LEFT = 0x2d, K_RIGHT = 0x2e, K_SPACE = 0x2f,
+       K_ENTER = 0x30, K_CLEAR = 0x31, K_BREAK = 0x32, K_SHIFT = 0x37, K_NONE = 0x3f };
+enum { M_SHIFT = 1, M_CLEAR = 2 };
+enum { U_BREAK = 0x100 };   // stands in for DKBD_U_BREAK
+struct Chord { int key, mod; };
+
+static Chord chord(unsigned c) {   // dkbd_map_init(), Dragon layout + dragon_chord_mappings
+	if (c >= '1' && c <= ';') return { K_1 + (int)(c - '1'), 0 };
+	if (c >= '!' && c <= '+') return { K_1 + (int)(c - '!'), M_SHIFT };
+	if (c >= ',' && c <= '/') return { K_COMMA + (int)(c - ','), 0 };
+	if (c >= '<' && c <= '?') return { K_COMMA + (int)(c - '<'), M_SHIFT };
+	if (c >= 'a' && c <= 'z') return { K_A + (int)(c - 'a'), 0 };
+	if (c >= 'A' && c <= 'Z') return { K_A + (int)(c - 'A'), M_SHIFT };
+	switch (c) {
+	case '0': return { K_0, 0 };
+	case ' ': return { K_SPACE, 0 };
+	case U_BREAK: return { K_BREAK, 0 };
+	case 0x08: case 0x7f: return { K_LEFT, 0 };
+	case 0x09: case 0x19: return { K_RIGHT, 0 };
+	case 0x0a: case 0x0d: return { K_ENTER, 0 };
+	case 0x0c: return { K_CLEAR, 0 };
+	case '^': return { K_UP, 0 };
+	case '_': return { K_UP, M_SHIFT };
+	case '@': return { K_AT, 0 };
+	case '\\': return { K_NONE, M_SHIFT | M_CLEAR };
+	case '[': return { K_DOWN, M_SHIFT };
+	case ']': return { K_RIGHT, M_SHIFT };
+	case '~': return { K_AT, M_SHIFT };
+	}
+	return { K_NONE, 0 };
+}
+
+struct KeyEv { unsigned frame; bool press; unsigned code; };
+
+static std::vector<KeyEv> parse_keys(const char *spec, unsigned hold, unsigned gap) {
+	std::vector<KeyEv> v;
+	const char *p = spec;
+	while (p && *p) {
+		char *end;
+		unsigned frame = strtoul(p, &end, 0);
+		if (*end != ':') die("keys: expected FRAME:TEXT at ", p);
+		p = end + 1;
+		while (*p && *p != ';') {
+			unsigned c = (unsigned char)*p++;
+			if (c == '\\' && *p) {
+				switch (*p++) {
+				case 'n': case 'r': c = 0x0d; break;
+				case 'e': c = U_BREAK; break;
+				case 'c': c = 0x0c; break;
+				case ';': c = ';'; break;
+				default: c = '\\'; p--; break;
+				}
+			} else if (c >= 'A' && c <= 'Z') {
+				c += 'a' - 'A';
+			}
+			v.push_back({ frame, true, c });
+			v.push_back({ frame + hold, false, c });
+			frame += hold + gap;
+		}
+		if (*p == ';') p++;
+	}
+	return v;
+}
+
+static uint8_t kcol[8] = { 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff };   // keyboard_column[]
+static void kpress(int k, bool down) {
+	if (k == K_NONE) return;
+	if (down) kcol[k & 7] &= ~(1 << (k >> 3)); else kcol[k & 7] |= 1 << (k >> 3);
+}
+static uint64_t kmatrix() {
+	uint64_t m = 0;
+	for (int r = 0; r < 7; r++)
+		for (int c = 0; c < 8; c++)
+			if (!(kcol[c] & (1 << r))) m |= 1ull << (r * 8 + c);
+	return m;
+}
+
+int main(int argc, char **argv) {
+	const char *rom_fn = "../../roms/d32.rom", *out = "out", *keys = getenv("XREF_KEYS");
+	const char *v;
+	unsigned frames = 70;
+	unsigned hold = (v = getenv("XREF_KEY_HOLD")) && *v ? atoi(v) : 3;
+	unsigned gap = (v = getenv("XREF_KEY_GAP")) && *v ? atoi(v) : 3;
+	bool want_events = false, want_bus = true, want_frames = true;
+	for (int i = 1; i < argc; i++) {
+		std::string a = argv[i];
+		auto next = [&]() { if (i + 1 >= argc) die("missing value for ", argv[i]); return argv[++i]; };
+		if (a == "--rom") rom_fn = next();
+		else if (a == "--frames") frames = atoi(next());
+		else if (a == "--out") out = next();
+		else if (a == "--keys") keys = next();
+		else if (a == "--hold") hold = atoi(next());
+		else if (a == "--gap") gap = atoi(next());
+		else if (a == "--events") want_events = true;
+		else if (a == "--no-bus") want_bus = false;
+		else if (a == "--no-frames") want_frames = false;
+		else if (a[0] == '+') ;   // verilator plusargs
+		else die("unknown option ", argv[i]);
+	}
+	std::vector<KeyEv> kev = parse_keys(keys, hold, gap);
+
+	std::vector<uint8_t> rom(16384, 0xff);
+	FILE *f = fopen(rom_fn, "rb");
+	if (!f) die("can't open ROM ", rom_fn);
+	if (fread(rom.data(), 1, rom.size(), f) != rom.size()) die("short ROM ", rom_fn);
+	fclose(f);
+
+	std::string o = out;
+	FILE *fbus = want_bus ? fopen((o + "/bus.txt").c_str(), "w") : nullptr;
+	FILE *ffr = want_frames ? fopen((o + "/frames.bin").c_str(), "wb") : nullptr;
+	FILE *fev = want_events ? fopen((o + "/events.txt").c_str(), "w") : nullptr;
+	if ((want_bus && !fbus) || (want_frames && !ffr) || (want_events && !fev)) die("can't write to ", out);
+	static char bbuf[1 << 20];
+	if (fbus) setvbuf(fbus, bbuf, _IOFBF, sizeof(bbuf));
+
+	Verilated::commandArgs(argc, argv);
+	Vdragon_core *top = new Vdragon_core;
+	top->ce = 1;
+	top->keys = 0;
+	top->joy_axis = 0x7fff7fff7fff7fffull;   // XRoar: no joystick = 32767
+	top->joy_fire = 0;
+	top->cas_in = 1;                          // XRoar: no tape = level 0.5
+	auto clock = [&]() { top->clk = 0; top->eval(); top->clk = 1; top->eval(); };
+
+	// reset, loading the ROM through the loader port meanwhile
+	top->reset = 1;
+	for (unsigned i = 0; i < rom.size(); i++) {
+		top->rom_we = 1; top->rom_addr = i; top->rom_din = rom[i];
+		clock();
+	}
+	top->rom_we = 0;
+	clock();
+	top->reset = 0;
+
+	uint64_t t = 0, ncyc = 0, nlines = 0;
+	long fs_count = 0;          // FS rises since reset
+	bool stop_bus = false, stopping = false;
+	int prev_fs = 1, prev_hs = 1, prev_irq = 0, prev_firq = 0, prev_vmode = 0;
+	long frames_seen = 0;       // frame_start lines seen in the pixel stream
+	std::vector<uint8_t> line(912);
+	int lpos = -1;
+	auto t0 = std::chrono::steady_clock::now();
+
+	for (;;) {
+		// Registered outputs now describe tick t (state after its events).
+		int fs = top->fs_n, hs = top->hs_n;
+		if (fev && hs != prev_hs) fprintf(fev, "%llu HS %d pad=%d\n", (unsigned long long)t, hs, top->in_padding);
+		if (fs != prev_fs) {
+			if (fev) fprintf(fev, "%llu FS %d frame=%ld\n", (unsigned long long)t, fs, fs ? fs_count : fs_count - 1);
+			if (fs) {
+				fs_count++;
+				if ((long)frames < fs_count) stopping = true;
+				else {
+					bool changed = false;
+					for (auto &k : kev) {
+						if (k.frame != (unsigned)(fs_count - 1)) continue;
+						Chord ch = chord(k.code);
+						if (k.press) {
+							if (ch.mod & M_SHIFT) kpress(K_SHIFT, true);
+							if (ch.mod & M_CLEAR) kpress(K_CLEAR, true);
+							kpress(ch.key, true);
+						} else {
+							kpress(ch.key, false);
+							if (ch.mod & M_SHIFT) kpress(K_SHIFT, false);
+							if (ch.mod & M_CLEAR) kpress(K_CLEAR, false);
+						}
+						changed = true;
+					}
+					top->keys = kmatrix();
+					if (changed && fev) {
+						fprintf(fev, "%llu KEYS", (unsigned long long)t);
+						for (int c = 0; c < 8; c++) fprintf(fev, " %02x", kcol[c]);
+						fprintf(fev, "\n");
+					}
+				}
+			}
+		}
+		prev_fs = fs; prev_hs = hs;
+		if (fev && top->vmode != prev_vmode) {   // PIA write at the end of tick t-1
+			fprintf(fev, "%llu VMODE %02x\n", (unsigned long long)(t - 1), top->vmode | ((top->vmode & 0x10) << 3));
+			prev_vmode = top->vmode;
+		}
+
+		// Pixel stream: frames start at the first line handed over after an FS rise.
+		if (top->pix_valid) {
+			if (top->line_start) {
+				if (top->frame_start) frames_seen++;
+				lpos = 0;
+			}
+			if (lpos >= 0 && lpos < 912) {
+				line[lpos++] = top->pixel;
+				if (lpos == 912) {
+					if (ffr && frames_seen >= 1 && frames_seen <= (long)frames) fwrite(line.data(), 1, 912, ffr);
+					nlines++;
+				}
+			}
+		}
+		if (frames_seen > (long)frames && stop_bus) break;
+
+		// Combinational outputs for tick t.
+		top->clk = 0;
+		top->eval();
+		if (top->cyc_end) {
+			if (!stop_bus) {
+				if (fbus) fprintf(fbus, "%llu %04x %c %02x\n", (unsigned long long)t, top->cyc_addr,
+				                  top->cyc_rnw ? 'R' : 'W', top->cyc_data);
+				ncyc++;
+				if (fev && !top->cyc_rnw && (top->cyc_addr & 0xffe0) == 0xffc0)
+					fprintf(fev, "%llu SAM %04x reg=%04x\n", (unsigned long long)t, top->cyc_addr, top->sam_cr);
+				if (stopping) stop_bus = true;
+			}
+			if (fev && top->irq != prev_irq) fprintf(fev, "%llu IRQ %d\n", (unsigned long long)t, top->irq);
+			if (fev && top->firq != prev_firq) fprintf(fev, "%llu FIRQ %d\n", (unsigned long long)t, top->firq);
+			prev_irq = top->irq; prev_firq = top->firq;
+		}
+		top->clk = 1;
+		top->eval();
+		t++;
+		if (t > 400000000ull) die("runaway");
+	}
+	double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+	if (fev) fprintf(fev, "%llu END frames=%ld\n", (unsigned long long)t, frames_seen - 1);
+	if (fbus) fclose(fbus);
+	if (ffr) fclose(ffr);
+	if (fev) fclose(fev);
+	printf("tb: %llu ticks, %llu cycles, %llu lines, %ld frames in %.2f s (%.2f Mticks/s, %.2fx real time)\n",
+	       (unsigned long long)t, (unsigned long long)ncyc, (unsigned long long)nlines, frames_seen - 1,
+	       secs, t / secs / 1e6, t / secs / 14.218e6);
+	delete top;
+	return 0;
+}

@@ -203,14 +203,10 @@ wire    wNMIClear = NMIClear;
 
 reg     IRQLatched = 1'b1;   // D32Next: power-up inactive
 
-reg     IRQSample = 1'b1;   // D32Next: power-up inactive
 reg     IRQSample2 = 1'b1;   // D32Next: power-up inactive
 reg     FIRQLatched = 1'b1;   // D32Next: power-up inactive
-reg     FIRQSample = 1'b1;   // D32Next: power-up inactive
 reg     FIRQSample2 = 1'b1;   // D32Next: power-up inactive
 reg     HALTLatched = 1'b1;   // D32Next: power-up inactive
-reg     HALTSample = 1'b1;   // D32Next: power-up inactive
-reg     HALTSample2 = 1'b1;   // D32Next: power-up inactive
 reg     DMABREQLatched = 1'b1;   // D32Next: power-up inactive
 reg     DMABREQSample = 1'b1;   // D32Next: power-up inactive
 reg     DMABREQSample2 = 1'b1;   // D32Next: power-up inactive
@@ -564,19 +560,17 @@ end
 // analyzer on the 6809 to determine how many cycles before a new instruction an interrupt (or /HALT & /DMABREQ)
 // had to be asserted to be noted instead of the next instruction running start to finish.  
 // 
+// D32Next: interrupt/HALT timing follows XRoar (ARCHITECTURE.md section 4):
+// the CPU sees the line levels at the END of each cycle (e_fall tick, after
+// that tick's events, before the data transfer), and an interrupt is taken
+// after an instruction iff the line was asserted at the end of its
+// second-to-last cycle.  So IRQ/FIRQ skip the q_fall stage (nIRQ/nFIRQ go
+// straight into *Sample2 at e_fall), NMI's first stage samples at e_fall, and
+// HALT is latched at e_fall (XRoar checks halt at the instruction boundary).
+// (IRQSample, FIRQSample, HALTSample and HALTSample2 removed.)
 always @(posedge clk) if (q_fall)  // D32Next: was @(negedge Q)
 begin
-    NMISample <= nNMI;
-    
-    IRQSample <= nIRQ;
-
-    FIRQSample <= nFIRQ;
-
-    HALTSample <= nHALT;
-    
     DMABREQSample <= nDMABREQ;
-
-        
 end
 
 
@@ -585,16 +579,16 @@ always @(posedge clk) if (e_fall)  // D32Next: was @(negedge E)
 begin
     rnRESET <= nRESET;
     
+    NMISample <= nNMI;                // D32Next: was sampled at q_fall
     NMISample2 <= NMISample;
     
-    IRQSample2 <= IRQSample;
+    IRQSample2 <= nIRQ;               // D32Next: was IRQSample (q_fall)
     IRQLatched <= IRQSample2;
 
-    FIRQSample2 <= FIRQSample;
+    FIRQSample2 <= nFIRQ;             // D32Next: was FIRQSample (q_fall)
     FIRQLatched <= FIRQSample2;
 
-    HALTSample2 <= HALTSample;
-    HALTLatched <= HALTSample2;
+    HALTLatched <= nHALT;             // D32Next: was HALTSample2 (q_fall + 1 E)
 
     DMABREQSample2 <= DMABREQSample;
     DMABREQLatched <= DMABREQSample2;
@@ -1755,7 +1749,7 @@ begin
         pc_nxt[7:0]    =  D[7:0];
         rAVMA = 1'b1;
         rLIC = 1'b1;
-        CpuState_nxt   =  CPUSTATE_FETCH_I1;
+        CpuState_nxt   =  CPUSTATE_INT_DONTCARE;   // D32Next: dead cycle after the vector, as XRoar/datasheet (was FETCH_I1)
     end
     
     CPUSTATE_FETCH_I1:
@@ -1773,13 +1767,13 @@ begin
         end
         else if (~HALTLatched)
         begin
-            addr_nxt       = pc;
+            addr_nxt       = 16'HFFFF;   // D32Next: XRoar runs halted cycles as NVMA ($FFFF); was pc
             RnWOut         = 1'b1;
             rAVMA          = 1'b0;
             BS_nxt         = 1'b1;
             BA_nxt         = 1'b1;
             rLIC           = 1'b1;            
-            CpuState_nxt = CPUSTATE_HALTED;
+            CpuState_nxt = nHALT ? CPUSTATE_FETCH_I1 : CPUSTATE_HALTED;   // D32Next: re-check at the end of this NVMA cycle (was HALTED)
         end
         else // not halting, run the inst byte fetch
         begin
@@ -4054,9 +4048,9 @@ begin
         BS_nxt = 1'b1;
         BA_nxt = 1'b1;
         rLIC   = 1'b1;
-        if (HALTSample2)
+        if (nHALT)   // D32Next: XRoar resumes with the fetch right after the first NVMA cycle ending with HALT released (was HALTSample2 -> HALT_EXIT2)
         begin
-            CpuState_nxt = CPUSTATE_HALT_EXIT2;
+            CpuState_nxt = CPUSTATE_FETCH_I1;
         end
     end
 
