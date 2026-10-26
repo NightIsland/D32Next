@@ -27,16 +27,34 @@ read_vhdl [list \
 read_xdc $root/rtl/board/ks3.xdc
 read_xdc $root/rtl/board/ks3_timing.xdc
 
+# Set to 1 for the slow "Explore" directives (official project style). Default
+# directives are much faster, which matters under x64 emulation; use Explore only
+# if timing fails with the defaults.
+set explore 0
+set log [open $out/progress.log w]
+proc step {name} {
+    global log out
+    puts $log "[clock format [clock seconds] -format %H:%M:%S] $name done"; flush $log
+    report_timing_summary -max_paths 10 -file $out/timing_$name.rpt
+}
+puts $log "[clock format [clock seconds] -format %H:%M:%S] start (explore=$explore)"; flush $log
+
 synth_design -top ks3_top -part xc7a35tcsg324-2
 write_checkpoint -force $out/post_synth.dcp
 report_utilization -file $out/utilization_synth.rpt
+step synth
 
-# implementation: the official issue 5 project uses Performance_ExploreWithRemap
-opt_design -directive ExploreWithRemap
-place_design -directive Explore
-phys_opt_design -directive Explore
-route_design -directive Explore
-phys_opt_design -directive Explore
+if {$explore} {
+    opt_design -directive ExploreWithRemap;  step opt
+    place_design -directive Explore;         write_checkpoint -force $out/post_place.dcp; step place
+    phys_opt_design -directive Explore;      step physopt
+    route_design -directive Explore;         step route
+    phys_opt_design -directive Explore;      step physopt2
+} else {
+    opt_design;   step opt
+    place_design; write_checkpoint -force $out/post_place.dcp; step place
+    route_design; step route
+}
 write_checkpoint -force $out/post_route.dcp
 
 report_timing_summary -max_paths 20 -file $out/timing.rpt
@@ -52,4 +70,5 @@ write_bitstream -force $out/ks3_top.bit
 set wns [get_property SLACK [get_timing_paths -max_paths 1 -nworst 1 -setup]]
 set whs [get_property SLACK [get_timing_paths -max_paths 1 -nworst 1 -hold]]
 puts "D32Next: bitstream $out/ks3_top.bit  WNS=$wns ns  WHS=$whs ns"
+puts $log "[clock format [clock seconds] -format %H:%M:%S] bitstream WNS=$wns WHS=$whs"; close $log
 if {$wns < 0 || $whs < 0} { puts "D32Next: WARNING timing not met, see $out/timing.rpt" }
