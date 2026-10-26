@@ -108,7 +108,9 @@ static void fetch(void *sptr, uint16_t A, int nbytes, uint16_t *dest) {
 
 static void render_line(void *sptr, unsigned burst, unsigned npixels, uint8_t const *data) {
 	(void)sptr;
-	golden_line_cb(event_current_tick, burst, npixels, data, fs_rose, use_pal && vpal.pal_count != 0);
+	// a padding line is vdg_pal's blank line (after a soft reset in padding a VDG
+	// line can be handed over while pal_count != 0)
+	golden_line_cb(event_current_tick, burst, npixels, data, fs_rose, use_pal && data == vpal.blank_line);
 	fs_rose = 0;
 }
 
@@ -154,6 +156,11 @@ void golden_tick(uint32_t t) {
 	event_current_tick = t;
 	mc6847_update(vdg);
 	golden.padding = use_pal && vpal.pal_count != 0;
+	golden.pal_count = use_pal ? vpal.pal_count : 0;
+	golden.pal_fall_at = use_pal ? vpal.pal_hs_fall_event.at_tick : 0;
+	golden.pal_line = use_pal ? vpal.pal_scanline : 0;
+	golden.scanline = ((struct MC6847_private *)vdg)->scanline;
+	golden.vpos = t - ((struct MC6847_private *)vdg)->scanline_start;
 }
 
 void golden_debug(char *buf, int n) {
@@ -174,4 +181,13 @@ void golden_vram_state(unsigned *index, unsigned *nbytes, unsigned *remaining) {
 void golden_set_mode(unsigned mode) {
 	cur_mode = mode;
 	mc6847_set_mode(vdg, mode);
+}
+
+// XRoar dragon_reset(soft) at the current tick, VDG side: mc6821_reset of
+// PIA1 calls the PB postwrite hook -> mc6847_set_mode(0); mc6883_reset presets
+// the address counter as at an FS rise; then mc6847_reset().
+void golden_soft_reset(void) {
+	golden_set_mode(0);
+	golden.ctr = golden.ctr_reload;
+	mc6847_reset(vdg);
 }

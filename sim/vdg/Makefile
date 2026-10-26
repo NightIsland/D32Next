@@ -2,6 +2,7 @@
 #   make test          lint + all configurations
 #   make lint
 #   FRAMES=n SEED=s    run length / stimulus seed
+#   (the last four runs add machine soft resets: soft_reset vs mc6847_reset())
 
 XROAR  ?= /home/claude/ref/xroar-1.12.1
 FRAMES ?= 120
@@ -23,6 +24,10 @@ test: lint $(B)/tb_t0 $(B)/tb_t1
 	$(B)/tb_t1 --pal 0 --inhibit 0 --frames $$(($(FRAMES)/4)) --seed $$(($(SEED)+4))
 	$(B)/tb_t0 --pal 1 --inhibit 0 --frames $$(($(FRAMES)/4)) --seed $$(($(SEED)+5)) --ce-gaps 3
 	$(B)/tb_t1 --pal 1 --inhibit 1 --frames $$(($(FRAMES)/4)) --seed $$(($(SEED)+6)) --ce-gaps 2
+	$(B)/tb_t0 --pal 1 --inhibit 0 --frames $(FRAMES) --seed $$(($(SEED)+7)) --soft-resets 300
+	$(B)/tb_t0 --pal 1 --inhibit 1 --frames $$(($(FRAMES)/2)) --seed $$(($(SEED)+8)) --soft-resets 300 --ce-gaps 2
+	$(B)/tb_t0 --pal 0 --inhibit 0 --frames $$(($(FRAMES)/4)) --seed $$(($(SEED)+9)) --soft-resets 300
+	$(B)/tb_t1 --pal 1 --inhibit 0 --frames $$(($(FRAMES)/4)) --seed $$(($(SEED)+10)) --soft-resets 300
 	@echo "vdg: ALL PASS"
 
 lint:
@@ -45,6 +50,7 @@ $(B)/golden.a: $(GEN)/.stamp golden.c golden.h
 	ar rcs $@ $(B)/*.o
 
 $(B)/tb_t%: $(RTL) tb.cpp $(B)/golden.a
+	rm -f $(B)/obj_t$*/tb    # relink: Verilator does not track golden.a
 	verilator --cc --exe --build -O3 -j 4 --prefix Vvdg --top-module vdg6847 -GT1=$* \
 	  -Mdir $(B)/obj_t$* -CFLAGS "-O2 -DT1=$* -I$(CURDIR)" \
 	  --public-flat-rw -LDFLAGS "$(abspath $(B))/golden.a" $(abspath $(RTL)) $(CURDIR)/tb.cpp -o tb

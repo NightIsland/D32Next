@@ -43,9 +43,9 @@
 //                 counted from the cold reset; else CART stays low
 //   reset_warm    the Dragon reset button = XRoar machine reset(soft): at the
 //                 end of the CPU cycle in which it is high (or the next cycle
-//                 end, if it pulses between them) the CPU, both PIAs and the
-//                 SAM are reset; RAM, ROMs, the VDG, the CART timer and the
-//                 sound state are kept.  The next bus cycle is the reset dead
+//                 end, if it pulses between them) the CPU, both PIAs, the
+//                 SAM and the VDG (soft reset: line re-phased) are reset;
+//                 RAM, ROMs, the CART timer and the sound state are kept.  The next bus cycle is the reset dead
 //                 cycle ($FFFF), then the vector fetch, as after a cold boot.
 //                 Held high, it resets at every cycle end.  See "Warm reset".
 //   keys[r*8+c]   1 = key at PIA0 PA row r, PB column c pressed (Dragon
@@ -139,10 +139,11 @@ reg  [2:0]  s_cyc = 3'd2;
 reg         ras0_cyc = 1'b0;
 
 // Warm reset (XRoar dragon_reset(soft) after a CPU step, i.e. after the cycle
-// ending at tick R): mc6821_reset x2, mc6883_reset, mc6809_reset.  XRoar's
-// soft reset also calls mc6847_reset() (scanline 0, HS fall re-phased); that
-// is a model artefact (the MC6847 has no reset pin) and vdg6847.v has no such
-// mode, so the VDG keeps running (docs/ISSUES.md M4a).
+// ending at tick R): mc6821_reset x2, mc6883_reset, mc6809_reset,
+// mc6847_reset.
+//   VDG: soft_reset in the clk of R (mc6847_reset: scanline 0, line re-phased
+//        to R).  The MC6847 has no reset pin, but on a real Dragon the reset
+//        button also resets the SAM, which stops the VDG clock.
 //   CPU: nRESET is low at the e_fall of R (the cycle completes and latches as
 //        usual, rnRESET <= 0), then one extra e_fall in the next ce clk with
 //        nRESET high puts it in its RESET state with /RESET latched high (as
@@ -447,7 +448,7 @@ assign p1_pb_in_sink   = {5'h1f, 1'b0, ~(snd_valid & fb_low), 1'b0};
 assign vmode = {p1_pb_out_source[7:3] & p1_pb_out_sink[7:3], 3'd0};
 
 vdg6847 vdg (
-    .clk(clk), .ce(ce), .reset(reset),
+    .clk(clk), .ce(ce), .reset(reset), .soft_reset(warm),
     .gm(vmode[6:4]), .ag(vmode[7]), .css(vmode[3]),
     .vdg_fetch(vdg_fetch), .vdata(vdata),
     .hs_n(hs_n), .fs_n(fs_n),

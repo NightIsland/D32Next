@@ -384,3 +384,62 @@ are removed; board-level interface (`hd_*` streams of ks3_board) and the 624-lin
    (up to 4 per packet, queue of 4, never overflowed in sim) and 31.2k slots/s for ACR (1 kHz) and InfoFrames.
 4. **`dac.vhd` (official, still used)** has no licence or copyright notice at all (XAPP154-style sigma-delta DAC).
    The other remaining official files (`membrane.vhd`, `md6_joystick_connector_x2.vhd`, `flashboot_256.vhd`) are GPLv3.
+
+## 2026-10-26 — M4b-prep (multicycle timing, VDG soft reset)
+
+### Multicycle constraint (rtl/board/ks3_timing.xdc, docs/BOARD.md "Timing")
+1. **Audit.** Every always block in mc6809i.v, sam6883.v, pia6821.v, vdg6847.v and dragon_core.v was checked.
+   - **ce-only:** CPU (two blocks, `e_fall`/`q_fall`; the e_fall input is `e_fall | reset | ce & (~started | warm_d)`);
+     SAM (all registers are in `else if (ce)`; its reset input is `reset | ~started | warm`, where warm is
+     ce-qualified); PIA sides (`if (ce)`; reset only acts with ce); VDG real-time, render and output state
+     (`else if (ce)`), `fidx`/`fattr` (on `vdg_fetch`, which includes ce), `lbuf`/`tail`/`lb_rd`; glue `started`,
+     `a_cyc`..`ras0_cyc` (cycle_start), `dbus` (e_fall), `warm_d`, `pia_late`, `fs_seen_low`, CART timer, sound
+     state.
+   - **not ce-only (excluded):** the keyboard matrix (`kin`, `r_low`, `c_low`, `row_lo`, `col_lo`, `col_src`, one
+     step per clk); `warm_req` (follows reset_warm); the RAM/ROM read registers `ram_q`, `vdata`, `rom_q`, `cart_q`
+     (read every clk); the VDG fetch capture `vdg/fv`, `vdg/vram` (written in the clk after `vdg_fetch`); and the PIA
+     `data/control_postwrite` strobes (`<= ce & x` every clk, unused).
+   - **Glue change:** the warm reset's extra CPU e_fall was in the clk after the reset (no ce on the board). `warm_d`
+     is now held to the next ce clk, and the CPU strobe is `ce & warm_d`. That clk is the SAM's next cycle start,
+     with the address forced to $FFFF. sim/system (ce = 1) is unchanged.
+2. **Simulation check** (sim/board, every run): 248 flop/small-memory variables (yosys) of which 227 are in the
+   multicycle set. None of the 227 changed on an edge without ce in any test (video 70 frames, scan, nocfg, keys,
+   buttons, sound; 132M clk_sys edges in `sound`). All the excluded ones were seen changing on such edges except
+   `vdata` and `col_lo`. These two are excluded on RTL grounds: they load every clk. `make ce-mutant` (old
+   warm-reset strobe) fails the check (`cpu.CpuState`, `cpu.rnRESET`).
+3. **yosys/ABC note:** `make depth` aborted in ABC (`&if` assertion) with the strobe written as
+   `(ce & ~started) | (ce & warm_d)`. The equivalent `ce & (~started | warm_d)` maps fine. The ABC warning that was
+   already there (`giaTim.c` assertion, non-fatal) is unchanged. Depth: CPU -> sam.b15 79.75 (78.75 before the
+   VDG soft reset), -> sam.vin 45, -> RAM port B address 44.
+4. **Vivado to confirm:** the filter `REF_NAME =~ FD* && NAME !~ ...` selects the intended cells (the
+   `report_timing` names were checked against run 2: `board/core/cpu/Inst1_reg[1]`, `board/core/sam/b15_reg[8]`).
+   `report_exceptions -ignored` / `report_timing -from board/core/cpu/Inst1_reg[1]` should show the multicycle
+   applied. The CPU -> RAM BRAM address paths stay single-cycle (7 ns slack in run 2).
+
+### VDG soft reset (vdg6847.v `soft_reset`, D32Next addition; dragon_core: `.soft_reset(warm)`)
+1. **XRoar order** (`dragon_reset(m, RESET_SOFT)`, called after a complete CPU step, so `event_current_tick` = R =
+   the end of the last cycle, all events <= R done). The calls are mc6821_reset PIA0, then PIA1 (its PB postwrite
+   hook calls `mc6847_set_mode(0)`, rendering up to R first), cart reset, mc6883_reset (CR = 0, counter preset as at
+   an FS rise), mc6809_reset, then **mc6847_reset**: memset pixel_data, beam 134, scanline 0, row 0,
+   scanline_start = R, HS fall queued at R+912, set_mode(0), vram_index/bit 0, borders, vram_remaining. HS rise,
+   FS level, `vram_nbytes` and the vdg_pal line count are not touched.
+2. **RTL:** in the clk of R it re-phases the line (pos(R) = 0), sets scanline 0 and drops outstanding fetch
+   strobes (the SAM is reset at R too). A pending HS rise keeps its absolute time (`hr`). In the render clk of
+   g = R it forces set_mode(0) and the rest of mc6847_reset. The memset becomes `bcol` = GREEN, plus a `tail0` flag
+   for pixel_data[878..911]; the first line handed over after a reset is always a border or blank line, so
+   `lbuf` needs no clearing.
+3. **Reset during PAL padding** (XRoar's VDG is paused). With one padding line left, the unpause re-phases as
+   usual. With more, XRoar's queued VDG HS fall at R+912 still runs inside padding: it hands over a VDG line,
+   makes an HS fall and scanline 1, and re-phases the padding. The RTL does the same (`vq`). **Deviation:** if
+   that fall lands on a padding HS fall (reset exactly at a padding fall tick with >= 2 lines left), XRoar hands
+   over two lines in one tick and the RTL only the blank one.
+4. **Side effects:** `pal_line` now saturates at 511. With repeated resets FS can stay away for more than 512
+   lines, and XRoar's unsigned counter never wraps back onto the stop values. A line cut short by the re-phase
+   (in the warm reset, the line in progress at R) is longer than 912 ticks in the RTL stream; the output simply
+   continues until the next hand-over. A line cut short inside padding is shorter.
+5. **Evidence:** sim/vdg `make test` has 4 new runs with soft resets (random, HS low / edge positions, in padding
+   with 1 or more lines left, bursts every 16 ticks), 1 330 resets in all, compared tick by tick (now also
+   scanline, line position, pal_count, pal_line) and line by line with XRoar's mc6847.c/vdg_pal.c
+   (`golden_soft_reset`). Three hand mutants (HS-rise phase, padding VDG fall, tail memset) each fail it. sim/system
+   `make warm` is identical to **stock** XRoar (XREF_SOFT_RESET_VDG=1): 4 470 727 cycles, 250 frames.
+6. sim/vdg Makefile: the tb binaries are now relinked when golden.a changes (Verilator did not track it).

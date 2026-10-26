@@ -70,7 +70,7 @@ buttons: $(B)/Vks3_board
 # CPU e_fall in the clk after the reset (no ce on the board), run buttons.
 ce-mutant: $(B)/ce_check.h $(B)/ram_init.hex
 	mkdir -p $(B)/mutant out/mutant
-	sed 's/(ce \& warm_d))/warm_d)/' $(ROOT)/rtl/dragon_core.v > $(B)/mutant/dragon_core.v
+	sed 's/(ce \& (~started | warm_d))/(ce \& ~started) | warm_d/' $(ROOT)/rtl/dragon_core.v > $(B)/mutant/dragon_core.v
 	! cmp -s $(ROOT)/rtl/dragon_core.v $(B)/mutant/dragon_core.v
 	verilator --cc --exe --build -j 2 $(VFLAGS) --top-module ks3_board \
 	  -GRAM_INIT='"$(abspath $(B)/ram_init.hex)"' -Mdir $(B)/mutant/obj \
