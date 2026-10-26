@@ -60,6 +60,8 @@ report_utilization -file $out/utilization.rpt
 report_clocks -file $out/clocks.rpt
 report_clock_interaction -file $out/clock_interaction.rpt
 report_drc -file $out/drc.rpt
+report_exceptions -file $out/exceptions.rpt
+report_timing -from [get_cells board/core/cpu/Inst1_reg[1]] -max_paths 3 -file $out/timing_cpu_to_sam.rpt
 
 # bitstream: SPI x4 / 32-bit address / 40 MHz options come from ks3.xdc
 # (copied from the official zxnext_pins_issue5.xdc)
