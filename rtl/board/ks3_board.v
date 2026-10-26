@@ -1,0 +1,692 @@
+// ks3_board.v - KS3 (ZX Spectrum Next issue 5) board logic around dragon_core
+// (D32Next, GPLv3).  Everything between the FPGA primitives / official VHDL
+// blocks in ks3_top.v and the machine; pure Verilog so sim/board can run it.
+//
+// Clock domains (see docs/BOARD.md for the numbers):
+//   clk_sys 28.4375 MHz = 2 x crystal; ce = every other clk = one crystal tick.
+//     Core, SRAM loader, keyboard, joysticks, audio, buttons.
+//   clk_pix 26.940789 MHz = exactly 18/19 x clk_sys (same MMCM chain).
+//     720x576p50 timing (864 x 624, see below), HDMI and VGA pixel streams.
+//   The two meet only in the line buffers (dual-clock BRAM), a frame-start
+//   toggle, an audio sample handshake and quasi-static settings.
+//
+// Video: a Dragon frame is 312 lines x 912 ticks.  Output line = 864 px; two
+// output lines take 1728 px = 912 ticks exactly (864 * 19/18 * 2 / 2 ... :
+// 1728 px * 19/18 = 1824 clk_sys = 912 ticks), so one input line maps to one
+// pair of output lines and an output frame is 2 x 312 = 624 lines (576p has
+// 625: we drop one back-porch line; the frame period equals the Dragon's
+// 49.97 Hz exactly, so there is no drift and nothing to drop or repeat).
+// The output counters free-run and are preset once from the input frame
+// start ("lock"); each later frame start is checked against the expected
+// position and the lock is re-acquired if it is off by more than 4 px.
+// Output pixel = one crystal tick = half a dot, so dots are exactly 2 px.
+// Visible window: input ticks H_START..H_START+719 of input lines
+// V_START..V_START+287 (centred on the 256x192 active area).
+// VGA: the same 31 kHz stream, or (scandoubler off) 15.6 kHz RGB with
+// composite sync on hsync_o, read from a second line buffer.
+//
+// SRAM: the Next firmware loads files to 16 KiB pages before starting the
+// core (core.cfg resource=/userfile=/config=, docs/BOARD.md).  The loader
+// reads the config block, then copies the ROM page(s) into dragon_core while
+// holding it in reset.
+`default_nettype none
+
+module ks3_board #(
+    parameter [6:0]  ROM_PAGE   = 7'd0,     // resource=d32.rom,0
+    parameter [6:0]  CFG_PAGE   = 7'd3,     // config=3,0
+    parameter [13:0] CFG_OFFSET = 14'd0,
+    parameter [6:0]  CART_PAGE  = 7'd4,     // userfile=CARTS,cartridge,4,0
+    parameter [3:0]  CART_UF    = 4'd0,     // index of that userfile line in core.cfg
+    parameter [8:0]  V_START    = 9'd15,    // first displayed input line (from frame_start)
+    parameter [9:0]  H_START    = 10'd150,  // first displayed input tick (from line_start)
+    parameter        PS2_US     = 0,        // 0: UK PC keyboard legends, 1: US
+    parameter [18:0] DB_PERIOD  = 19'd262143, // debounce sample period (clk_sys clks, 9.2 ms)
+    parameter [6:0]  LONG_PRESS = 7'd108,   // reset button long press (DB periods, ~1 s)
+    parameter        RAM_INIT   = ""        // sim only: passed to dragon_core
+) (
+    input  wire        clk_sys,
+    input  wire        clk_pix,
+    input  wire        locked,          // clocks running (async)
+
+    // SRAM (sram_ctl pins)
+    output wire [20:0] ram_a,
+    output wire        ram_cs_n, ram_oe_n, ram_we_n, ram_lb_n, ram_ub_n,
+    output wire [15:0] ram_dq_o,
+    output wire        ram_dq_oe,
+    input  wire [15:0] ram_dq_i,
+
+    // Next membrane (clk_sys): mem_keys[r*5+c] = Spectrum half-row r (A8+r),
+    // bit c pressed; mem_ext = membrane.vhd o_extended_keys (1 = pressed)
+    input  wire [39:0] mem_keys,
+    input  wire [15:0] mem_ext,
+    // PS/2 keyboard (raw pins, receive only)
+    input  wire        ps2_clk,
+    input  wire        ps2_dat,
+    // joysticks: md6_joystick_connector_x2 o_joy_left/right (clk_sys),
+    // active high MODE X Z Y START A C B U D L R
+    /* verilator lint_off UNUSEDSIGNAL */
+    input  wire [11:0] joy_l,              // MODE X Z Y START unused
+    input  wire [11:0] joy_r,
+    /* verilator lint_on UNUSEDSIGNAL */
+    // buttons (raw, active low)
+    input  wire        btn_reset_n,
+    input  wire        btn_mf_n,
+
+    // audio (clk_sys): 12-bit unsigned, 4095 = XRoar's 4.70 V full scale
+    output reg  [11:0] audio,
+    output wire        reboot,          // request: reboot into the Next core (slot 1)
+
+    // clk_pix: 31 kHz stream for HDMI (and VGA when scan-doubled)
+    output reg  [7:0]  hd_r, hd_g, hd_b,
+    output reg         hd_hs_n, hd_vs_n, hd_de,
+    output reg  [15:0] hd_audio,        // HDMI PCM (unsigned, as the Next core)
+    output reg         hd_audio_en,
+    // clk_pix: VGA stream (31 kHz copy of the above, or 15 kHz + csync)
+    output reg  [7:0]  vga_r, vga_g, vga_b,
+    output reg         vga_hs_n, vga_vs_n,
+    output wire        vid_locked,      // genlock acquired (diagnostic, clk_pix)
+
+    // cartridge load port: dragon_core has no cartridge ROM yet (M4)
+    output reg         cart_we,
+    output reg  [13:0] cart_addr,
+    output reg  [7:0]  cart_din
+);
+
+// ===========================================================================
+// clk_sys: ce, power-on reset
+// ===========================================================================
+
+reg ce = 1'b0;
+always @(posedge clk_sys) ce <= ~ce;
+
+reg [1:0] lock_s = 2'b00;
+reg [7:0] por_cnt = 8'd0;
+always @(posedge clk_sys) begin
+    lock_s <= {lock_s[0], locked};
+    if (!lock_s[1]) por_cnt <= 8'd0;
+    else if (!(&por_cnt)) por_cnt <= por_cnt + 8'd1;
+end
+wire por = !(&por_cnt);
+
+// ===========================================================================
+// SRAM loader: config block, then ROM (and cartridge if selected)
+// ===========================================================================
+
+localparam LD_CFG = 2'd0, LD_ROM = 2'd1, LD_CART = 2'd2, LD_DONE = 2'd3;
+reg  [1:0]  ld = LD_CFG;
+reg  [13:0] lc = 14'd0;
+reg         cfg_ok = 1'b1, cfg_sd = 1'b1, cfg_hsnd = 1'b1, cfg_cart = 1'b0;
+reg  [1:0]  cfg_scan = 2'd0;
+wire        s_ack;
+wire [7:0]  s_rdata;
+
+wire [21:0] ld_addr = ld == LD_CFG ? {1'b0, CFG_PAGE, CFG_OFFSET + lc} :
+                      ld == LD_ROM ? {1'b0, ROM_PAGE, lc} : {1'b0, CART_PAGE, lc};
+
+sram_ctl sram (
+    .clk(clk_sys), .reset(por), .req(ld != LD_DONE && !por), .we(1'b0), .addr(ld_addr),
+    .wdata(8'd0), .ack(s_ack), .rdata(s_rdata),
+    .ram_a(ram_a), .ram_cs_n(ram_cs_n), .ram_oe_n(ram_oe_n), .ram_we_n(ram_we_n),
+    .ram_lb_n(ram_lb_n), .ram_ub_n(ram_ub_n), .dq_o(ram_dq_o), .dq_oe(ram_dq_oe), .dq_i(ram_dq_i));
+
+// "/MACHINES/" at +32: the firmware writes it, so it marks a valid block
+reg [7:0] cfg_magic;
+always @* case (lc[3:0])
+    4'd0, 4'd9: cfg_magic = "/"; 4'd1: cfg_magic = "M"; 4'd2: cfg_magic = "A";
+    4'd3: cfg_magic = "C"; 4'd4: cfg_magic = "H"; 4'd5: cfg_magic = "I";
+    4'd6: cfg_magic = "N"; 4'd7: cfg_magic = "E"; default: cfg_magic = "S";
+endcase
+
+reg rom_we = 1'b0;
+reg [13:0] rom_addr = 14'd0;
+reg [7:0]  rom_din = 8'd0;
+
+always @(posedge clk_sys) begin
+    rom_we <= 1'b0;
+    cart_we <= 1'b0;
+    if (por) begin
+        ld <= LD_CFG; lc <= 14'd0; cfg_ok <= 1'b1;
+    end else if (s_ack) begin
+        lc <= lc + 14'd1;
+        case (ld)
+        LD_CFG: begin
+            case (lc[5:0])
+            6'd1: cfg_sd   <= s_rdata[0];
+            6'd4: cfg_scan <= s_rdata[1:0];
+            6'd6: cfg_hsnd <= s_rdata[0];
+            default: ;
+            endcase
+            if (lc[5:0] == {2'b01, CART_UF}) cfg_cart <= s_rdata[0];
+            if (lc[5:0] >= 6'd32 && lc[5:0] < 6'd42 && s_rdata != cfg_magic) cfg_ok <= 1'b0;
+            if (lc[5:0] == 6'd41) begin
+                ld <= LD_ROM; lc <= 14'd0;
+                if (!cfg_ok || s_rdata != "/") begin   // no firmware block: defaults
+                    cfg_sd <= 1'b1; cfg_scan <= 2'd0; cfg_hsnd <= 1'b1; cfg_cart <= 1'b0;
+                end
+            end
+        end
+        LD_ROM: begin
+            rom_we <= 1'b1; rom_addr <= lc; rom_din <= s_rdata;
+            if (&lc) ld <= cfg_cart ? LD_CART : LD_DONE;
+        end
+        default: begin                                     // LD_CART
+            cart_we <= 1'b1; cart_addr <= lc; cart_din <= s_rdata;
+            if (&lc) ld <= LD_DONE;
+        end
+        endcase
+    end
+end
+wire loading = ld != LD_DONE;
+
+// ===========================================================================
+// Buttons: debounce (2 equal samples DB_PERIOD apart); reset button short
+// press = Dragon reset, long press = reboot to the Next; multiface (NMI)
+// button held turns membrane 1..9 into F1..F9 (as the Next's emu_fnkeys).
+// ===========================================================================
+
+reg [18:0] db_cnt = 19'd0;
+wire       db_tick = db_cnt == DB_PERIOD;
+reg  [1:0] brst_s = 2'b11, bmf_s = 2'b11;
+reg  [1:0] brst_h = 2'b11, bmf_h = 2'b11;
+reg        brst = 1'b0, bmf = 1'b0;           // debounced, 1 = pressed
+reg  [6:0] brst_t = 7'd0;
+reg        btn_reset_rq = 1'b0, btn_reboot = 1'b0;
+always @(posedge clk_sys) begin
+    db_cnt <= db_tick ? 19'd0 : db_cnt + 19'd1;
+    brst_s <= {brst_s[0], btn_reset_n};
+    bmf_s  <= {bmf_s[0], btn_mf_n};
+    btn_reset_rq <= 1'b0;
+    if (db_tick) begin
+        brst_h <= {brst_h[0], brst_s[1]};
+        bmf_h  <= {bmf_h[0], bmf_s[1]};
+        if (brst_h == 2'b00) brst <= 1'b1;
+        if (brst_h == 2'b11) brst <= 1'b0;
+        if (bmf_h == 2'b00) bmf <= 1'b1;
+        if (bmf_h == 2'b11) bmf <= 1'b0;
+        if (brst) begin
+            if (brst_t != LONG_PRESS) brst_t <= brst_t + 7'd1;
+            else btn_reboot <= 1'b1;
+        end else begin
+            if (brst_t != 7'd0 && brst_t != LONG_PRESS) btn_reset_rq <= 1'b1;
+            brst_t <= 7'd0;
+        end
+    end
+end
+
+// ===========================================================================
+// PS/2 receiver (device-to-host only; no LED/typematic commands are sent)
+// ===========================================================================
+
+reg  [2:0]  pc_s = 3'b111, pd_s = 3'b111;
+reg  [3:0]  pc_flt = 4'hf;
+reg         pc_q = 1'b1;
+reg  [3:0]  p_n = 4'd0;
+reg  [9:0]  p_sh = 10'd0;
+reg  [11:0] p_to = 12'd0;
+reg         p_e0 = 1'b0, p_f0 = 1'b0;
+reg  [255:0] p_down = 256'd0;                 // {E0, code[6:0]}; F7 (0x83) -> 0x02
+always @(posedge clk_sys) begin
+    pc_s <= {pc_s[1:0], ps2_clk};
+    pd_s <= {pd_s[1:0], ps2_dat};
+    pc_flt <= {pc_flt[2:0], pc_s[2]};
+    p_to <= (&p_to) ? p_to : p_to + 12'd1;
+    if (&p_to) p_n <= 4'd0;                   // > 144 us idle: resync
+    if (pc_flt == 4'h0 && pc_q) begin         // filtered falling edge
+        pc_q <= 1'b0;
+        p_to <= 12'd0;
+        p_sh <= {pd_s[2], p_sh[9:1]};
+        p_n  <= p_n == 4'd10 ? 4'd0 : p_n + 4'd1;
+        // 11th edge = stop bit: p_sh = {parity, d7..d0, start}
+        if (p_n == 4'd10 && !p_sh[0] && pd_s[2] && ^p_sh[9:1]) begin
+            if (p_sh[8:1] == 8'he0 || p_sh[8:1] == 8'he1) p_e0 <= 1'b1;
+            else if (p_sh[8:1] == 8'hf0) p_f0 <= 1'b1;
+            else begin
+                if (p_sh[8:1] == 8'h83) p_down[{p_e0, 7'h02}] <= !p_f0;
+                else if (!p_sh[8] && p_sh[8:1] != 8'h00) p_down[{p_e0, p_sh[7:1]}] <= !p_f0;
+                p_e0 <= 1'b0; p_f0 <= 1'b0;
+            end
+        end
+    end else if (pc_flt == 4'hf)
+        pc_q <= 1'b1;
+    if (por) begin p_down <= 256'd0; p_e0 <= 1'b0; p_f0 <= 1'b0; end
+end
+
+// ===========================================================================
+// Keyboard mapping to the Dragon matrix (keys[] index = XRoar DSCAN code).
+// Each source key gives {valid, mode, dscan}: mode 0 = SHIFT as pressed,
+// 1 = force SHIFT on, 2 = force SHIFT off (XRoar's translated chords).
+// A sequential scan over the 256 PS/2 codes and the 56 membrane keys builds
+// the next matrix; SHIFT = forced value if any pressed key forces it, else
+// the physical shift (PS/2 shift or CAPS SHIFT).  A pass takes 313 clks.
+// ===========================================================================
+
+localparam [5:0] K_0 = 6'h00, K_COLON = 6'h0a, K_SEMI = 6'h0b, K_COMMA = 6'h0c,
+                 K_MINUS = 6'h0d, K_STOP = 6'h0e, K_SLASH = 6'h0f, K_AT = 6'h10,
+                 K_A = 6'h11, K_UP = 6'h2b, K_DOWN = 6'h2c, K_LEFT = 6'h2d,
+                 K_RIGHT = 6'h2e, K_SPACE = 6'h2f, K_ENTER = 6'h30, K_CLEAR = 6'h31,
+                 K_BREAK = 6'h32, K_SHIFT = 6'h37;
+localparam [1:0] PASS = 2'd0, SON = 2'd1, SOFF = 2'd2;
+
+// letter index from a PS/2 set-2 code (0 = not a letter), A=1..Z=26
+function [4:0] ps2_letter;
+    input [6:0] c;
+    case (c)
+    7'h1c: ps2_letter = 5'd1;  7'h32: ps2_letter = 5'd2;  7'h21: ps2_letter = 5'd3;
+    7'h23: ps2_letter = 5'd4;  7'h24: ps2_letter = 5'd5;  7'h2b: ps2_letter = 5'd6;
+    7'h34: ps2_letter = 5'd7;  7'h33: ps2_letter = 5'd8;  7'h43: ps2_letter = 5'd9;
+    7'h3b: ps2_letter = 5'd10; 7'h42: ps2_letter = 5'd11; 7'h4b: ps2_letter = 5'd12;
+    7'h3a: ps2_letter = 5'd13; 7'h31: ps2_letter = 5'd14; 7'h44: ps2_letter = 5'd15;
+    7'h4d: ps2_letter = 5'd16; 7'h15: ps2_letter = 5'd17; 7'h2d: ps2_letter = 5'd18;
+    7'h1b: ps2_letter = 5'd19; 7'h2c: ps2_letter = 5'd20; 7'h3c: ps2_letter = 5'd21;
+    7'h2a: ps2_letter = 5'd22; 7'h1d: ps2_letter = 5'd23; 7'h22: ps2_letter = 5'd24;
+    7'h35: ps2_letter = 5'd25; 7'h1a: ps2_letter = 5'd26;
+    default: ps2_letter = 5'd0;
+    endcase
+endfunction
+
+// {valid, mode[1:0], dscan[5:0]} for PS/2 index {E0, code}, given PC shift
+function [8:0] ps2_map;
+    input [7:0] i;
+    input       sh;
+    reg   [4:0] l;
+    begin
+        l = ps2_letter(i[6:0]);
+        ps2_map = 9'd0;
+        if (!i[7] && l != 5'd0) ps2_map = {1'b1, PASS, K_A + {1'b0, l} - 6'd1};
+        else case (i)
+        // digits: plain = digit; shifted = PC legend
+        8'h45: ps2_map = sh ? {1'b1, SON, 6'h09}  : {1'b1, SOFF, 6'h00};  // 0 )
+        8'h16: ps2_map = sh ? {1'b1, SON, 6'h01}  : {1'b1, SOFF, 6'h01};  // 1 !
+        8'h1e: ps2_map = sh ? (PS2_US ? {1'b1, SOFF, K_AT} : {1'b1, SON, 6'h02})
+                            : {1'b1, SOFF, 6'h02};                         // 2 " (US @)
+        8'h26: ps2_map = sh ? {1'b1, SON, 6'h03}  : {1'b1, SOFF, 6'h03};  // 3 £/# -> #
+        8'h25: ps2_map = sh ? {1'b1, SON, 6'h04}  : {1'b1, SOFF, 6'h04};  // 4 $
+        8'h2e: ps2_map = sh ? {1'b1, SON, 6'h05}  : {1'b1, SOFF, 6'h05};  // 5 %
+        8'h36: ps2_map = sh ? {1'b1, SOFF, K_UP}  : {1'b1, SOFF, 6'h06};  // 6 ^ (up arrow)
+        8'h3d: ps2_map = sh ? {1'b1, SON, 6'h06}  : {1'b1, SOFF, 6'h07};  // 7 &
+        8'h3e: ps2_map = sh ? {1'b1, SON, K_COLON}: {1'b1, SOFF, 6'h08};  // 8 *
+        8'h46: ps2_map = sh ? {1'b1, SON, 6'h08}  : {1'b1, SOFF, 6'h09};  // 9 (
+        8'h4e: ps2_map = sh ? 9'd0                : {1'b1, SOFF, K_MINUS};// - (_ none)
+        8'h55: ps2_map = sh ? {1'b1, SON, K_SEMI} : {1'b1, SON, K_MINUS}; // = +
+        8'h54: ps2_map = {1'b1, SON, K_DOWN};                              // [ {
+        8'h5b: ps2_map = {1'b1, SON, K_RIGHT};                             // ] }
+        8'h4c: ps2_map = sh ? {1'b1, SOFF, K_COLON} : {1'b1, SOFF, K_SEMI};// ; :
+        8'h52: ps2_map = sh ? (PS2_US ? {1'b1, SON, 6'h02} : {1'b1, SOFF, K_AT})
+                            : {1'b1, SON, 6'h07};                          // ' @ (US ")
+        8'h5d: ps2_map = PS2_US ? (sh ? 9'd0 : {1'b1, SON, K_CLEAR})       // US \ |
+                                : (sh ? {1'b1, SON, K_AT} : {1'b1, SON, 6'h03}); // UK # ~
+        8'h61: ps2_map = sh ? 9'd0 : {1'b1, SON, K_CLEAR};                 // UK \ |
+        8'h41: ps2_map = {1'b1, sh ? SON : SOFF, K_COMMA};                 // , <
+        8'h49: ps2_map = {1'b1, sh ? SON : SOFF, K_STOP};                  // . >
+        8'h4a: ps2_map = {1'b1, sh ? SON : SOFF, K_SLASH};                 // / ?
+        8'h29: ps2_map = {1'b1, PASS, K_SPACE};
+        8'h5a, 8'hda: ps2_map = {1'b1, PASS, K_ENTER};                     // Enter, KP Enter
+        8'h66: ps2_map = {1'b1, PASS, K_LEFT};                             // Backspace
+        8'h76: ps2_map = {1'b1, PASS, K_BREAK};                            // Esc
+        8'hec: ps2_map = {1'b1, PASS, K_CLEAR};                            // Home
+        8'h58: ps2_map = {1'b1, SON, K_0};                                 // Caps Lock = SHIFT+0
+        8'hf5: ps2_map = {1'b1, PASS, K_UP};
+        8'hf2: ps2_map = {1'b1, PASS, K_DOWN};
+        8'heb: ps2_map = {1'b1, PASS, K_LEFT};
+        8'hf4: ps2_map = {1'b1, PASS, K_RIGHT};
+        // keypad (NumLock on)
+        8'h70: ps2_map = {1'b1, SOFF, 6'h00}; 8'h69: ps2_map = {1'b1, SOFF, 6'h01};
+        8'h72: ps2_map = {1'b1, SOFF, 6'h02}; 8'h7a: ps2_map = {1'b1, SOFF, 6'h03};
+        8'h6b: ps2_map = {1'b1, SOFF, 6'h04}; 8'h73: ps2_map = {1'b1, SOFF, 6'h05};
+        8'h74: ps2_map = {1'b1, SOFF, 6'h06}; 8'h6c: ps2_map = {1'b1, SOFF, 6'h07};
+        8'h75: ps2_map = {1'b1, SOFF, 6'h08}; 8'h7d: ps2_map = {1'b1, SOFF, 6'h09};
+        8'h71: ps2_map = {1'b1, SOFF, K_STOP};
+        8'h79: ps2_map = {1'b1, SON, K_SEMI};                              // KP +
+        8'h7b: ps2_map = {1'b1, SOFF, K_MINUS};                            // KP -
+        8'h7c: ps2_map = {1'b1, SON, K_COLON};                             // KP *
+        8'hca: ps2_map = {1'b1, SOFF, K_SLASH};                            // KP /
+        default: ps2_map = 9'd0;
+        endcase
+    end
+endfunction
+
+// membrane: index 0..39 = r*5+c, 40..55 = extended key bit (i-40)
+function [8:0] mem_map;
+    input [5:0] i;
+    input       sym;
+    reg   [5:0] d;
+    begin
+        // plain key: Spectrum half-rows A8..A15
+        case (i)
+        6'd1:  d = 6'h2a; 6'd2:  d = 6'h28; 6'd3:  d = 6'h13; 6'd4:  d = 6'h26;  // Z X C V
+        6'd5:  d = 6'h11; 6'd6:  d = 6'h23; 6'd7:  d = 6'h14; 6'd8:  d = 6'h16;  // A S D F
+        6'd9:  d = 6'h17;                                                     // G
+        6'd10: d = 6'h21; 6'd11: d = 6'h27; 6'd12: d = 6'h15; 6'd13: d = 6'h22;  // Q W E R
+        6'd14: d = 6'h24;                                                     // T
+        6'd15: d = 6'h01; 6'd16: d = 6'h02; 6'd17: d = 6'h03; 6'd18: d = 6'h04;  // 1 2 3 4
+        6'd19: d = 6'h05;                                                     // 5
+        6'd20: d = 6'h00; 6'd21: d = 6'h09; 6'd22: d = 6'h08; 6'd23: d = 6'h07;  // 0 9 8 7
+        6'd24: d = 6'h06;                                                     // 6
+        6'd25: d = 6'h20; 6'd26: d = 6'h1f; 6'd27: d = 6'h19; 6'd28: d = 6'h25;  // P O I U
+        6'd29: d = 6'h29;                                                     // Y
+        6'd30: d = K_ENTER; 6'd31: d = 6'h1c; 6'd32: d = 6'h1b; 6'd33: d = 6'h1a; // ENT L K J
+        6'd34: d = 6'h18;                                                     // H
+        6'd35: d = K_SPACE; 6'd37: d = 6'h1d; 6'd38: d = 6'h1e; 6'd39: d = 6'h12; // SPC M N B
+        default: d = 6'h3f;                   // CAPS (0), SYM (36), extended
+        endcase
+        mem_map = (d == 6'h3f) ? 9'd0 : {1'b1, PASS, d};
+        if (sym && i < 6'd40) case (i)       // SYMBOL SHIFT legends the Dragon has
+            6'd1:  mem_map = {1'b1, SOFF, K_COLON};   // Z :
+            6'd2:  mem_map = {1'b1, SON, 6'h03};      // X £ -> #
+            6'd3:  mem_map = {1'b1, SON, K_SLASH};    // C ?
+            6'd4:  mem_map = {1'b1, SOFF, K_SLASH};   // V /
+            6'd5:  mem_map = {1'b1, SON, K_AT};       // A ~
+            6'd7:  mem_map = {1'b1, SON, K_CLEAR};    // D backslash
+            6'd8:  mem_map = {1'b1, SON, K_DOWN};     // F { -> [
+            6'd9:  mem_map = {1'b1, SON, K_RIGHT};    // G } -> ]
+            6'd13: mem_map = {1'b1, SON, K_COMMA};    // R <
+            6'd14: mem_map = {1'b1, SON, K_STOP};     // T >
+            6'd15: mem_map = {1'b1, SON, 6'h01};      // 1 !
+            6'd16: mem_map = {1'b1, SOFF, K_AT};      // 2 @
+            6'd17: mem_map = {1'b1, SON, 6'h03};      // 3 #
+            6'd18: mem_map = {1'b1, SON, 6'h04};      // 4 $
+            6'd19: mem_map = {1'b1, SON, 6'h05};      // 5 %
+            6'd24: mem_map = {1'b1, SON, 6'h06};      // 6 &
+            6'd23: mem_map = {1'b1, SON, 6'h07};      // 7 '
+            6'd22: mem_map = {1'b1, SON, 6'h08};      // 8 (
+            6'd21: mem_map = {1'b1, SON, 6'h09};      // 9 )
+            6'd25: mem_map = {1'b1, SON, 6'h02};      // P "
+            6'd26: mem_map = {1'b1, SOFF, K_SEMI};    // O ;
+            6'd27: mem_map = {1'b1, SOFF, K_AT};      // I (AT) @
+            6'd31: mem_map = {1'b1, SON, K_MINUS};    // L =
+            6'd32: mem_map = {1'b1, SON, K_SEMI};     // K +
+            6'd33: mem_map = {1'b1, SOFF, K_MINUS};   // J -
+            6'd34: mem_map = {1'b1, SOFF, K_UP};      // H ^
+            6'd37: mem_map = {1'b1, SOFF, K_STOP};    // M .
+            6'd38: mem_map = {1'b1, SOFF, K_COMMA};   // N ,
+            6'd39: mem_map = {1'b1, SON, K_COLON};    // B *
+            6'd30, 6'd35: ;                           // ENTER, SPACE unchanged
+            default: mem_map = 9'd0;
+        endcase
+        case (i)                             // extended keys (membrane.vhd order)
+        6'd41: mem_map = {1'b1, PASS, K_UP};          // UP
+        6'd42: mem_map = {1'b1, SON, K_0};            // CAPS LOCK = SHIFT+0
+        6'd46: mem_map = {1'b1, PASS, K_BREAK};       // BREAK
+        6'd47: mem_map = {1'b1, PASS, K_CLEAR};       // EDIT = CLEAR
+        6'd48: mem_map = {1'b1, SOFF, K_SEMI};        // ;
+        6'd49: mem_map = {1'b1, SON, 6'h02};          // "
+        6'd50: mem_map = {1'b1, SOFF, K_COMMA};       // ,
+        6'd51: mem_map = {1'b1, SOFF, K_STOP};        // .
+        6'd52: mem_map = {1'b1, PASS, K_LEFT};        // DELETE
+        6'd53: mem_map = {1'b1, PASS, K_RIGHT};       // RIGHT
+        6'd54: mem_map = {1'b1, PASS, K_LEFT};        // LEFT
+        6'd55: mem_map = {1'b1, PASS, K_DOWN};        // DOWN
+        6'd40, 6'd43, 6'd44, 6'd45: mem_map = 9'd0;   // EXTEND, GRAPH, TRUE/INV VIDEO
+        default: ;
+        endcase
+    end
+endfunction
+
+wire        pc_shift = p_down[8'h12] | p_down[8'h59];
+wire        mem_sym  = mem_keys[36];
+// NMI button held: the digit rows (A11, A12 = indices 15..24) are function keys
+wire [55:0] mem_eff  = {mem_ext, mem_keys} & ~({46'd0, {10{bmf}}} << 15);
+
+reg  [8:0]  ks = 9'd0;
+reg  [55:0] k_acc = 56'd0, keys = 56'd0;
+reg         k_on = 1'b0, k_off = 1'b0;
+wire [8:0]  k_ent = ks[8] ? mem_map(ks[5:0], mem_sym) : ps2_map(ks[7:0], pc_shift);
+wire        k_prs = ks[8] ? (ks[7:0] < 8'd56 && mem_eff[ks[5:0]]) : p_down[ks[7:0]];
+always @(posedge clk_sys) begin
+    if (ks == 9'd312) begin                   // 0..255 PS/2, 256..311 membrane, 312 publish
+        ks <= 9'd0;
+        keys <= k_acc;
+        keys[K_SHIFT] <= k_on | (!k_off & (pc_shift | mem_keys[0]));
+        k_acc <= 56'd0; k_on <= 1'b0; k_off <= 1'b0;
+    end else ks <= ks + 9'd1;
+    if (ks != 9'd312 && k_prs && k_ent[8]) begin
+        k_acc[k_ent[5:0]] <= 1'b1;
+        if (k_ent[7:6] == SON)  k_on  <= 1'b1;
+        if (k_ent[7:6] == SOFF) k_off <= 1'b1;
+    end
+end
+
+// Function keys (press edge): F1 reboot to Next, F2 VGA scandoubler,
+// F4/F12 Dragon reset, F7 scanline weight.  Membrane: NMI button + digit.
+wire [3:0] fk = {p_down[8'h02] | (bmf & mem_keys[23]),                  // F7 / NMI+7
+                 p_down[8'h0c] | p_down[8'h07] | (bmf & mem_keys[18]),  // F4, F12 / NMI+4
+                 p_down[8'h06] | (bmf & mem_keys[16]),                  // F2 / NMI+2
+                 p_down[8'h05] | (bmf & mem_keys[15])};                 // F1 / NMI+1
+/* verilator lint_off UNUSEDSIGNAL */
+reg  [3:0] fk_q = 4'd0;                    // [2] unused: reset is level
+/* verilator lint_on UNUSEDSIGNAL */
+reg        key_reboot = 1'b0, vga_sd_t = 1'b0;
+reg  [1:0] scan_t = 2'd0;
+always @(posedge clk_sys) begin
+    fk_q <= fk;
+    if (fk[0] & ~fk_q[0] & !loading) key_reboot <= 1'b1;
+    if (fk[1] & ~fk_q[1]) vga_sd_t <= ~vga_sd_t;
+    if (fk[3] & ~fk_q[3]) scan_t <= scan_t + 2'd1;
+end
+assign reboot = key_reboot | btn_reboot;
+wire vga_15k = ~(cfg_sd ^ vga_sd_t);
+wire [1:0] scan_w = cfg_scan + scan_t;
+
+// ===========================================================================
+// Core reset and the machine
+// ===========================================================================
+
+reg  [9:0] rst_cnt = 10'd0;
+always @(posedge clk_sys)
+    if (por || loading || btn_reset_rq || fk[2]) rst_cnt <= 10'd1023;
+    else if (rst_cnt != 10'd0) rst_cnt <= rst_cnt - 10'd1;
+wire core_reset = rst_cnt != 10'd0;           // >= 1023 clks, released synchronously
+
+// Joysticks: Next left connector -> Dragon right joystick (port 0, fire PA0),
+// right connector -> Dragon left joystick (port 1, fire PA1).  Axes at the
+// extremes (XRoar 0 / 65535) or centre (32767 = XRoar with no joystick).
+function [15:0] axis;
+    input lo, hi;
+    axis = lo ? 16'd0 : hi ? 16'd65535 : 16'd32767;
+endfunction
+wire [63:0] joy_axis = {axis(joy_r[3], joy_r[2]), axis(joy_r[1], joy_r[0]),
+                        axis(joy_l[3], joy_l[2]), axis(joy_l[1], joy_l[0])};
+wire [1:0]  joy_fire = {|joy_r[6:4], |joy_l[6:4]};    // A, C or B
+
+wire [3:0]  pixel;
+wire        pix_valid, line_start, frame_start, pix_blank;
+wire [5:0]  dac;
+wire        sbs_enabled, sbs_level, mux_enabled;
+wire [1:0]  mux_source;
+
+/* verilator lint_off PINCONNECTEMPTY */
+dragon_core #(.RAM_INIT(RAM_INIT)) core (
+    .clk(clk_sys), .ce(ce), .reset(core_reset),
+    .rom_we(rom_we), .rom_addr(rom_addr), .rom_din(rom_din),
+    .keys(keys), .joy_axis(joy_axis), .joy_fire(joy_fire), .cas_in(1'b1),
+    .pixel(pixel), .pix_valid(pix_valid), .line_start(line_start),
+    .frame_start(frame_start), .burst(), .pix_blank(pix_blank), .in_padding(),
+    .hs_n(), .fs_n(),
+    .dac(dac), .sbs_enabled(sbs_enabled), .sbs_level(sbs_level),
+    .mux_enabled(mux_enabled), .mux_source(mux_source), .cas_motor(),
+    .cyc_end(), .cyc_addr(), .cyc_rnw(), .cyc_data(), .irq(), .firq(),
+    .sam_cr(), .vmode());
+/* verilator lint_on PINCONNECTEMPTY */
+
+// ===========================================================================
+// Audio: XRoar sound.c mixer (measured Dragon levels, 4095 = 4.70 V):
+//   mux on : source * gain[src][sbs] + offset[src][sbs]
+//   mux off: SBS on: single-bit offset; SBS off: bus holds its level
+// sbs index: 0 = SBS disabled, 1 = enabled low, 2 = enabled high.
+// No tape: the tape source is XRoar's idle 0.5 level.  Cartridge/AY: 0.
+// ===========================================================================
+
+wire [1:0]  sx = !sbs_enabled ? 2'd0 : sbs_level ? 2'd2 : 2'd1;
+reg  [11:0] dac_k, dac_o, mix;
+/* verilator lint_off UNUSEDSIGNAL */
+wire [17:0] dac_p = {12'd0, dac} * {6'd0, dac_k};
+/* verilator lint_on UNUSEDSIGNAL */
+always @* begin
+    case (sx)                       // round(g * 871.28 * 64/63), round(o * 871.28)
+    2'd0:    begin dac_k = 12'd3983; dac_o = 12'd174;  end   // 4.50, 0.20
+    2'd1:    begin dac_k = 12'd2514; dac_o = 12'd157;  end   // 2.84, 0.18
+    default: begin dac_k = 12'd3009; dac_o = 12'd1133; end   // 3.40, 1.30
+    endcase
+    mix = audio;
+    if (mux_enabled) case (mux_source)
+        2'd0:    mix = dac_o + dac_p[17:6];
+        2'd1:    mix = sx == 2'd0 ? 12'd2004 : sx == 2'd1 ? 12'd1568 : 12'd2265;
+        default: mix = sx == 2'd0 ? 12'd0 : sx == 2'd1 ? 12'd157 : 12'd1133;
+    endcase
+    else if (sbs_enabled) mix = sbs_level ? 12'd3398 : 12'd0;
+end
+always @(posedge clk_sys) audio <= core_reset ? 12'd0 : mix;
+
+// audio to clk_pix: snapshot every 512 clks with a toggle (55.5 kHz)
+reg  [8:0]  a_div = 9'd0;
+reg  [11:0] a_x = 12'd0;
+reg         a_tog = 1'b0;
+always @(posedge clk_sys) begin
+    a_div <= a_div + 9'd1;
+    if (a_div == 9'd0) begin a_x <= audio; a_tog <= ~a_tog; end
+end
+
+// ===========================================================================
+// Line buffers (clk_sys write): 4 lines x 1024 ticks x 4 bits, ring slot =
+// input line[1:0].  Blanking is stored as BLACK.
+// ===========================================================================
+
+reg  [9:0] wx = 10'd0;
+reg  [8:0] wl = 9'd0;
+reg        fs_tog = 1'b0;
+wire [9:0] wx_n = line_start ? 10'd0 : wx + 10'd1;
+wire [8:0] wl_n = !line_start ? wl : frame_start ? 9'd0 : wl + 9'd1;
+wire       wr   = ce && pix_valid;
+wire [3:0] wpix = pix_blank ? 4'd8 : pixel;
+reg  [3:0] lbuf  [0:4095];
+reg  [3:0] lbuf2 [0:4095];
+always @(posedge clk_sys)
+    if (wr) begin
+        wx <= wx_n; wl <= wl_n;
+        if (line_start && frame_start) fs_tog <= ~fs_tog;
+        lbuf [{wl_n[1:0], wx_n}] <= wpix;
+        lbuf2[{wl_n[1:0], wx_n}] <= wpix;
+    end
+
+// ===========================================================================
+// clk_pix: 864 x 624 timing, genlock, read pipelines
+// 31 kHz: hsync hc 12..75, active hc 144..863; vsync vc 5..9, active 48..623
+// 15 kHz: h15 = hc + 864*vc[0] (0..1727), line15 = vc/2; hsync h15 32..159,
+//         active h15 288..1727 (2 px per tick); vsync line15 2..4, active 24..311
+// ===========================================================================
+
+localparam [9:0] LOCK_VC = 10'd48 - {V_START, 1'b0} - 10'd2;   // 2*(V_START+1) lines before vc 48
+
+reg  [9:0] hc = 10'd0, vc = 10'd0;
+reg  [2:0] fs_s = 3'b000;
+reg        lockd = 1'b0;
+wire       fs_ev = fs_s[2] ^ fs_s[1];
+wire       in_tol = (vc == LOCK_VC && hc <= 10'd4) || (vc == LOCK_VC - 10'd1 && hc >= 10'd859);
+always @(posedge clk_pix) begin
+    fs_s <= {fs_s[1:0], fs_tog};
+    if (hc == 10'd863) begin
+        hc <= 10'd0;
+        vc <= vc == 10'd623 ? 10'd0 : vc + 10'd1;
+    end else hc <= hc + 10'd1;
+    if (fs_ev) begin
+        lockd <= in_tol;
+        if (!in_tol) begin hc <= 10'd1; vc <= LOCK_VC; end
+    end
+end
+assign vid_locked = lockd;
+
+// quasi-static settings / audio into clk_pix
+reg [1:0] scan_p0 = 2'd0, scan_p = 2'd0;
+reg       v15_p0 = 1'b0, v15_p = 1'b0, hsnd_p0 = 1'b0;
+reg [2:0] a_s = 3'b000;
+always @(posedge clk_pix) begin
+    scan_p0 <= scan_w;  scan_p <= scan_p0;
+    v15_p0  <= vga_15k; v15_p  <= v15_p0;
+    hsnd_p0 <= cfg_hsnd; hd_audio_en <= hsnd_p0;
+    a_s <= {a_s[1:0], a_tog};
+    if (a_s[2] ^ a_s[1]) hd_audio <= {1'b0, a_x, 3'b000};
+end
+
+// XRoar 1.12.1 default palette ("ideal", vo_render cmp palette with the
+// default brightness 52, contrast 52, saturation 50, PAL colourspace;
+// computed by tools/board/xroar_palette.c).  Index = enum vdg_colour.
+function [23:0] pal;
+    input [3:0] c;
+    case (c)
+    4'd0:  pal = {8'd29,  8'd170, 8'd29 };   // GREEN
+    4'd1:  pal = {8'd255, 8'd255, 8'd131};   // YELLOW
+    4'd2:  pal = {8'd27,  8'd22,  8'd107};   // BLUE
+    4'd3:  pal = {8'd107, 8'd15,  8'd27 };   // RED
+    4'd4:  pal = {8'd255, 8'd255, 8'd255};   // WHITE (buff)
+    4'd5:  pal = {8'd29,  8'd152, 8'd113};   // CYAN
+    4'd6:  pal = {8'd255, 8'd70,  8'd255};   // MAGENTA
+    4'd7:  pal = {8'd255, 8'd92,  8'd29 };   // ORANGE
+    4'd8:  pal = {8'd5,   8'd5,   8'd5  };   // BLACK
+    4'd9:  pal = {8'd0,   8'd16,  8'd0  };   // DARK GREEN
+    4'd10: pal = {8'd46,  8'd3,   8'd0  };   // DARK ORANGE
+    4'd11: pal = {8'd255, 8'd255, 8'd131};   // BRIGHT ORANGE
+    default: pal = 24'd0;
+    endcase
+endfunction
+
+// scanline weight: 0 off, 1 = 75%, 2 = 50%, 3 = 25% on odd output lines
+function [7:0] dim;
+    input [7:0] v;
+    input [1:0] w;
+    case (w)
+    2'd0:    dim = v;
+    2'd1:    dim = {1'b0, v[7:1]} + {2'b0, v[7:2]};
+    2'd2:    dim = {1'b0, v[7:1]};
+    default: dim = {2'b0, v[7:2]};
+    endcase
+endfunction
+
+// stage A: addresses and syncs from the counters
+wire [9:0]  vo      = vc - 10'd48;
+/* verilator lint_off UNUSEDSIGNAL */
+wire [8:0]  line_in = V_START + vo[9:1];      // only [1:0] (ring slot) is used
+/* verilator lint_on UNUSEDSIGNAL */
+wire [10:0] h15     = vc[0] ? {1'b0, hc} + 11'd864 : {1'b0, hc};
+wire [9:0]  x15     = h15[10:1] - 10'd144;
+reg  [11:0] ra = 12'd0, ra15 = 12'd0;
+reg  [2:0]  c31 = 3'd0, c15 = 3'd0;     // {de, hs, vs} active high (stage A..C)
+reg  [2:0]  c31b = 3'd0, c15b = 3'd0;
+reg         odd = 1'b0, oddb = 1'b0;
+reg  [3:0]  q31 = 4'd0, q15 = 4'd0;
+always @(posedge clk_pix) begin
+    // A
+    ra   <= {line_in[1:0], H_START + hc - 10'd144};
+    ra15 <= {line_in[1:0], H_START + x15};
+    c31  <= {hc >= 10'd144 && vc >= 10'd48, hc >= 10'd12 && hc < 10'd76, vc >= 10'd5 && vc < 10'd10};
+    c15  <= {h15 >= 11'd288 && vc >= 10'd48, h15 >= 11'd32 && h15 < 11'd160,
+             vc[9:1] >= 9'd2 && vc[9:1] < 9'd5};
+    odd  <= vo[0];
+    // B
+    q31 <= lbuf[ra];
+    q15 <= lbuf2[ra15];
+    c31b <= c31; c15b <= c15; oddb <= odd;
+    // C
+    {hd_r, hd_g, hd_b} <= rgb31;
+    hd_de <= c31b[2]; hd_hs_n <= ~c31b[1]; hd_vs_n <= ~c31b[0];
+end
+wire [23:0] p31   = pal(q31);
+wire [23:0] p15   = pal(q15);
+wire [1:0]  w31   = oddb ? scan_p : 2'd0;
+wire [23:0] rgb31 = c31b[2] && lockd ? {dim(p31[23:16], w31), dim(p31[15:8], w31), dim(p31[7:0], w31)} : 24'd0;
+
+// VGA: copy of the 31 kHz stream, or 15 kHz with composite sync
+always @(posedge clk_pix) begin
+    if (v15_p) begin
+        {vga_r, vga_g, vga_b} <= c15b[2] && lockd ? p15 : 24'd0;
+        vga_hs_n <= ~(c15b[1] ^ c15b[0]);
+        vga_vs_n <= 1'b1;
+    end else begin
+        {vga_r, vga_g, vga_b} <= rgb31;
+        vga_hs_n <= ~c31b[1];
+        vga_vs_n <= ~c31b[0];
+    end
+end
+
+endmodule
+
+`default_nettype wire
