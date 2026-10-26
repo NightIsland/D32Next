@@ -207,8 +207,11 @@ toggle handshake at 55.5 kHz. HDMI audio follows config byte +6.
 * Power-on: clk_sys waits for both MMCMs to lock, then 255 clks. The core is
   held in reset while the loader runs and for 1023 clks after it. Release is
   synchronous; the first ce clk after release is tick 0 (core reset contract).
-* Dragon reset (RESET short press, F4, F12, NMI+4): same 1023-clk reset. The
-  ROM BRAM is kept, so it's a cold boot of the machine without reloading.
+* Dragon reset (RESET short press, F4, F12, NMI+4): the core's **warm reset**
+  (`reset_warm`), i.e. XRoar's soft reset: CPU, both PIAs and the SAM are
+  reset at the end of the current CPU cycle; RAM, ROMs, cartridge, VDG and
+  the CART timer keep running, so BASIC warm-starts (program and variables
+  kept). F4/F12 held keep the CPU in its reset sequence until released.
 * Reboot into the Next: F1, NMI+1, or RESET held ≥ 1 s. The official
   `flashboot_256` issues ICAPE2 IPROG to flash slot 1 (the ZX Next core), as
   the Next core's own hard reset does.

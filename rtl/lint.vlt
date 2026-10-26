@@ -12,3 +12,7 @@ lint_off -rule TIMESCALEMOD
 // combinational path exists (e_fall is never high in the cycle-start tick of
 // a cycle >= 8 ticks); costs a little sim speed only.
 lint_off -rule UNOPTFLAT -file "*/dragon_core.v" -match "*cyc_end*"
+// The same false loop seen through the warm reset: e_fall -> warm -> PIA reset
+// -> (pia6821_side's single always block, dout doesn't really depend on reset)
+// -> CPU D -> CPU address -> SAM decode -> cycle length -> e_fall.
+lint_off -rule UNOPTFLAT -file "*/sam6883.v" -match "*.sam.is_*"

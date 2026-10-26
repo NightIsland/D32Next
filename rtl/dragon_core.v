@@ -41,6 +41,13 @@
 //   cart_autorun  its CART line drives PIA1 CB1 as XRoar's autorun model: set
 //                 to 0, 1, 0, 1, ... at ticks k*1431818 (k >= 1, EVENT_MS(100))
 //                 counted from the cold reset; else CART stays low
+//   reset_warm    the Dragon reset button = XRoar machine reset(soft): at the
+//                 end of the CPU cycle in which it is high (or the next cycle
+//                 end, if it pulses between them) the CPU, both PIAs and the
+//                 SAM are reset; RAM, ROMs, the VDG, the CART timer and the
+//                 sound state are kept.  The next bus cycle is the reset dead
+//                 cycle ($FFFF), then the vector fetch, as after a cold boot.
+//                 Held high, it resets at every cycle end.  See "Warm reset".
 //   keys[r*8+c]   1 = key at PIA0 PA row r, PB column c pressed (Dragon
 //                 layout: XRoar scan code = r*8+c, e.g. SHIFT = 55)
 //   joy_axis      4 x 16-bit XRoar axis values {port1 y, port1 x, port0 y,
@@ -58,6 +65,7 @@ module dragon_core #(
     input  wire        clk,
     input  wire        ce,
     input  wire        reset,
+    input  wire        reset_warm,
     input  wire        rom_we,
     input  wire [13:0] rom_addr,
     input  wire [7:0]  rom_din,
@@ -106,6 +114,7 @@ always @(posedge clk)
     if (reset) started <= 1'b0;
     else if (ce) started <= 1'b1;
 
+
 wire        e_fall, q_fall, cycle_start;
 wire [2:0]  s;
 wire        ram_we_n, ras0, ras1_unused;
@@ -128,9 +137,39 @@ reg         rnw_cyc = 1'b1;
 reg  [7:0]  dout_cyc = 8'd0;
 reg  [2:0]  s_cyc = 3'd2;
 reg         ras0_cyc = 1'b0;
+
+// Warm reset (XRoar dragon_reset(soft) after a CPU step, i.e. after the cycle
+// ending at tick R): mc6821_reset x2, mc6883_reset, mc6809_reset.  XRoar's
+// soft reset also calls mc6847_reset() (scanline 0, HS fall re-phased); that
+// is a model artefact (the MC6847 has no reset pin) and vdg6847.v has no such
+// mode, so the VDG keeps running (docs/ISSUES.md M4a).
+//   CPU: nRESET is low at the e_fall of R (the cycle completes and latches as
+//        usual, rnRESET <= 0), then one extra e_fall in the next clk with
+//        nRESET high puts it in its RESET state with /RESET latched high (as
+//        the cold path does).  With ce = 1 that clk is also the SAM's next
+//        cycle start, which still sees the old state's address, so the bus
+//        is forced to the reset dead cycle ($FFFF read) there.
+//   SAM: reset in the clk of R; its next cycle starts at R+1.
+//   PIA: reset in the clk of R (after XRoar's events at R; the PIA output
+//        registers then change for R+1, which the VDG treats as a change at R),
+//        except when the cycle at R read that PIA: XRoar's read side effects
+//        (flag clear) come before the reset, and pia6821.v gives reset
+//        priority over the access, so that PIA is reset at the next tick.
+reg        warm_req = 1'b0, warm_d = 1'b0;
+reg  [1:0] pia_late = 2'b00;
+wire       warm  = e_fall & (warm_req | reset_warm);
+wire [1:0] pia_rd = {s_cyc == 3'd5, s_cyc == 3'd4} & {2{rnw_cyc}};
+always @(posedge clk) begin
+    warm_req <= !reset && (warm_req | reset_warm) && !e_fall;
+    warm_d   <= warm;
+    if (warm) pia_late <= pia_rd;
+    else if (ce) pia_late <= 2'b00;
+end
+wire [15:0] a_bus   = warm_d ? 16'hffff : a;
+wire        rnw_bus = rnw | warm_d;
 always @(posedge clk)
     if (cycle_start) begin
-        a_cyc <= a[1:0]; rnw_cyc <= rnw; dout_cyc <= cpu_dout;
+        a_cyc <= a_bus[1:0]; rnw_cyc <= rnw_bus; dout_cyc <= cpu_dout;
         s_cyc <= s; ras0_cyc <= ras0;
     end
 
@@ -143,14 +182,14 @@ reg [3:0] tst_lines /*verilator public_flat_rw*/ = 4'd0;
 /* verilator lint_off PINCONNECTEMPTY */
 mc6809i cpu (
     .D(rnw_cyc ? rd : dout_cyc), .DOut(cpu_dout), .ADDR(a), .RnW(rnw),
-    .clk(clk), .e_fall(e_fall | reset | (ce & ~started)), .q_fall(q_fall),
+    .clk(clk), .e_fall(e_fall | reset | (ce & ~started) | warm_d), .q_fall(q_fall),
     .BS(), .BA(), .nIRQ(~(irq | tst_lines[0])), .nFIRQ(~(firq | tst_lines[1])), .nNMI(~tst_lines[2]),
-    .AVMA(), .BUSY(), .LIC(), .nHALT(~tst_lines[3]), .nRESET(~reset), .nDMABREQ(1'b1),
+    .AVMA(), .BUSY(), .LIC(), .nHALT(~tst_lines[3]), .nRESET(~(reset | warm)), .nDMABREQ(1'b1),
     .RegData());
 
 sam6883 sam (
-    .clk(clk), .ce(ce), .reset(reset | ~started),
-    .a(a), .rnw(rnw), .s(s),
+    .clk(clk), .ce(ce), .reset(reset | ~started | warm),
+    .a(a_bus), .rnw(rnw_bus), .s(s),
     .cycle_start(cycle_start), .e_fall(e_fall), .q_fall(q_fall), .e(), .q(),
     .ram_we_n(ram_we_n), .ras0(ras0), .ras1(ras1_unused), .zrow(zrow), .zcol(zcol),
     .vdg_fetch(vdg_fetch), .vrow(vrow), .vcol(vcol),
@@ -220,7 +259,7 @@ always @(posedge clk)
 
 /* verilator lint_off PINCONNECTEMPTY */
 pia6821 pia0 (
-    .clk(clk), .ce(ce), .reset(reset),
+    .clk(clk), .ce(ce), .reset(reset | (warm & ~pia_rd[0]) | pia_late[0]),
     .access(e_fall && s_cyc == 3'd4), .rnw(rnw_cyc), .rs(a_cyc), .din(dout_cyc), .dout(p0_dout),
     .pa_in_sink(p0_pa_in_sink), .pa_out_sink(p0_pa_out_sink),
     .pb_in_source(p0_pb_in_source), .pb_in_sink(p0_pb_in_sink),
@@ -234,7 +273,7 @@ pia6821 pia0 (
     .ddra(), .ora(), .cra(), .ddrb(), .orb(), .crb());
 
 pia6821 pia1 (
-    .clk(clk), .ce(ce), .reset(reset),
+    .clk(clk), .ce(ce), .reset(reset | (warm & ~pia_rd[1]) | pia_late[1]),
     .access(e_fall && s_cyc == 3'd5), .rnw(rnw_cyc), .rs(a_cyc), .din(dout_cyc), .dout(p1_dout),
     .pa_in_sink({7'h7f, ~cas_in}), .pa_out_sink(p1_pa_out_sink),
     .pb_in_source(p1_pb_in_source), .pb_in_sink(p1_pb_in_sink),
