@@ -16,9 +16,41 @@
 //          /35 = 26.940789 MHz clk_pix, and clk_pix_ph (+29.6 deg = +3.05 ns,
 //          ADV7125 hold time, as the official CLK_28_PH)
 //   clk_pix / clk_sys = 1137.5/40 ... = 18/19 exactly.
+//   VIDEO_FB = 1 (HDMI fallback): MMCM2 runs from the 50 MHz input instead,
+//          x 27 = 1350 MHz VCO, /10 = 135 MHz clk_pix5, /50 = 27.000 MHz
+//          clk_pix and clk_pix_ph (+29.7 deg = +3.06 ns): standard 576p50,
+//          not related to clk_sys.
+//
+// Build options (tools/vivado/build.tcl writes d32_build.vh and defines
+// D32_BUILD_VH): D32_VIDEO_FB, D32_STANDALONE, D32_ROM_HEX, D32_DOS_HEX,
+// D32_DOS_LOAD; see docs/BOARD.md "Build variants".
 `default_nettype none
+`ifdef D32_BUILD_VH
+`include "d32_build.vh"
+`endif
+`ifndef D32_VIDEO_FB
+`define D32_VIDEO_FB 0
+`endif
+`ifndef D32_STANDALONE
+`define D32_STANDALONE 0
+`endif
+`ifndef D32_ROM_HEX
+`define D32_ROM_HEX ""
+`endif
+`ifndef D32_DOS_HEX
+`define D32_DOS_HEX ""
+`endif
+`ifndef D32_DOS_LOAD
+`define D32_DOS_LOAD 0
+`endif
 
-module ks3_top (
+module ks3_top #(
+    parameter VIDEO_FB   = `D32_VIDEO_FB,
+    parameter STANDALONE = `D32_STANDALONE,
+    parameter ROM_HEX    = `D32_ROM_HEX,
+    parameter DOS_HEX    = `D32_DOS_HEX,
+    parameter DOS_LOAD   = `D32_DOS_LOAD
+) (
     input  wire        clock_50_i,
 
     output wire [20:0] ram_addr_o,
@@ -139,7 +171,6 @@ assign sd_cs0_n_o = 1'b1;   assign sd_cs1_n_o = 1'b1;
 assign sd_sclk_o = 1'b0;    assign sd_mosi_o = 1'b0;
 assign flash_cs_n_o = 1'b1; assign flash_sclk_o = 1'b0; assign flash_mosi_o = 1'b0;
 assign flash_wp_o = 1'b0;   assign flash_hold_o = 1'b1;
-assign mic_port_o = 1'b0;
 assign ps2_clk_io = 1'bz;   assign ps2_data_io = 1'bz;      // receive only
 assign ps2_pin6_io = 1'bz;  assign ps2_pin2_io = 1'bz;
 assign bus_rst_n_io = 1'bz; assign bus_clk35_o = 1'b1;
@@ -181,12 +212,13 @@ BUFG bufg_x    (.I(c1_x),    .O(clk_x));
 BUFG bufg_icap (.I(c1_icap), .O(clk_icap));
 
 MMCME2_BASE #(
-    .BANDWIDTH("OPTIMIZED"), .CLKIN1_PERIOD(3.516), .DIVCLK_DIVIDE(19),
-    .CLKFBOUT_MULT_F(63.000), .CLKFBOUT_PHASE(0.0),
-    .CLKOUT0_DIVIDE_F(7.000), .CLKOUT1_DIVIDE(35), .CLKOUT2_DIVIDE(35),
-    .CLKOUT2_PHASE(29.571), .REF_JITTER1(0.010), .STARTUP_WAIT("FALSE")
+    .BANDWIDTH("OPTIMIZED"), .CLKIN1_PERIOD(VIDEO_FB ? 20.000 : 3.516), .DIVCLK_DIVIDE(VIDEO_FB ? 1 : 19),
+    .CLKFBOUT_MULT_F(VIDEO_FB ? 27.000 : 63.000), .CLKFBOUT_PHASE(0.0),
+    .CLKOUT0_DIVIDE_F(VIDEO_FB ? 10.000 : 7.000), .CLKOUT1_DIVIDE(VIDEO_FB ? 50 : 35),
+    .CLKOUT2_DIVIDE(VIDEO_FB ? 50 : 35), .CLKOUT2_PHASE(VIDEO_FB ? 29.700 : 29.571),
+    .REF_JITTER1(0.010), .STARTUP_WAIT("FALSE")
 ) mmcm2 (
-    .CLKIN1(clk_x), .CLKFBIN(fb2), .CLKFBOUT(fb2), .CLKFBOUTB(),
+    .CLKIN1(VIDEO_FB ? clk50 : clk_x), .CLKFBIN(fb2), .CLKFBOUT(fb2), .CLKFBOUTB(),
     .CLKOUT0(c2_pix5), .CLKOUT0B(), .CLKOUT1(c2_pix), .CLKOUT1B(), .CLKOUT2(c2_ph), .CLKOUT2B(),
     .CLKOUT3(), .CLKOUT3B(), .CLKOUT4(), .CLKOUT5(), .CLKOUT6(),
     .LOCKED(lock2), .PWRDWN(1'b0), .RST(!lock1));
@@ -258,14 +290,16 @@ md6_joystick_connector_x2 joystick_mod (
 wire [20:0] ram_a;
 wire [15:0] ram_dq_o;
 wire        ram_dq_oe;
-wire [11:0] audio;
+wire [11:0] audio_l, audio_r;
 wire        reboot;
 wire [7:0]  hd_r, hd_g, hd_b, vga_r, vga_g, vga_b;
 wire        hd_hs_n, hd_vs_n, hd_de, hd_audio_en, vga_hs_n, vga_vs_n;
-wire [15:0] hd_audio;
+wire [15:0] hd_audio_l, hd_audio_r;
 
 /* verilator lint_off PINCONNECTEMPTY */
-ks3_board board (
+ks3_board #(
+    .VIDEO_FB(VIDEO_FB), .STANDALONE(STANDALONE), .ROM_HEX(ROM_HEX), .DOS_HEX(DOS_HEX), .DOS_LOAD(DOS_LOAD)
+) board (
     .clk_sys(clk_sys), .clk_pix(clk_pix), .locked(locked),
     .ram_a(ram_a), .ram_cs_n(ram_cs_n_o), .ram_oe_n(ram_oe_n_o), .ram_we_n(ram_we_n_o),
     .ram_lb_n(ram_lb_n_o), .ram_ub_n(ram_ub_n_o),
@@ -273,10 +307,11 @@ ks3_board board (
     .mem_keys(mem_keys), .mem_ext(m_ext),
     .ps2_clk(ps2_clk_io), .ps2_dat(ps2_data_io),
     .joy_l(joy_l), .joy_r(joy_r),
-    .btn_reset_n(btn_reset_n_i), .btn_mf_n(btn_multiface_n_i),
-    .audio(audio), .reboot(reboot),
+    .btn_reset_n(btn_reset_n_i), .btn_mf_n(btn_multiface_n_i), .btn_drive_n(btn_divmmc_n_i),
+    .ear(ear_port_i), .mic(mic_port_o),
+    .audio_l(audio_l), .audio_r(audio_r), .reboot(reboot),
     .hd_r(hd_r), .hd_g(hd_g), .hd_b(hd_b), .hd_hs_n(hd_hs_n), .hd_vs_n(hd_vs_n), .hd_de(hd_de),
-    .hd_audio(hd_audio), .hd_audio_en(hd_audio_en),
+    .hd_audio_l(hd_audio_l), .hd_audio_r(hd_audio_r), .hd_audio_en(hd_audio_en),
     .vga_r(vga_r), .vga_g(vga_g), .vga_b(vga_b), .vga_hs_n(vga_hs_n), .vga_vs_n(vga_vs_n),
     .vid_locked());
 /* verilator lint_on PINCONNECTEMPTY */
@@ -285,18 +320,25 @@ assign ram_addr_o  = ram_a;
 assign ram_data_io = ram_dq_oe ? ram_dq_o : 16'hzzzz;
 
 // ---------------------------------------------------------------------------
-// Audio: first-order sigma-delta (official dac.vhd) on the jack and speaker
+// Audio: first-order sigma-delta (official dac.vhd) per jack channel; the
+// internal speaker takes the left one.  Left = right except for the
+// diagnostics test tone.
 
-wire dac_o;
+wire dac_l, dac_r;
 dac
 `ifndef GHDL_GENERICS
     #(.msbi_g(11))
 `endif
-    audio_dac (.clk_i(clk_sys), .res_i(por_sys), .dac_i(audio), .dac_o(dac_o));
+    audio_dac_l (.clk_i(clk_sys), .res_i(por_sys), .dac_i(audio_l), .dac_o(dac_l));
+dac
+`ifndef GHDL_GENERICS
+    #(.msbi_g(11))
+`endif
+    audio_dac_r (.clk_i(clk_sys), .res_i(por_sys), .dac_i(audio_r), .dac_o(dac_r));
 always @(posedge clk_sys) begin
-    audioext_l_o <= dac_o;
-    audioext_r_o <= dac_o;
-    audioint_o   <= dac_o;
+    audioext_l_o <= dac_l;
+    audioext_r_o <= dac_r;
+    audioint_o   <= dac_l;
 end
 
 // ---------------------------------------------------------------------------
@@ -308,9 +350,9 @@ end
 // hdmi_p_o/hdmi_n_o: [0] blue, [1] green, [2] red, [3] clock (ks3.xdc).
 
 wire [9:0] tmds [0:3];
-hdmi_tx hdmi_enc (
+hdmi_tx #(.CTS(VIDEO_FB ? 20'd27000 : 20'd26941)) hdmi_enc (
     .clk(clk_pix), .r(hd_r), .g(hd_g), .b(hd_b), .de(hd_de), .hs_n(hd_hs_n), .vs_n(hd_vs_n),
-    .audio_en(hd_audio_en), .audio_l(hd_audio), .audio_r(hd_audio),
+    .audio_en(hd_audio_en), .audio_l(hd_audio_l), .audio_r(hd_audio_r),
     .tmds0(tmds[0]), .tmds1(tmds[1]), .tmds2(tmds[2]));
 assign tmds[3] = 10'b0000011111;
 

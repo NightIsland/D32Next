@@ -4,33 +4,55 @@
 //
 // Clock domains (see docs/BOARD.md for the numbers):
 //   clk_sys 28.4375 MHz = 2 x crystal; ce = every other clk = one crystal tick.
-//     Core, SRAM loader, keyboard, joysticks, audio, buttons.
-//   clk_pix 26.940789 MHz = exactly 18/19 x clk_sys (same MMCM chain).
-//     720x576p50 timing (864 x 624, see below), HDMI and VGA pixel streams.
-//   The two meet only in the line buffers (dual-clock BRAM), a frame-start
-//   toggle, an audio sample handshake and quasi-static settings.
+//     Core, SRAM loader and media port, keyboard, joysticks, audio, buttons.
+//   clk_pix: 720x576p timing, HDMI and VGA pixel streams.
+//     VIDEO_FB = 0 (default): 26.940789 MHz = exactly 18/19 x clk_sys, 864 x
+//       624 genlocked (below).
+//     VIDEO_FB = 1 (HDMI fallback): 27.000 MHz from its own MMCM, standard
+//       864 x 625 576p50, free-running against the core; frames go through a
+//       triple buffer in SRAM (below).
+//   The two meet only in dual-clock BRAMs, toggles (2-FF synchronised), an
+//   audio sample handshake and quasi-static settings.
 //
-// Video: a Dragon frame is 312 lines x 912 ticks.  Output line = 864 px; two
-// output lines take 1728 px = 912 ticks exactly (864 * 19/18 * 2 / 2 ... :
-// 1728 px * 19/18 = 1824 clk_sys = 912 ticks), so one input line maps to one
-// pair of output lines and an output frame is 2 x 312 = 624 lines (576p has
-// 625: we drop one back-porch line; the frame period equals the Dragon's
-// 49.97 Hz exactly, so there is no drift and nothing to drop or repeat).
-// The output counters free-run and are preset once from the input frame
-// start ("lock"); each later frame start is checked against the expected
-// position and the lock is re-acquired if it is off by more than 4 px.
-// Output pixel = one crystal tick = half a dot, so dots are exactly 2 px.
-// Visible window: input ticks H_START..H_START+719 of input lines
-// V_START..V_START+287 (centred on the 256x192 active area).
+// Video (genlock): a Dragon frame is 312 lines x 912 ticks.  Output line =
+// 864 px; two output lines take 1728 px = 1824 clk_sys = 912 ticks exactly,
+// so one input line maps to one pair of output lines and an output frame is
+// 2 x 312 = 624 lines (576p has 625: we drop one back-porch line; the frame
+// period equals the Dragon's 49.97 Hz exactly, so there is no drift and
+// nothing to drop or repeat).  The output counters free-run and are preset
+// once from the input frame start ("lock"); each later frame start is checked
+// against the expected position and the lock is re-acquired if it is off by
+// more than 4 px.  Output pixel = one crystal tick = half a dot, so dots are
+// exactly 2 px.  Visible window: input ticks H_START..H_START+719 of input
+// lines V_START..V_START+287 (centred on the 256x192 active area).
 // VGA: the same 31 kHz stream, or (scandoubler off) 15.6 kHz RGB with
 // composite sync on hsync_o, read from a second line buffer.
 //
+// Video (VIDEO_FB = 1): the visible window is stored in SRAM at one 4-bit
+// colour per dot (the VDG renders in dot pairs), 4 dots per 16-bit word,
+// 90 words per line, three 288-line buffers (pages 48..71).  The writer
+// fills buffer W; at each input frame start W becomes the newest complete
+// frame L and writing moves to the buffer that is neither L nor the one
+// being shown, R.  The output takes R = L when it starts a frame, so it
+// always shows a whole frame: at 50.000 vs 49.968 Hz it repeats one about
+// every 31 s, never tears.  Lines are fetched two output line pairs ahead
+// into a 4-line read buffer.  VGA carries the same 31 kHz stream (no 15 kHz).
+//
 // SRAM: the Next firmware loads files to 16 KiB pages before starting the
 // core (core.cfg resource=/userfile=/config=, docs/BOARD.md).  Layout, all
-// inside the first 256 KiB (the block that survives a core reboot): disk
-// image pages 0-11, ROM 12-13, config 14, cartridge 15.  The loader reads the
-// config block, then copies the ROM page and, if the cartridge userfile was
-// selected, the cartridge page into dragon_core while holding it in reset.
+// inside the first 256 KiB (the block that survives a core reboot): disk or
+// tape image pages 0-11, ROM 12, DragonDOS ROM 13, config 14, cartridge 15.
+// The loader reads the config block, then copies the ROM page and, if the
+// cartridge userfile was selected, the cartridge page (else, with DOS_LOAD,
+// the DragonDOS page) into dragon_core while holding it in reset.  After
+// that the SRAM serves the core's media port (disk or tape image) and, with
+// VIDEO_FB, the frame buffer.  STANDALONE = 1 takes the ROMs from BRAM
+// initialised at build time (ROM_HEX, DOS_HEX) instead of SRAM.
+//
+// Diagnostics: holding NMI while the core starts (first ~2 s), or NMI+D / F10
+// at any time, replaces the picture with a board-generated status screen
+// (diag_rom.v) and plays a test tone; the Dragon keeps running without
+// keyboard input.
 `default_nettype none
 
 module ks3_board #(
@@ -40,11 +62,21 @@ module ks3_board #(
     parameter [6:0]  CART_PAGE  = 7'd15,    // userfile=CARTS,cartridge,15,0
     parameter [3:0]  CART_UF    = 4'd0,     // index of that userfile line in core.cfg
     parameter        CART_AUTORUN = 1,      // CART line toggled as XRoar's autorun ROM cart
+    parameter [6:0]  MEDIA_PAGE = 7'd0,     // userfile=DISKS,disk,0,0 / TAPES,tape,0,0
+    parameter [3:0]  DSK_UF     = 4'd1,     // disk userfile index (config +16+i)
+    parameter [3:0]  TAPE_UF    = 4'd2,     // tape userfile index
+    parameter [6:0]  DOS_PAGE   = 7'd13,    // resource=ddos10.rom,13 (8 KiB)
+    parameter        DOS_LOAD   = 0,        // 1: no cartridge selected -> DragonDOS ROM into the cartridge port
+    parameter        STANDALONE = 0,        // 1: ROMs from BRAM (ROM_HEX, DOS_HEX), not SRAM
+    parameter        ROM_HEX    = "",       // $readmemh image of the 16 KiB BASIC ROM
+    parameter        DOS_HEX    = "",       // $readmemh image of the 8 KiB DragonDOS ROM (optional)
+    parameter        VIDEO_FB   = 0,        // 1: 625-line 27 MHz output via the SRAM frame buffer
     parameter [8:0]  V_START    = 9'd15,    // first displayed input line (from frame_start)
-    parameter [9:0]  H_START    = 10'd150,  // first displayed input tick (from line_start)
+    parameter [9:0]  H_START    = 10'd150,  // first displayed input tick (from line_start), even
     parameter        PS2_US     = 0,        // 0: UK PC keyboard legends, 1: US
     parameter [18:0] DB_PERIOD  = 19'd262143, // debounce sample period (clk_sys clks, 9.2 ms)
     parameter [6:0]  LONG_PRESS = 7'd108,   // reset button long press (DB periods, ~1 s)
+    parameter [25:0] DIAG_WIN   = 26'd56875000, // NMI held this long after power-on: diagnostics (2 s)
     parameter        RAM_INIT   = ""        // sim only: passed to dragon_core
 ) (
     input  wire        clk_sys,
@@ -67,27 +99,29 @@ module ks3_board #(
     input  wire        ps2_dat,
     // joysticks: md6_joystick_connector_x2 o_joy_left/right (clk_sys),
     // active high MODE X Z Y START A C B U D L R
-    /* verilator lint_off UNUSEDSIGNAL */
-    input  wire [11:0] joy_l,              // MODE X Z Y START unused
+    input  wire [11:0] joy_l,
     input  wire [11:0] joy_r,
-    /* verilator lint_on UNUSEDSIGNAL */
     // buttons (raw, active low)
     input  wire        btn_reset_n,
     input  wire        btn_mf_n,
+    input  wire        btn_drive_n,     // diagnostics display only
+    // tape (raw pins)
+    input  wire        ear,
+    output reg         mic,
 
     // audio (clk_sys): 12-bit unsigned, 4095 = XRoar's 4.70 V full scale
-    output reg  [11:0] audio,
+    output wire [11:0] audio_l, audio_r,
     output wire        reboot,          // request: reboot into the Next core (slot 1)
 
     // clk_pix: 31 kHz stream for HDMI (and VGA when scan-doubled)
     output reg  [7:0]  hd_r, hd_g, hd_b,
     output reg         hd_hs_n, hd_vs_n, hd_de,
-    output reg  [15:0] hd_audio,        // HDMI PCM (unsigned, as the Next core)
+    output reg  [15:0] hd_audio_l, hd_audio_r, // HDMI PCM (unsigned, as the Next core)
     output reg         hd_audio_en,
     // clk_pix: VGA stream (31 kHz copy of the above, or 15 kHz + csync)
     output reg  [7:0]  vga_r, vga_g, vga_b,
     output reg         vga_hs_n, vga_vs_n,
-    output wire        vid_locked       // genlock acquired (diagnostic, clk_pix)
+    output wire        vid_locked       // genlock acquired / frame buffer valid (clk_pix)
 );
 
 // ===========================================================================
@@ -106,26 +140,27 @@ always @(posedge clk_sys) begin
 end
 wire por = !(&por_cnt);
 
+
 // ===========================================================================
-// SRAM loader: config block, then ROM (and cartridge if selected)
+// SRAM loader: config block, then ROM, then the cartridge if selected (else,
+// with DOS_LOAD, the DragonDOS ROM, mirrored to 16 KiB).  STANDALONE: the
+// ROMs come from BRAM (one byte every other clk) instead of SRAM.
 // ===========================================================================
 
 localparam LD_CFG = 2'd0, LD_ROM = 2'd1, LD_CART = 2'd2, LD_DONE = 2'd3;
+localparam DOS_GO = DOS_LOAD != 0 && (STANDALONE == 0 || DOS_HEX != "");
 reg  [1:0]  ld = LD_CFG;
 reg  [13:0] lc = 14'd0;
 reg         cfg_ok = 1'b1, cfg_sd = 1'b1, cfg_hsnd = 1'b1, cfg_cart = 1'b0;
+reg         cfg_dsk = 1'b0, cfg_tape = 1'b0, dos_on = 1'b0;
 reg  [1:0]  cfg_scan = 2'd0;
-wire        s_ack;
-wire [7:0]  s_rdata;
+wire        ld_ack;
+wire [7:0]  ld_data;
 
 wire [21:0] ld_addr = ld == LD_CFG ? {1'b0, CFG_PAGE, CFG_OFFSET + lc} :
-                      ld == LD_ROM ? {1'b0, ROM_PAGE, lc} : {1'b0, CART_PAGE, lc};
-
-sram_ctl sram (
-    .clk(clk_sys), .reset(por), .req(ld != LD_DONE && !por), .we(1'b0), .addr(ld_addr),
-    .wdata(8'd0), .ack(s_ack), .rdata(s_rdata),
-    .ram_a(ram_a), .ram_cs_n(ram_cs_n), .ram_oe_n(ram_oe_n), .ram_we_n(ram_we_n),
-    .ram_lb_n(ram_lb_n), .ram_ub_n(ram_ub_n), .dq_o(ram_dq_o), .dq_oe(ram_dq_oe), .dq_i(ram_dq_i));
+                      ld == LD_ROM ? {1'b0, ROM_PAGE, lc} :
+                      cfg_cart     ? {1'b0, CART_PAGE, lc} : {1'b0, DOS_PAGE, 1'b0, lc[12:0]};
+wire        ld_bram = STANDALONE != 0 && (ld == LD_ROM || (ld == LD_CART && !cfg_cart));
 
 // "/MACHINES/" at +32: the firmware writes it, so it marks a valid block
 reg [7:0] cfg_magic;
@@ -135,46 +170,183 @@ always @* case (lc[3:0])
     4'd6: cfg_magic = "N"; 4'd7: cfg_magic = "E"; default: cfg_magic = "S";
 endcase
 
+// CRC-32 (zlib) of the bytes loaded into the core, for the diagnostics screen
+function [31:0] crc8;
+    input [31:0] c;
+    input [7:0]  d;
+    integer k;
+    begin
+        crc8 = c ^ {24'd0, d};
+        for (k = 0; k < 8; k = k + 1) crc8 = crc8[0] ? (crc8 >> 1) ^ 32'hedb88320 : crc8 >> 1;
+    end
+endfunction
+
 reg rom_we = 1'b0, cart_we = 1'b0;
 reg [13:0] rom_addr = 14'd0;            // ROM and cartridge load address
 reg [7:0]  rom_din = 8'd0;
+reg [31:0] rom_crc = 32'hffffffff, cart_crc = 32'hffffffff;
 
 always @(posedge clk_sys) begin
     rom_we <= 1'b0;
     cart_we <= 1'b0;
+    if (rom_we)  rom_crc  <= crc8(rom_crc, rom_din);
+    if (cart_we) cart_crc <= crc8(cart_crc, rom_din);
     if (por) begin
-        ld <= LD_CFG; lc <= 14'd0; cfg_ok <= 1'b1;
-    end else if (s_ack) begin
+        ld <= LD_CFG; lc <= 14'd0; cfg_ok <= 1'b1; dos_on <= 1'b0;
+        rom_crc <= 32'hffffffff; cart_crc <= 32'hffffffff;
+    end else if (ld_ack) begin
         lc <= lc + 14'd1;
         case (ld)
         LD_CFG: begin
             case (lc[5:0])
-            6'd1: cfg_sd   <= s_rdata[0];
-            6'd4: cfg_scan <= s_rdata[1:0];
-            6'd6: cfg_hsnd <= s_rdata[0];
+            6'd1: cfg_sd   <= ld_data[0];
+            6'd4: cfg_scan <= ld_data[1:0];
+            6'd6: cfg_hsnd <= ld_data[0];
             default: ;
             endcase
-            if (lc[5:0] == {2'b01, CART_UF}) cfg_cart <= s_rdata[0];
-            if (lc[5:0] >= 6'd32 && lc[5:0] < 6'd42 && s_rdata != cfg_magic) cfg_ok <= 1'b0;
+            if (lc[5:0] == {2'b01, CART_UF}) cfg_cart <= ld_data[0];
+            if (lc[5:0] == {2'b01, DSK_UF})  cfg_dsk  <= ld_data[0];
+            if (lc[5:0] == {2'b01, TAPE_UF}) cfg_tape <= ld_data[0];
+            if (lc[5:0] >= 6'd32 && lc[5:0] < 6'd42 && ld_data != cfg_magic) cfg_ok <= 1'b0;
             if (lc[5:0] == 6'd41) begin
                 ld <= LD_ROM; lc <= 14'd0;
-                if (!cfg_ok || s_rdata != "/") begin   // no firmware block: defaults
+                if (!cfg_ok || ld_data != "/") begin   // no firmware block: defaults
                     cfg_sd <= 1'b1; cfg_scan <= 2'd0; cfg_hsnd <= 1'b1; cfg_cart <= 1'b0;
+                    cfg_dsk <= 1'b0; cfg_tape <= 1'b0;
                 end
             end
         end
         LD_ROM: begin
-            rom_we <= 1'b1; rom_addr <= lc; rom_din <= s_rdata;
-            if (&lc) ld <= cfg_cart ? LD_CART : LD_DONE;
+            rom_we <= 1'b1; rom_addr <= lc; rom_din <= ld_data;
+            if (&lc) begin
+                ld <= cfg_cart || DOS_GO ? LD_CART : LD_DONE;
+                dos_on <= !cfg_cart && DOS_GO;
+            end
         end
-        default: begin                                     // LD_CART
-            cart_we <= 1'b1; rom_addr <= lc; rom_din <= s_rdata;
+        default: begin                                     // LD_CART: cartridge or DOS
+            cart_we <= 1'b1; rom_addr <= lc; rom_din <= ld_data;
             if (&lc) ld <= LD_DONE;
         end
         endcase
     end
 end
 wire loading = ld != LD_DONE;
+
+// STANDALONE ROM images (BRAM, initialised at build time)
+reg       bt = 1'b0;
+reg [7:0] sa_qr = 8'd0, sa_qd = 8'd0;
+always @(posedge clk_sys) bt <= ld_bram && !por && !bt;
+generate if (STANDALONE != 0) begin : g_sa
+    reg [7:0] sa_rom [0:16383];
+    initial $readmemh(ROM_HEX, sa_rom);
+    always @(posedge clk_sys) sa_qr <= sa_rom[lc];
+    if (DOS_HEX != "") begin : g_dos
+        reg [7:0] sa_dos [0:8191];
+        initial $readmemh(DOS_HEX, sa_dos);
+        always @(posedge clk_sys) sa_qd <= sa_dos[lc[12:0]];
+    end
+end endgenerate
+
+// ===========================================================================
+// SRAM arbiter (after loading): the core's media port (disk / tape image,
+// pages MEDIA_PAGE..+11, byte access), then the frame buffer writer when its
+// FIFO is half full or the reader is idle, then the frame buffer reader.
+// sram_ctl takes one request at a time; a read occupies it for 4 clks, a
+// write for 6, so the frame buffer needs < 50 % and a media request waits
+// at most one frame buffer access (latency < 16 clks).
+// ===========================================================================
+
+// media port (dragon_core dsk_*; tape uses the same port)
+wire        dsk_req, dsk_we;
+wire [17:0] dsk_addr;
+wire [7:0]  dsk_wdata;
+reg         dsk_ack = 1'b0;
+reg  [7:0]  dsk_rdata = 8'd0;
+reg         dk_pend = 1'b0, dk_we = 1'b0;
+reg  [17:0] dk_addr = 18'd0;
+reg  [7:0]  dk_wdata = 8'd0;
+wire        dsk_present  = cfg_dsk & !cfg_tape;   // both selected: the tape overwrote the disk
+wire        tape_present = cfg_tape;
+
+// frame buffer state (VIDEO_FB; logic below the line buffers)
+localparam [20:0] FB_BASE = 21'h060000;        // word address = byte 0x0C0000 = page 48
+reg  [33:0] ff_mem [0:31];                       // FIFO {buffer, line, word, data}
+reg  [4:0]  ff_wp = 5'd0, ff_rp = 5'd0;
+reg  [5:0]  ff_n = 6'd0;
+reg         fr_on = 1'b0;                        // reader fetching a line
+reg  [1:0]  fr_b = 2'd0;
+reg  [8:0]  fr_j = 9'd0;
+reg  [6:0]  fr_x = 7'd0;
+wire [33:0] ff_q = ff_mem[ff_rp];
+
+reg        busy = 1'b0;
+reg  [1:0] gnt = 2'd0;                           // 0 loader, 1 media, 2 fb write, 3 fb read
+wire       s_ack;
+wire [15:0] s_rdata;
+wire       s_done = busy && s_ack;
+always @(posedge clk_sys)
+    if (por) busy <= 1'b0;
+    else if (busy) begin
+        if (s_ack) busy <= 1'b0;
+    end else begin
+        busy <= 1'b1;
+        if (loading) begin gnt <= 2'd0; busy <= !ld_bram; end
+        else if (dk_pend) gnt <= 2'd1;
+        else if (ff_n >= 6'd16 || (ff_n != 6'd0 && !fr_on)) gnt <= 2'd2;
+        else if (fr_on) gnt <= 2'd3;
+        else busy <= 1'b0;
+    end
+
+assign ld_ack  = ld_bram ? bt : s_done && gnt == 2'd0;
+assign ld_data = !ld_bram ? s_rdata[7:0] : ld == LD_ROM ? sa_qr : sa_qd;
+
+reg [21:0] s_addr;
+always @* case (gnt)
+    2'd0:    s_addr = ld_addr;
+    2'd1:    s_addr = {1'b0, MEDIA_PAGE, 14'd0} + {4'd0, dk_addr};
+    2'd2:    s_addr = {FB_BASE + {3'd0, ff_q[33:32], ff_q[31:16]}, 1'b0};
+    default: s_addr = {FB_BASE + {3'd0, fr_b, fr_j, fr_x}, 1'b0};
+endcase
+
+sram_ctl sram (
+    .clk(clk_sys), .reset(por), .req(busy), .we(gnt == 2'd2 || (gnt == 2'd1 && dk_we)),
+    .wide(gnt[1]), .addr(s_addr), .wdata(gnt == 2'd2 ? ff_q[15:0] : {8'd0, dk_wdata}),
+    .ack(s_ack), .rdata(s_rdata),
+    .ram_a(ram_a), .ram_cs_n(ram_cs_n), .ram_oe_n(ram_oe_n), .ram_we_n(ram_we_n),
+    .ram_lb_n(ram_lb_n), .ram_ub_n(ram_ub_n), .dq_o(ram_dq_o), .dq_oe(ram_dq_oe), .dq_i(ram_dq_i));
+
+// media port: one request at a time (dsk_req is a 1-clk strobe)
+always @(posedge clk_sys) begin
+    dsk_ack <= 1'b0;
+    if (dsk_req && !dk_pend) begin
+        dk_pend <= 1'b1; dk_we <= dsk_we; dk_addr <= dsk_addr; dk_wdata <= dsk_wdata;
+    end
+    if (s_done && gnt == 2'd1) begin
+        dk_pend <= 1'b0; dsk_ack <= 1'b1; dsk_rdata <= s_rdata[7:0];
+    end
+    if (por) dk_pend <= 1'b0;
+end
+
+// Test access to the media port (sim/board drives these through Verilator;
+// constant 0 in synthesis).  The core's requests are connected when it has
+// the port (D32_CORE_MEDIA).
+`ifdef VERILATOR
+reg        tb_dsk_req   /*verilator public_flat_rw*/ = 1'b0;
+reg        tb_dsk_we    /*verilator public_flat_rw*/ = 1'b0;
+reg [17:0] tb_dsk_addr  /*verilator public_flat_rw*/ = 18'd0;
+reg [7:0]  tb_dsk_wdata /*verilator public_flat_rw*/ = 8'd0;
+`else
+wire       tb_dsk_req = 1'b0, tb_dsk_we = 1'b0;
+wire [17:0] tb_dsk_addr = 18'd0;
+wire [7:0] tb_dsk_wdata = 8'd0;
+`endif
+wire        c_dsk_req, c_dsk_we;
+wire [17:0] c_dsk_addr;
+wire [7:0]  c_dsk_wdata;
+assign dsk_req   = tb_dsk_req | c_dsk_req;
+assign dsk_we    = tb_dsk_req ? tb_dsk_we    : c_dsk_we;
+assign dsk_addr  = tb_dsk_req ? tb_dsk_addr  : c_dsk_addr;
+assign dsk_wdata = tb_dsk_req ? tb_dsk_wdata : c_dsk_wdata;
 
 // ===========================================================================
 // Buttons: debounce (2 equal samples DB_PERIOD apart); reset button short
@@ -222,6 +394,7 @@ reg  [3:0]  p_n = 4'd0;
 reg  [9:0]  p_sh = 10'd0;
 reg  [11:0] p_to = 12'd0;
 reg         p_e0 = 1'b0, p_f0 = 1'b0;
+reg  [47:0] p_hist = 48'd0;                   // last 6 bytes, newest in [7:0] (diagnostics)
 reg  [255:0] p_down = 256'd0;                 // {E0, code[6:0]}; F7 (0x83) -> 0x02
 always @(posedge clk_sys) begin
     pc_s <= {pc_s[1:0], ps2_clk};
@@ -236,6 +409,7 @@ always @(posedge clk_sys) begin
         p_n  <= p_n == 4'd10 ? 4'd0 : p_n + 4'd1;
         // 11th edge = stop bit: p_sh = {parity, d7..d0, start}
         if (p_n == 4'd10 && !p_sh[0] && pd_s[2] && ^p_sh[9:1]) begin
+            p_hist <= {p_hist[39:0], p_sh[8:1]};
             if (p_sh[8:1] == 8'he0 || p_sh[8:1] == 8'he1) p_e0 <= 1'b1;
             else if (p_sh[8:1] == 8'hf0) p_f0 <= 1'b1;
             else begin
@@ -462,7 +636,7 @@ always @(posedge clk_sys) begin
     if (fk[3] & ~fk_q[3]) scan_t <= scan_t + 2'd1;
 end
 assign reboot = key_reboot | btn_reboot;
-wire vga_15k = ~(cfg_sd ^ vga_sd_t);
+wire vga_15k = VIDEO_FB == 0 && !(cfg_sd ^ vga_sd_t);   // no 15 kHz with the frame buffer
 wire [1:0] scan_w = cfg_scan + scan_t;
 
 // ===========================================================================
@@ -490,38 +664,90 @@ wire [63:0] joy_axis = {axis(joy_r[3], joy_r[2]), axis(joy_r[1], joy_r[0]),
                         axis(joy_l[3], joy_l[2]), axis(joy_l[1], joy_l[0])};
 wire [1:0]  joy_fire = {|joy_r[6:4], |joy_l[6:4]};    // A, C or B
 
+// Tape in: the official issue 5 top's EAR conditioning (zxnext_top_issue5.vhd,
+// debounce.vhd and symmetric_relaxation.vhd by Alvin Albrecht, GPLv3):
+// reject pulses < 1.14 us (2 samples at 1.75 MHz), then relax a level held
+// for 1.15 ms (64 x 18 us) to 0.  cas_in = level >= 0.5: a relaxed (idle)
+// input gives 1, which is XRoar's "no tape" level.
+reg  [1:0] ear_s = 2'b11;
+reg        ear_q = 1'b1, ear_db = 1'b1, ear_d = 1'b1, ear_x = 1'b0;
+reg  [1:0] ear_c = 2'd0;
+reg  [6:0] ear_r = 7'd0;
+reg  [8:0] ear_div = 9'd0;
+always @(posedge clk_sys) begin
+    ear_div <= ear_div + 9'd1;
+    ear_q <= ear;
+    ear_s <= {ear_s[0], ear_q};
+    if (ear_s[0] ^ ear_s[1]) ear_c <= 2'd0;
+    else if (ear_div[3:0] == 4'd15 && !ear_c[1]) ear_c <= ear_c + 2'd1;   // 1.78 MHz
+    if (ear_c[1]) ear_db <= ear_s[1];
+    ear_d <= ear_db;
+    if (ear_db != ear_d) ear_r <= 7'd0;
+    else if (&ear_div && !ear_r[6]) ear_r <= ear_r + 7'd1;                // 18 us
+    ear_x <= ear_r[6] ? 1'b0 : ear_db;
+end
+wire cas_in = !ear_x;
+
 wire [3:0]  pixel;
 wire        pix_valid, line_start, frame_start, pix_blank;
 wire [5:0]  dac;
-wire        sbs_enabled, sbs_level, mux_enabled;
+wire        sbs_enabled, sbs_level, mux_enabled, cas_motor;
 wire [1:0]  mux_source;
+reg         diag = 1'b0;
 
 /* verilator lint_off PINCONNECTEMPTY */
 dragon_core #(.RAM_INIT(RAM_INIT)) core (
     .clk(clk_sys), .ce(ce), .reset(core_reset), .reset_warm(warm_reset),
     .rom_we(rom_we), .rom_addr(rom_addr), .rom_din(rom_din),
     .cart_we(cart_we), .cart_addr(rom_addr), .cart_din(rom_din),
-    .cart_present(cfg_cart), .cart_autorun(CART_AUTORUN != 0),
-    .keys(keys), .joy_axis(joy_axis), .joy_fire(joy_fire), .cas_in(1'b1),
+    .cart_present(cfg_cart | dos_on), .cart_autorun(CART_AUTORUN != 0 && !dos_on),
+`ifdef D32_CORE_MEDIA
+    .cart_dos(dos_on),
+    .dsk_req(c_dsk_req), .dsk_we(c_dsk_we), .dsk_addr(c_dsk_addr), .dsk_wdata(c_dsk_wdata),
+    .dsk_rdata(dsk_rdata), .dsk_ack(dsk_ack), .dsk_present(dsk_present), .dsk_size(18'd0),
+`endif
+`ifdef D32_CORE_TAPE
+    .tape_present(tape_present),
+`endif
+    .keys(diag ? 56'd0 : keys), .joy_axis(joy_axis), .joy_fire(joy_fire), .cas_in(cas_in),
     .pixel(pixel), .pix_valid(pix_valid), .line_start(line_start),
     .frame_start(frame_start), .burst(), .pix_blank(pix_blank), .in_padding(),
     .hs_n(), .fs_n(),
     .dac(dac), .sbs_enabled(sbs_enabled), .sbs_level(sbs_level),
-    .mux_enabled(mux_enabled), .mux_source(mux_source), .cas_motor(),
+    .mux_enabled(mux_enabled), .mux_source(mux_source), .cas_motor(cas_motor),
     .cyc_end(), .cyc_addr(), .cyc_rnw(), .cyc_data(), .irq(), .firq(),
     .sam_cr(), .vmode());
 /* verilator lint_on PINCONNECTEMPTY */
+// Without the core's ports (D32_CORE_MEDIA: dsk_*, cart_dos; D32_CORE_TAPE:
+// tape_present) the media port serves only the testbench.
+`ifndef D32_CORE_MEDIA
+assign c_dsk_req = 1'b0; assign c_dsk_we = 1'b0; assign c_dsk_addr = 18'd0; assign c_dsk_wdata = 8'd0;
+/* verilator lint_off UNUSEDSIGNAL */
+wire media_unused = dsk_ack | (|dsk_rdata) | dsk_present;
+/* verilator lint_on UNUSEDSIGNAL */
+`endif
+`ifndef D32_CORE_TAPE
+/* verilator lint_off UNUSEDSIGNAL */
+wire tape_unused = tape_present;
+/* verilator lint_on UNUSEDSIGNAL */
+`endif
+
+// Tape out: XRoar's tape output is the DAC (PIA1 PA7..2); the MIC pin is
+// one bit, so it is the DAC's top bit (level >= mid-scale).
+always @(posedge clk_sys) mic <= dac[5];
 
 // ===========================================================================
 // Audio: XRoar sound.c mixer (measured Dragon levels, 4095 = 4.70 V):
 //   mux on : source * gain[src][sbs] + offset[src][sbs]
 //   mux off: SBS on: single-bit offset; SBS off: bus holds its level
 // sbs index: 0 = SBS disabled, 1 = enabled low, 2 = enabled high.
-// No tape: the tape source is XRoar's idle 0.5 level.  Cartridge/AY: 0.
+// The tape source is XRoar's idle 0.5 level.  Cartridge/AY: 0.
+// Diagnostics: square-wave test tone, 500 Hz left, 1000 Hz right.
 // ===========================================================================
 
 wire [1:0]  sx = !sbs_enabled ? 2'd0 : sbs_level ? 2'd2 : 2'd1;
 reg  [11:0] dac_k, dac_o, mix;
+reg  [11:0] audio = 12'd0;
 /* verilator lint_off UNUSEDSIGNAL */
 wire [17:0] dac_p = {12'd0, dac} * {6'd0, dac_k};
 /* verilator lint_on UNUSEDSIGNAL */
@@ -541,58 +767,207 @@ always @* begin
 end
 always @(posedge clk_sys) audio <= core_reset ? 12'd0 : mix;
 
+reg [15:0] tn_l = 16'd0, tn_r = 16'd0;
+reg        sq_l = 1'b0, sq_r = 1'b0;
+always @(posedge clk_sys) begin
+    tn_l <= tn_l == 16'd28437 ? 16'd0 : tn_l + 16'd1;
+    tn_r <= tn_r == 16'd14218 ? 16'd0 : tn_r + 16'd1;
+    if (tn_l == 16'd0) sq_l <= ~sq_l;
+    if (tn_r == 16'd0) sq_r <= ~sq_r;
+end
+assign audio_l = diag ? (sq_l ? 12'd2800 : 12'd1300) : audio;
+assign audio_r = diag ? (sq_r ? 12'd2800 : 12'd1300) : audio;
+
 // audio to clk_pix: snapshot every 512 clks with a toggle (55.5 kHz)
 reg  [8:0]  a_div = 9'd0;
-reg  [11:0] a_x = 12'd0;
+reg  [11:0] a_xl = 12'd0, a_xr = 12'd0;
 reg         a_tog = 1'b0;
 always @(posedge clk_sys) begin
     a_div <= a_div + 9'd1;
-    if (a_div == 9'd0) begin a_x <= audio; a_tog <= ~a_tog; end
+    if (a_div == 9'd0) begin a_xl <= audio_l; a_xr <= audio_r; a_tog <= ~a_tog; end
 end
+
+// ===========================================================================
+// Diagnostics screen.  diag_rom.v (generated by tools/board/diag_gen.py)
+// gives the template: 45 x 36 cells of 8 x 8 font pixels, one font pixel =
+// 2 ticks x 1 input line (16 x 16 output px per cell) over the visible
+// window; cells show text, colour bars, or a live hex digit / bit of
+// diag_hv / diag_bv (field order as in diag_gen.py).  Per tick: the template
+// (BRAM) is read for the position two ticks ahead, decoded into d_* for the
+// next tick, and the font row gives the pixel of this tick.
+// ===========================================================================
+
+reg  [25:0] dg_win = 26'd0;
+reg  [3:0]  dg_q = 4'd0;
+
+reg  [15:0] in_fr = 16'd0, out_fr = 16'd0;
+reg  [2:0]  of_s = 3'b000, vl_s = 3'b000;
+reg  [7:0]  relocks_p = 8'd0, relocks = 8'd0;
+reg         of_tog = 1'b0, lockd = 1'b0, fb_valid = 1'b0;
+reg         vl_p = 1'b0;
+always @(posedge clk_sys) begin
+    if (por) dg_win <= 26'd0;
+    else if (dg_win != DIAG_WIN) dg_win <= dg_win + 26'd1;
+    if (!por && dg_win != DIAG_WIN && bmf) diag <= 1'b1;   // NMI held at start
+    dg_q <= {p_down[8'h09], bmf & mem_keys[7], dg_q[3:2]};
+    if ((dg_q[3] & ~dg_q[1]) | (dg_q[2] & ~dg_q[0])) diag <= ~diag;   // F10, NMI+D
+    of_s <= {of_s[1:0], of_tog};
+    if (of_s[2] ^ of_s[1]) out_fr <= out_fr + 16'd1;
+    vl_s <= {vl_s[1:0], lockd};
+    relocks <= relocks_p;                     // display only (may be caught mid-change)
+end
+
+wire [511:0] diag_hv = {320'd0, 3'b000, cfg_tape, 3'b000, cfg_hsnd, 2'b00, cfg_scan,
+                        3'b000, cfg_sd, 3'b000, vl_s[2], 3'b000, lock_s[1], 3'b000, dos_on,
+                        3'b000, cfg_dsk, 3'b000, cfg_cart, 3'b000, cfg_ok, relocks, out_fr, in_fr,
+                        p_hist, ~cart_crc, ~rom_crc};
+wire [127:0] diag_bv = {40'd0, ~btn_drive_n, bmf, brst, cas_motor, mic, cas_in, ear_x, ear_s[1],
+                        joy_r, joy_l, mem_ext, mem_keys};
+
+// write side position (also used by the line buffers and the frame buffer)
+reg  [9:0] wx = 10'd0;
+reg  [8:0] wl = 9'd0;
+wire [9:0] wx_n = line_start ? 10'd0 : wx + 10'd1;
+wire [8:0] wl_n = !line_start ? wl : frame_start ? 9'd0 : wl + 9'd1;
+wire       wr   = ce && pix_valid;
+
+wire [9:0] dx = wx_n + 10'd1 - H_START;       // next tick's position in the window
+/* verilator lint_off UNUSEDSIGNAL */
+wire [9:0] dx2 = wx_n + 10'd2 - H_START;      // the one after: template read
+/* verilator lint_on UNUSEDSIGNAL */
+wire [8:0] dy = wl_n - V_START;
+wire [8:0] d_code;
+wire [7:0] d_bits;
+reg  [5:0] d_ch = 6'd0;
+reg  [3:0] d_fg = 4'd0;
+reg  [2:0] d_gy = 3'd0, d_gx = 3'd0;
+reg        d_on = 1'b0, d_solid = 1'b0;
+wire [3:0] d_nib = diag_hv[{d_code[6:0], 2'b00} +: 4];
+wire       d_bit = diag_bv[d_code[6:0]];
+diag_rom #(.VIDEO_FB(VIDEO_FB), .STANDALONE(STANDALONE)) drom (
+    .clk(clk_sys), .en(wr), .row(dy[8:3]), .col(dx2[9:4]), .code(d_code),
+    .ch(d_ch), .gy(d_gy), .bits(d_bits));
+always @(posedge clk_sys)
+    if (wr) begin
+        d_on <= dx < 10'd720 && dy < 9'd288;
+        d_gy <= dy[2:0]; d_gx <= dx[3:1];
+        d_solid <= !d_code[8] && d_code[7];
+        d_ch <= d_code[5:0];
+        d_fg <= dy[8:3] == 6'd0 ? 4'd1 : 4'd4;         // header YELLOW, text WHITE
+        if (!d_code[8] && d_code[7]) d_fg <= d_code[3:0];
+        if (d_code[8] && !d_code[7]) begin              // hex digit, GREEN
+            d_ch <= d_nib < 4'd10 ? 6'h30 + {2'b00, d_nib} : {2'b00, d_nib} - 6'd9;
+            d_fg <= 4'd0;
+        end
+        if (d_code[8] && d_code[7]) begin               // bit: 1 YELLOW, 0 GREEN
+            d_ch <= d_bit ? 6'h31 : 6'h30;
+            d_fg <= d_bit ? 4'd1 : 4'd0;
+        end
+    end
+wire [3:0] d_pix = !d_on ? 4'd8 : d_solid || d_bits[3'd7 - d_gx] ? d_fg : 4'd8;
 
 // ===========================================================================
 // Line buffers (clk_sys write): 4 lines x 1024 ticks x 4 bits, ring slot =
 // input line[1:0].  Blanking is stored as BLACK.
 // ===========================================================================
 
-reg  [9:0] wx = 10'd0;
-reg  [8:0] wl = 9'd0;
 reg        fs_tog = 1'b0;
-wire [9:0] wx_n = line_start ? 10'd0 : wx + 10'd1;
-wire [8:0] wl_n = !line_start ? wl : frame_start ? 9'd0 : wl + 9'd1;
-wire       wr   = ce && pix_valid;
-wire [3:0] wpix = pix_blank ? 4'd8 : pixel;
+wire [3:0] wpix = diag ? d_pix : pix_blank ? 4'd8 : pixel;
 reg  [3:0] lbuf  [0:4095];
 reg  [3:0] lbuf2 [0:4095];
 always @(posedge clk_sys)
     if (wr) begin
         wx <= wx_n; wl <= wl_n;
-        if (line_start && frame_start) fs_tog <= ~fs_tog;
+        if (line_start && frame_start) begin fs_tog <= ~fs_tog; in_fr <= in_fr + 16'd1; end
         lbuf [{wl_n[1:0], wx_n}] <= wpix;
         lbuf2[{wl_n[1:0], wx_n}] <= wpix;
     end
 
 // ===========================================================================
-// clk_pix: 864 x 624 timing, genlock, read pipelines
-// 31 kHz: hsync hc 12..75, active hc 144..863; vsync vc 5..9, active 48..623
+// Frame buffer (VIDEO_FB), clk_sys side: writer (dots of the visible window
+// into buffer W through the FIFO), buffer rotation, line reader into rbuf.
+// ===========================================================================
+
+wire [9:0]  fx = wx_n - H_START;
+wire [8:0]  fy = wl_n - V_START;
+reg  [11:0] f_acc = 12'd0;
+reg  [1:0]  fb_w = 2'd0, fb_l = 2'd1, fb_r = 2'd2;
+reg         fb_run = 1'b0;
+reg  [2:0]  rq_s = 3'b000;
+reg         fr_pend = 1'b0;
+reg  [8:0]  fr_jn = 9'd0;
+reg  [8:0]  j_req = 9'd0;                     // clk_pix: line wanted next (stable 64 us)
+reg         rq_tog = 1'b0;
+wire        ff_push = VIDEO_FB != 0 && wr && fb_run && fx < 10'd720 && fy < 9'd288 && fx[2:0] == 3'd6;
+wire        ff_pop  = s_done && gnt == 2'd2;
+reg  [15:0] rbuf [0:511];                     // 4 lines x 128 words
+always @(posedge clk_sys) begin
+    if (ff_push) begin
+        ff_mem[ff_wp] <= {fb_w, fy, fx[9:3], wpix, f_acc};
+        ff_wp <= ff_wp + 5'd1;
+    end
+    if (s_done && gnt == 2'd3) rbuf[{fr_j[1:0], fr_x}] <= s_rdata;
+end
+always @(posedge clk_sys) begin : fb_ctl
+    reg [1:0] r_n;
+    if (wr && !fx[0]) f_acc <= {wpix, f_acc[11:4]};
+    if (ff_pop) ff_rp <= ff_rp + 5'd1;
+    ff_n <= ff_n + {5'd0, ff_push} - {5'd0, ff_pop};
+    // line requests from clk_pix
+    rq_s <= {rq_s[1:0], rq_tog};
+    if (rq_s[2] ^ rq_s[1]) begin fr_pend <= 1'b1; fr_jn <= j_req; end
+    if (s_done && gnt == 2'd3) begin
+        fr_x <= fr_x + 7'd1;
+        if (fr_x == 7'd89) fr_on <= 1'b0;
+    end
+    r_n = fb_r;
+    if (!fr_on && fr_pend && VIDEO_FB != 0) begin
+        fr_on <= 1'b1; fr_pend <= 1'b0; fr_j <= fr_jn; fr_x <= 7'd0;
+        if (fr_jn == 9'd0) r_n = fb_l;            // new output frame: newest complete one
+        fr_b <= r_n;
+    end
+    fb_r <= r_n;
+    if (wr && line_start && frame_start) begin    // input frame done: W -> L
+        if (fb_run) begin
+            fb_l <= fb_w; fb_w <= 2'd3 - r_n - fb_w; fb_valid <= 1'b1;
+        end
+        fb_run <= 1'b1;
+    end
+    if (por) begin fb_run <= 1'b0; fb_valid <= 1'b0; fr_on <= 1'b0; fr_pend <= 1'b0; ff_n <= 6'd0; ff_rp <= 5'd0; ff_wp <= 5'd0; end
+end
+
+// ===========================================================================
+// clk_pix: 864 x 624 (genlock) or 864 x 625 (VIDEO_FB) timing, read pipelines
+// 31 kHz: hsync hc 12..75, active hc 144..863; vsync vc 5..9, active VACT..
 // 15 kHz: h15 = hc + 864*vc[0] (0..1727), line15 = vc/2; hsync h15 32..159,
 //         active h15 288..1727 (2 px per tick); vsync line15 2..4, active 24..311
 // ===========================================================================
 
+localparam [9:0] VACT = VIDEO_FB != 0 ? 10'd49 : 10'd48;
+localparam [9:0] VLAST = VIDEO_FB != 0 ? 10'd624 : 10'd623;
 localparam [9:0] LOCK_VC = 10'd48 - {V_START, 1'b0} - 10'd2;   // 2*(V_START+1) lines before vc 48
 
 reg  [9:0] hc = 10'd0, vc = 10'd0;
-reg  [2:0] fs_s = 3'b000;
-reg        lockd = 1'b0;
+reg  [2:0] fs_s = 3'b000, fv_s = 3'b000;
 wire       fs_ev = fs_s[2] ^ fs_s[1];
 wire       in_tol = (vc == LOCK_VC && hc <= 10'd4) || (vc == LOCK_VC - 10'd1 && hc >= 10'd859);
 always @(posedge clk_pix) begin
     fs_s <= {fs_s[1:0], fs_tog};
+    fv_s <= {fv_s[1:0], fb_valid};
     if (hc == 10'd863) begin
         hc <= 10'd0;
-        vc <= vc == 10'd623 ? 10'd0 : vc + 10'd1;
+        vc <= vc == VLAST ? 10'd0 : vc + 10'd1;
     end else hc <= hc + 10'd1;
-    if (fs_ev) begin
+    if (hc == 10'd0 && vc == 10'd0) of_tog <= ~of_tog;
+    vl_p <= lockd;
+    if (vl_p && !lockd) relocks_p <= relocks_p + 8'd1;
+    if (VIDEO_FB != 0) begin
+        lockd <= fv_s[2];
+        // request input line j two output line pairs before it is shown
+        if (hc == 10'd0 && vc[0] && vc >= 10'd45 && vc <= 10'd619) begin
+            j_req <= vc[9:1] - 9'd22; rq_tog <= ~rq_tog;
+        end
+    end else if (fs_ev) begin
         lockd <= in_tol;
         if (!in_tol) begin hc <= 10'd1; vc <= LOCK_VC; end
     end
@@ -608,7 +983,7 @@ always @(posedge clk_pix) begin
     v15_p0  <= vga_15k; v15_p  <= v15_p0;
     hsnd_p0 <= cfg_hsnd; hd_audio_en <= hsnd_p0;
     a_s <= {a_s[1:0], a_tog};
-    if (a_s[2] ^ a_s[1]) hd_audio <= {1'b0, a_x, 3'b000};
+    if (a_s[2] ^ a_s[1]) begin hd_audio_l <= {1'b0, a_xl, 3'b000}; hd_audio_r <= {1'b0, a_xr, 3'b000}; end
 end
 
 // XRoar 1.12.1 default palette ("ideal", vo_render cmp palette with the
@@ -646,34 +1021,43 @@ function [7:0] dim;
 endfunction
 
 // stage A: addresses and syncs from the counters
-wire [9:0]  vo      = vc - 10'd48;
+wire [9:0]  vo      = vc - VACT;
+wire [9:0]  xo      = hc - 10'd144;
 /* verilator lint_off UNUSEDSIGNAL */
 wire [8:0]  line_in = V_START + vo[9:1];      // only [1:0] (ring slot) is used
 /* verilator lint_on UNUSEDSIGNAL */
 wire [10:0] h15     = vc[0] ? {1'b0, hc} + 11'd864 : {1'b0, hc};
 wire [9:0]  x15     = h15[10:1] - 10'd144;
 reg  [11:0] ra = 12'd0, ra15 = 12'd0;
+reg  [8:0]  rfa = 9'd0;
+reg  [1:0]  nib_a = 2'd0, nib_b = 2'd0;
 reg  [2:0]  c31 = 3'd0, c15 = 3'd0;     // {de, hs, vs} active high (stage A..C)
 reg  [2:0]  c31b = 3'd0, c15b = 3'd0;
 reg         odd = 1'b0, oddb = 1'b0;
 reg  [3:0]  q31 = 4'd0, q15 = 4'd0;
+reg  [15:0] fw = 16'd0;
 always @(posedge clk_pix) begin
     // A
-    ra   <= {line_in[1:0], H_START + hc - 10'd144};
+    ra   <= {line_in[1:0], H_START + xo};
     ra15 <= {line_in[1:0], H_START + x15};
-    c31  <= {hc >= 10'd144 && vc >= 10'd48, hc >= 10'd12 && hc < 10'd76, vc >= 10'd5 && vc < 10'd10};
+    rfa  <= {vo[2:1], xo[9:3]};
+    nib_a <= xo[2:1];
+    c31  <= {hc >= 10'd144 && vc >= VACT, hc >= 10'd12 && hc < 10'd76, vc >= 10'd5 && vc < 10'd10};
     c15  <= {h15 >= 11'd288 && vc >= 10'd48, h15 >= 11'd32 && h15 < 11'd160,
              vc[9:1] >= 9'd2 && vc[9:1] < 9'd5};
     odd  <= vo[0];
     // B
     q31 <= lbuf[ra];
     q15 <= lbuf2[ra15];
+    fw  <= rbuf[rfa];
+    nib_b <= nib_a;
     c31b <= c31; c15b <= c15; oddb <= odd;
     // C
     {hd_r, hd_g, hd_b} <= rgb31;
     hd_de <= c31b[2]; hd_hs_n <= ~c31b[1]; hd_vs_n <= ~c31b[0];
 end
-wire [23:0] p31   = pal(q31);
+wire [3:0]  q31x  = VIDEO_FB != 0 ? fw[{nib_b, 2'b00} +: 4] : q31;
+wire [23:0] p31   = pal(q31x);
 wire [23:0] p15   = pal(q15);
 wire [1:0]  w31   = oddb ? scan_p : 2'd0;
 wire [23:0] rgb31 = c31b[2] && lockd ? {dim(p31[23:16], w31), dim(p31[15:8], w31), dim(p31[7:0], w31)} : 24'd0;

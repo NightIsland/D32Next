@@ -8,12 +8,15 @@ and `rtl/dragon_core.v`. Owner: board agent. Spec: ARCHITECTURE.md.
 | `rtl/board/ks3_top.v` | Top level. Port names are those of the official `zxnext_top_issue5.vhd`. It holds clocking, the I/O primitives (ODDR, OSERDESE2 TMDS serialisers, OBUFDS, ICAPE2 via flashboot), the HDMI encoder instance, the official VHDL blocks and the pin tie-offs. |
 | `rtl/board/hdmi_tx.v` | Our HDMI transmitter (GPLv3): TMDS 8b/10b, control/preamble/guard-band periods, data islands (TERC4, BCH) with audio sample, ACR, AVI and Audio InfoFrame packets. Tested in `sim/hdmi`. |
 | `rtl/board/ks3_board.v` | All board logic in plain Verilog, simulated in `sim/board`: SRAM loader, video (scan-doubler, genlock, palette, HDMI/VGA streams), keyboard map, PS/2 receiver, joysticks, audio mixer, buttons, and the `dragon_core` instance. |
-| `rtl/board/sram_ctl.v` | Byte port onto the 2M×16 SRAM. It is a separate module so the future WD2797 can reuse it. |
+| `rtl/board/sram_ctl.v` | Byte or 16-bit word port onto the 2M×16 SRAM, one request at a time. |
+| `rtl/board/diag_rom.v` | Diagnostics screen template and 8×8 font, **generated** by `tools/board/diag_gen.py` (edit that). |
 | `rtl/board/next/*` | Official ZX Next files, unmodified: `membrane.vhd`, `md6_joystick_connector_x2.vhd`, `flashboot_256.vhd` (GPLv3 headers kept) and `dac.vhd` (no licence notice, see Licences). |
 | `rtl/board/ks3.xdc` | Official `zxnext_pins_issue5.xdc` with the pins, I/O standards and bitstream/SPI configuration unchanged. It drops the Next core's `CLK_i0/1` route lines and its 16.9 ns clock. |
 | `rtl/board/ks3_timing.xdc` | Clock and asynchronous-group constraints, false paths for the asynchronous pins, and the multicycle-2 constraint between dragon_core's ce-only flip-flops (see Timing). |
 | `tools/vivado/build.tcl` | Non-project Vivado build that produces the bitstream. |
 | `tools/next/core.cfg` | The Next firmware's per-core configuration file. |
+| `tools/next/package.sh` | Assembles the SD-card tree `machines/dragon/` from a bitstream and a local ROM directory. |
+| `tools/board/diag_gen.py` | Layout of the diagnostics screen; writes `rtl/board/diag_rom.v` and the testbench's reference header. |
 | `tools/board/xroar_palette.c` | Derives the RGB palette from XRoar's code. |
 | `tools/board/ce_flops.py` | Lists dragon_core's flip-flops (yosys) and the multicycle exclusions (from `ks3_timing.xdc`) for the sim/board ce check. |
 | `sim/board/` | Verilator testbench (`make`), yosys synthesis check (`make synth`). |
@@ -22,11 +25,15 @@ and `rtl/dragon_core.v`. Owner: board agent. Spec: ARCHITECTURE.md.
 
 ```
  50 MHz ─ MMCM1 ─┬─ clk_sys 28.4375 ──┬─ dragon_core (ce = clk/2 = 14.21875 MHz tick)
-                 │                    ├─ SRAM loader ── sram_ctl ── SRAM pins
+                 │                    ├─ SRAM loader ─┐
+                 │                    ├─ media port ──┼─ arbiter ─ sram_ctl ─ SRAM pins
+                 │                    ├─ frame buffer ┘ (VIDEO_FB: writer FIFO, line reader)
                  │                    ├─ membrane.vhd ─┐
                  │                    ├─ PS/2 rx ──────┼─ key map ─ keys[55:0]
                  │                    ├─ md6 joystick ─┴─ joy_axis/joy_fire
                  │                    ├─ sound.c mixer ─ dac.vhd ─ audio pins
+                 │                    ├─ EAR conditioning ─ cas_in; DAC bit ─ MIC
+                 │                    ├─ diagnostics screen (replaces the pixel stream)
                  │                    └─ line buffers (write: 4 lines x 1024 x 4 bit, x2)
                  ├─ 284.375 ─ MMCM2 ─┬─ clk_pix 26.9408 ── 864x624 timing, genlock,
                  │                   │                     read pipes, palette, scanlines
@@ -62,6 +69,36 @@ The Dragon frame is 284 544 ticks, i.e. 49.9684 Hz instead of 49.9701 Hz,
 the same +52.8 ppm. The output frame period equals the Dragon frame period
 exactly (below).
 
+## Build variants
+
+One source tree, four bitstreams, chosen by environment variables of
+`tools/vivado/build.tcl` (it writes `d32_build.vh` into the build directory;
+`ks3_top` passes the values to `ks3_board` as parameters):
+
+| variant | how | output | use |
+|---|---|---|---|
+| **default** (firmware, genlock) | `vivado -mode batch -source tools/vivado/build.tcl` | `build/ks3/` | First choice. Needs the Next firmware to load `d32.rom` (and `ddos10.rom`, disk/tape/cartridge) into SRAM. 576p with 624 lines. |
+| **HDMI fallback** | `D32_FB=1 vivado ...` | `build/ks3-fb/` | If the screen shows nothing or "unsupported" with the default on HDMI. Standard 625-line 576p50 at 27.000 MHz. |
+| **standalone** | `D32_ROM=/path/d32.rom [D32_DOS=/path/ddos10.rom] vivado ...` | `build/ks3-sa/` | If the firmware can't start third-party cores, or loads it without the ROM (JTAG, other firmware). BASIC (and DragonDOS) are in the bitstream. |
+| **standalone + fallback** | `D32_FB=1 D32_ROM=... vivado ...` | `build/ks3-fb-sa/` | Both problems at once. |
+
+* **Standalone** copies the ROM from a BRAM initialised at build time
+  (`$readmemh` of `rom.hex`/`dos.hex`, which build.tcl converts from the
+  binary files and checks for 16 384 / 8 192 bytes) into the core instead
+  of reading SRAM page 12; the SRAM loader is skipped for the ROMs. The
+  config block is still read if the firmware wrote one (else defaults),
+  and a cartridge, disk or tape the firmware loaded still works. **The
+  bitstream then contains the ROMs: never commit it or the build directory,
+  and give it only to the tester who owns the ROMs.** The diagnostics
+  screen says `STANDALONE` and shows the ROM's CRC-32.
+* `D32_DOS_LOAD=0|1` (firmware builds): copy the DragonDOS ROM from page 13
+  into the cartridge port when no cartridge was chosen, and tell the core
+  (`cart_dos`). Default: 1 when `dragon_core` has the DragonDOS ports.
+* build.tcl also defines `D32_CORE_MEDIA` / `D32_CORE_TAPE` when
+  `dragon_core.v` has the `dsk_*` / `tape_present` ports, so `ks3_board`
+  connects them; it reads every `rtl/*.v`.
+* The diagnostics screen's second line names the variant.
+
 ## Timing: multicycle paths in the core
 
 `ce` is high in every other clk_sys clk, and the core advances only on
@@ -79,6 +116,7 @@ every FD* cell under `board/core` (CPU, SAM, PIAs, VDG and glue) except the
 | `ram_q`, `vdata`, `rom_q`, `cart_q` | RAM/ROM read registers, read every clk (BRAM output registers); `vdata` is captured in the clk after the SAM's VDG fetch |
 | `vdg/fv`, `vdg/vram` | VDG fetch capture, written in the clk after `vdg_fetch` |
 | `pia*/side_*/{data,control}_postwrite` | one-clk hook strobes (unused, removed by synthesis) |
+| `fdc/{dsk_*, q_st, h, h_i, h_pres, h_rem, f_q, f_done, g_*}` | wd2797's disk-port sequencer, which runs every clk against the board's media port |
 
 Memories (BRAM, LUTRAM, SRL) are not FD* cells, so they keep single-cycle
 timing, e.g. the CPU -> SAM -> RAM port A/B address paths (7 ns slack in
@@ -184,6 +222,42 @@ colourspace, as computed by `tools/board/xroar_palette.c`:
 `tools/xroar-ref/frame2ppm.py` uses older approximate values, so its PPMs
 look brighter.)
 
+**HDMI fallback (`VIDEO_FB = 1`).** If a sink rejects the 624-line,
+26.94 MHz signal, this build sends standard CEA 720×576p50 (VIC 17): 864 ×
+**625** lines (front porch 5, sync 5, back porch 39, active vc 49..624) at
+**exactly 27.000 MHz** from its own MMCM setting (50 MHz × 27 / 50), so the
+output is not locked to the core (50.000 Hz against 49.968 Hz). Frames go
+through SRAM:
+
+* *Writer (clk_sys).* The visible window (288 lines × 720 ticks) is stored at
+  one 4-bit colour per **dot** (2 ticks): the VDG renders in dot pairs
+  (XRoar's `beam_pos` moves in steps of 2, and every tick pair of the golden
+  boot is equal), so nothing is lost. 4 dots per 16-bit word, 90 words per
+  line, through a 32-entry FIFO into buffer W.
+* *Triple buffer.* Three 288-line buffers at word stride 64 Ki (SRAM pages
+  48..71, outside everything the firmware uses). At each input frame start W
+  becomes the newest complete frame L and the writer moves to the buffer that
+  is neither L nor R, the one being shown. When the output starts a frame it
+  takes R = L. So the output always shows one whole input frame. With the
+  output 0.064 % faster, one frame is shown twice about every 31 s (a 20 ms
+  hiccup in motion, never a tear); a faster core would drop one instead.
+* *Reader.* For output line pair j (input line j of the window), clk_pix asks
+  (toggle + line number) two line pairs ahead; clk_sys reads the 90 words into
+  a 4-line read buffer (one RAMB18), which clk_pix reads like the line buffer.
+* *SRAM bandwidth.* A word read takes 4 clks of sram_ctl, a write 6, so the
+  frame buffer needs 900 of the 1820 clk_sys per output line pair (49 %). The
+  arbiter serves the media port first, then the writer when its FIFO is half
+  full or the reader is idle, then the reader; a media access waits at most
+  one frame-buffer access (latency 9 clks max in sim).
+* *Trade-offs.* A line-locked scheme with only BRAM can't work here: the
+  output and input frame periods differ, so the output's lag behind the input
+  drifts through a whole frame every 31 s and a small line ring would run
+  dry; you need a frame of storage (or a pixel clock locked to the core,
+  which is what the default build is). Costs: about one frame more latency
+  (20-40 ms instead of ~1 line), an occasional repeated frame, no 15 kHz VGA
+  (VGA carries the same 31 kHz 625-line signal), and ~49 % of the SRAM
+  bandwidth (the media port is unaffected). HDMI audio uses CTS = 27000.
+
 **Scanlines.** In the 31 kHz streams (HDMI and VGA) the second line of each
 pair is scaled to 75 / 50 / 25 % (weights 1..3). The default comes from
 config byte +4, and F7 cycles it.
@@ -225,6 +299,7 @@ A sequential scan builds the matrix every 313 clks (11 µs).
 | Shift+digits | PC legends: `! " # $ % & * ( )` | keypad digits . + - * / Enter | same characters |
 | **F1** | reboot into the Next (slot 1) | **F2** | VGA scandoubler on/off |
 | **F4**, **F12** | Dragon reset | **F7** | scanline weight |
+| **F10** | diagnostics screen on/off | | |
 
 **Next membrane:**
 
@@ -239,6 +314,7 @@ A sequential scan builds the matrix every 313 clks (11 µs).
 | CAPS LOCK | SHIFT+0 |
 | `;` `"` `,` `.` keys | same characters |
 | NMI (multiface) button + 1 / 2 / 4 / 7 | F1 / F2 / F4 / F7 (the digit is not passed to the Dragon) |
+| NMI held while the core starts (first 2 s), or NMI + D | diagnostics screen (NMI + D toggles it) |
 | RESET button | short press: Dragon reset; held ≥ 1 s: reboot into the Next |
 | EXTEND, GRAPH, TRUE/INV VIDEO, DRIVE button | unused |
 
@@ -260,12 +336,58 @@ XRoar `sound.c` levels (measured on a Dragon, scaled so 4095 = 4.70 V):
 * mux off: with single-bit sound enabled, its offset (0 / 3.90 V); with it
   disabled, the bus keeps its last level.
 
-Tape is XRoar's idle 0.5 level (no tape yet, M4). Cartridge and AY give 0.
-The 12-bit result drives the official first-order sigma-delta `dac.vhd` on
-both jack channels and the internal speaker. It also reaches HDMI as
-`{0, level, 000}` (a non-negative signed sample, as the Next core does),
+The tape mux source is XRoar's idle 0.5 level. Cartridge and AY give 0.
+The 12-bit result drives the official first-order sigma-delta `dac.vhd`, one
+per jack channel (left also feeds the internal speaker). It also reaches HDMI
+as `{0, level, 000}` (a non-negative signed sample, as the Next core does),
 through a snapshot and toggle handshake at 55.5 kHz. HDMI audio follows
-config byte +6.
+config byte +6. Left and right are equal except on the diagnostics screen,
+which plays a square-wave test tone: **500 Hz left, 1000 Hz right**.
+
+## Tape I/O (EAR / MIC)
+
+* **EAR → `cas_in` (PIA1 PA0).** The official issue 5 top's conditioning
+  (`zxnext_top_issue5.vhd`: `debounce` + `symmetric_relaxation`, by Alvin
+  Albrecht, GPLv3), rewritten in Verilog: 2-FF synchroniser, pulses shorter
+  than 2 samples at 1.78 MHz (~1.1 µs) rejected, and a level held for 64 ×
+  18 µs = 1.15 ms relaxed to 0 (a Dragon's 1200/2400 Hz tones have half
+  periods <= 0.42 ms, so only silence relaxes). `cas_in = !relaxed`, so an
+  idle input gives `cas_in = 1`, XRoar's "no tape" level; the Dragon ROM's
+  cycle timing does not depend on the polarity.
+* **MIC ← DAC.** XRoar's tape output is the 6-bit DAC (PIA1 PA7..2); the MIC
+  pin is one bit, so it carries DAC >= 32 (mid-scale), a square wave of the
+  CSAVE sine.
+* The motor relay (PIA1 CA2), EAR pin, conditioned EAR, `cas_in` and MIC are
+  on the diagnostics screen. CAS files from the SD card are a separate core
+  feature (the tape player, `tape_present`, see SRAM loading).
+
+## Diagnostics screen
+
+A board-level status screen for hardware testing, independent of the
+Dragon's own video: hold **NMI while the core starts** (any time in the
+first 2 s after configuration), or press **NMI + D** or **F10** at any time
+(they toggle it). It replaces the pixel stream before the line buffers, so it
+appears on HDMI and VGA (31 or 15 kHz) in every build. The Dragon keeps
+running but gets no keys. Layout (`tools/board/diag_gen.py`): 45 × 36 cells of
+the MC6847's own 8×8 font, one font pixel = 2 ticks × 1 line (16×16 output
+pixels per cell); header yellow, labels white, live hex values green, bits
+green (0) / yellow (1). Contents:
+
+* the build variant; colour bars of all 12 palette entries with their index
+  (8 = BLACK is the background colour, 1 and 11 look the same);
+* MMCM lock, video lock (genlock, or frame buffer valid) and its loss
+  counter; input and output frame counters (both must count; in the
+  fallback build OUT gains on IN by one frame every 31 s);
+* loader: config block found, cartridge / DragonDOS / disk / tape flags,
+  **CRC-32 of the ROM as loaded** (E3879310 = Dragon 32 BASIC) and of the
+  16 KiB cartridge-port image (DragonDOS 1.0 mirrored twice = 6DB4B13A; a
+  16 KiB cartridge = the CRC-32 of its file; 00000000 = nothing loaded), the
+  config bytes (VGA 31 kHz, scanlines, HDMI sound);
+* the raw Next membrane matrix (8 half-rows × 5 bits, key nearest the edge
+  first), the 16 extended-key bits, the last 6 PS/2 bytes (E0/F0 included),
+  both joysticks' 12 bits (MODE X Z Y START A C B U D L R);
+* tape: EAR pin, conditioned EAR, `cas_in`, MIC, motor relay;
+* buttons RESET, NMI, DRIVE; the test tone.
 
 ## Reset and reboot
 
@@ -298,9 +420,9 @@ guaranteed to survive a core reboot, see below):
 
 | page | content | core.cfg | used by |
 |---|---|---|---|
-| 0–11 | DragonDOS disk image (single-sided 40-track, 180 KiB; optional) | `userfile=DISKS,disk,0,0` (userfile 1) | M4 WD2797 (runtime, via sram_ctl) |
+| 0–11 | DragonDOS disk image (single-sided 40-track, 180 KiB) **or** cassette image (.CAS, ≤ 192 KiB); optional | `userfile=DISKS,disk,0,0` (userfile 1), `userfile=TAPES,tape,0,0` (userfile 2) | the core's media port (`dsk_*`), at run time |
 | 12 | Dragon 32 ROM `d32.rom` (16 KiB, BASIC at $8000) | `resource=d32.rom,12` | loader → dragon_core ROM BRAM |
-| 13 | second Dragon 64 ROM (M5) | | |
+| 13 | DragonDOS ROM `ddos10.rom` (8 KiB) | `resource=ddos10.rom,13` | loader → cartridge BRAM (mirrored) when no cartridge was chosen (`DOS_LOAD`) |
 | 14 | config block (256 B at offset 0) | `config=14,0` | loader |
 | 15 | cartridge ROM (16 KiB, optional) | `userfile=CARTS,cartridge,15,0` (userfile 0) | loader → dragon_core cartridge BRAM |
 
@@ -309,7 +431,7 @@ Config block (`cores.c`): +0 timing mode, **+1 scandoubler** (VGA 31/15 kHz),
 on the PS/2 port), **+4 scanline weight**, +5 internal speaker (ignored),
 **+6 HDMI sound**, **+16+i "userfile i selected"**, +32 core path
 `"/MACHINES/<DIR>/"`. Userfile order in core.cfg is fixed: **0 = cartridge
-(+16), 1 = disk (+17)**. The loader takes the block as valid only if
+(+16), 1 = disk (+17), 2 = tape (+18)**. The loader takes the block as valid only if
 +32..+41 reads `/MACHINES/`. Otherwise (e.g. the bitstream was loaded by
 JTAG) it uses the defaults: scandoubler on, no scanlines, HDMI sound on, no
 cartridge. The ROM is copied regardless, so a JTAG-loaded core needs the ROM
@@ -322,6 +444,35 @@ firmware pages. So everything is packed into pages 0–15: a 180 KiB disk
 image needs 12 pages (0–11), leaving 12–15 for ROM(s), config and
 cartridge. Larger images (360/720 KiB) need firmware support for pages
 ≥ 32 (question for the Next team, v1.46) or a disk read path to the SD card.
+
+**Media port (disk and tape images).** After loading, `ks3_board` serves
+the core's `dsk_*` port from SRAM: a one-clk `dsk_req` with `dsk_we`,
+`dsk_addr[17:0]` (byte offset into the image, from page `MEDIA_PAGE` = 0)
+and `dsk_wdata` is latched, goes through the arbiter (media first) and
+`sram_ctl` as a byte access, and is answered by a one-clk `dsk_ack` with
+`dsk_rdata`, 4..9 clks later (one request at a time; < 64 required). Writes go
+to the SRAM image in place (lost at power-off). `dsk_present` = config +17,
+`tape_present` = config +18, `dsk_size` = 0 (the firmware doesn't tell us
+the size; the core takes the geometry from the VDK header or defaults to
+180 KiB). Disk and tape share pages 0–11, so **choose one at launch**: with
+both, the firmware loads the tape over the disk, and the board reports only
+the tape (`dsk_present` = 0). The core multiplexes its DragonDOS controller
+and tape player onto the one port. Without the core's ports
+(`D32_CORE_MEDIA` / `D32_CORE_TAPE` undefined) the port serves only the
+testbench.
+
+**Images larger than 192 KiB** don't fit: the firmware loads a userfile's
+whole length from page 0 on, so a bigger file would run into page 12+ (ROM,
+DragonDOS, config, cartridge) if the firmware loads it before those, or be
+cut short by them if after; the board can't see the file size. The
+diagnostics screen shows `MAX 192K` next to the disk/tape flags; a wrong ROM
+CRC or `CONFIG 0` there after choosing a big tape means it overran.
+
+**DragonDOS.** With `DOS_LOAD` (default in Vivado builds once the core has the
+DragonDOS ports), when no cartridge is chosen the loader copies page 13
+(8 KiB, read twice so it mirrors at $E000 as on the real cartridge) into the
+core's cartridge BRAM and sets `cart_present`, `cart_dos` and no autorun. A
+chosen cartridge replaces the DOS.
 
 **Cartridge.** `dragon_core` holds the cartridge in its own 16 KiB BRAM
 (S=3, $C000–$FEFF, A13..0), loaded from page 15 when the config says
@@ -340,8 +491,9 @@ multicore on boards other than issue 2 (`cores.c`: "Only supported on issue
 2!"). KS2 uses a forked firmware (QL core: 1.44db), and v1.46 is to rework
 this. So which firmware runs the KS3, whether it accepts pages > 31, and the
 bitstream file name it expects are all unconfirmed. Every page number is a
-`ks3_board` parameter (`ROM_PAGE`, `CFG_PAGE`, `CFG_OFFSET`, `CART_PAGE`,
-`CART_UF`, plus `CART_AUTORUN`); keep them in step with core.cfg.
+`ks3_board` parameter (`ROM_PAGE`, `DOS_PAGE`, `CFG_PAGE`, `CFG_OFFSET`,
+`CART_PAGE`, `CART_UF`, `MEDIA_PAGE`, `DSK_UF`, `TAPE_UF`, plus
+`CART_AUTORUN`); keep them in step with core.cfg.
 
 ## Build and install
 
@@ -349,37 +501,47 @@ bitstream file name it expects are all unconfirmed. Every page number is a
    ```
    cd D32Next
    vivado -mode batch -source tools/vivado/build.tcl
+   D32_FB=1 vivado -mode batch -source tools/vivado/build.tcl          # HDMI fallback
+   D32_ROM=$HOME/roms/d32.rom D32_DOS=$HOME/roms/ddos10.rom \
+     vivado -mode batch -source tools/vivado/build.tcl                 # standalone (private!)
    ```
-   Output: `build/ks3/ks3_top.bit`. Reports are in the same directory
+   Output: `build/ks3[-fb][-sa]/ks3_top.bit` (see Build variants). Reports are in the same directory
    (`timing.rpt`, `utilization.rpt`, `clock_interaction.rpt`, `drc.rpt`).
    The script prints WNS/WHS at the end. Implementation directives mirror the
    official Performance_ExploreWithRemap strategy. Bitstream options (SPI ×4,
    32-bit address, 40 MHz, fall edge, no fallback) come from `ks3.xdc`.
-2. **SD card:** create `machines/dragon/` and copy in:
-   * the bitstream as `core.bit`. The QL core ships `core2.bit` for KS2 with
-     forked firmware 1.44db; if your firmware expects that name, copy it as
-     `core2.bit` as well.
-   * `tools/next/core.cfg`
-   * the Dragon 32 ROM as `d32.rom` (16 KiB; `roms/` is not in git)
-   * optional subdirectories `carts/` (16 KiB cartridge ROMs; double 8 KiB
-     ones) and `disks/` (180 KiB disk images; held in SRAM, not used until
-     M4). 8.3 file names.
+2. **SD card:** `tools/next/package.sh build/ks3/ks3_top.bit <romdir> <outdir>`
+   makes `<outdir>/machines/dragon/` with:
+   * the bitstream as `core.bit`, and again as `core2.bit` (the QL core ships
+     `core2.bit` for KS2 with forked firmware 1.44db);
+   * `tools/next/core.cfg`, a `README.txt` (build, keys);
+   * `d32.rom` (16 KiB) and `ddos10.rom` (8 KiB) from `<romdir>` (`roms/` is
+     not in git; sizes are checked);
+   * empty `carts/` (16 KiB cartridge ROMs; double 8 KiB ones), `disks/`
+     (180 KiB DragonDOS images) and `tapes/` (.CAS ≤ 192 KiB). 8.3 file names.
+   Copy `<outdir>/machines` to the card's root.
 3. **Flash and run:** hold **C** during a hard reset (F1) to enter the
    firmware's extra-cores menu. Pick a slot 8–31, press SPACE to choose
-   "Dragon 32" and flash it, then ENTER to run. The firmware loads `d32.rom`,
-   asks for the optional cartridge and disk (SPACE skips), writes the config
-   page and reboots into the core. From NextBASIC, `.CORE DRAGON` starts it.
+   "Dragon 32" and flash it, then ENTER to run. The firmware loads `d32.rom`
+   and `ddos10.rom`, asks for the optional cartridge, disk and tape (SPACE
+   skips; choose a disk or a tape, not both), writes the config page and
+   reboots into the core. From NextBASIC, `.CORE DRAGON` starts it.
 4. **Back to the Next:** F1, NMI+1, or hold RESET for a second.
 
 For bench testing without the firmware, load `ks3_top.bit` over JTAG.
 The ROM then has to be in SRAM page 12 already, e.g. left there by an earlier
-firmware launch of this core (pages 0–15 survive a core reboot).
+firmware launch of this core (pages 0–15 survive a core reboot), or use a
+standalone build.
 
 ## Verification
 
-`sim/board` (Verilator, `make`; about 12 minutes in all). The two clocks run
-at exactly 18:19, and a behavioural SRAM is preloaded the way the firmware
-does it.
+`sim/board` (Verilator, `make`; about 25 minutes in all on an idle
+machine). The two clocks run at exactly 18:19 (fallback tests: 28.4375 and
+27.000 MHz, unrelated), and a behavioural SRAM is preloaded the way the
+firmware does it. `make CORE_REV=<commit>` builds against the machine RTL of
+that commit instead of the working tree (for gates while another agent edits
+the core). Every run also checks the loader's CRC-32 and flags as the
+diagnostics screen shows them, and MIC = DAC bit 5.
 
 * `video` (70 frames): the loader copies all 16 384 ROM bytes once each, in
   order, and parses the config. Output timing is exact: 864 px/line, 624
@@ -400,6 +562,36 @@ does it.
 * `sound`: types `PRINT 1+1` and `SOUND 100,5` over PS/2 after boot. BASIC
   prints 2, and the mixer matches a C model of `sound.c` on every clk while
   the DAC plays (level 0..4094).
+* `media`: disk chosen in the config; 4 000 random byte reads/writes through
+  the media port (random gaps, some back to back) while the video runs, each
+  checked against a model of the image; latency 1..63 clks (max 6); at the end
+  the SRAM equals the model in pages 0-11 and is unchanged everywhere else.
+  A second run with disk and tape both chosen: `tape_present` = 1,
+  `dsk_present` = 0.
+* `fb`, `fbfast`, `fbslow` (VIDEO_FB build, DragonDOS loaded from page 13,
+  diagnostics screen on so that every input frame differs, 3 000 media
+  accesses meanwhile): 625-line timing; **every output frame equals one whole
+  complete input frame, in order**; at the nominal clocks no frame is
+  repeated or dropped over the run; with clk_pix 8 % fast / slow, frames are
+  repeated / dropped (2 each in 30 frames) and still never torn. Media
+  latency max 9 clks. A mutant that reads the buffer being written (tearing)
+  fails the check at the first frame.
+* `standalone`: STANDALONE build, no ROM in SRAM: the ROM comes from BRAM
+  (16 384 bytes, CRC-32 E3879310) and the boot **matches the XRoar golden**
+  (tracediff, 70 frames). `sados`: with DragonDOS in BRAM, the cartridge
+  port gets it mirrored (16 384 bytes).
+* `diag`: NMI held at power-on → diagnostics screen; membrane, extended
+  keys, joysticks and 6 PS/2 bytes applied; the live values equal the
+  stimulus; every checked frame equals a C++ render of `diag_gen.py`'s
+  template with those values (counters and tape pins skipped); test tone half
+  periods exactly 28 438 / 14 219 clks (500.0 / 1000.0 Hz); F10 leaves.
+  `out/diag/diag.ppm` is the picture.
+* `tape`: EAR → `cas_in` (square wave followed, glitch ignored, both levels
+  relax to the idle `cas_in` = 1 after 1.15 ms).
+* `dos` (slow, not in `all`): firmware build with DragonDOS, tools/dos's test
+  disk in pages 0-11; `DIR`, `LOAD"HELLO"`, `RUN` typed over PS/2;
+  `LOADED OK` appears in the Dragon's screen RAM, and every read the core's
+  WD2797 makes through the media port returns the image byte.
 
 `sim/hdmi` (`make`, 3 frames, seconds): `hdmi_tx` against an independent sink
 model. Every symbol must be legal for its period (control codes, preambles of
@@ -424,14 +616,21 @@ the whole top, VHDL included (stub: `flashboot_256`, which needs unisim). It com
 the default `abc` mapper did not finish on the `dragon_core` glue partition
 (the keyboard-ghosting network) in 40 minutes.
 
-| (yosys estimate) | whole design | board layer only | xc7a35t |
+| (yosys estimate, default build, core at e791f84 incl. wd2797) | whole design | board layer only | xc7a35t |
 |---|---|---|---|
-| LUT (+SRL) | 7 450 + 29 (36 %) | 1 590 + 29 (incl. hdmi_tx 560 + 27) | 20 800 |
-| FF | 3 130 (8 %) | 1 210 (incl. hdmi_tx 670) | 41 600 |
-| BRAM36 equiv. | 25.5 = 24 RAMB36 + 3 RAMB18 (51 %) | 1 = 2 RAMB18 (line buffers) | 50 |
-| DSP48 | 1 (audio gain) | 1 | 90 |
+| LUT (+SRL) | 10 160 + 30 (49 %) | 2 280 + 30 (ks3_board 1 480, diag_rom 93, hdmi_tx 560 + 27, sram_ctl 40, top 85) | 20 800 |
+| FF | 4 240 (10 %) | 1 770 (incl. hdmi_tx 670) | 41 600 |
+| BRAM36 equiv. | 26 = 24 RAMB36 + 4 RAMB18 (52 %) | 1.5 = 3 RAMB18 (line buffers, diagnostics template) | 50 |
+| DSP48 | 3 (audio gain; wd2797 2) | 1 | 90 |
 | MMCM / BUFG | 2 / 6 | | 5 / 32 |
 | OSERDESE2 | 8 (4 lanes x master/slave) | 8 | 150 |
+
+Variants add: HDMI fallback 1 RAMB18 (read buffer), a 32 x 34 LUTRAM FIFO
+and ~150 LUTs of frame-buffer control; standalone 4 RAMB36 (BASIC ROM) + 2
+RAMB36 (DragonDOS), i.e. at most ~33 of 50 BRAM36. wd2797 (DOS agent) is
+~2 250 LUTs and 258 CARRY4. synth.ys sets `abc9.D` to a relaxed 200 ns:
+with the default target yosys-abc aborted (ifMap.c assertion) while
+mapping wd2797; it only affects the estimate.
 
 The core's BRAM is mostly its 64 KiB RAM array (16 RAMB36), of which a
 Dragon 32 uses 32 KiB, plus the 16 KiB ROM and the 16 KiB cartridge (4 RAMB36 each). Vivado's numbers
@@ -439,12 +638,15 @@ will differ somewhat (LUT packing, SRL inference).
 
 **Only Vivado or hardware can verify:** timing closure (notably the
 core at 28.4 MHz, and the clk_pix5 serialiser), MMCM lock with these
-parameters, Vivado's elaboration of the official VHDL, the SRAM pin
-timing, ADV7125 colour/sync alignment, HDMI sink acceptance of a
-624-line 576p at 26.94 MHz and of our encoder (data-island details are
-checked only against our reading of the HDMI 1.3 spec), PS/2 keyboards that need host commands, the
-membrane row/column polarity, the firmware loading protocol on KS3, and
-the reboot to slot 1.
+parameters (and the fallback's 27 MHz setting), Vivado's elaboration of the
+official VHDL and of the build-variant defines/`$readmemh`, the SRAM pin
+timing (now also 16-bit frame-buffer words), ADV7125 colour/sync alignment,
+HDMI sink acceptance of a 624-line 576p at 26.94 MHz and of our encoder
+(data-island details are checked only against our reading of the HDMI 1.3
+spec), PS/2 keyboards that need host commands, the membrane row/column
+polarity, the firmware loading protocol on KS3 (pages, userfiles 1/2,
+`resource` on page 13, load order with large images), the EAR input's levels
+and polarity with real tapes, MIC levels, and the reboot to slot 1.
 
 ## Licences
 

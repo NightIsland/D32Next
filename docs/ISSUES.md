@@ -443,3 +443,42 @@ are removed; board-level interface (`hd_*` streams of ks3_board) and the 624-lin
    (`golden_soft_reset`). Three hand mutants (HS-rise phase, padding VDG fall, tail memset) each fail it. sim/system
    `make warm` is identical to **stock** XRoar (XREF_SOFT_RESET_VDG=1): 4 470 727 cycles, 250 frames.
 6. sim/vdg Makefile: the tb binaries are now relinked when golden.a changes (Verilator did not track it).
+
+## 2026-10-26 — Board: media port, variants, diagnostics, tape I/O (rtl/board/, sim/board/, tools/)
+
+Status: sim/board passes against the core at e791f84 (`make CORE_REV=HEAD`; details and numbers in docs/BOARD.md
+"Verification"). Nothing outside rtl/board/, sim/board/, tools/{board,next,vivado}/ and docs/{BOARD,TESTPLAN}.md was
+edited.
+
+1. **Media port (for the DOS and tape agents).** `ks3_board` serves `dsk_*` from SRAM pages 0-11 (byte access through
+   the arbiter, media first): `dsk_ack` 4..9 clks after `dsk_req` in sim (max 9 with the frame buffer busy), never
+   > 63. `dsk_present` = config +17 and not +18, `tape_present` = config +18, `dsk_size` = 0. Connected when
+   `dragon_core.v` has the ports: build.tcl and sim/board's Makefile grep the file and define `D32_CORE_MEDIA`
+   (`dsk_*`, `cart_dos`) / `D32_CORE_TAPE` (`tape_present`), so **the CAS agent only needs to add the
+   `tape_present` input** (name as above) and multiplex its requests onto `dsk_*`. Without the ports the testbench
+   drives the port (`tb_dsk_*`, Verilator only).
+2. **DragonDOS loading.** core.cfg now has `resource=ddos10.rom,13`; with `DOS_LOAD` (Vivado default when the core
+   has the DOS ports; sim: `-GDOS_LOAD=1`) the loader copies page 13 twice (8 KiB mirrored) into the cartridge port
+   and sets `cart_present`, `cart_dos`, no autorun, unless a cartridge was chosen (cartridge wins). *Question for the
+   Architect:* should DOS be on by default in the Friday build? It is now (a real D32 + DOS cartridge; BASIC works,
+   boot shows DragonDOS).
+3. **ce check vs wd2797.** wd2797's disk-port sequencer runs every clk, so its flops are in `ce_excl`
+   (rtl/board/ks3_timing.xdc): `fdc/{dsk_req, dsk_we, dsk_addr, dsk_wdata, q_st, h, h_i, h_pres, h_rem, f_q, f_done,
+   g_*}`. The ce-only check then passes. Any further every-clk flop in the core (e.g. the CAS player's port side)
+   must be added there too. tools/board/ce_flops.py now also handles a memory yosys converts to flops (`h[]`).
+4. **sim/board vs other agents' WIP.** `make CORE_REV=<rev>` builds against the machine RTL of a commit (copied to
+   build/core/) instead of the working tree; the gates for the board commits were run with `CORE_REV=HEAD`.
+5. **Bug fixed in tools/vivado/build.tcl (701965a):** `get_cells board/core/cpu/Inst1_reg[1]` without braces makes
+   Tcl run `[1]` as a command, so the script stops with "invalid command name 1" *before write_bitstream* (after
+   the timing reports, which may be why the run looked complete). Now braced; dry-run under tclsh with stubbed
+   Vivado commands reaches write_bitstream for all four variants. Please check that run 3 actually produced
+   `ks3_top.bit`.
+6. **Images > 192 KiB.** The firmware loads a userfile's whole length from page 0, so a larger tape/disk runs into
+   pages 12+ (ROM, DOS, config, cartridge) or is overwritten by them, depending on the firmware's load order. The
+   board can't see file sizes. The diagnostics screen shows `MAX 192K` beside the flags, and a wrong ROM CRC or
+   `CONFIG 0` after choosing a big image reveals an overrun. Truncation itself is not detectable on the board.
+7. **HDMI fallback design** (VIDEO_FB): SRAM triple buffer at pages 48-71, dot-resolution storage (justified by the
+   VDG rendering in tick pairs: true for every pixel of the golden boot and for XRoar's beam_pos steps), 49 % of the
+   SRAM time. Line-locked alternatives rejected (BOARD.md "HDMI fallback").
+8. **Yosys estimate** (whole design, incl. wd2797): see BOARD.md; wd2797 alone is ~2 650 LUTs, 2 DSP48, 300 CARRY4
+   (the tick arithmetic), the largest single block after the CPU. Fits, but worth a look if timing gets tight.

@@ -24,7 +24,10 @@ def main():
     for n, v in m['netnames'].items():
         if '$memwr' in n:
             memw.update(v['bits'])      # memory write-port registers
-        if '$' in n:
+        mb = re.match(r'^(?:\$flatten\\(.*?)\.)?\$mem2bits\$\\(\w+)\$', n)
+        if mb:                          # a memory yosys turned into flops (e.g. wd2797 h[])
+            n = (mb.group(1) + '.' if mb.group(1) else '') + mb.group(2)
+        elif '$' in n:
             continue
         for b in v['bits']:
             if isinstance(b, int):
