@@ -220,6 +220,7 @@ localparam INTTYPE_SWI2     = 3'H4 ;
 localparam INTTYPE_SWI3     = 3'H5 ;
 
 reg [2:0] IntType;
+reg       SwiNoInt = 1'b0;   // D32Next: first fetch of a SWI/SWI2/SWI3 handler (no interrupt check, as XRoar)
 reg [2:0] IntType_nxt;
 
 //////////////////////////////////////////////////////
@@ -626,6 +627,10 @@ begin
         NMIClear <= NMIClear_nxt;
         
         IntType <= IntType_nxt;
+        // D32Next: XRoar does not refresh its *_active flags after SWIx, so no
+        // interrupt is taken before the handler's first instruction.
+        SwiNoInt <= (CpuState == CPUSTATE_INT_DONTCARE) &&
+                    (IntType == INTTYPE_SWI || IntType == INTTYPE_SWI2 || IntType == INTTYPE_SWI3);
         
         if (s != s_nxt)                 // Once S changes at all (default is '0'), release the NMI Mask.
             NMIMask <= 1'b0;
@@ -1620,7 +1625,7 @@ wire    TakeBranch =  take_branch(Inst1, cc);
 
 /////////////////////////////////////////////////////////////////////
 // Convenience function for knowing the contents for TFR, EXG
-function [15:0] EXGTFRRegister(input [3:0] regid);
+function [15:0] EXGTFRRegister(input [3:0] regid, input src);   // D32Next: src selects XRoar's source-side widening
 begin
         case (regid)
             EXGTFR_REG_D:
@@ -1636,20 +1641,20 @@ begin
             EXGTFR_REG_PC:
                 EXGTFRRegister   =  pc_p1; // For both EXG and TFR, this is used on the 2nd byte in the instruction's cycle.  The PC intended to transfer is actually the next byte.
             EXGTFR_REG_DP:
-                EXGTFRRegister   =  {8'HFF, dp};
+                EXGTFRRegister   =  src ? {dp, dp} : {8'HFF, dp};   // D32Next: XRoar (was {FF, dp})
             EXGTFR_REG_A:
                 EXGTFRRegister   =  {8'HFF, a};
             EXGTFR_REG_B:
                 EXGTFRRegister   =  {8'HFF, b};
             EXGTFR_REG_CC:
-                EXGTFRRegister   =  {8'HFF, cc};
+                EXGTFRRegister   =  src ? {cc, cc} : {8'HFF, cc};   // D32Next: XRoar (was {FF, cc})
             default:
-                EXGTFRRegister   =  16'H0;                                       
+                EXGTFRRegister   =  16'HFFFF;                       // D32Next: XRoar (was 0)                                       
         endcase
 end
 endfunction
-wire [15:0] EXGTFRRegA = EXGTFRRegister(D[7:4]);
-wire [15:0] EXGTFRRegB = EXGTFRRegister(D[3:0]);
+wire [15:0] EXGTFRRegA = EXGTFRRegister(D[7:4], 1'b1);
+wire [15:0] EXGTFRRegB = EXGTFRRegister(D[3:0], 1'b0);
 
 // CPU state machine
 always @(*)
@@ -1785,19 +1790,19 @@ begin
             InstPage3_nxt  =  0;
             
             // New instruction fetch; service interrupts pending
-            if (NMILatched == 0)
+            if ((NMILatched == 0) && !SwiNoInt)   // D32Next: SwiNoInt
             begin
                 pc_nxt = pc;        
                 rAVMA = 1'b1;
                 CpuState_nxt = CPUSTATE_NMI_START;
             end
-            else if ((FIRQLatched == 0) && (cc[CC_F_BIT] == 0))
+            else if ((FIRQLatched == 0) && (cc[CC_F_BIT] == 0) && !SwiNoInt)
             begin
                 pc_nxt = pc;
                 rAVMA = 1'b1;
                 CpuState_nxt = CPUSTATE_FIRQ_START;
             end
-            else if ((IRQLatched == 0) && (cc[CC_I_BIT] == 0))
+            else if ((IRQLatched == 0) && (cc[CC_I_BIT] == 0) && !SwiNoInt)
             begin
                 pc_nxt = pc; 
                 rAVMA = 1'b1;                
@@ -1923,6 +1928,7 @@ begin
 
                         cc_nxt[CC_N_BIT] = a_nxt[7];
                         cc_nxt[CC_Z_BIT] = (a_nxt == 8'H00);
+                        cc_nxt[CC_V_BIT] = a_nxt[7] ^ cc_nxt[CC_C_BIT];   // D32Next: XRoar op_daa V rule (was unaffected)
                         rLIC = 1'b1; // Instruction done!
                         rAVMA = 1'b1;
                         CpuState_nxt = CPUSTATE_FETCH_I1;    
@@ -1967,6 +1973,8 @@ begin
                     else if (Inst1 == OPCODE_INH_SEX)
                     begin
                         a_nxt = {8{b[7]}};
+                        cc_nxt[CC_N_BIT] = b[7];            // D32Next: SEX sets N,Z (was: flags unaffected)
+                        cc_nxt[CC_Z_BIT] = (b == 8'H00);
                         rLIC = 1'b1; // Instruction done!
                         rAVMA = 1'b1;
                         CpuState_nxt = CPUSTATE_FETCH_I1;
@@ -2088,31 +2096,7 @@ begin
                         begin
                             // The second byte lists the registers; Top nybble is reg #1, bottom is reg #2.
                               
-                            case (Inst2_nxt[7:4])
-                                EXGTFR_REG_D:
-                                    {a_nxt,b_nxt}  =  EXGTFRRegB;
-                                EXGTFR_REG_X:
-                                    x_nxt  =  EXGTFRRegB;
-                                EXGTFR_REG_Y:
-                                    y_nxt  =  EXGTFRRegB;
-                                EXGTFR_REG_U:
-                                    u_nxt  =  EXGTFRRegB;
-                                EXGTFR_REG_S:
-                                    s_nxt  =  EXGTFRRegB;
-                                EXGTFR_REG_PC:
-                                    pc_nxt =  EXGTFRRegB;
-                                EXGTFR_REG_DP:
-                                    dp_nxt =  EXGTFRRegB[7:0];
-                                EXGTFR_REG_A:
-                                    a_nxt  =  EXGTFRRegB[7:0];
-                                EXGTFR_REG_B:
-                                    b_nxt  =  EXGTFRRegB[7:0];
-                                EXGTFR_REG_CC:
-                                    cc_nxt =  EXGTFRRegB[7:0];
-                                default:
-                                begin
-                                end
-                            endcase
+                            // D32Next: dest written first, then source (XRoar order: the source wins on overlap, e.g. EXG D,A)
                             case (Inst2_nxt[3:0])
                                 EXGTFR_REG_D:
                                     {a_nxt,b_nxt}  =  EXGTFRRegA;
@@ -2134,6 +2118,31 @@ begin
                                     b_nxt  =  EXGTFRRegA[7:0];
                                 EXGTFR_REG_CC:
                                     cc_nxt =  EXGTFRRegA[7:0];
+                                default:
+                                begin
+                                end
+                            endcase
+                            case (Inst2_nxt[7:4])
+                                EXGTFR_REG_D:
+                                    {a_nxt,b_nxt}  =  EXGTFRRegB;
+                                EXGTFR_REG_X:
+                                    x_nxt  =  EXGTFRRegB;
+                                EXGTFR_REG_Y:
+                                    y_nxt  =  EXGTFRRegB;
+                                EXGTFR_REG_U:
+                                    u_nxt  =  EXGTFRRegB;
+                                EXGTFR_REG_S:
+                                    s_nxt  =  EXGTFRRegB;
+                                EXGTFR_REG_PC:
+                                    pc_nxt =  EXGTFRRegB;
+                                EXGTFR_REG_DP:
+                                    dp_nxt =  EXGTFRRegB[7:0];
+                                EXGTFR_REG_A:
+                                    a_nxt  =  EXGTFRRegB[7:0];
+                                EXGTFR_REG_B:
+                                    b_nxt  =  EXGTFRRegB[7:0];
+                                EXGTFR_REG_CC:
+                                    cc_nxt =  EXGTFRRegB[7:0];
                                 default:
                                 begin
                                 end
@@ -3334,7 +3343,7 @@ begin
 
     CPUSTATE_IDX_DOFF_DONTCARE2:
     begin
-        addr_nxt = pc_p2;
+        addr_nxt = 16'HFFFF;   // D32Next: XRoar D,R = peek PC, PC+1, then 3 NVMA; was pc_p2
         rAVMA = 1'b0;
         CpuState_nxt = CPUSTATE_IDX_16OFF_DONTCARE2;
     end
@@ -3464,6 +3473,11 @@ begin
         addr_nxt = (Inst1[1]) ? u : s;
         
         CpuState_nxt = CPUSTATE_PSH_ACTION;
+        if (tmp[7:0] == 8'H00)   // D32Next: nothing to push: done after the S/U read, as XRoar (was one more cycle)
+        begin
+            rLIC = (NextState == CPUSTATE_FETCH_I1);
+            CpuState_nxt = NextState;
+        end
     end    
 
     CPUSTATE_PSH_ACTION:
@@ -3826,15 +3840,15 @@ begin
     
     CPUSTATE_SWI_START:
     begin
-        addr_nxt = pc;
+        addr_nxt = 16'HFFFF;   // D32Next: this is XRoar's single NVMA before the pushes (was pc, then IRQ_DONTCARE)
         tmp_nxt = 16'H00FF; // Save to the S stack, PC, U, Y, X, DP, B, A, CC
 
         NextState_nxt = CPUSTATE_IRQ_DONTCARE2;
         rAVMA = 1'b1;
-        CpuState_nxt = CPUSTATE_IRQ_DONTCARE;
+        CpuState_nxt = CPUSTATE_PSH_ACTION;   // D32Next: was IRQ_DONTCARE
         if (InstPage3)
             IntType_nxt = INTTYPE_SWI3;
-        if (InstPage2)
+        else if (InstPage2)   // D32Next: 'else' added (SWI3 vectored through $FFFA)
             IntType_nxt = INTTYPE_SWI2;
         else
             IntType_nxt = INTTYPE_SWI;        
@@ -4110,7 +4124,7 @@ begin
     begin
         addr_nxt = 16'HFFFF;
         rAVMA = 1'b1;
-        CpuState_nxt = CPUSTATE_PSH_ACTION;
+        CpuState_nxt = CPUSTATE_IRQ_DONTCARE;   // D32Next: XRoar has 2 NVMA before the pushes (was PSH_ACTION)
     end
     
     CPUSTATE_CWAI_POST:
@@ -4119,30 +4133,34 @@ begin
         rAVMA = 1'b0;
 
         CpuState_nxt = CPUSTATE_CWAI_POST;
+        tmp_nxt[8] = 1'b1;   // D32Next: set after the first wait cycle (tmp = $00FF from CWAI)
 
         // Wait for an interrupt
+        // D32Next: XRoar timing: the first wait cycle decides on the level at
+        // the end of the previous cycle (IRQSample2), later ones on IRQLatched;
+        // the vector fetch is preceded by one NVMA (IRQ_DONTCARE2).
         if (NMILatched == 0)
         begin
             rAVMA = 1'b1;
             IntType_nxt = INTTYPE_NMI;
             cc_nxt[CC_F_BIT] = 1'b1;
             cc_nxt[CC_I_BIT] = 1'b1;
-            CpuState_nxt = CPUSTATE_IRQ_VECTOR_HI;
+            CpuState_nxt = CPUSTATE_IRQ_DONTCARE2;
         end
-        else if ((FIRQLatched == 0) && (cc[CC_F_BIT] == 0))
+        else if (((tmp[8] ? FIRQLatched : FIRQSample2) == 0) && (cc[CC_F_BIT] == 0))
         begin
             rAVMA = 1'b1;
             cc_nxt[CC_F_BIT] = 1'b1;
             cc_nxt[CC_I_BIT] = 1'b1;
             IntType_nxt = INTTYPE_FIRQ;
-            CpuState_nxt = CPUSTATE_IRQ_VECTOR_HI;
+            CpuState_nxt = CPUSTATE_IRQ_DONTCARE2;
         end
-        else if ((IRQLatched == 0) && (cc[CC_I_BIT] == 0))
+        else if (((tmp[8] ? IRQLatched : IRQSample2) == 0) && (cc[CC_I_BIT] == 0))
         begin
             rAVMA = 1'b1;
             cc_nxt[CC_I_BIT] = 1'b1;
             IntType_nxt = INTTYPE_IRQ;
-            CpuState_nxt = CPUSTATE_IRQ_VECTOR_HI;
+            CpuState_nxt = CPUSTATE_IRQ_DONTCARE2;
         end
     end
 
