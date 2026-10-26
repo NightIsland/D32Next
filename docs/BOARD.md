@@ -322,8 +322,21 @@ does it.
 
 `make synth` (yosys + GHDL plugin, `synth_xilinx -family xc7`) synthesises
 the whole top, VHDL included (stubs: `hdmi_out_xilinx_a7`, `flashboot_256`,
-which need unisim). It gives a resource estimate and catches synthesis-only
-errors. See the report for the numbers.
+which need unisim). It completes with no errors or latches. It needs `-abc9`:
+the default `abc` mapper did not finish on the `dragon_core` glue partition
+(the keyboard-ghosting network) in 40 minutes.
+
+| (yosys estimate) | whole design | board layer only | xc7a35t |
+|---|---|---|---|
+| LUT (+SRL) | 9 330 + 42 (45 %) | 1 670 + 42 | 20 800 |
+| FF | 2 510 (6 %) | 1 160 | 41 600 |
+| BRAM36 equiv. | 21.5 = 20 RAMB36 + 3 RAMB18 (43 %) | 1 = 2 RAMB18 (line buffers) | 50 |
+| DSP48 | 1 (audio gain) | 1 | 90 |
+| MMCM / BUFG | 2 / 6 | | 5 / 32 |
+
+The core's BRAM is mostly its 64 KiB RAM array (16 RAMB36), of which a
+Dragon 32 uses 32 KiB, plus the 16 KiB ROM (4 RAMB36). Vivado's numbers
+will differ somewhat (LUT packing, SRL inference).
 
 **Only Vivado or hardware can verify:** timing closure (notably the
 core at 28.4 MHz, and the clk_pix5 serialiser), MMCM lock with these
