@@ -3357,7 +3357,7 @@ begin
     
     CPUSTATE_IDX_EXTIND_DONTCARE:
     begin
-        addr_nxt = pc;
+        addr_nxt = 16'HFFFF;   // D32Next: XRoar [n16] dummy is NVMA; was pc
         if (IndexedIndirect)
         begin
             rAVMA = 1'b1;
