@@ -6,6 +6,14 @@
 //      [--hold N] [--gap N] [--events] [--no-bus] [--no-frames]
 //      [--irq SPEC] [--firq SPEC] [--nmi SPEC] [--halt SPEC]
 //      [--cart FILE [--cart-autorun]] [--warm-reset T[,T...]] [--keydown SPEC]
+//      [--dos ROM [--disk IMAGE [--disk-out FILE] [--dsk-seed N]]]
+//
+// --dos: DragonDOS cartridge (XRoar -cart-type dragondos -cart-rom ROM): the
+// ROM goes through the cart port (mirrored like --cart) and cart_dos = 1.
+// --disk: image behind the dsk_* port (drive 0, XRoar -load-fd0): a memory
+// model that acks each request after a random 1..63 clks (--dsk-seed),
+// dsk_size = file size.  --disk-out: the image after the run (what XRoar
+// writes back to the file).
 //
 // --keydown (or XREF_KEYDOWN): "F-G:SCAN[,SCAN][;...]" matrix keys (row*8+col)
 // held together from the FS rise starting frame F to the one starting G
@@ -164,6 +172,9 @@ static uint64_t kmatrix() {
 int main(int argc, char **argv) {
 	const char *rom_fn = "../../roms/d32.rom", *out = "out", *keys = getenv("XREF_KEYS");
 	const char *cart_fn = nullptr, *keydown = getenv("XREF_KEYDOWN");
+	const char *disk_fn = nullptr, *disk_out = nullptr;
+	bool dos = false;
+	unsigned dsk_seed = 1;
 	bool cart_autorun = false;
 	std::vector<uint64_t> warm;
 	const char *v;
@@ -190,6 +201,10 @@ int main(int argc, char **argv) {
 		else if (a == "--halt") stim_spec[3] = next();
 		else if (a == "--cart") cart_fn = next();
 		else if (a == "--cart-autorun") cart_autorun = true;
+		else if (a == "--dos") { cart_fn = next(); dos = true; }
+		else if (a == "--disk") disk_fn = next();
+		else if (a == "--disk-out") disk_out = next();
+		else if (a == "--dsk-seed") dsk_seed = atoi(next());
 		else if (a == "--keydown") keydown = next();
 		else if (a == "--warm-reset") {
 			for (const char *p = next(); *p; ) {
@@ -225,6 +240,16 @@ int main(int argc, char **argv) {
 		for (size_t i = sz; i < cart.size(); i++) cart[i] = cart[i % sz];
 	}
 
+	std::vector<uint8_t> disk(1 << 18, 0);
+	size_t disk_size = 0;
+	if (disk_fn) {
+		if (!(f = fopen(disk_fn, "rb"))) die("can't open disk image ", disk_fn);
+		disk_size = fread(disk.data(), 1, disk.size(), f);
+		if (fgetc(f) != EOF) die("disk image over 256 KiB: ", disk_fn);
+		fclose(f);
+	}
+	srand(dsk_seed);
+
 	std::string o = out;
 	FILE *fbus = want_bus ? fopen((o + "/bus.txt").c_str(), "w") : nullptr;
 	FILE *ffr = want_frames ? fopen((o + "/frames.bin").c_str(), "wb") : nullptr;
@@ -244,6 +269,13 @@ int main(int argc, char **argv) {
 	size_t warm_i = 0;
 	top->cart_present = cart_fn != nullptr;
 	top->cart_autorun = cart_autorun;
+	top->cart_dos = dos;
+	top->dsk_present = disk_fn != nullptr;
+	top->dsk_size = disk_size;
+	top->dsk_ack = 0;
+	int dsk_cnt = 0;                          // clks to the ack of the request in flight
+	uint32_t dsk_a = 0;
+	uint64_t dsk_nreq = 0;
 	auto clock = [&]() { top->clk = 0; top->eval(); top->clk = 1; top->eval(); };
 
 	// reset, loading the ROM through the loader port meanwhile
@@ -353,8 +385,21 @@ int main(int argc, char **argv) {
 			if (fev && top->firq != prev_firq) fprintf(fev, "%llu FIRQ %d\n", (unsigned long long)t, top->firq);
 			prev_irq = top->irq; prev_firq = top->firq;
 		}
+		// Disk memory model: the ack for a request seen in clk c comes in clk c+L.
+		top->dsk_ack = 0;
+		if (dsk_cnt > 0 && --dsk_cnt == 0) {
+			top->dsk_ack = 1;
+			top->dsk_rdata = disk[dsk_a];
+		}
 		top->clk = 1;
 		top->eval();
+		if (top->dsk_req) {
+			if (dsk_cnt) die("dsk_req while a request is in flight");
+			dsk_a = top->dsk_addr;
+			if (top->dsk_we) disk[dsk_a] = top->dsk_wdata;
+			dsk_cnt = 1 + rand() % 63;
+			dsk_nreq++;
+		}
 		t++;
 		if (t > 400000000ull) die("runaway");
 	}
@@ -363,6 +408,11 @@ int main(int argc, char **argv) {
 	if (fbus) fclose(fbus);
 	if (ffr) fclose(ffr);
 	if (fev) fclose(fev);
+	if (disk_out) {
+		if (!(f = fopen(disk_out, "wb")) || fwrite(disk.data(), 1, disk_size, f) != disk_size) die("can't write ", disk_out);
+		fclose(f);
+	}
+	if (disk_fn) printf("tb: %llu disk port requests\n", (unsigned long long)dsk_nreq);
 	printf("tb: %llu ticks, %llu cycles, %llu lines, %ld frames in %.2f s (%.2f Mticks/s, %.2fx real time)\n",
 	       (unsigned long long)t, (unsigned long long)ncyc, (unsigned long long)nlines, frames_seen - 1,
 	       secs, t / secs / 1e6, t / secs / 14.218e6);

@@ -41,6 +41,15 @@
 //   cart_autorun  its CART line drives PIA1 CB1 as XRoar's autorun model: set
 //                 to 0, 1, 0, 1, ... at ticks k*1431818 (k >= 1, EVENT_MS(100))
 //                 counted from the cold reset; else CART stays low
+//   cart_dos      the cartridge is a DragonDOS cartridge (XRoar cart type
+//                 "dragondos", needs cart_present and the DOS ROM in the cart
+//                 port; cart_autorun must be 0, as XRoar's default for it):
+//                 WD2797 + latch on P2 (S=6, $FF40-$FF5F), INTRQ -> NMI (gated
+//                 by the latch), DRQ -> CART (PIA1 CB1).  See wd2797.v.
+//   dsk_*         disk image port of the DragonDOS drive 0 (wd2797.v header):
+//                 dsk_req/dsk_we/dsk_addr/dsk_wdata out (one-clk request, one
+//                 at a time), dsk_ack (one clk, >= 1 clk later) with dsk_rdata,
+//                 dsk_present, dsk_size.  Runs on every clk (not ce-only).
 //   reset_warm    the Dragon reset button = XRoar machine reset(soft): at the
 //                 end of the CPU cycle in which it is high (or the next cycle
 //                 end, if it pulses between them) the CPU, both PIAs, the
@@ -74,6 +83,15 @@ module dragon_core #(
     input  wire [7:0]  cart_din,
     input  wire        cart_present,
     input  wire        cart_autorun,
+    input  wire        cart_dos,
+    output wire        dsk_req,
+    output wire        dsk_we,
+    output wire [17:0] dsk_addr,
+    output wire [7:0]  dsk_wdata,
+    input  wire [7:0]  dsk_rdata,
+    input  wire        dsk_ack,
+    input  wire        dsk_present,
+    input  wire [17:0] dsk_size,
     input  wire [55:0] keys,
     input  wire [63:0] joy_axis,
     input  wire [1:0]  joy_fire,
@@ -132,7 +150,7 @@ reg  [7:0]  dbus = 8'hff;              // XRoar CPU->D
 // write data are valid from then on).  The transfer logic uses these
 // registers rather than the CPU outputs so that there is no combinational
 // path CPU -> SAM/PIA -> CPU D input (Verilator UNOPTFLAT).
-reg  [1:0]  a_cyc = 2'd0;
+reg  [3:0]  a_cyc = 4'd0;
 reg         rnw_cyc = 1'b1;
 reg  [7:0]  dout_cyc = 8'd0;
 reg  [2:0]  s_cyc = 3'd2;
@@ -172,7 +190,7 @@ wire [15:0] a_bus   = warm_d ? 16'hffff : a;
 wire        rnw_bus = rnw | warm_d;
 always @(posedge clk)
     if (cycle_start) begin
-        a_cyc <= a_bus[1:0]; rnw_cyc <= rnw_bus; dout_cyc <= cpu_dout;
+        a_cyc <= a_bus[3:0]; rnw_cyc <= rnw_bus; dout_cyc <= cpu_dout;
         s_cyc <= s; ras0_cyc <= ras0;
     end
 
@@ -186,7 +204,7 @@ reg [3:0] tst_lines /*verilator public_flat_rw*/ = 4'd0;
 mc6809i cpu (
     .D(rnw_cyc ? rd : dout_cyc), .DOut(cpu_dout), .ADDR(a), .RnW(rnw),
     .clk(clk), .e_fall(e_fall | reset | (ce & (~started | warm_d))), .q_fall(q_fall),
-    .BS(), .BA(), .nIRQ(~(irq | tst_lines[0])), .nFIRQ(~(firq | tst_lines[1])), .nNMI(~tst_lines[2]),
+    .BS(), .BA(), .nIRQ(~(irq | tst_lines[0])), .nFIRQ(~(firq | tst_lines[1])), .nNMI(~(tst_lines[2] | dos_nmi)),
     .AVMA(), .BUSY(), .LIC(), .nHALT(~tst_lines[3]), .nRESET(~(reset | warm)), .nDMABREQ(1'b1),
     .RegData());
 
@@ -240,6 +258,20 @@ always @(posedge clk)
 wire cart_firq = cart_lvl & cart_autorun & cart_present;
 
 // ---------------------------------------------------------------------------
+// DragonDOS cartridge (XRoar dragondos.c): FDC + latch on P2, its disk port.
+// The disk port is wd2797's only; a second media requester would be
+// multiplexed onto dsk_* here.
+
+wire       dos_nmi, dos_drq, dos_den;
+wire [7:0] dos_dout;
+wd2797 fdc (
+    .clk(clk), .ce(ce), .reset(reset), .soft_reset(warm & cart_dos),
+    .access(e_fall && s_cyc == 3'd6 && cart_dos), .rnw(rnw_cyc), .a(a_cyc), .din(dout_cyc),
+    .dout(dos_dout), .dout_en(dos_den), .nmi(dos_nmi), .drq(dos_drq),
+    .dsk_req(dsk_req), .dsk_we(dsk_we), .dsk_addr(dsk_addr), .dsk_wdata(dsk_wdata),
+    .dsk_rdata(dsk_rdata), .dsk_ack(dsk_ack), .dsk_present(dsk_present & cart_dos), .dsk_size(dsk_size));
+
+// ---------------------------------------------------------------------------
 // PIAs
 
 wire [7:0] p0_dout, p0_pa_out_sink, p0_pb_out_source, p0_pb_out_sink;
@@ -263,7 +295,7 @@ always @(posedge clk)
 /* verilator lint_off PINCONNECTEMPTY */
 pia6821 pia0 (
     .clk(clk), .ce(ce), .reset(reset | (warm & ~pia_rd[0]) | pia_late[0]),
-    .access(e_fall && s_cyc == 3'd4), .rnw(rnw_cyc), .rs(a_cyc), .din(dout_cyc), .dout(p0_dout),
+    .access(e_fall && s_cyc == 3'd4), .rnw(rnw_cyc), .rs(a_cyc[1:0]), .din(dout_cyc), .dout(p0_dout),
     .pa_in_sink(p0_pa_in_sink), .pa_out_sink(p0_pa_out_sink),
     .pb_in_source(p0_pb_in_source), .pb_in_sink(p0_pb_in_sink),
     .pb_out_source(p0_pb_out_source), .pb_out_sink(p0_pb_out_sink),
@@ -277,11 +309,11 @@ pia6821 pia0 (
 
 pia6821 pia1 (
     .clk(clk), .ce(ce), .reset(reset | (warm & ~pia_rd[1]) | pia_late[1]),
-    .access(e_fall && s_cyc == 3'd5), .rnw(rnw_cyc), .rs(a_cyc), .din(dout_cyc), .dout(p1_dout),
+    .access(e_fall && s_cyc == 3'd5), .rnw(rnw_cyc), .rs(a_cyc[1:0]), .din(dout_cyc), .dout(p1_dout),
     .pa_in_sink({7'h7f, ~cas_in}), .pa_out_sink(p1_pa_out_sink),
     .pb_in_source(p1_pb_in_source), .pb_in_sink(p1_pb_in_sink),
     .pb_out_source(p1_pb_out_source), .pb_out_sink(p1_pb_out_sink),
-    .ca1(1'b0), .cb1(cart_firq),            // printer ACK: none; CART
+    .ca1(1'b0), .cb1(cart_dos ? dos_drq : cart_firq),   // printer ACK: none; CART
     .ca2_in_sink(1'b1), .cb2_in_source(1'b0), .cb2_in_sink(1'b1),
     .ca2_out_sink(p1_ca2), .cb2_out_source(p1_cb2_src), .cb2_out_sink(p1_cb2_snk),
     .irqa(p1_irqa), .irqb(p1_irqb),
@@ -467,6 +499,7 @@ always @* begin
     3'd3:    rd = cart_present ? cart_q : dbus;
     3'd4:    rd = p0_dout;
     3'd5:    rd = p1_dout;
+    3'd6:    rd = cart_dos && dos_den ? dos_dout : dbus;   // P2: DragonDOS FDC
     default: rd = dbus;                   // P2 (S6) / no device
     endcase
 end
