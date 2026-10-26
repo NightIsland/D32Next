@@ -249,3 +249,39 @@ Integration #1. `make cmp` and `make m2` are unchanged.
    that does not span a cycle end is invisible on both sides by construction.
 4. *Hardware question* (as Integration #2): the undocumented set is XRoar's model of the hoglet67/dfffffff
    findings. A real-6809 capture would settle `$18`, `$3E`/`$103E`/`$113E`, `$8F/$CF` and the 1RRI1010/1RRI1110 timings.
+
+## 2026-10-26 — Board (M3: rtl/board/, sim/board/; details in docs/BOARD.md)
+
+Status: `sim/board` passes. The board logic plus `dragon_core` boots, and the core's stream with `ce` = every other
+clk matches the XRoar golden (70 frames). Every 576p output frame equals the input frame it shows. Keyboard,
+joysticks, buttons, the loader and the mixer are checked, and typing over PS/2 gives `PRINT 1+1` → 2. Not yet run
+through Vivado.
+
+1. **Core interface proposals (no core edits made).**
+   a) *Cartridge ROM load port* for M4: `cart_we, cart_addr[13:0], cart_din[7:0]` plus `cart_present`, mapped as
+      XRoar's ROM pack (S=3 reads, CART → PIA1 CB1 autostart). `ks3_board` already copies the cartridge page into
+      ports of these names when config says it was selected. They are left unconnected for now.
+   b) *Warm reset.* The reset contract covers cold boot only. The board's Dragon reset (RESET button, F4) uses
+      the same full reset, which keeps RAM and the ROM BRAM, so BASIC's warm-start check still sees its flag. A
+      real Dragon reset doesn't restart the VDG at scanline 0. *Proposed:* define a `soft_reset` input with XRoar
+      `machine_reset(soft)` semantics when M4 needs it.
+   c) *Cassette:* `cas_in` is tied to 1 (XRoar, no tape). The KS3 EAR input (`ear_port_i`) and MIC output are
+      ready for M4. The DAC→MIC path needs the PA7..2 value, which `dac` already provides.
+2. **ce at half rate:** `dragon_core` runs from a 28.4375 MHz clk with `ce` = every other clk on the board. It
+   was only ever simulated with ce = 1 before. The boot is now verified identical with ce toggling. No glue
+   assumptions broke.
+3. **Disk image pages (Architect asked for a proposal):** inside 0..31 no contiguous run avoids 16/18/21 and holds
+   a 180 KiB DragonDOS image (8–15 = 128 KiB, 22–31 = 160 KiB). The changelog (3.01.06) also says only even
+   multiples of 256 KiB survive a core reboot, which makes pages 16–31 the at-risk block. *Proposed:* disks at
+   pages **32–47** (256 KiB, even block, nextreg 0x04 is 7 bits on current cores; `cores.c` only refuses
+   16/18/21). ROM 0, config 3, cartridge 4 stay in the safe block 0–15. `tools/next/core.cfg` uses this.
+   Unverified: whether the firmware that runs on KS3 accepts pages > 31.
+4. **576p with 624 lines** (deliberate: frame period = Dragon's, no frame buffer, no drops). Pixel clock is
+   26.94 MHz (−0.22 %). Some strict HDMI sinks may reject a 624-line VIC 17; to be checked on hardware. The
+   fallback would be a 625-line output, which needs a frame-rate converter (frame buffer in SRAM).
+5. **Licence note:** the official HDMI files (`hdmi.vhd`, `encoder.vhd`, `hdmidelay.vhd`, `hdmidataencoder.v`,
+   (c) Alexey Spirkov) carry a "non-commercial use" notice rather than GPLv3, as they do in the Next
+   distribution. Fine for this project, but worth knowing before any commercial use.
+6. **Palette:** the board uses XRoar 1.12.1's actual default (palette "ideal", brightness/contrast 52). It is
+   noticeably darker than the approximate table in `tools/xroar-ref/frame2ppm.py`, and BRIGHT ORANGE comes out
+   equal to YELLOW. That is what XRoar's code produces, but it is worth a look on a real screen.
