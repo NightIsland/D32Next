@@ -277,8 +277,7 @@ ks3_board board (
     .hd_r(hd_r), .hd_g(hd_g), .hd_b(hd_b), .hd_hs_n(hd_hs_n), .hd_vs_n(hd_vs_n), .hd_de(hd_de),
     .hd_audio(hd_audio), .hd_audio_en(hd_audio_en),
     .vga_r(vga_r), .vga_g(vga_g), .vga_b(vga_b), .vga_hs_n(vga_hs_n), .vga_vs_n(vga_vs_n),
-    .vid_locked(),
-    .cart_we(), .cart_addr(), .cart_din());
+    .vid_locked());
 /* verilator lint_on PINCONNECTEMPTY */
 
 assign ram_addr_o  = ram_a;

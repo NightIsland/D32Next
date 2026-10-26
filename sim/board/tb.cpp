@@ -101,15 +101,15 @@ int main(int argc, char **argv) {
 	if (!romfn) { fprintf(stderr, "--rom required\n"); return 2; }
 	std::vector<uint8_t> rom = readfile(romfn);
 	rom.resize(16384, 0xff);
-	fw_load(0, rom);                               // resource=d32.rom,0
+	fw_load(12, rom);                              // resource=d32.rom,12
 	std::vector<uint8_t> cart;
-	if (cartfn) { cart = readfile(cartfn); cart.resize(16384, 0xff); fw_load(4, cart); }
-	if (cfg) {                                     // config=3,0 (cores.c layout)
-		for (int i = 0; i < 256; i++) fw_poke(3, i, 0);
-		fw_poke(3, 1, cfg_sd); fw_poke(3, 2, 0); fw_poke(3, 4, cfg_scan); fw_poke(3, 6, cfg_hsnd);
-		fw_poke(3, 16, cartfn ? 1 : 0);
+	if (cartfn) { cart = readfile(cartfn); cart.resize(16384, 0xff); fw_load(15, cart); }  // userfile 0
+	if (cfg) {                                     // config=14,0 (cores.c layout)
+		for (int i = 0; i < 256; i++) fw_poke(14, i, 0);
+		fw_poke(14, 1, cfg_sd); fw_poke(14, 2, 0); fw_poke(14, 4, cfg_scan); fw_poke(14, 6, cfg_hsnd);
+		fw_poke(14, 16, cartfn ? 1 : 0);
 		const char *path = "/MACHINES/DRAGON/";
-		for (int i = 0; path[i]; i++) fw_poke(3, 32 + i, path[i]);
+		for (int i = 0; path[i]; i++) fw_poke(14, 32 + i, path[i]);
 	}
 	bool keytest = !strcmp(test, "keys"), btntest = !strcmp(test, "buttons");
 
@@ -129,7 +129,7 @@ int main(int argc, char **argv) {
 	uint64_t sys_clks = 0, pix_clks = 0;
 
 	// loader check
-	std::vector<int> rom_seen(16384, 0);
+	std::vector<int> rom_seen(16384, 0), cart_seen(16384, 0);
 	bool load_done_seen = false;
 	// input frame capture (core stream at ce clks)
 	std::vector<uint8_t> in_fr[2] = {std::vector<uint8_t>(912 * 312, 0), std::vector<uint8_t>(912 * 312, 0)};
@@ -269,6 +269,11 @@ int main(int argc, char **argv) {
 					if (R->ks3_board__DOT__rom_din != rom[a]) FAIL("ROM byte %04x: loaded %02x want %02x", a, R->ks3_board__DOT__rom_din, rom[a]);
 					rom_seen[a]++;
 				}
+				if (R->ks3_board__DOT__cart_we) {
+					int a = R->ks3_board__DOT__rom_addr;
+					if (!cartfn || R->ks3_board__DOT__rom_din != cart[a]) FAIL("cartridge byte %04x: loaded %02x", a, R->ks3_board__DOT__rom_din);
+					cart_seen[a]++;
+				}
 				sys_clks++;
 				if (sys_clks == 40) top->locked = 1;
 			}
@@ -287,16 +292,19 @@ int main(int argc, char **argv) {
 			if (!top->clk_sys) continue;
 
 			// ---- post-edge checks, clk_sys
-			if (!R->ks3_board__DOT__loading && !R->ks3_board__DOT__rom_we && !load_done_seen) {
+			if (!R->ks3_board__DOT__loading && !R->ks3_board__DOT__rom_we && !R->ks3_board__DOT__cart_we && !load_done_seen) {
 				load_done_seen = true;
 				for (int a = 0; a < 16384; a++)
-					if (rom_seen[a] != 1) { FAIL("ROM byte %04x written %d times", a, rom_seen[a]); break; }
+					if (rom_seen[a] != 1 || cart_seen[a] != (cfg && cartfn ? 1 : 0)) {
+						FAIL("ROM/cartridge byte %04x written %d/%d times", a, rom_seen[a], cart_seen[a]); break;
+					}
 				int want_scan = cfg ? cfg_scan : 0, want_snd = cfg ? cfg_hsnd : 1, want_15k = cfg ? !cfg_sd : 0;
 				if (R->ks3_board__DOT__scan_w != want_scan) FAIL("config scanlines %d want %d", R->ks3_board__DOT__scan_w, want_scan);
 				if (R->ks3_board__DOT__cfg_hsnd != want_snd) FAIL("config hdmi sound %d want %d", R->ks3_board__DOT__cfg_hsnd, want_snd);
 				if (R->ks3_board__DOT__vga_15k != want_15k) FAIL("config vga 15k %d want %d", R->ks3_board__DOT__vga_15k, want_15k);
 				if (R->ks3_board__DOT__cfg_cart != (cfg && cartfn ? 1 : 0)) FAIL("config cart flag");
-				printf("loader: done at clk %llu, ROM 16384 bytes OK, config %s\n", (unsigned long long)sys_clks, cfg ? "parsed" : "defaults");
+				printf("loader: done at clk %llu, ROM 16384 bytes OK,%s config %s\n", (unsigned long long)sys_clks,
+				       cfg && cartfn ? " cartridge 16384 bytes OK," : "", cfg ? "parsed" : "defaults");
 			}
 			// audio model (audio register = mix of the previous clk's state)
 			{
@@ -465,6 +473,7 @@ int main(int argc, char **argv) {
 			if (R->ks3_board__DOT__vga_15k) {
 				int vde = v_prev_de, cs = top->vga_hs_n;
 				v_prev_de = (R->ks3_board__DOT__c15b >> 2) & 1;
+				if (R->ks3_board__DOT__c15b & 1) { v_row = 0; v_col = 0; }   // vsync: frame starts
 				v_line_px++;
 				if (!cs) v_hs_px++;
 				if (prev_csync && !cs) {               // csync fall: line start, or a vsync serration edge

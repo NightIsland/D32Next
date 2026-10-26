@@ -224,37 +224,47 @@ The issue 5 top drives `ram_addr_o = S[21:1]`, with even S on D7:0 (LB) and
 odd S on D15:8 (UB). `sram_ctl.v` uses the same mapping. The PCB's A10/A18
 swap is in the wiring, and both cores drive the same pins, so it is invisible.
 
+Everything lives in pages 0–15, the first 256 KiB block (the only one
+guaranteed to survive a core reboot, see below):
+
 | page | content | core.cfg | used by |
 |---|---|---|---|
-| 0 | Dragon 32 ROM `d32.rom` (16 KiB, BASIC at $8000) | `resource=d32.rom,0` | loader → dragon_core ROM BRAM |
-| 1–2 | Dragon 64 ROMs (M5) | | |
-| 3 | config block (256 B at offset 0) | `config=3,0` | loader |
-| 4 | cartridge ROM (16 KiB, optional) | `userfile=CARTS,cartridge,4,0` (first userfile) | loader → cart port (needs a core port, see ISSUES) |
-| 16, 18, 21 | firmware use: **never** | | |
-| 32–47 | DragonDOS disk image (≤ 256 KiB, optional) | `userfile=DISKS,disk,32,0` | M4 WD2797 (runtime, via sram_ctl) |
+| 0–11 | DragonDOS disk image (single-sided 40-track, 180 KiB; optional) | `userfile=DISKS,disk,0,0` (userfile 1) | M4 WD2797 (runtime, via sram_ctl) |
+| 12 | Dragon 32 ROM `d32.rom` (16 KiB, BASIC at $8000) | `resource=d32.rom,12` | loader → dragon_core ROM BRAM |
+| 13 | second Dragon 64 ROM (M5) | | |
+| 14 | config block (256 B at offset 0) | `config=14,0` | loader |
+| 15 | cartridge ROM (16 KiB, optional) | `userfile=CARTS,cartridge,15,0` (userfile 0) | loader → dragon_core cartridge BRAM |
 
 Config block (`cores.c`): +0 timing mode, **+1 scandoubler** (VGA 31/15 kHz),
 +2 50/60 Hz (ignored: this is a PAL Dragon), +3 PS/2 mode (ignored: keyboard
 on the PS/2 port), **+4 scanline weight**, +5 internal speaker (ignored),
-**+6 HDMI sound**, **+16+i "userfile i selected"** (cartridge = +16),
-+32 core path `"/MACHINES/<DIR>/"`. The loader takes the block as valid only if
+**+6 HDMI sound**, **+16+i "userfile i selected"**, +32 core path
+`"/MACHINES/<DIR>/"`. Userfile order in core.cfg is fixed: **0 = cartridge
+(+16), 1 = disk (+17)**. The loader takes the block as valid only if
 +32..+41 reads `/MACHINES/`. Otherwise (e.g. the bitstream was loaded by
 JTAG) it uses the defaults: scandoubler on, no scanlines, HDMI sound on, no
 cartridge. The ROM is copied regardless, so a JTAG-loaded core needs the ROM
 put in SRAM some other way.
 
-**Page choices.**
+**Page choices (M3 review decision).** The changelog (3.01.06) says only
+*even multiples of 256 KiB* survive a core reboot (the HSWAPEN pin sits on an
+SRAM address line); pages 16–31 are the first odd block and 16/18/21 are
+firmware pages. So everything is packed into pages 0–15: a 180 KiB disk
+image needs 12 pages (0–11), leaving 12–15 for ROM(s), config and
+cartridge. Larger images (360/720 KiB) need firmware support for pages
+≥ 32 (question for the Next team, v1.46) or a disk read path to the SD card.
 
-* Disk images: no contiguous run inside the documented 0..31 avoids the
-  firmware pages *and* holds a 180 KiB DragonDOS single-sided 40-track
-  image. 8–15 is 128 KiB and 22–31 is 160 KiB. The changelog (3.01.06) also
-  says only *even multiples of 256 KiB* survive a core reboot (the
-  HSWAPEN pin sits on an SRAM address line), and pages 16–31 are the first
-  odd block. That is why ROM, config and cartridge sit in pages 0–4.
-* Proposal: disks at **pages 32–47** (256 KiB, the next even block). The
-  issue 5 Next core's nextreg 0x04 is 7 bits (2 MiB reachable), and
-  `cores.c` refuses only pages 16/18/21. Larger images (360/720 KiB) would
-  need several blocks (32–47, 64–79, 96–111) or a disk read path to the SD card.
+**Cartridge.** `dragon_core` holds the cartridge in its own 16 KiB BRAM
+(S=3, $C000–$FEFF, A13..0), loaded from page 15 when the config says
+userfile 0 was selected (`cart_present`). It behaves as XRoar's plain ROM
+cartridge: S=3 reads return the ROM, S=3 writes put the ROM byte on the bus
+(unexpanded Dragon 32), P2/S=6 is not decoded and EXTMEM is never asserted.
+`CART_AUTORUN = 1` (default): the CART line on PIA1 CB1 toggles as XRoar's
+autorun model does (every 100 ms of XRoar event time = 1 431 818 ticks from
+the cold reset), so autostart cartridges start; a non-autostart cartridge
+can still be run with `EXEC 49152`. The firmware loads only the file's
+length, so an **8 KiB image must be doubled to 16 KiB** on the SD card
+(`cat x.rom x.rom > x16.rom`; a real 8 KiB ROM mirrors the same way).
 
 **Unknowns (need firmware or hardware).** The public firmware refuses
 multicore on boards other than issue 2 (`cores.c`: "Only supported on issue
@@ -262,7 +272,7 @@ multicore on boards other than issue 2 (`cores.c`: "Only supported on issue
 this. So which firmware runs the KS3, whether it accepts pages > 31, and the
 bitstream file name it expects are all unconfirmed. Every page number is a
 `ks3_board` parameter (`ROM_PAGE`, `CFG_PAGE`, `CFG_OFFSET`, `CART_PAGE`,
-`CART_UF`); keep them in step with core.cfg.
+`CART_UF`, plus `CART_AUTORUN`); keep them in step with core.cfg.
 
 ## Build and install
 
@@ -282,8 +292,9 @@ bitstream file name it expects are all unconfirmed. Every page number is a
      `core2.bit` as well.
    * `tools/next/core.cfg`
    * the Dragon 32 ROM as `d32.rom` (16 KiB; `roms/` is not in git)
-   * optional subdirectories `carts/` (16 KiB cartridge ROMs) and `disks/`
-     (disk images; held in SRAM, not used until M4). 8.3 file names.
+   * optional subdirectories `carts/` (16 KiB cartridge ROMs; double 8 KiB
+     ones) and `disks/` (180 KiB disk images; held in SRAM, not used until
+     M4). 8.3 file names.
 3. **Flash and run:** hold **C** during a hard reset (F1) to enter the
    firmware's extra-cores menu. Pick a slot 8–31, press SPACE to choose
    "Dragon 32" and flash it, then ENTER to run. The firmware loads `d32.rom`,
@@ -292,7 +303,7 @@ bitstream file name it expects are all unconfirmed. Every page number is a
 4. **Back to the Next:** F1, NMI+1, or hold RESET for a second.
 
 For bench testing without the firmware, load `ks3_top.bit` over JTAG.
-The ROM then has to be in SRAM page 0 already, e.g. left there by an earlier
+The ROM then has to be in SRAM page 12 already, e.g. left there by an earlier
 firmware launch of this core (pages 0–15 survive a core reboot).
 
 ## Verification
@@ -309,7 +320,8 @@ does it.
   The core's pixel stream, with `ce` = every other clk, **matches the
   XRoar golden boot** (tracediff, 70 frames).
 * `scan`: scanline weight 2 from the config, and the 15 kHz VGA stream
-  (1440×288, csync shape, content) checked frame by frame.
+  (1440×288, csync shape, content) checked frame by frame. A cartridge is
+  selected: the loader copies all 16 384 bytes of page 15 to the core once.
 * `nocfg`: no config block, so defaults are used. The pixel clock starts at a
   different phase.
 * `keys`: 32 PS/2 and membrane cases, including shift forcing, E0 codes,
@@ -330,12 +342,12 @@ the default `abc` mapper did not finish on the `dragon_core` glue partition
 |---|---|---|---|
 | LUT (+SRL) | 9 330 + 42 (45 %) | 1 670 + 42 | 20 800 |
 | FF | 2 510 (6 %) | 1 160 | 41 600 |
-| BRAM36 equiv. | 21.5 = 20 RAMB36 + 3 RAMB18 (43 %) | 1 = 2 RAMB18 (line buffers) | 50 |
+| BRAM36 equiv. | 25.5 = 24 RAMB36 + 3 RAMB18 (51 %) | 1 = 2 RAMB18 (line buffers) | 50 |
 | DSP48 | 1 (audio gain) | 1 | 90 |
 | MMCM / BUFG | 2 / 6 | | 5 / 32 |
 
 The core's BRAM is mostly its 64 KiB RAM array (16 RAMB36), of which a
-Dragon 32 uses 32 KiB, plus the 16 KiB ROM (4 RAMB36). Vivado's numbers
+Dragon 32 uses 32 KiB, plus the 16 KiB ROM and the 16 KiB cartridge (4 RAMB36 each). Vivado's numbers
 will differ somewhat (LUT packing, SRL inference).
 
 **Only Vivado or hardware can verify:** timing closure (notably the

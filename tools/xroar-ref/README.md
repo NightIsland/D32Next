@@ -17,7 +17,8 @@ tools/xroar-ref/frame2ppm.py sim/out/boot/frames.bin /tmp/f --all --crop --ydoub
 | `0001-configure-headless-without-opengl.patch` | XRoar 1.12.1's `configure` has no `--without-opengl` option and fails without GL headers. This patch forces `with_opengl=no`. |
 | `0002-xref-trace-instrumentation.patch` | The trace hooks: `src/xref.h` (new), `dragon/dragon.c` (most of the code), `mc6847/mc6847.c` (fetch timing and line number), `mc6883.[ch]` (exposes the VDG address counter). When no `XREF_*` variable is set, behaviour is exactly stock. |
 | `0003-xref-scripted-cpu-lines.patch` | Test stimulus for the 6809 coverage tests (`sim/system make cputest`): `XREF_IRQ/FIRQ/NMI/HALT` drive the CPU lines from tick-interval scripts (below), in `dragon.c` only. Inactive unless one of those variables is set. |
-| `run.sh` | Wrapper: `--machine dragon32\|dragon64 --rom F --frames N \| --ticks N --ram-init pattern\|clear\|set --keys SPEC --gzip --ppm --out DIR`. Passes ROMs explicitly (`-extbas`), points `-rompath` at an empty temporary directory (so no DOS cartridge is picked up automatically) and adds `-no-machine-cart -tv-type pal -ram 32 -no-ratelimit -ui null -ao null`. `run.sh --help` lists every option. |
+| `0004-xref-soft-reset-and-cart-trace.patch` | `XREF_SOFT_RESET` scripted soft reset (the reset button), `XREF_SOFT_RESET_VDG`, and `CART` events (cartridge FIRQ line), in `dragon.c` only. Inactive unless set; CART events only go to the event trace. |
+| `run.sh` | Wrapper: `--machine dragon32\|dragon64 --rom F --frames N \| --ticks N --ram-init pattern\|clear\|set --keys SPEC --cart FILE [--cart-autorun] --soft-reset T --gzip --ppm --out DIR`. Passes ROMs explicitly (`-extbas`), points `-rompath` at an empty temporary directory (so no DOS cartridge is picked up automatically) and adds `-no-machine-cart -tv-type pal -ram 32 -no-ratelimit -ui null -ao null`. `run.sh --help` lists every option. |
 | `frame2ppm.py` | Frame dump to PPM (P6). `--crop` keeps ticks 134..877, `--ydouble` doubles lines, `--frame N\|--last\|--all`. |
 
 Headless invocation without run.sh:
@@ -36,6 +37,15 @@ Headless invocation without run.sh:
 | `XREF_STOP_TICKS=N` | exit at the end of the first CPU cycle whose end tick is >= N |
 | `XREF_KEYS="F:TEXT[;F:TEXT]"` | scripted typing. Each character is pressed at the FS rise that starts frame F, held for `XREF_KEY_HOLD` frames (default 3) and released for `XREF_KEY_GAP` frames (default 3). Letters are typed unshifted, which gives upper case on a Dragon. Escapes: `\n` = ENTER, `\e` = BREAK, `\c` = CLEAR, `\;` = `;`. |
 | `XREF_IRQ`, `XREF_FIRQ`, `XREF_NMI`, `XREF_HALT` `="A-B[,A-B...]"` | (0003) scripted CPU lines: sorted tick intervals [A,B) in which the line is asserted, evaluated at the end of every CPU cycle (where XRoar collects IRQ/FIRQ from the PIAs). IRQ/FIRQ are ORed with the PIA outputs. NMI and HALT are driven like a cartridge drives them (`MC6809_NMI_SET`/`MC6809_HALT_SET` on a level change only), so NMI is edge-like (XRoar clears `cpu->nmi` at dispatch). Changes are logged as `tick NMI l` / `tick HALT l` events. `sim/system/tb.cpp` takes the same specs (`--irq/--firq/--nmi/--halt` or the same variables). |
+
+| `XREF_SOFT_RESET="T[,T...]"` | (0004) soft reset: at the end of the first CPU cycle ending at or after tick T the CPU run loop is stopped, so the current `mc6809_run()` step (an instruction, or an interrupt entry's stacking) completes; then `dragon_run()` calls `dragon_reset(soft)` exactly as `xroar_soft_reset()` does between UI run slices. Logged as `<t> RESET soft ...` with t = end tick of the last cycle before the reset. The time base and frame counters continue. |
+| `XREF_SOFT_RESET_VDG=0` | (0004) the soft reset skips `mc6847_reset()` (a real MC6847 has no reset pin; see docs/ISSUES.md). Default 1 = stock XRoar. |
+
+`run.sh --cart FILE` adds `-cart d32next-cart -cart-type rom -cart-rom /abs/FILE`
+and `-cart-autorun` (with `--cart-autorun`) or `-no-cart-autorun`. XRoar's
+autorun model toggles CART every `EVENT_MS(100)` = 1 431 818 ticks from
+machine creation (= tick 0 of the trace), first to 0: rising edges at
+2·1 431 818·k (`CART` events).
 
 XRoar's own `-type` / `-load-text` are **not** used: they inject text by
 intercepting ROM calls with breakpoints, so the bus trace would not be
@@ -89,6 +99,8 @@ when it *ends*, at the HS fall: byte *x* of a line describes tick
 <t> IRQ <0|1> pia0a=<> pia0b=<>    CPU IRQ input changed (value set at end of cycle t)
 <t> FIRQ <0|1>
 <t> VF lt=<tick> vdgline=<s> k=<byte#> V=<SAM V15..0> phys=<RAM bank index> D=<byte> [HAZARD wt=<tick> old=<xx>]
+<t> CART <0|1>       (0004) cartridge FIRQ line change
+<t> RESET soft sam=<reg> vdgline=<s> vdg=<0|1>   (0004) scripted soft reset
 <t> KEYS <c0> .. <c7>   keyboard column masks after a scripted change (bit r clear = key at col c,row r down)
 <t> END frames=<n> lines=<n> hazards=<n> visible=<n> in_dumped_frames=<n>
 ```

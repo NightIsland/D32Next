@@ -285,3 +285,32 @@ through Vivado.
 6. **Palette:** the board uses XRoar 1.12.1's actual default (palette "ideal", brightness/contrast 52). It is
    noticeably darker than the approximate table in `tools/xroar-ref/frame2ppm.py`, and BRIGHT ORANGE comes out
    equal to YELLOW. That is what XRoar's code produces, but it is worth a look on a real screen.
+
+## 2026-10-26 — M4a (cartridge, warm reset, own HDMI encoder)
+
+### Cartridge port (dragon_core.v, ks3_board.v)
+Status: `sim/system make cart` gives identical bus traces and frame dumps to XRoar for two cartridges built by
+`tools/cart/mkcart.py`: an autostart one (200 frames, 3 573 159 cycles: BASIC's CART FIRQ handler jumps to $C000; the
+cart then takes 7 more CART FIRQs through its own RAM vector, reads the keyboard, does an S=3 write and an S=6 read)
+and a plain one started with `EXEC 49152` (150 frames). Board: loader copies page 15 into the core (`make scan`).
+
+1. **Ports** (board agent's proposal, plus one): `cart_we, cart_addr[13:0], cart_din[7:0]`, `cart_present`,
+   `cart_autorun`. Semantics = XRoar cart type `rom`: S=3 read = ROM[A13..0]; S=3 write puts the ROM byte on the bus
+   (unexpanded D32, as BASIC ROM writes); P2/S=6 is not decoded by a ROM cart (bus unchanged); EXTMEM never set.
+2. **CART line.** XRoar does not tie CART to Q: `cart_rom_attach` queues an event that toggles CART every
+   `EVENT_MS(100)` = 1 431 818 ticks, starting with level 0 (`do_firq`'s `static level`). Measured: CART events at
+   k·1 431 818 from tick 0, so rising edges at 2 863 636 + 2 863 636·k. The RTL counts ticks from the cold reset;
+   warm reset leaves it running (XRoar's soft reset doesn't touch the event either). Dragon BASIC's boot spends
+   ~2 delay loops in its FIRQ handler (17.9M..34.7M ticks) before jumping to $C000 at frame ~122.
+3. **8 KiB cartridges.** XRoar's rombank rounds the slot to a power of two and mirrors (8 KiB image → $E000 = $C000).
+   The firmware loads only the file's length into page 15, so the board can't mirror: 8 KiB images must be doubled
+   on the SD card (docs/BOARD.md). `tb.cpp --cart` mirrors as XRoar.
+4. **Autorun on the board** is a parameter (`CART_AUTORUN = 1`, XRoar's default for ROM carts). A non-autostart
+   cartridge still works with EXEC. A per-cartridge choice would need firmware support (a second userfile or a
+   key); not done.
+5. **ROMs in roms/**: `d32.rom` = Dragon 32 BASIC (CRC32 e3879310) = `dragon_ext.bin` + `dragon_bas.bin`;
+   `dragon_*64.bin` = Dragon 64 halves; **`dratrs.bin` is not DragonDOS 1.0**: its strings say "SUPERDOS E7T"
+   (CRC32 10fb1a72, unknown to XRoar's ROM list, which has SuperDOS E4-E6). XRoar would not recognise it as a DOS
+   cartridge by CRC. For M4 DragonDOS work a ROM XRoar knows (DragonDOS 1.0 b44536f6, or SuperDOS E6) is preferable.
+6. **sim/board fix:** the 15 kHz VGA check counted rows from the moment 15 kHz mode was seen, not from vsync; with
+   the longer (cartridge) load it started mid-frame and was 7 rows out. It now restarts the row count at vsync.

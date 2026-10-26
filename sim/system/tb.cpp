@@ -5,6 +5,11 @@
 //   tb --rom roms/d32.rom --frames 70 --out DIR [--keys 'F:TEXT;...']
 //      [--hold N] [--gap N] [--events] [--no-bus] [--no-frames]
 //      [--irq SPEC] [--firq SPEC] [--nmi SPEC] [--halt SPEC]
+//      [--cart FILE [--cart-autorun]]
+//
+// --cart: ROM cartridge image loaded through the cart load port (XRoar
+// -cart-type rom -cart-rom FILE; an image of 8 KiB or less is mirrored as
+// XRoar's rombank does); --cart-autorun = XRoar -cart-autorun.
 //
 // --irq/--firq/--nmi/--halt (or XREF_IRQ/...): scripted CPU lines, "A-B[,A-B]"
 // tick intervals [A,B) in which the line is asserted (tools/xroar-ref patch
@@ -129,6 +134,8 @@ static uint64_t kmatrix() {
 
 int main(int argc, char **argv) {
 	const char *rom_fn = "../../roms/d32.rom", *out = "out", *keys = getenv("XREF_KEYS");
+	const char *cart_fn = nullptr;
+	bool cart_autorun = false;
 	const char *v;
 	unsigned frames = 70;
 	unsigned hold = (v = getenv("XREF_KEY_HOLD")) && *v ? atoi(v) : 3;
@@ -151,6 +158,8 @@ int main(int argc, char **argv) {
 		else if (a == "--firq") stim_spec[1] = next();
 		else if (a == "--nmi") stim_spec[2] = next();
 		else if (a == "--halt") stim_spec[3] = next();
+		else if (a == "--cart") cart_fn = next();
+		else if (a == "--cart-autorun") cart_autorun = true;
 		else if (a[0] == '+') ;   // verilator plusargs
 		else die("unknown option ", argv[i]);
 	}
@@ -167,6 +176,15 @@ int main(int argc, char **argv) {
 	if (!f) die("can't open ROM ", rom_fn);
 	if (fread(rom.data(), 1, rom.size(), f) != rom.size()) die("short ROM ", rom_fn);
 	fclose(f);
+	std::vector<uint8_t> cart(16384, 0xff);
+	if (cart_fn) {
+		if (!(f = fopen(cart_fn, "rb"))) die("can't open cartridge ", cart_fn);
+		size_t n = fread(cart.data(), 1, cart.size(), f);
+		fclose(f);
+		size_t sz = 1;
+		while (sz < n) sz <<= 1;          // rombank: slot size rounded up to 2^n, mirrored
+		for (size_t i = sz; i < cart.size(); i++) cart[i] = cart[i % sz];
+	}
 
 	std::string o = out;
 	FILE *fbus = want_bus ? fopen((o + "/bus.txt").c_str(), "w") : nullptr;
@@ -183,15 +201,19 @@ int main(int argc, char **argv) {
 	top->joy_axis = 0x7fff7fff7fff7fffull;   // XRoar: no joystick = 32767
 	top->joy_fire = 0;
 	top->cas_in = 1;                          // XRoar: no tape = level 0.5
+	top->cart_present = cart_fn != nullptr;
+	top->cart_autorun = cart_autorun;
 	auto clock = [&]() { top->clk = 0; top->eval(); top->clk = 1; top->eval(); };
 
 	// reset, loading the ROM through the loader port meanwhile
 	top->reset = 1;
 	for (unsigned i = 0; i < rom.size(); i++) {
 		top->rom_we = 1; top->rom_addr = i; top->rom_din = rom[i];
+		top->cart_we = 1; top->cart_addr = i; top->cart_din = cart[i];
 		clock();
 	}
 	top->rom_we = 0;
+	top->cart_we = 0;
 	clock();
 	top->reset = 0;
 

@@ -4,7 +4,8 @@
 #                   frame vs the input frame it shows, audio model; then the
 #                   core's pixel stream (ce = every other clk) vs the XRoar
 #                   golden with tracediff
-#   make scan       as video with config scanline weight 2 and VGA 15 kHz
+#   make scan       as video with config scanline weight 2 and VGA 15 kHz,
+#                   plus a cartridge selected (loader copies page 15)
 #   make nocfg      no firmware config block (defaults), pix clock phase 30
 #   make keys       PS/2 + membrane -> Dragon matrix, function keys, joysticks
 #   make buttons    reset button short / long press
@@ -40,7 +41,8 @@ video: $(B)/Vks3_board
 
 scan: $(B)/Vks3_board
 	mkdir -p out/scan && rm -f out/scan/*.ppm
-	$(B)/Vks3_board --rom $(ROM) --frames 6 --scan 2 --sd 0 --out out/scan --ppm 4
+	python3 $(ROOT)/tools/cart/mkcart.py exec out/scan/cart.rom
+	$(B)/Vks3_board --rom $(ROM) --cart out/scan/cart.rom --frames 6 --scan 2 --sd 0 --out out/scan --ppm 4
 
 nocfg: $(B)/Vks3_board
 	mkdir -p out/nocfg && rm -f out/nocfg/*.ppm

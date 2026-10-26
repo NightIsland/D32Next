@@ -7,7 +7,8 @@
 # BUILD_DIR scratch copy, wiped each time  (default /home/claude/ref/xroar-build)
 #
 # Applies 0*.patch in order: 0001 headless configure, 0002 trace hooks,
-# 0003 scripted CPU IRQ/FIRQ/NMI/HALT lines (cputest stimulus).
+# 0003 scripted CPU IRQ/FIRQ/NMI/HALT lines (cputest stimulus), 0004 scripted
+# soft reset and cartridge line trace.
 #
 # Result: $BUILD_DIR/src/xroar.  Needs only gcc + make (zlib/libpng optional).
 set -eu

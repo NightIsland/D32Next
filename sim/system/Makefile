@@ -5,19 +5,22 @@
 #   make lint       verilator -Wall on the whole core
 #   make m2         M2: PRINT 1+1 key script on XRoar and the RTL, compared
 #   make cputest    6809 instruction-coverage ROMs on XRoar and the RTL, compared
-#   FRAMES=n KEYS='F:TEXT' OUT=dir
+#   make cart       test cartridges (tools/cart/mkcart.py) on XRoar and the RTL:
+#                   autostart (CART FIRQ, keys) and a plain one run by EXEC
+#   FRAMES=n KEYS='F:TEXT' OUT=dir TBARGS='extra tb options'
 ROOT    := $(abspath ../..)
 FRAMES  ?= 70
 OUT     ?= out
 GOLDEN  ?= $(ROOT)/sim/golden/d32_boot
 ROM     ?= $(ROOT)/roms/d32.rom
 KEYS    ?=
+TBARGS  ?=
 B       := build
 RTL     := $(addprefix $(ROOT)/rtl/,dragon_core.v mc6809i.v sam6883.v vdg6847.v pia6821.v)
 VFLAGS  := -O3 --x-assign fast --x-initial fast --noassert -Wno-fatal \
            -CFLAGS "-O2 -march=native" $(ROOT)/rtl/lint.vlt
 
-.PHONY: all build run cmp lint clean m2
+.PHONY: all build run cmp lint clean m2 cart
 all: cmp
 
 $(B)/ram_init.hex: $(GOLDEN)/ram_init.bin
@@ -31,7 +34,7 @@ build: $(B)/Vdragon_core
 
 run: $(B)/Vdragon_core
 	mkdir -p $(OUT) && rm -f $(OUT)/last_*.ppm
-	$(B)/Vdragon_core --rom $(ROM) --frames $(FRAMES) --out $(OUT) --events $(if $(KEYS),--keys '$(KEYS)')
+	$(B)/Vdragon_core --rom $(ROM) --frames $(FRAMES) --out $(OUT) --events $(if $(KEYS),--keys '$(KEYS)') $(TBARGS)
 	python3 $(ROOT)/tools/xroar-ref/frame2ppm.py $(OUT)/frames.bin $(OUT)/last --last --crop --ydouble > /dev/null
 	mv $(OUT)/last_f*.ppm $(OUT)/last_frame.ppm
 
@@ -51,7 +54,25 @@ m2:
 	  --frames out_m2/xroar/frames.bin out_m2/rtl/frames.bin --events out_m2/xroar/events.txt
 
 clean:
-	rm -rf $(B) out out_m2 out_cpu
+	rm -rf $(B) out out_m2 out_cpu out_cart
+
+# Cartridges: name, frames, keys, cart args (run.sh and tb take the same ones)
+CA := out_cart
+cart: $(B)/Vdragon_core
+	@mkdir -p $(CA); fail=0; \
+	python3 $(ROOT)/tools/cart/mkcart.py auto $(CA)/auto.rom && \
+	python3 $(ROOT)/tools/cart/mkcart.py exec $(CA)/exec.rom || exit 1; \
+	one() { n=$$1; fr=$$2; k=$$3; shift 3; \
+	  $(ROOT)/tools/xroar-ref/run.sh --frames $$fr --keys "$$k" "$$@" --out $(CA)/x$$n > /dev/null 2>&1 || return 1; \
+	  $(MAKE) -s run FRAMES=$$fr KEYS="$$k" OUT=$(CA)/r$$n TBARGS="$$*" > /dev/null || return 1; \
+	  echo "$$n: $$(grep -c ' c[0-9a-f]\{3\} R' $(CA)/x$$n/bus.txt) cartridge reads, $$(grep -c ' fff6 R' $(CA)/x$$n/bus.txt) FIRQs"; \
+	  python3 $(ROOT)/tools/tracediff --bus $(CA)/x$$n/bus.txt $(CA)/r$$n/bus.txt \
+	    --frames $(CA)/x$$n/frames.bin $(CA)/r$$n/frames.bin --events $(CA)/x$$n/events.txt | sed 's/^/    /'; \
+	  python3 $(ROOT)/tools/tracediff --bus $(CA)/x$$n/bus.txt $(CA)/r$$n/bus.txt \
+	    --frames $(CA)/x$$n/frames.bin $(CA)/r$$n/frames.bin --events $(CA)/x$$n/events.txt > /dev/null; }; \
+	one auto 200 '140:A;165:\e' --cart $(CA)/auto.rom --cart-autorun || fail=1; \
+	one exec 150 '66:EXEC 49152\n' --cart $(CA)/exec.rom || fail=1; \
+	exit $$fail
 
 # 6809 instruction coverage vs XRoar (tools/cputest/gen.py): PARTS ROMs, each
 # run on XRoar (tools/xroar-ref) and the RTL twice, bus traces compared:

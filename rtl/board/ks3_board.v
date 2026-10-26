@@ -26,17 +26,20 @@
 // composite sync on hsync_o, read from a second line buffer.
 //
 // SRAM: the Next firmware loads files to 16 KiB pages before starting the
-// core (core.cfg resource=/userfile=/config=, docs/BOARD.md).  The loader
-// reads the config block, then copies the ROM page(s) into dragon_core while
-// holding it in reset.
+// core (core.cfg resource=/userfile=/config=, docs/BOARD.md).  Layout, all
+// inside the first 256 KiB (the block that survives a core reboot): disk
+// image pages 0-11, ROM 12-13, config 14, cartridge 15.  The loader reads the
+// config block, then copies the ROM page and, if the cartridge userfile was
+// selected, the cartridge page into dragon_core while holding it in reset.
 `default_nettype none
 
 module ks3_board #(
-    parameter [6:0]  ROM_PAGE   = 7'd0,     // resource=d32.rom,0
-    parameter [6:0]  CFG_PAGE   = 7'd3,     // config=3,0
+    parameter [6:0]  ROM_PAGE   = 7'd12,    // resource=d32.rom,12
+    parameter [6:0]  CFG_PAGE   = 7'd14,    // config=14,0
     parameter [13:0] CFG_OFFSET = 14'd0,
-    parameter [6:0]  CART_PAGE  = 7'd4,     // userfile=CARTS,cartridge,4,0
+    parameter [6:0]  CART_PAGE  = 7'd15,    // userfile=CARTS,cartridge,15,0
     parameter [3:0]  CART_UF    = 4'd0,     // index of that userfile line in core.cfg
+    parameter        CART_AUTORUN = 1,      // CART line toggled as XRoar's autorun ROM cart
     parameter [8:0]  V_START    = 9'd15,    // first displayed input line (from frame_start)
     parameter [9:0]  H_START    = 10'd150,  // first displayed input tick (from line_start)
     parameter        PS2_US     = 0,        // 0: UK PC keyboard legends, 1: US
@@ -84,12 +87,7 @@ module ks3_board #(
     // clk_pix: VGA stream (31 kHz copy of the above, or 15 kHz + csync)
     output reg  [7:0]  vga_r, vga_g, vga_b,
     output reg         vga_hs_n, vga_vs_n,
-    output wire        vid_locked,      // genlock acquired (diagnostic, clk_pix)
-
-    // cartridge load port: dragon_core has no cartridge ROM yet (M4)
-    output reg         cart_we,
-    output reg  [13:0] cart_addr,
-    output reg  [7:0]  cart_din
+    output wire        vid_locked       // genlock acquired (diagnostic, clk_pix)
 );
 
 // ===========================================================================
@@ -137,8 +135,8 @@ always @* case (lc[3:0])
     4'd6: cfg_magic = "N"; 4'd7: cfg_magic = "E"; default: cfg_magic = "S";
 endcase
 
-reg rom_we = 1'b0;
-reg [13:0] rom_addr = 14'd0;
+reg rom_we = 1'b0, cart_we = 1'b0;
+reg [13:0] rom_addr = 14'd0;            // ROM and cartridge load address
 reg [7:0]  rom_din = 8'd0;
 
 always @(posedge clk_sys) begin
@@ -170,7 +168,7 @@ always @(posedge clk_sys) begin
             if (&lc) ld <= cfg_cart ? LD_CART : LD_DONE;
         end
         default: begin                                     // LD_CART
-            cart_we <= 1'b1; cart_addr <= lc; cart_din <= s_rdata;
+            cart_we <= 1'b1; rom_addr <= lc; rom_din <= s_rdata;
             if (&lc) ld <= LD_DONE;
         end
         endcase
@@ -498,6 +496,8 @@ wire [1:0]  mux_source;
 dragon_core #(.RAM_INIT(RAM_INIT)) core (
     .clk(clk_sys), .ce(ce), .reset(core_reset),
     .rom_we(rom_we), .rom_addr(rom_addr), .rom_din(rom_din),
+    .cart_we(cart_we), .cart_addr(rom_addr), .cart_din(rom_din),
+    .cart_present(cfg_cart), .cart_autorun(CART_AUTORUN != 0),
     .keys(keys), .joy_axis(joy_axis), .joy_fire(joy_fire), .cas_in(1'b1),
     .pixel(pixel), .pix_valid(pix_valid), .line_start(line_start),
     .frame_start(frame_start), .burst(), .pix_blank(pix_blank), .in_padding(),

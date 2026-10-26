@@ -15,6 +15,11 @@
 #   --keys SPEC        scripted typing, "FRAME:TEXT[;FRAME:TEXT]" (README)
 #   --irq/--firq/--nmi/--halt SPEC   scripted CPU lines, "A-B[,A-B]" tick
 #                      intervals in which the line is asserted (README, 0003)
+#   --cart FILE        plain ROM cartridge (-cart-type rom -cart-rom FILE)
+#   --cart-autorun     ... with XRoar's autorun CART FIRQ toggle (default off)
+#   --soft-reset T[,T] soft reset (reset button) after the CPU step that
+#                      contains the first cycle ending at or after tick T (0004)
+#   --soft-reset-vdg 0|1  0: the soft reset leaves the VDG alone   [1 = stock]
 #   --key-hold N, --key-gap N   frames per key down / up       [3, 3]
 #   --frames-from-reset   frame dump also contains the lines before frame 0
 #   --no-bus, --no-events, --no-frames   skip that output
@@ -31,6 +36,7 @@ XROAR=/home/claude/ref/xroar-build/src/xroar
 MACHINE=dragon32
 ROM= ALTBAS= OUT= FRAMES=10 TICKS= RAMINIT=pattern KEYS= HOLD=3 GAP=3
 SIRQ= SFIRQ= SNMI= SHALT=
+CART= CARTAUTO=0 SRESET= SRVDG=1
 FROMRESET=0 BUS=1 EVENTS=1 DUMP=1 GZIP=0 PPM=0
 
 while [ $# -gt 0 ]; do
@@ -46,6 +52,10 @@ while [ $# -gt 0 ]; do
 	--firq) SFIRQ=$2; shift ;;
 	--nmi) SNMI=$2; shift ;;
 	--halt) SHALT=$2; shift ;;
+	--cart) CART=$2; shift ;;
+	--cart-autorun) CARTAUTO=1 ;;
+	--soft-reset) SRESET=$2; shift ;;
+	--soft-reset-vdg) SRVDG=$2; shift ;;
 	--key-hold) HOLD=$2; shift ;;
 	--key-gap) GAP=$2; shift ;;
 	--frames-from-reset) FROMRESET=1 ;;
@@ -93,6 +103,12 @@ set -- -ui null -ao null -no-ratelimit -q \
 	-extbas "$ROM" ${ALTBAS:+-altbas "$ALTBAS"} -rompath "$TMP" \
 	-no-machine-cart -ram-init "$RAMINIT" "$@"
 [ "$MACHINE" = dragon32 ] && set -- "$@" -ram 32
+if [ -n "$CART" ]; then
+	[ -f "$CART" ] || { echo "run.sh: cartridge $CART not found" >&2; exit 1; }
+	CART=$(cd "$(dirname "$CART")" && pwd)/$(basename "$CART")
+	if [ "$CARTAUTO" = 1 ]; then AR=-cart-autorun; else AR=-no-cart-autorun; fi
+	set -- "$@" -cart d32next-cart -cart-type rom -cart-rom "$CART" $AR
+fi
 
 if [ -n "$TICKS" ]; then STOPF=; else STOPF=$FRAMES; fi
 env_set() { [ "$2" = 1 ] && echo "$OUT/$1" || echo ""; }
@@ -105,11 +121,12 @@ XREF_STOP_FRAMES=$STOPF \
 XREF_STOP_TICKS=$TICKS \
 XREF_KEYS=$KEYS XREF_KEY_HOLD=$HOLD XREF_KEY_GAP=$GAP \
 XREF_IRQ=$SIRQ XREF_FIRQ=$SFIRQ XREF_NMI=$SNMI XREF_HALT=$SHALT \
+XREF_SOFT_RESET=$SRESET XREF_SOFT_RESET_VDG=$SRVDG \
 	"$XROAR" "$@"
 
 {
 	echo "# xroar-ref run.sh"
-	echo "machine=$MACHINE rom_md5=$(md5sum < "$ROM" | cut -c1-32)${ALTBAS:+ altbas_md5=$(md5sum < "$ALTBAS" | cut -c1-32)} frames=$FRAMES ticks=$TICKS ram_init=$RAMINIT keys=$KEYS hold=$HOLD gap=$GAP"
+	echo "machine=$MACHINE rom_md5=$(md5sum < "$ROM" | cut -c1-32)${CART:+ cart_md5=$(md5sum < "$CART" | cut -c1-32) cart_autorun=$CARTAUTO}${SRESET:+ soft_reset=$SRESET vdg=$SRVDG}${ALTBAS:+ altbas_md5=$(md5sum < "$ALTBAS" | cut -c1-32)} frames=$FRAMES ticks=$TICKS ram_init=$RAMINIT keys=$KEYS hold=$HOLD gap=$GAP"
 	echo "xroar $*" | sed "s|$TMP|<tmp>|g; s|$REPO/|<repo>/|g"
 } > "$OUT/cmdline.txt"
 
