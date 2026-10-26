@@ -288,7 +288,11 @@ assign ram_data_io = ram_dq_oe ? ram_dq_o : 16'hzzzz;
 // Audio: first-order sigma-delta (official dac.vhd) on the jack and speaker
 
 wire dac_o;
-dac #(.msbi_g(11)) audio_dac (.clk_i(clk_sys), .res_i(por_sys), .dac_i(audio), .dac_o(dac_o));
+dac
+`ifndef GHDL_GENERICS
+    #(.msbi_g(11))
+`endif
+    audio_dac (.clk_i(clk_sys), .res_i(por_sys), .dac_i(audio), .dac_o(dac_o));
 always @(posedge clk_sys) begin
     audioext_l_o <= dac_o;
     audioext_r_o <= dac_o;
@@ -301,7 +305,11 @@ end
 // with the encoder's sample timer (fs = 48 x f_pix / 26941 = 47999.6 Hz).
 
 wire [9:0] tmds_r, tmds_g, tmds_b;
-hdmi #(.FREQ(26941000), .FS(48000), .CTS(26941), .N(6144)) hdmi_enc (
+hdmi
+`ifndef GHDL_GENERICS    // sim/board/synth.ys elaborates the VHDL with these values
+    #(.FREQ(26941000), .FS(48000), .CTS(26941), .N(6144))
+`endif
+    hdmi_enc (
     .I_CLK_PIXEL(clk_pix), .I_R(hd_r), .I_G(hd_g), .I_B(hd_b),
     .I_BLANK(!hd_de), .I_HSYNC(hd_hs_n), .I_VSYNC(hd_vs_n), .I_576P_N(1'b0),
     .I_AUDIO_ENABLE(hd_audio_en), .I_AUDIO_PCM_L(hd_audio), .I_AUDIO_PCM_R(hd_audio),
