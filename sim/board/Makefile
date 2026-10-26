@@ -20,7 +20,7 @@ VFLAGS  := -O3 --x-assign fast --x-initial fast --noassert -Wno-fatal \
            -CFLAGS "-O2 -march=native" $(ROOT)/rtl/lint.vlt public.vlt \
            -GDB_PERIOD=19\'d255 -GLONG_PRESS=7\'d10
 
-.PHONY: all video scan nocfg keys buttons sound build lint clean
+.PHONY: all video scan nocfg keys buttons sound synth build lint clean
 all: video scan nocfg keys buttons sound
 
 $(B)/ram_init.hex: $(GOLDEN)/ram_init.bin
@@ -65,3 +65,10 @@ clean:
 sound: $(B)/Vks3_board
 	mkdir -p out/sound && rm -f out/sound/*.ppm
 	$(B)/Vks3_board --rom $(ROM) --frames 230 --type 66 'PRINT 1+1|SOUND 100,5|' --out out/sound --ppm -1
+
+# yosys + GHDL plugin: synth_xilinx -family xc7 of ks3_top (resource estimate,
+# synthesis-only errors).  Needs: apt-get install yosys yosys-plugin-ghdl ghdl-gcc
+synth:
+	mkdir -p $(B)
+	yosys -m ghdl -q -l $(B)/synth.log synth.ys
+	cat $(B)/synth_stat.txt
