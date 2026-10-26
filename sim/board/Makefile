@@ -10,6 +10,23 @@
 #   make keys       PS/2 + membrane -> Dragon matrix, function keys, joysticks
 #   make buttons    reset button short / long press
 #   make sound      type "PRINT 1+1" and "SOUND 100,5" over PS/2 after boot
+#   make media      disk image selected: 4000 random media-port accesses
+#                   against a model while the video runs; disk+tape flags
+#   make fb         VIDEO_FB build (625-line 27 MHz output, SRAM frame buffer),
+#                   async clocks at the nominal ratio, diagnostics screen on
+#                   (every frame distinct), DragonDOS loaded from page 13,
+#                   media accesses meanwhile; fbfast/fbslow: clk_pix +8 %/-8 %
+#                   so frames are repeated / dropped (never torn)
+#   make standalone STANDALONE build (ROM in BRAM, none in SRAM): boot vs golden
+#   make sados      STANDALONE with DragonDOS in BRAM: loader check
+#   make dos        firmware build with DragonDOS (page 13 -> cartridge port,
+#                   cart_dos) and tools/dos/mkdisk.py's test disk in pages
+#                   0-11: DIR, LOAD"HELLO", RUN typed over PS/2 -> "LOADED OK"
+#                   on the screen; every core media read equals the image (slow,
+#                   not in all)
+#   make tape       EAR pin conditioning -> cas_in (square wave, glitch, relaxation)
+#   make diag       NMI held at power-on: diagnostics screen vs the template
+#                   render, live values, test tone, F10 (out/diag/diag.ppm)
 #   Every run also checks that each dragon_core flip-flop of the multicycle set
 #   (rtl/board/ks3_timing.xdc) changes only on edges ending a ce clk.
 #   make ce-mutant  proves that check: the warm-reset CPU strobe without ce
@@ -18,15 +35,28 @@ ROOT    := $(abspath ../..)
 FRAMES  ?= 70
 GOLDEN  ?= $(ROOT)/sim/golden/d32_boot
 ROM     ?= $(ROOT)/roms/d32.rom
+DOS     ?= $(ROOT)/roms/ddos10.rom
 B       := build
-RTL     := $(ROOT)/rtl/board/ks3_board.v $(ROOT)/rtl/board/sram_ctl.v \
-           $(addprefix $(ROOT)/rtl/,dragon_core.v mc6809i.v sam6883.v vdg6847.v pia6821.v)
+# CORE_REV=<git rev>: build against the machine RTL of that commit (copied to
+# build/core/) instead of the working tree, e.g. while another agent edits it.
+CORE_REV ?=
+ifeq ($(CORE_REV),)
+CORE    := $(wildcard $(ROOT)/rtl/*.v)
+else
+CORE    := $(shell cd $(ROOT) && mkdir -p sim/board/$(B)/core && rm -f sim/board/$(B)/core/*.v.new && \
+             for f in $$(git ls-tree --name-only $(CORE_REV) rtl/ | grep '\.v$$'); do d=sim/board/$(B)/core/$$(basename $$f); \
+             git show $(CORE_REV):$$f > $$d.new; cmp -s $$d.new $$d && rm $$d.new || mv $$d.new $$d; echo $(abspath $(B))/core/$$(basename $$f); done)
+endif
+# ks3_board connects the core's media ports when it has them (as build.tcl)
+CORE_DEFS := $(if $(shell grep -l dsk_req $(filter %dragon_core.v,$(CORE))),-DD32_CORE_MEDIA) \
+             $(if $(shell grep -l tape_present $(filter %dragon_core.v,$(CORE))),-DD32_CORE_TAPE)
+RTL     := $(ROOT)/rtl/board/ks3_board.v $(ROOT)/rtl/board/sram_ctl.v $(ROOT)/rtl/board/diag_rom.v $(CORE)
 VFLAGS  := -O3 --x-assign fast --x-initial fast --noassert -Wno-fatal \
            -CFLAGS "-O2 -march=native -I$(abspath $(B))" $(ROOT)/rtl/lint.vlt public.vlt $(B)/ce_check.vlt \
-           -GDB_PERIOD=19\'d255 -GLONG_PRESS=7\'d10
+           -GDB_PERIOD=19\'d255 -GLONG_PRESS=7\'d10 $(CORE_DEFS)
 
-.PHONY: all video scan nocfg keys buttons sound synth depth build lint clean ce-mutant
-all: video scan nocfg keys buttons sound
+.PHONY: all video scan nocfg keys buttons sound media fb fbfast fbslow standalone sados diag dos tape synth depth build lint clean ce-mutant
+all: video scan nocfg keys buttons sound media fb fbfast fbslow standalone sados diag tape
 
 $(B)/ram_init.hex: $(GOLDEN)/ram_init.bin
 	mkdir -p $(B)
@@ -35,12 +65,30 @@ $(B)/ram_init.hex: $(GOLDEN)/ram_init.bin
 # dragon_core flip-flops (yosys proc) and the multicycle exclusions -> ce check
 $(B)/ce_check.h: $(RTL) $(ROOT)/rtl/board/ks3_timing.xdc $(ROOT)/tools/board/ce_flops.py
 	mkdir -p $(B)
-	yosys -q -p 'read_verilog $(filter %dragon_core.v %mc6809i.v %sam6883.v %vdg6847.v %pia6821.v,$(RTL)); hierarchy -top dragon_core; proc; flatten; write_json $(B)/ce_ff.json'
+	yosys -q -p 'read_verilog $(CORE); hierarchy -top dragon_core; proc; flatten; write_json $(B)/ce_ff.json'
 	python3 $(ROOT)/tools/board/ce_flops.py $(B)/ce_ff.json $(ROOT)/rtl/board/ks3_timing.xdc $(B)
 
-$(B)/Vks3_board: tb.cpp public.vlt $(RTL) $(ROOT)/rtl/lint.vlt $(B)/ram_init.hex $(B)/ce_check.h
-	verilator --cc --exe --build -j 2 $(VFLAGS) --top-module ks3_board \
-	  -GRAM_INIT='"$(abspath $(B)/ram_init.hex)"' -Mdir $(B)/obj $(RTL) $(abspath tb.cpp) -o ../Vks3_board
+$(B)/diag_ref.h: $(ROOT)/tools/board/diag_gen.py $(ROOT)/rtl/vdg6847.v
+	mkdir -p $(B)
+	python3 $(ROOT)/tools/board/diag_gen.py --c $@
+$(B)/%.hex: $(ROOT)/roms/%.rom
+	mkdir -p $(B)
+	od -An -v -tx1 -w1 $< | tr -d ' ' > $@
+
+TBDEPS := tb.cpp public.vlt $(RTL) $(ROOT)/rtl/lint.vlt $(B)/ram_init.hex $(B)/ce_check.h $(B)/diag_ref.h
+# $(call vbuild,dir,extra -G flags)
+vbuild = mkdir -p $(1)/obj && verilator --cc --exe --build -j 2 $(VFLAGS) --top-module ks3_board \
+	  -GRAM_INIT='"$(abspath $(B)/ram_init.hex)"' $(2) -Mdir $(1)/obj $(RTL) $(abspath tb.cpp) -o ../Vks3_board
+$(B)/Vks3_board: $(TBDEPS)
+	$(call vbuild,$(B),)
+$(B)/fb/Vks3_board: $(TBDEPS)
+	$(call vbuild,$(B)/fb,-GVIDEO_FB=1 -GDOS_LOAD=1)
+$(B)/dos/Vks3_board: $(TBDEPS)
+	$(call vbuild,$(B)/dos,-GDOS_LOAD=1)
+$(B)/sa/Vks3_board: $(TBDEPS) $(B)/d32.hex
+	$(call vbuild,$(B)/sa,-GSTANDALONE=1 -GROM_HEX='"$(abspath $(B)/d32.hex)"')
+$(B)/sados/Vks3_board: $(TBDEPS) $(B)/d32.hex $(B)/ddos10.hex
+	$(call vbuild,$(B)/sados,-GSTANDALONE=1 -GDOS_LOAD=1 -GROM_HEX='"$(abspath $(B)/d32.hex)"' -GDOS_HEX='"$(abspath $(B)/ddos10.hex)"')
 build: $(B)/Vks3_board
 
 video: $(B)/Vks3_board
@@ -70,8 +118,8 @@ buttons: $(B)/Vks3_board
 # CPU e_fall in the clk after the reset (no ce on the board), run buttons.
 ce-mutant: $(B)/ce_check.h $(B)/ram_init.hex
 	mkdir -p $(B)/mutant out/mutant
-	sed 's/(ce \& (~started | warm_d))/(ce \& ~started) | warm_d/' $(ROOT)/rtl/dragon_core.v > $(B)/mutant/dragon_core.v
-	! cmp -s $(ROOT)/rtl/dragon_core.v $(B)/mutant/dragon_core.v
+	sed 's/(ce \& (~started | warm_d))/(ce \& ~started) | warm_d/' $(filter %dragon_core.v,$(CORE)) > $(B)/mutant/dragon_core.v
+	! cmp -s $(filter %dragon_core.v,$(CORE)) $(B)/mutant/dragon_core.v
 	verilator --cc --exe --build -j 2 $(VFLAGS) --top-module ks3_board \
 	  -GRAM_INIT='"$(abspath $(B)/ram_init.hex)"' -Mdir $(B)/mutant/obj \
 	  $(filter-out %dragon_core.v,$(RTL)) $(abspath $(B)/mutant/dragon_core.v) $(abspath tb.cpp) -o ../Vks3_board
@@ -80,10 +128,51 @@ ce-mutant: $(B)/ce_check.h $(B)/ram_init.hex
 	else echo "ce-mutant: violation caught (expected)"; fi
 
 lint:
-	verilator --lint-only -Wall $(ROOT)/rtl/lint.vlt $(RTL) --top-module ks3_board
+	verilator --lint-only -Wall $(CORE_DEFS) $(ROOT)/rtl/lint.vlt $(RTL) --top-module ks3_board
+	verilator --lint-only -Wall $(CORE_DEFS) $(ROOT)/rtl/lint.vlt $(RTL) --top-module ks3_board -GVIDEO_FB=1 -GDOS_LOAD=1
 
 clean:
 	rm -rf $(B) out
+
+media: $(B)/Vks3_board
+	mkdir -p out/media
+	$(B)/Vks3_board --rom $(ROM) --frames 8 --disk --media 4000 --out out/media
+	$(B)/Vks3_board --rom $(ROM) --frames 3 --disk --tape --media 300 --out out/media
+
+# clk_sys 28.4375 MHz, clk_pix 27.000 MHz (half periods in ps), then +-8 %
+FB_RUN = $(B)/fb/Vks3_board --rom $(ROM) --dos $(DOS) --fb --nmi --media 3000
+fb: $(B)/fb/Vks3_board
+	mkdir -p out/fb
+	$(FB_RUN) --frames 14 --halfs 17582 18519 --out out/fb --ppm 12
+fbfast: $(B)/fb/Vks3_board
+	mkdir -p out/fbfast
+	$(FB_RUN) --frames 30 --halfs 17582 17100 --want rep --out out/fbfast
+fbslow: $(B)/fb/Vks3_board
+	mkdir -p out/fbslow
+	$(FB_RUN) --frames 30 --halfs 17582 20100 --want drop --out out/fbslow
+
+standalone: $(B)/sa/Vks3_board
+	mkdir -p out/standalone
+	$(B)/sa/Vks3_board --rom $(ROM) --standalone --frames $(FRAMES) --out out/standalone
+	python3 $(ROOT)/tools/tracediff --frames $(GOLDEN)/frames.bin.gz out/standalone/frames.bin \
+	  --events $(GOLDEN)/events.txt.gz
+sados: $(B)/sados/Vks3_board
+	mkdir -p out/sados
+	$(B)/sados/Vks3_board --rom $(ROM) --dos $(DOS) --standalone --frames 2 --out out/sados
+
+dos: $(B)/dos/Vks3_board
+	mkdir -p out/dos
+	python3 $(ROOT)/tools/dos/mkdisk.py out/dos/test.dsk --test
+	$(B)/dos/Vks3_board --rom $(ROM) --dos $(DOS) --disk --image out/dos/test.dsk --frames 520 \
+	  --type 130 'DIR|~~~~LOAD"HELLO"|~~~~RUN|' --expect 'LOADED OK' --out out/dos --ppm -1
+
+tape: $(B)/Vks3_board
+	mkdir -p out/tape
+	$(B)/Vks3_board --rom $(ROM) --test tape --frames 100 --out out/tape
+
+diag: $(B)/Vks3_board
+	mkdir -p out/diag
+	$(B)/Vks3_board --rom $(ROM) --test diag --frames 40 --out out/diag
 
 # end to end: type SOUND 100,5 over PS/2 at frame 66 (after OK) and check
 # the frames and the mixer while the DAC plays; the last frame shows the line
@@ -95,12 +184,14 @@ sound: $(B)/Vks3_board
 # a proxy for the c1_sys (35.2 ns) timing paths, ~30 LUT levels max
 depth:
 	mkdir -p $(B)
-	yosys -q -l $(B)/depth.log depth.ys
+	sed 's|^read_verilog .*|read_verilog $(CORE)|' depth.ys > $(B)/depth.ys
+	yosys -q -l $(B)/depth.log $(B)/depth.ys
 	python3 $(ROOT)/tools/board/logic_depth.py $(B)/core_depth.json dragon_core --top 30
 
 # yosys + GHDL plugin: synth_xilinx -family xc7 of ks3_top (resource estimate,
 # synthesis-only errors).  Needs: apt-get install yosys yosys-plugin-ghdl ghdl-gcc
 synth:
 	mkdir -p $(B)
-	yosys -m ghdl -q -l $(B)/synth.log synth.ys
+	sed 's|^read_verilog \.\./\.\./rtl/mc6809i.v.*|read_verilog $(CORE)|; s|\.\./\.\./|$(ROOT)/|g; s|read_verilog synth_stubs.v|read_verilog $(abspath synth_stubs.v)|; s|-DGHDL_GENERICS|-DGHDL_GENERICS $(CORE_DEFS)|' synth.ys > $(B)/synth.ys
+	yosys -m ghdl -q -l $(B)/synth.log $(B)/synth.ys
 	cat $(B)/synth_stat.txt

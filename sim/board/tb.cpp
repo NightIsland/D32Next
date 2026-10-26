@@ -16,6 +16,24 @@
 //            function keys, joysticks
 //   buttons: (--test buttons) short/long reset button press
 //   audio  : the mixer output equals a C model of XRoar sound.c every clk
+//   media  : (--media N) N random byte reads/writes through the core's media
+//            port (tb_dsk_*), against a model of the image in pages 0-11;
+//            latency 1..63 clks; the rest of the SRAM image unchanged
+//   fb     : (VIDEO_FB build, --fb) 625-line output from a free-running
+//            clk_pix: every output frame equals one whole input frame, in
+//            order (repeats/drops counted, no tearing)
+//   diag   : (--test diag) NMI held at power-on: the diagnostics screen
+//            equals a render of diag_gen.py's template with the live values,
+//            which equal the stimulus (ROM CRC-32, membrane, PS/2, joysticks);
+//            test tone periods; F10 leaves it
+//   dos    : (--image, --type, --expect) a disk image in pages 0-11, keys
+//            typed over PS/2 ('~' = wait 30 frames); at the end the text
+//            must be in the Dragon's RAM (screen codes); core media reads
+//            must return the image bytes
+//   tape   : (--test tape) EAR pin -> cas_in: a 1200 Hz square wave is
+//            followed (inverted, within 64 clks), a 0.3 us glitch is ignored,
+//            a level held 2 ms relaxes to the idle cas_in = 1; and on every
+//            run MIC = the previous clk's DAC bit 5
 //   ce     : every dragon_core flip-flop in the multicycle set of
 //            rtl/board/ks3_timing.xdc (build/ce_check.h, tools/board/ce_flops.py)
 //            changes only on the edge ending a ce clk (cold reset aside, if the
@@ -31,7 +49,9 @@
 #include <string>
 #include <vector>
 #include <map>
+#include <algorithm>
 #include "ce_check.h"
+#include "diag_ref.h"
 
 static Vks3_board *top;
 static std::vector<uint16_t> sram(1 << 21, 0xa5a5);
@@ -55,6 +75,12 @@ static std::vector<uint8_t> readfile(const char *fn) {
 	while ((c = fgetc(f)) != EOF) d.push_back(c);
 	fclose(f);
 	return d;
+}
+
+static uint32_t crc32(const std::vector<uint8_t> &d) {
+	uint32_t c = 0xffffffff;
+	for (uint8_t b : d) { c ^= b; for (int k = 0; k < 8; k++) c = (c >> 1) ^ (c & 1 ? 0xedb88320 : 0); }
+	return ~c;
 }
 
 // --------------------------------------------------------------------------
@@ -109,7 +135,13 @@ static void ce_check(bool ce_pre, bool rst_pre) {
 
 int main(int argc, char **argv) {
 	Verilated::commandArgs(argc, argv);
-	const char *romfn = nullptr, *cartfn = nullptr, *test = "video";
+	const char *romfn = nullptr, *cartfn = nullptr, *dosfn = nullptr, *test = "video";
+	bool standalone = false, fb = false, nmi_start = false;
+	int cfg_disk = 0, cfg_tape = 0;
+	long media_n = 0;
+	std::string want, expect;
+	const char *imgfn = nullptr;
+	uint64_t sh = 18, ph = 19;                     // clk half periods (time units)
 	std::string out = "out";
 	long frames = 8;
 	int cfg = 1, cfg_sd = 1, cfg_scan = 0, cfg_hsnd = 1, phase = 7;
@@ -128,21 +160,48 @@ int main(int argc, char **argv) {
 		else if (a == "--phase") phase = atoi(argv[++i]);
 		else if (a == "--ppm") ppm_frames.push_back(atol(argv[++i]));
 		else if (a == "--type") { type_frame = atol(argv[++i]); type_str = argv[++i]; }
+		else if (a == "--dos") dosfn = argv[++i];
+		else if (a == "--standalone") standalone = true;
+		else if (a == "--fb") fb = true;
+		else if (a == "--nmi") nmi_start = true;
+		else if (a == "--disk") cfg_disk = 1;
+		else if (a == "--tape") cfg_tape = 1;
+		else if (a == "--media") media_n = atol(argv[++i]);
+		else if (a == "--want") want = argv[++i];        // fb: "rep" or "drop" must occur
+		else if (a == "--image") imgfn = argv[++i];
+		else if (a == "--expect") expect = argv[++i];
+		else if (a == "--halfs") { sh = atol(argv[++i]); ph = atol(argv[++i]); }
 	}
 	if (!romfn) { fprintf(stderr, "--rom required\n"); return 2; }
 	std::vector<uint8_t> rom = readfile(romfn);
 	rom.resize(16384, 0xff);
-	fw_load(12, rom);                              // resource=d32.rom,12
+	if (!standalone) fw_load(12, rom);             // resource=d32.rom,12 (standalone: BRAM)
+	std::vector<uint8_t> dos;
+	if (dosfn) { dos = readfile(dosfn); dos.resize(8192, 0xff); if (!standalone) fw_load(13, dos); }  // resource=ddos10.rom,13
+	std::vector<uint8_t> img(12 * 16384);          // userfile disk/tape, pages 0-11
+	{ uint32_t r = 12345; for (auto &b : img) { r = r * 1103515245 + 12345; b = r >> 16; } }
+	if (imgfn) { img = readfile(imgfn); img.resize(12 * 16384, 0xe5); }
+	if (cfg_disk || cfg_tape || media_n) fw_load(0, img);
 	std::vector<uint8_t> cart;
 	if (cartfn) { cart = readfile(cartfn); cart.resize(16384, 0xff); fw_load(15, cart); }  // userfile 0
 	if (cfg) {                                     // config=14,0 (cores.c layout)
 		for (int i = 0; i < 256; i++) fw_poke(14, i, 0);
 		fw_poke(14, 1, cfg_sd); fw_poke(14, 2, 0); fw_poke(14, 4, cfg_scan); fw_poke(14, 6, cfg_hsnd);
 		fw_poke(14, 16, cartfn ? 1 : 0);
+		fw_poke(14, 17, cfg_disk); fw_poke(14, 18, cfg_tape);
 		const char *path = "/MACHINES/DRAGON/";
 		for (int i = 0; path[i]; i++) fw_poke(14, 32 + i, path[i]);
 	}
-	bool keytest = !strcmp(test, "keys"), btntest = !strcmp(test, "buttons");
+	bool keytest = !strcmp(test, "keys"), btntest = !strcmp(test, "buttons"), diagtest = !strcmp(test, "diag");
+	bool tapetest = !strcmp(test, "tape");
+	if (diagtest) nmi_start = true;
+	const uint64_t CLKU = 2 * sh;                  // one clk_sys in time units
+	const int VLINES = fb ? 625 : 624;
+	// expected cartridge-port content: the cartridge, else DragonDOS (mirrored)
+	std::vector<uint8_t> cexp;
+	if (cfg && cartfn) cexp = cart;
+	else if (dosfn) for (int a = 0; a < 16384; a++) cexp.push_back(dos[a & 8191]);
+	std::vector<uint16_t> sram0 = sram;
 
 	top = new Vks3_board;
 	top->eval();
@@ -152,7 +211,7 @@ int main(int argc, char **argv) {
 	bool ce_pre = false, rst_pre = true;
 	top->locked = 0;
 	top->ps2_clk = 1; top->ps2_dat = 1;
-	top->btn_reset_n = 1; top->btn_mf_n = 1;
+	top->btn_reset_n = 1; top->btn_mf_n = nmi_start ? 0 : 1; top->btn_drive_n = 1; top->ear = 1;
 	top->mem_keys = 0; top->mem_ext = 0; top->joy_l = 0; top->joy_r = 0;
 	top->clk_sys = 0; top->clk_pix = 0;
 	top->eval();
@@ -161,14 +220,14 @@ int main(int argc, char **argv) {
 	if (!ffr) { perror("frames.bin"); return 2; }
 
 	// time in units; clk_sys half period 18, clk_pix half period 19
-	uint64_t now = 0, nsys = 18, npix = 19 + phase;
+	uint64_t now = 0, nsys = sh, npix = ph + phase;
 	uint64_t sys_clks = 0, pix_clks = 0;
 
 	// loader check
 	std::vector<int> rom_seen(16384, 0), cart_seen(16384, 0);
 	bool load_done_seen = false;
 	// input frame capture (core stream at ce clks)
-	std::vector<uint8_t> in_fr[2] = {std::vector<uint8_t>(912 * 312, 0), std::vector<uint8_t>(912 * 312, 0)};
+	std::vector<std::vector<uint8_t>> in_fr(8, std::vector<uint8_t>(912 * 312, 0));
 	long in_frame = -1; int in_line = -1, in_x = -1;
 	std::vector<uint8_t> line(912);
 	long frames_seen = 0;
@@ -194,23 +253,76 @@ int main(int argc, char **argv) {
 		return -1;
 	};
 	long audio_checked = 0;
+	long fb_last = -1, fb_rep = 0, fb_drop = 0;
+	bool diag_chk = false;
+	long diag_checked = 0;
 
-	auto frame_end_check = [&]() {
-		if (!o_valid || shown_in < 0) return;
-		if (o_lines != 624) FAIL("output frame %ld: %d lines (want 624)", out_frame, o_lines);
-		if (o_row != 576) FAIL("output frame %ld: %d active lines (want 576)", out_frame, o_row);
-		const std::vector<uint8_t> &f = in_fr[shown_in & 1];
-		int scan = R->ks3_board__DOT__scan_w;
-		long bad = 0;
+	// diagnostics screen: render diag_gen.py's template with the RTL's live
+	// values (diag_hv/diag_bv) and compare, skipping cells that change by
+	// themselves (frame counters, lock, tape pins)
+	auto hvnib = [&](int n) -> int { return (R->ks3_board__DOT__diag_hv[n / 8] >> ((n % 8) * 4)) & 15; };
+	auto bvbit = [&](int n) -> int { return (R->ks3_board__DOT__diag_bv[n / 32] >> (n % 32)) & 1; };
+	auto hvval = [&](int b, int n) { uint64_t v = 0; for (int i = n - 1; i >= 0; i--) v = (v << 4) | hvnib(b + i); return v; };
+	auto bvval = [&](int b, int n) { uint64_t v = 0; for (int i = n - 1; i >= 0; i--) v = (v << 1) | bvbit(b + i); return v; };
+	auto diag_render_check = [&](int scan) {
+		long bad = 0, cells = 0;
 		for (int y = 0; y < 576; y++)
 			for (int x = 0; x < 720; x++) {
-				int c = f[(15 + y / 2) * 912 + 150 + x];
+				int yy = y / 2, row = yy / 8, gy = yy % 8, col = x / 16, gx = (x % 16) / 2;
+				int c = DIAG_TMPL[fb][standalone][row][col], fg, ch = 0, solid = 0;
+				if (diag_volatile(c)) continue;
+				if (c & 0x100) {
+					if (c & 0x80) { int b = bvbit(c & 127); ch = b ? 0x31 : 0x30; fg = b ? 1 : 0; }
+					else { int n = hvnib(c & 127); ch = n < 10 ? 0x30 + n : n - 9; fg = 0; }
+				} else if (c & 0x80) { solid = 1; fg = c & 15; }
+				else { ch = c & 63; fg = row == 0 ? 1 : 4; }
+				int idx = solid || ((DIAG_FONT[ch & 63][gy] >> (7 - gx)) & 1) ? fg : 8;
+				cells++;
 				for (int k = 0; k < 3; k++) {
-					uint8_t e = (y & 1) ? dim(PAL[c][k], scan) : PAL[c][k];
+					uint8_t e = (y & 1) ? dim(PAL[idx][k], scan) : PAL[idx][k];
 					if (o_rgb[(y * 720 + x) * 3 + k] != e) bad++;
 				}
 			}
-		if (bad) FAIL("output frame %ld (input frame %ld): %ld components differ", out_frame, shown_in, bad);
+		if (bad) FAIL("diagnostics frame %ld: %ld components differ from the template render", out_frame, bad);
+		FILE *pp = fopen((out + "/diag.ppm").c_str(), "wb");
+		fprintf(pp, "P6\n720 576\n255\n"); fwrite(o_rgb.data(), 1, o_rgb.size(), pp); fclose(pp);
+		diag_checked++;
+	};
+
+	auto frame_end_check = [&]() {
+		if (!o_valid || shown_in < 0) return;
+		if (o_lines != VLINES) FAIL("output frame %ld: %d lines (want %d)", out_frame, o_lines, VLINES);
+		if (o_row != 576) FAIL("output frame %ld: %d active lines (want 576)", out_frame, o_row);
+		int scan = R->ks3_board__DOT__scan_w;
+		auto diff = [&](long fi) {
+			const std::vector<uint8_t> &f = in_fr[fi & 7];
+			long bad = 0;
+			for (int y = 0; y < 576; y++)
+				for (int x = 0; x < 720; x++) {
+					int c = f[(15 + y / 2) * 912 + 150 + x];
+					for (int k = 0; k < 3; k++) {
+						uint8_t e = (y & 1) ? dim(PAL[c][k], scan) : PAL[c][k];
+						if (o_rgb[(y * 720 + x) * 3 + k] != e) bad++;
+					}
+				}
+			return bad;
+		};
+		if (!fb) {
+			long bad = diff(shown_in);
+			if (bad) FAIL("output frame %ld (input frame %ld): %ld components differ", out_frame, shown_in, bad);
+		} else {                                   // a whole complete input frame, in order
+			long got = -1;
+			for (long fi = in_frame - 1; fi >= 0 && fi >= in_frame - 6; fi--)
+				if (!diff(fi)) { got = fi; break; }
+			if (got < 0) FAIL("output frame %ld equals no complete input frame (%ld..%ld)", out_frame, in_frame - 6, in_frame - 1);
+			else {
+				if (got < fb_last) FAIL("output frame %ld shows input frame %ld after %ld", out_frame, got, fb_last);
+				else if (got == fb_last) fb_rep++;
+				else if (fb_last >= 0) fb_drop += got - fb_last - 1;
+				fb_last = got;
+			}
+		}
+		if (diag_chk && R->ks3_board__DOT__diag) diag_render_check(scan);
 		frames_checked++;
 		for (long pf : ppm_frames)
 			if (pf == out_frame || (pf < 0 && in_frame >= frames)) {
@@ -232,7 +344,7 @@ int main(int argc, char **argv) {
 			ps2.bits.push_back(-1);                // inter-byte gap
 		}
 	};
-	const uint64_t PS2_HALF = 18 * 2 * 600;        // ~21 us half period (sys clks * 36 units)
+	const uint64_t PS2_HALF = CLKU * 600;          // ~21 us half period
 	uint64_t keyphase_t = 0; int kstep = 0;
 	uint64_t keys_settle = 0;
 
@@ -275,6 +387,11 @@ int main(int argc, char **argv) {
 	};
 	(void)D;
 
+	// media port engine and diagnostics sequence state
+	bool m_busy = false; long m_done = 0, m_nw = 0; uint64_t m_t0 = 0, m_next = 0, m_maxlat = 0, m_rng = 99;
+	int m_we = 0; unsigned m_addr = 0; uint8_t m_data = 0;
+	int dg_step = 0; uint64_t dg_t = 0; long tone_edges = 0;
+	long core_media = 0;
 	uint64_t btn_t0 = 0;
 	int btn_step = 0, resets_seen = 0, prev_core_reset = 1;
 
@@ -282,7 +399,7 @@ int main(int argc, char **argv) {
 		bool sys = nsys <= npix;
 		now = sys ? nsys : npix;
 		if (sys) {
-			nsys += 18;
+			nsys += sh;
 			top->clk_sys = !top->clk_sys;
 			if (top->clk_sys) {
 				// ---- pre-edge sampling (what the board's registers see)
@@ -296,7 +413,8 @@ int main(int argc, char **argv) {
 					if (in_x >= 0 && in_x < 912) {
 						int c = R->ks3_board__DOT__pix_blank ? 8 : R->ks3_board__DOT__pixel;
 						line[in_x] = R->ks3_board__DOT__pixel;
-						if (in_frame >= 0 && in_line >= 0 && in_line < 312) in_fr[in_frame & 1][in_line * 912 + in_x] = c;
+						c = R->ks3_board__DOT__wpix;     // what the board shows (diagnostics included)
+						if (in_frame >= 0 && in_line >= 0 && in_line < 312) in_fr[in_frame & 7][in_line * 912 + in_x] = c;
 						if (++in_x == 912 && in_frame >= 0 && in_frame < frames) fwrite(line.data(), 1, 912, ffr);
 					}
 				}
@@ -309,11 +427,21 @@ int main(int argc, char **argv) {
 				}
 				if (R->ks3_board__DOT__cart_we) {
 					int a = R->ks3_board__DOT__rom_addr;
-					if (!cartfn || R->ks3_board__DOT__rom_din != cart[a]) FAIL("cartridge byte %04x: loaded %02x", a, R->ks3_board__DOT__rom_din);
+					if (cexp.empty() || R->ks3_board__DOT__rom_din != cexp[a]) FAIL("cartridge port byte %04x: loaded %02x", a, R->ks3_board__DOT__rom_din);
 					cart_seen[a]++;
 				}
 				sys_clks++;
 				if (sys_clks == 40) top->locked = 1;
+				// media port request (one clk)
+				if (media_n && load_done_seen && !m_busy && m_done < media_n && sys_clks >= m_next) {
+					m_rng = m_rng * 6364136223846793005ull + 1442695040888963407ull;
+					m_we = (m_rng >> 60) & 1;
+					m_addr = (m_rng >> 20) % (12 * 16384);
+					m_data = m_rng >> 40;
+					R->ks3_board__DOT__tb_dsk_req = 1; R->ks3_board__DOT__tb_dsk_we = m_we;
+					R->ks3_board__DOT__tb_dsk_addr = m_addr; R->ks3_board__DOT__tb_dsk_wdata = m_data;
+					m_busy = true; m_t0 = sys_clks;
+				}
 			}
 			top->eval();
 			// ---- SRAM model (combinational read, write on WE rising)
@@ -329,12 +457,37 @@ int main(int argc, char **argv) {
 			top->eval();
 			if (!top->clk_sys) continue;
 			ce_check(ce_pre, rst_pre);
+			if (R->ks3_board__DOT__tb_dsk_req) R->ks3_board__DOT__tb_dsk_req = 0;
+			else if (m_busy && R->ks3_board__DOT__dsk_ack) {
+				uint64_t lat = sys_clks - m_t0;
+				if (lat < 1 || lat > 63) FAIL("media port latency %llu clks", (unsigned long long)lat);
+				if (lat > m_maxlat) m_maxlat = lat;
+				if (m_we) img[m_addr] = m_data;
+				else if (R->ks3_board__DOT__dsk_rdata != img[m_addr])
+					FAIL("media read %05x: %02x want %02x", m_addr, R->ks3_board__DOT__dsk_rdata, img[m_addr]);
+				m_busy = false; m_done++; m_nw += m_we;
+				m_next = sys_clks + ((m_rng >> 8) & 31);   // random gap, sometimes back to back
+			} else if (m_busy && sys_clks - m_t0 > 64) { FAIL("media port: no ack"); m_busy = false; m_done++; }
+// the core's own media requests (DragonDOS): reads must return the image
+{
+	static int c_pend = 0, c_we = 0; static unsigned c_addr = 0; static uint64_t c_t0 = 0;
+	if (R->ks3_board__DOT__c_dsk_req) {
+		c_pend = 1; c_we = R->ks3_board__DOT__c_dsk_we; c_addr = R->ks3_board__DOT__c_dsk_addr; c_t0 = sys_clks;
+		if (c_we) img[c_addr] = R->ks3_board__DOT__c_dsk_wdata;
+		core_media++;
+	} else if (c_pend && R->ks3_board__DOT__dsk_ack) {
+		c_pend = 0;
+		if (sys_clks - c_t0 > 63) FAIL("core media latency %llu", (unsigned long long)(sys_clks - c_t0));
+		if (!c_we && R->ks3_board__DOT__dsk_rdata != img[c_addr])
+			FAIL("core media read %05x: %02x want %02x", c_addr, R->ks3_board__DOT__dsk_rdata, img[c_addr]);
+	}
+}
 
 			// ---- post-edge checks, clk_sys
 			if (!R->ks3_board__DOT__loading && !R->ks3_board__DOT__rom_we && !R->ks3_board__DOT__cart_we && !load_done_seen) {
 				load_done_seen = true;
 				for (int a = 0; a < 16384; a++)
-					if (rom_seen[a] != 1 || cart_seen[a] != (cfg && cartfn ? 1 : 0)) {
+					if (rom_seen[a] != 1 || cart_seen[a] != (cexp.empty() ? 0 : 1)) {
 						FAIL("ROM/cartridge byte %04x written %d/%d times", a, rom_seen[a], cart_seen[a]); break;
 					}
 				int want_scan = cfg ? cfg_scan : 0, want_snd = cfg ? cfg_hsnd : 1, want_15k = cfg ? !cfg_sd : 0;
@@ -342,13 +495,35 @@ int main(int argc, char **argv) {
 				if (R->ks3_board__DOT__cfg_hsnd != want_snd) FAIL("config hdmi sound %d want %d", R->ks3_board__DOT__cfg_hsnd, want_snd);
 				if (R->ks3_board__DOT__vga_15k != want_15k) FAIL("config vga 15k %d want %d", R->ks3_board__DOT__vga_15k, want_15k);
 				if (R->ks3_board__DOT__cfg_cart != (cfg && cartfn ? 1 : 0)) FAIL("config cart flag");
-				printf("loader: done at clk %llu, ROM 16384 bytes OK,%s config %s\n", (unsigned long long)sys_clks,
-				       cfg && cartfn ? " cartridge 16384 bytes OK," : "", cfg ? "parsed" : "defaults");
+				if (R->ks3_board__DOT__dsk_present != (cfg && cfg_disk && !cfg_tape)) FAIL("dsk_present %d", R->ks3_board__DOT__dsk_present);
+				if (R->ks3_board__DOT__tape_present != (cfg && cfg_tape)) FAIL("tape_present %d", R->ks3_board__DOT__tape_present);
+				uint32_t want_crc = crc32(rom), got_crc = hvval(HV_rom_crc, 8);
+				if (got_crc != want_crc) FAIL("diagnostics ROM CRC %08x want %08x", got_crc, want_crc);
+				{
+					int dk = cfg && cfg_disk, tp = cfg && cfg_tape, ok = cfg, ct = cfg && cartfn, ds = !ct && dosfn;
+					if (hvnib(HV_cfg_ok) != ok || hvnib(HV_cart) != ct || hvnib(HV_disk) != dk || hvnib(HV_tape) != tp ||
+					    hvnib(HV_dos) != ds || hvnib(HV_cfg_sd) != !want_15k || hvnib(HV_cfg_scan) != want_scan ||
+					    hvnib(HV_cfg_hsnd) != want_snd || hvnib(HV_mmcm) != 1)
+						FAIL("diagnostics flags: config %d cart %d disk %d tape %d dos %d sd %d scan %d hsnd %d mmcm %d",
+						     hvnib(HV_cfg_ok), hvnib(HV_cart), hvnib(HV_disk), hvnib(HV_tape), hvnib(HV_dos),
+						     hvnib(HV_cfg_sd), hvnib(HV_cfg_scan), hvnib(HV_cfg_hsnd), hvnib(HV_mmcm));
+				}
+				if (hvval(HV_cart_crc, 8) != crc32(cexp)) FAIL("diagnostics cart CRC %08llx", (unsigned long long)hvval(HV_cart_crc, 8));
+				printf("loader: done at clk %llu, ROM 16384 bytes OK (%s, CRC %08x),%s config %s, media %s\n",
+				       (unsigned long long)sys_clks, standalone ? "BRAM" : "SRAM", got_crc,
+				       cexp.empty() ? "" : cfg && cartfn ? " cartridge 16384 bytes OK," : " DragonDOS 16384 bytes OK,",
+				       cfg ? "parsed" : "defaults", cfg && cfg_tape ? "tape" : cfg && cfg_disk ? "disk" : "none");
 			}
 			// audio model (audio register = mix of the previous clk's state)
 			{
 				static int pd, pse, psl, pme, pms, prst = 1;
-				int a = top->audio;
+				int a = R->ks3_board__DOT__audio;
+				if (!R->ks3_board__DOT__diag && (top->audio_l != a || top->audio_r != a)) FAIL("audio_l/r %d/%d want %d", top->audio_l, top->audio_r, a);
+				if (R->ks3_board__DOT__diag) {          // test tone half periods
+					static int pl = -1, pr = -1; static uint64_t tl = 0, tr = 0;
+					if (top->audio_l != pl) { if (pl >= 0 && tl && sys_clks - tl != 28438) FAIL("tone L half period %llu", (unsigned long long)(sys_clks - tl)); if (pl >= 0) { tl = sys_clks; tone_edges++; } pl = top->audio_l; }
+					if (top->audio_r != pr) { if (pr >= 0 && tr && sys_clks - tr != 14219) FAIL("tone R half period %llu", (unsigned long long)(sys_clks - tr)); if (pr >= 0) { tr = sys_clks; tone_edges++; } pr = top->audio_r; }
+				}
 				if (audio_prev_model >= 0 && !prst) {
 					int m = mix_model(audio_prev_model, pd, pse, psl, pme, pms);
 					if (a != m) FAIL("audio %d want %d (dac %d sbs %d/%d mux %d/%d)", a, m, pd, pse, psl, pme, pms);
@@ -380,13 +555,17 @@ int main(int argc, char **argv) {
 			if (!type_str.empty() && type_pos < 2 * type_str.size() && in_frame >= type_frame && ps2_idle && now >= keyphase_t) {
 				char ch = type_str[type_pos / 2];
 				int c = ps2_code(ch);
-				if (ch == '+') {                   // PC Shift+= (symbolic map: Dragon SHIFT+;)
+				if (ch == '~') {                   // wait 30 frames
+					type_pos++;
+				} else if (ch == '+') {                   // PC Shift+= (symbolic map: Dragon SHIFT+;)
 					if (type_pos & 1) ps2_send({0xf0, 0x55, 0xf0, 0x12}); else ps2_send({0x12, 0x55});
+				} else if (ch == '"') {            // UK Shift+2
+					if (type_pos & 1) ps2_send({0xf0, 0x1e, 0xf0, 0x12}); else ps2_send({0x12, 0x1e});
 				} else if (c >= 0) {
 					if (type_pos & 1) ps2_send({0xf0, (uint8_t)c}); else ps2_send({(uint8_t)c});
 				}
 				type_pos++;
-				keyphase_t = now + 36ull * 2 * 284544 * 3;   // hold 3 frames, gap 3 (as sim/system M2)
+				keyphase_t = now + CLKU * 2 * 284544 * (ch == '~' ? 15 : 3);   // hold 3 frames, gap 3 (as sim/system M2)
 			}
 
 			// ---- key test sequencer (after the loader)
@@ -398,7 +577,7 @@ int main(int argc, char **argv) {
 						top->mem_keys = k.mem; top->mem_ext = k.ext;
 						ps2_send(k.press);
 						kstep++;
-						keyphase_t = now + 36ull * 2000;  // settle after the bytes
+						keyphase_t = now + CLKU * 2000;  // settle after the bytes
 					} else {                              // check, release
 						uint64_t want = 0;
 						for (int d : k.want) want |= 1ull << d;
@@ -408,7 +587,7 @@ int main(int argc, char **argv) {
 						top->mem_keys = 0; top->mem_ext = 0;
 						ps2_send(k.release);
 						kstep++;
-						keyphase_t = now + 36ull * 2000;
+						keyphase_t = now + CLKU * 2000;
 					}
 				} else if (ci == (int)kc.size()) {
 					// all released?
@@ -416,7 +595,7 @@ int main(int argc, char **argv) {
 					// joysticks: left connector up+right+B, right connector down+left
 					top->joy_l = (1 << 3) | (1 << 0) | (1 << 4);
 					top->joy_r = (1 << 2) | (1 << 1);
-					kstep += 2; keyphase_t = now + 36ull * 100;
+					kstep += 2; keyphase_t = now + CLKU * 100;
 				} else if (ci == (int)kc.size() + 1) {
 					unsigned long long ax = R->ks3_board__DOT__joy_axis;
 					unsigned long long want = (65535ull << 48) | (0ull << 32) | (0ull << 16) | 65535ull;
@@ -426,20 +605,20 @@ int main(int argc, char **argv) {
 					top->joy_l = 0; top->joy_r = 0;
 					// F7: scanline weight +1
 					ps2_send({0x83}); ps2_send({0xf0, 0x83});
-					kstep += 2; keyphase_t = now + 36ull * 2000;
+					kstep += 2; keyphase_t = now + CLKU * 2000;
 				} else if (ci == (int)kc.size() + 2) {
 					if (R->ks3_board__DOT__scan_w != ((cfg_scan + 1) & 3)) FAIL("F7 scanlines %d", R->ks3_board__DOT__scan_w);
 					else printf("keys: F7 scanline weight ok\n");
 					int r0 = resets_seen;
 					(void)r0;
 					ps2_send({0x0c}); ps2_send({0xf0, 0x0c});   // F4: Dragon reset
-					kstep += 2; keyphase_t = now + 36ull * 4000;
+					kstep += 2; keyphase_t = now + CLKU * 4000;
 				} else if (ci == (int)kc.size() + 3) {
 					if (resets_seen < 1) FAIL("F4 did not reset the core");
 					else printf("keys: F4 Dragon reset ok\n");
 					if (top->reboot) FAIL("reboot asserted early");
 					ps2_send({0x05}); ps2_send({0xf0, 0x05});   // F1: reboot to Next
-					kstep += 2; keyphase_t = now + 36ull * 2000;
+					kstep += 2; keyphase_t = now + CLKU * 2000;
 				} else if (ci == (int)kc.size() + 4) {
 					if (!top->reboot) FAIL("F1 did not request reboot");
 					else printf("keys: F1 reboot request ok\n");
@@ -447,16 +626,85 @@ int main(int argc, char **argv) {
 				}
 			}
 
+			// ---- MIC = DAC bit 5 (registered)
+			{
+				static int pdac = -1;
+				if (pdac >= 0 && top->mic != (pdac >> 5)) FAIL("mic %d, DAC was %d", top->mic, pdac);
+				pdac = R->ks3_board__DOT__dac;
+			}
+			// ---- tape: EAR conditioning
+			if (tapetest && load_done_seen) {
+				static uint64_t t0 = 0; static int ph = 0, checks = 0;
+				if (!t0) t0 = sys_clks;
+				uint64_t t = sys_clks - t0;
+				const uint64_t HALF = 11850, MS = 28438;            // 1200 Hz half period, 1 ms
+				int cas = R->ks3_board__DOT__cas_in;
+				if (ph == 0) {                                       // idle pin high 2 ms: relaxed
+					top->ear = 1;
+					if (t == 2 * MS) { if (cas != 1) FAIL("tape: idle cas_in %d", cas); checks++; ph = 1; t0 = sys_clks; }
+				} else if (ph == 1) {                                // 20 half cycles, starting low
+					int k = t / HALF;
+					top->ear = k & 1;
+					if (t % HALF == 64 && k > 0) { if (cas != !(k & 1)) FAIL("tape: half cycle %d cas_in %d", k, cas); checks++; }
+					if (k == 20) { ph = 2; t0 = sys_clks; }
+				} else if (ph == 2) {                                // pin low (k=20 even), 8-clk high glitch
+					top->ear = (t >= 1000 && t < 1008);
+					if (t > 1000 && t < 1200 && cas != 1) FAIL("tape: glitch reached cas_in");
+					if (t == 1200) { checks++; ph = 3; t0 = sys_clks; }
+				} else if (ph == 3) {                                // held low 2 ms: relaxes to cas_in 1
+					top->ear = 0;
+					if (t == 20) { if (cas != 1) FAIL("tape: low pin cas_in %d", cas); }
+					if (t == MS / 2) { if (cas != 1) FAIL("tape: cas_in %d", cas); }
+					if (t == 2 * MS) { if (cas != 1) FAIL("tape: relaxed cas_in %d", cas); checks++;
+						top->ear = 1; ph = 4; t0 = sys_clks; }
+				} else if (ph == 4) {                                // high again: cas_in 0 within 64, relax 1 after 1.2 ms
+					if (t == 64) { if (cas != 0) FAIL("tape: high pin cas_in %d", cas); checks++; }
+					if (t == MS / 2 && cas != 0) FAIL("tape: relaxed too early");
+					if (t == MS * 13 / 10) { if (cas != 1) FAIL("tape: no relax after 1.3 ms"); checks++;
+						printf("tape: %d EAR checks ok (square wave, glitch, relaxation both levels)\n", checks); goto done; }
+				}
+			}
+
+			// ---- diagnostics: NMI held at power-on; (--test diag) live values, F10
+			if (nmi_start && load_done_seen) {
+				uint64_t mk = 0x5a5a5a5a5aull, ek = 0x3c5a, jl = 0xa53, jr = 0x5ac;
+				if (dg_step == 0 && frames_seen >= 3) {
+					if (!R->ks3_board__DOT__diag) FAIL("NMI held at power-on: no diagnostics screen");
+					top->btn_mf_n = 1; dg_t = frames_seen + 2; dg_step = 1;
+				} else if (dg_step == 1 && frames_seen >= (long)dg_t) {
+					if (diagtest) {
+						top->mem_keys = mk; top->mem_ext = ek; top->joy_l = jl; top->joy_r = jr;
+						ps2_send({0x1c, 0xf0, 0x1c, 0xe0, 0x75, 0x29});
+						dg_t = frames_seen + 3; dg_step = 2;
+					} else { diag_chk = true; dg_step = 9; }
+				} else if (dg_step == 2 && frames_seen >= (long)dg_t && ps2_idle) {
+					if (hvval(HV_ps2, 12) != 0x1cf01ce07529ull) FAIL("diagnostics PS/2 bytes %012llx", (unsigned long long)hvval(HV_ps2, 12));
+					if (bvval(BV_mem, 40) != mk || bvval(BV_ext, 16) != ek) FAIL("diagnostics membrane bits");
+					if (bvval(BV_joy_l, 12) != jl || bvval(BV_joy_r, 12) != jr) FAIL("diagnostics joystick bits");
+					if (bvval(BV_b_nmi, 1) || bvval(BV_b_reset, 1) || bvval(BV_b_drive, 1)) FAIL("diagnostics button bits");
+					if (!fails) printf("diag: live values ok (PS/2 bytes, membrane, extended keys, joysticks, buttons)\n");
+					diag_chk = true; dg_t = frames_seen + 3; dg_step = 3;
+				} else if (dg_step == 3 && frames_seen >= (long)dg_t) {
+					diag_chk = false;
+					ps2_send({0x09, 0xf0, 0x09});        // F10: leave
+					dg_t = frames_seen + 1; dg_step = 4;
+				} else if (dg_step == 4 && frames_seen >= (long)dg_t && ps2_idle) {
+					if (R->ks3_board__DOT__diag) FAIL("F10 did not leave the diagnostics screen");
+					else printf("diag: F10 leaves the screen ok\n");
+					goto done;
+				}
+			}
+
 			// ---- button test (DB_PERIOD shortened by the Makefile)
 			if (btntest && load_done_seen && now >= btn_t0) {
 				switch (btn_step) {
-				case 0: top->btn_reset_n = 0; btn_t0 = now + 36ull * 255 * 6; btn_step++; resets_seen = 0; break;
-				case 1: top->btn_reset_n = 1; btn_t0 = now + 36ull * 255 * 6; btn_step++; break;
+				case 0: top->btn_reset_n = 0; btn_t0 = now + CLKU * 255 * 6; btn_step++; resets_seen = 0; break;
+				case 1: top->btn_reset_n = 1; btn_t0 = now + CLKU * 255 * 6; btn_step++; break;
 				case 2:
 					if (resets_seen != 1) FAIL("short reset press: %d core resets", resets_seen);
 					else printf("buttons: short reset press = Dragon reset ok\n");
 					if (top->reboot) FAIL("short press rebooted");
-					top->btn_reset_n = 0; btn_t0 = now + 36ull * 255 * 20; btn_step++; break;
+					top->btn_reset_n = 0; btn_t0 = now + CLKU * 255 * 20; btn_step++; break;
 				case 3:
 					if (!top->reboot) FAIL("long reset press did not request reboot");
 					else printf("buttons: long reset press = reboot ok\n");
@@ -464,7 +712,7 @@ int main(int argc, char **argv) {
 				}
 			}
 		} else {
-			npix += 19;
+			npix += ph;
 			top->clk_pix = !top->clk_pix;
 			top->eval();
 			if (!top->clk_pix) continue;
@@ -540,7 +788,7 @@ int main(int argc, char **argv) {
 					v_col = 0;
 					if (++v_row == 288) {
 						if (v_valid && v_shown >= 0) {
-							const std::vector<uint8_t> &f = in_fr[v_shown & 1];
+							const std::vector<uint8_t> &f = in_fr[v_shown & 7];
 							long bad = 0;
 							for (int y = 0; y < 288; y++)
 								for (int x = 0; x < 1440; x++)
@@ -559,12 +807,43 @@ int main(int argc, char **argv) {
 done:
 	fclose(ffr);
 	printf("clk_sys %llu, clk_pix %llu (ratio %.6f, want %.6f)\n", (unsigned long long)sys_clks,
-	       (unsigned long long)pix_clks, (double)pix_clks / sys_clks, 18.0 / 19.0);
-	if (!keytest && !btntest) {
+	       (unsigned long long)pix_clks, (double)pix_clks / sys_clks, (double)sh / ph);
+	if (!keytest && !btntest && !diagtest && !tapetest) {
 		printf("video: %ld input frames, %ld output frames checked, lock acquired %d time(s), lost %d\n",
 		       frames_seen, frames_checked, lock_events, relocks);
 		if (lock_events != 1) FAIL("lock acquired %d times", lock_events);
-		if (frames_checked < frames - 2) FAIL("only %ld frames checked", frames_checked);
+		if (frames_checked < (fb ? frames / 2 : frames - 2)) FAIL("only %ld frames checked", frames_checked);
+	}
+	if (fb) printf("frame buffer: %ld output frames, each one whole input frame in order; %ld repeated, %ld input frames dropped\n",
+	               frames_checked, fb_rep, fb_drop);
+	if ((want == "rep" && !fb_rep) || (want == "drop" && !fb_drop)) FAIL("frame buffer: no %s seen", want.c_str());
+	if (fb && want.empty() && (fb_rep || fb_drop)) FAIL("frame buffer: unexpected repeat/drop at the nominal clock ratio");
+	if (nmi_start) {
+		printf("diag: %ld frames equal the template render, %ld tone edges at 500/1000 Hz\n", diag_checked, tone_edges);
+		if (!diag_checked) FAIL("no diagnostics frame checked");
+		if (tone_edges < 4) FAIL("no test tone");
+		if (diagtest && dg_step != 4) FAIL("diagnostics sequence stopped at step %d", dg_step);
+	}
+	if (core_media) printf("media: %ld requests from the core, reads equal to the image\n", core_media);
+	if (!expect.empty()) {
+		std::string sc;
+		for (char ch : expect) sc += (char)(ch == ' ' ? 0x60 : (ch & 0x3f) | 0x40);  // VDG screen codes
+		const uint8_t *ram = &R->ks3_board__DOT__core__DOT__ram[0];
+		bool found = std::search(ram, ram + 65536, sc.begin(), sc.end()) != ram + 65536;
+		printf("screen text \"%s\" %s in RAM\n", expect.c_str(), found ? "found" : "NOT found");
+		if (!found) FAIL("expected text not on the screen");
+	}
+	if (media_n) {
+		long bad = 0;
+		for (size_t w = 0; w < sram.size(); w++) {
+			if (w >= 0x60000 && w < 0x90000) continue;    // frame buffer pages 48..71
+			uint16_t e = w < img.size() / 2 ? (uint16_t)(img[2 * w] | img[2 * w + 1] << 8) : sram0[w];
+			if (sram[w] != e) bad++;
+		}
+		printf("media: %ld accesses (%ld writes), max latency %llu clks; SRAM image %s\n", m_done, m_nw,
+		       (unsigned long long)m_maxlat, bad ? "DIFFERS" : "equal to the model");
+		if (m_done != media_n) FAIL("media: only %ld of %ld accesses", m_done, media_n);
+		if (bad) FAIL("media: %ld SRAM words differ", bad);
 	}
 	if (v_frames_checked) printf("vga 15k: %ld frames checked\n", v_frames_checked);
 	printf("audio: %ld clks checked against the sound.c model (range %ld..%ld, %ld changes)\n",

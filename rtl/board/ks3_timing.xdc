@@ -7,6 +7,7 @@
 #   mmcm2/CLKOUT0 clk_pix5  134.704  MHz   TMDS serialiser
 #   mmcm2/CLKOUT1 clk_pix    26.9408 MHz   video timing, HDMI encoder, VGA
 #   mmcm2/CLKOUT2 clk_pix_ph 26.9408 MHz   +3.05 ns, VGA RGB ODDRs
+#   (VIDEO_FB build: mmcm2 from the 50 MHz input, 135 / 27.000 / 27.000 MHz)
 create_clock -period 20.000 -name clk50 [get_ports clock_50_i]
 
 set clk_sys  [get_clocks -of_objects [get_pins mmcm1/CLKOUT0]]
@@ -26,7 +27,7 @@ set_false_path -from [get_ports {ps2_clk_io ps2_data_io ps2_pin2_io ps2_pin6_io}
 set_false_path -from [get_ports {joyp1_i joyp2_i joyp3_i joyp4_i joyp6_i joyp9_i}]
 set_false_path -from [get_ports {keyb_col_i[*] ear_port_i}]
 # Slow or static outputs
-set_false_path -to [get_ports {keyb_row_o[*] joyp7_o joysel_o audioext_l_o audioext_r_o audioint_o}]
+set_false_path -to [get_ports {keyb_row_o[*] joyp7_o joysel_o audioext_l_o audioext_r_o audioint_o mic_port_o}]
 
 # SRAM, VGA and HDMI pins have no input/output delays, as in the official
 # issue 5 project: the SRAM is accessed from IOB registers with a full
@@ -69,6 +70,9 @@ set_false_path -to [get_ports {keyb_row_o[*] joyp7_o joysel_o audioext_l_o audio
 #   pia*/side_*/data_postwrite, control_postwrite
 #                 one-clk hook strobes (unused by dragon_core, normally
 #                 removed by synthesis)
+#   fdc/dsk_*, q_st, h, h_i, h_pres, h_rem, f_q, f_done, g_*
+#                 wd2797 disk-port sequencer (DragonDOS): runs every clk
+#                 against ks3_board's media port (wd2797.v "Disk port")
 set ce_excl {
     board/core/kin_reg*
     board/core/r_low_reg*
@@ -85,6 +89,18 @@ set ce_excl {
     board/core/vdg/vram_reg*
     board/core/pia*/side_*/data_postwrite_reg*
     board/core/pia*/side_*/control_postwrite_reg*
+    board/core/fdc/dsk_req_reg*
+    board/core/fdc/dsk_we_reg*
+    board/core/fdc/dsk_addr_reg*
+    board/core/fdc/dsk_wdata_reg*
+    board/core/fdc/q_st_reg*
+    board/core/fdc/h_reg*
+    board/core/fdc/h_i_reg*
+    board/core/fdc/h_pres_reg*
+    board/core/fdc/h_rem_reg*
+    board/core/fdc/f_q_reg*
+    board/core/fdc/f_done_reg*
+    board/core/fdc/g_*_reg*
 }
 set ce_filter {NAME =~ board/core/* && REF_NAME =~ FD*}
 foreach p $ce_excl { append ce_filter " && NAME !~ $p" }
