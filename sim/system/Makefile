@@ -11,6 +11,9 @@
 #                   xroar-ref --soft-reset), PRINT PEEK the marker; compared
 #                   with XRoar whose soft reset leaves the VDG alone (identical
 #                   required), then with stock XRoar (first divergence shown)
+#   make ghost      several keys held at once (ghosting rectangles, a 14-key
+#                   row/column chain, SHIFT combinations, SHIFT held while
+#                   typing) on XRoar (xroar-ref --keydown) and the RTL, compared
 #   FRAMES=n KEYS='F:TEXT' OUT=dir TBARGS='extra tb options'
 ROOT    := $(abspath ../..)
 FRAMES  ?= 70
@@ -24,7 +27,7 @@ RTL     := $(addprefix $(ROOT)/rtl/,dragon_core.v mc6809i.v sam6883.v vdg6847.v 
 VFLAGS  := -O3 --x-assign fast --x-initial fast --noassert -Wno-fatal \
            -CFLAGS "-O2 -march=native" $(ROOT)/rtl/lint.vlt
 
-.PHONY: all build run cmp lint clean m2 cart warm
+.PHONY: all build run cmp lint clean m2 cart warm ghost
 all: cmp
 
 $(B)/ram_init.hex: $(GOLDEN)/ram_init.bin
@@ -58,7 +61,7 @@ m2:
 	  --frames out_m2/xroar/frames.bin out_m2/rtl/frames.bin --events out_m2/xroar/events.txt
 
 clean:
-	rm -rf $(B) out out_m2 out_cpu out_cart out_warm
+	rm -rf $(B) out out_m2 out_cpu out_cart out_warm out_ghost
 
 # Cartridges: name, frames, keys, cart args (run.sh and tb take the same ones)
 CA := out_cart
@@ -144,3 +147,21 @@ warm: $(B)/Vdragon_core
 	  --frames $(WO)/xroar/frames.bin $(WO)/rtl/frames.bin --events $(WO)/xroar/events.txt
 	@echo "vs stock XRoar (its soft reset also re-phases the VDG; expected to diverge at the first VDG-timed event):"
 	-@python3 $(ROOT)/tools/tracediff --bus $(WO)/xroar_stock/bus.txt $(WO)/rtl/bus.txt | grep -E "IDENTICAL|identical prefix"
+
+# Ghosting: DSCAN = row*8+col held together (the ghost key in brackets).
+# Row 6 only has ENTER, CLEAR, BREAK and SHIFT (cols 0,1,2,7; XRoar unmaps
+# 0x33-0x36, the CoCo 3 keys).
+#   A,B,9 [:]; SHIFT,SPACE,ENTER [X]; a 14-key chain joining every row and
+#   column in one path (0,0)(0,1)(1,1)(1,3)(2,3)(2,4)(3,4)(3,5)(4,5)(4,6)(5,6)
+#   (5,2)(6,2)(6,7), the longest propagation; BREAK,CLEAR,Z [Y]; SHIFT held
+#   while "PRINT 1" is typed; SHIFT + / + ENTER
+GHOST_DOWN := 70-76:0x11,0x12,0x09;82-88:0x37,0x2f,0x30;94-100:0,1,9,11,19,20,28,29,37,38,46,42,50,55;106-112:0x32,0x31,0x2a;118-160:0x37;166-172:0x37,0x0f,0x30
+GHOST_KEYS := 120:PRINT 1\n
+GO := out_ghost
+ghost: $(B)/Vdragon_core
+	@mkdir -p $(GO)
+	$(ROOT)/tools/xroar-ref/run.sh --frames 180 --keys '$(GHOST_KEYS)' --keydown '$(GHOST_DOWN)' --out $(GO)/xroar > /dev/null 2>&1
+	$(MAKE) -s run FRAMES=180 KEYS='$(GHOST_KEYS)' OUT=$(GO)/rtl TBARGS="--keydown '$(GHOST_DOWN)'" > /dev/null
+	@echo "XRoar key matrix changes: $$(grep -c KEYS $(GO)/xroar/events.txt)"
+	python3 $(ROOT)/tools/tracediff --bus $(GO)/xroar/bus.txt $(GO)/rtl/bus.txt \
+	  --frames $(GO)/xroar/frames.bin $(GO)/rtl/frames.bin --events $(GO)/xroar/events.txt

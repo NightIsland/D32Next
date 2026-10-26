@@ -345,3 +345,23 @@ different time because stock XRoar restarts its VDG.
    always block); waived in rtl/lint.vlt.
 7. The reset point on hardware is any cycle end; XRoar's is a step boundary. The testbench drives `reset_warm` at the
    cycle end XRoar logs (`RESET soft` event), so the two are compared at the same point.
+
+### Timing: keyboard matrix (task 0 from the first Vivado run, WNS −160.9 ns on c1_sys)
+1. **Fixed:** the ghosting closure (`keyboard_read_matrix`) was one combinational cone PIA0 → keys → PIA0 dout →
+   CPU D (yosys proxy: 320 LUT levels; Vivado 190-295). It is now computed in registers: XRoar's two loops compute
+   the least fixed point of the two ghosting rules (argument in dragon_core.v), which parallel half-steps reach in
+   any order; four half-steps per clk, at most 14 hops in the 7+8 row/column graph, so the result is final 5 clks
+   after any input change. A PIA0 read comes >= 8 clks after the PIA write that changes the inputs (>= 16 on the
+   board). Keys changing within 5 clks of a read are seen late (asynchronous on hardware anyway; no test hits it).
+   Evidence: `make cmp`, `m2`, `cputest`, `cart`, `warm` identical; new **`make ghost`** (xroar-ref 0004
+   `XREF_KEYDOWN` / tb `--keydown`: rectangles, SHIFT combinations, SHIFT held while typing, and a 14-key chain that
+   joins every row and column, the longest propagation, reads of $80) identical over 3 217 479 cycles, 180 frames.
+2. **Depth proxy:** `sim/board make depth` (tools/board/logic_depth.py on a yosys synth_xilinx netlist of
+   dragon_core; LUT = 1, CARRY4 0.25, MUXF 0.2). Now: CPU → CPU 20.5, PIA → CPU 20.8, CPU → PIA 22.4, VDG 22.5.
+3. **Open (needs the SAM owner / Architect): the SAM register-write cone.** `sam.cr` (CPU address at cycle start)
+   → `update_from_register` glitch sequence → `sam.n_b15` is ~65 LUTs + 15 CARRY4 (78.8 weighted from cpu.CpuState,
+   of which 10 are CPU → address → cr); into `vin` 45, into `vrow/vcol` and RAM port B address 42.7. All inside
+   sam6883.v, which M4a may not change. On the board these are 2-clk paths (CPU state changes at an e_fall ce edge,
+   the SAM captures at the next ce edge, 70 ns), so either a multicycle constraint (CPU → SAM/RAM-B, setup 2 /
+   hold 1; the warm-reset extra e_fall in a non-ce clk would then need the SAM's address input held at $FFFF through
+   the following cycle start, a one-line glue change) or pipelining the glitch model inside sam6883.v. Not done here.
