@@ -19,6 +19,11 @@
 #                      (DSCAN = row*8+col, pressed frame F, released frame G; 0004)
 #   --cart FILE        plain ROM cartridge (-cart-type rom -cart-rom FILE)
 #   --cart-autorun     ... with XRoar's autorun CART FIRQ toggle (default off)
+#   --dos ROM          DragonDOS cartridge (-cart-type dragondos -cart-rom ROM,
+#                      no autorun): WD2797 at $FF40, NMI/CART from the FDC
+#   --disk IMAGE       disk in drive 0 (-load-fd0).  The image is copied to
+#                      DIR/disk.<ext> first; XRoar writes the changes back to
+#                      that copy on exit (the extension selects VDK/JVC)
 #   --soft-reset T[,T] soft reset (reset button) after the CPU step that
 #                      contains the first cycle ending at or after tick T (0004)
 #   --soft-reset-vdg 0|1  0: the soft reset leaves the VDG alone   [1 = stock]
@@ -38,7 +43,7 @@ XROAR=/home/claude/ref/xroar-build/src/xroar
 MACHINE=dragon32
 ROM= ALTBAS= OUT= FRAMES=10 TICKS= RAMINIT=pattern KEYS= HOLD=3 GAP=3
 SIRQ= SFIRQ= SNMI= SHALT=
-CART= CARTAUTO=0 SRESET= SRVDG=1 KEYDOWN=
+DOS= DISK= CART= CARTAUTO=0 SRESET= SRVDG=1 KEYDOWN=
 FROMRESET=0 BUS=1 EVENTS=1 DUMP=1 GZIP=0 PPM=0
 
 while [ $# -gt 0 ]; do
@@ -57,6 +62,8 @@ while [ $# -gt 0 ]; do
 	--cart) CART=$2; shift ;;
 	--keydown) KEYDOWN=$2; shift ;;
 	--cart-autorun) CARTAUTO=1 ;;
+	--dos) DOS=$2; shift ;;
+	--disk) DISK=$2; shift ;;
 	--soft-reset) SRESET=$2; shift ;;
 	--soft-reset-vdg) SRVDG=$2; shift ;;
 	--key-hold) HOLD=$2; shift ;;
@@ -112,6 +119,17 @@ if [ -n "$CART" ]; then
 	if [ "$CARTAUTO" = 1 ]; then AR=-cart-autorun; else AR=-no-cart-autorun; fi
 	set -- "$@" -cart d32next-cart -cart-type rom -cart-rom "$CART" $AR
 fi
+if [ -n "$DOS" ]; then
+	[ -f "$DOS" ] || { echo "run.sh: DOS ROM $DOS not found" >&2; exit 1; }
+	DOS=$(cd "$(dirname "$DOS")" && pwd)/$(basename "$DOS")
+	set -- "$@" -cart d32next-dos -cart-type dragondos -cart-rom "$DOS" -no-cart-autorun
+fi
+if [ -n "$DISK" ]; then
+	[ -f "$DISK" ] || { echo "run.sh: disk image $DISK not found" >&2; exit 1; }
+	rm -f "$OUT"/disk.*
+	cp "$DISK" "$OUT/disk.${DISK##*.}"
+	set -- "$@" -load-fd0 "$OUT/disk.${DISK##*.}"
+fi
 
 if [ -n "$TICKS" ]; then STOPF=; else STOPF=$FRAMES; fi
 env_set() { [ "$2" = 1 ] && echo "$OUT/$1" || echo ""; }
@@ -129,7 +147,7 @@ XREF_SOFT_RESET=$SRESET XREF_SOFT_RESET_VDG=$SRVDG XREF_KEYDOWN=$KEYDOWN \
 
 {
 	echo "# xroar-ref run.sh"
-	echo "machine=$MACHINE rom_md5=$(md5sum < "$ROM" | cut -c1-32)${CART:+ cart_md5=$(md5sum < "$CART" | cut -c1-32) cart_autorun=$CARTAUTO}${SRESET:+ soft_reset=$SRESET vdg=$SRVDG}${ALTBAS:+ altbas_md5=$(md5sum < "$ALTBAS" | cut -c1-32)} frames=$FRAMES ticks=$TICKS ram_init=$RAMINIT keys=$KEYS${KEYDOWN:+ keydown=$KEYDOWN} hold=$HOLD gap=$GAP"
+	echo "machine=$MACHINE rom_md5=$(md5sum < "$ROM" | cut -c1-32)${CART:+ cart_md5=$(md5sum < "$CART" | cut -c1-32) cart_autorun=$CARTAUTO}${DOS:+ dos_md5=$(md5sum < "$DOS" | cut -c1-32)}${DISK:+ disk_md5=$(md5sum < "$DISK" | cut -c1-32)}${SRESET:+ soft_reset=$SRESET vdg=$SRVDG}${ALTBAS:+ altbas_md5=$(md5sum < "$ALTBAS" | cut -c1-32)} frames=$FRAMES ticks=$TICKS ram_init=$RAMINIT keys=$KEYS${KEYDOWN:+ keydown=$KEYDOWN} hold=$HOLD gap=$GAP"
 	echo "xroar $*" | sed "s|$TMP|<tmp>|g; s|$REPO/|<repo>/|g"
 } > "$OUT/cmdline.txt"
 

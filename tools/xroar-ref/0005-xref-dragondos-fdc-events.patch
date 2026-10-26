@@ -1,0 +1,131 @@
+diff -ruN pa/src/dragon/dragon.c pb/src/dragon/dragon.c
+--- pa/src/dragon/dragon.c	2026-10-26 22:20:59.213097030 +0000
++++ pb/src/dragon/dragon.c	2026-10-26 22:21:24.961008252 +0000
+@@ -322,6 +322,8 @@
+ 	unsigned key_hold, key_gap;
+ } xref;
+ 
++struct xref_fdc_hooks xref_fdc;
++
+ static unsigned long long xref_tick(void) {
+ 	xref.now += (uint32_t)(event_current_tick - xref.last32);
+ 	xref.last32 = event_current_tick;
+@@ -539,6 +541,8 @@
+ 	xref.bus = xref_open("XREF_BUS", "w");
+ 	xref.frames = xref_open("XREF_FRAMES", "wb");
+ 	xref.events = xref_open("XREF_EVENTS", "w");
++	xref_fdc.events = xref.events;
++	xref_fdc.tick = xref_tick;
+ 	const char *v;
+ 	if ((v = getenv("XREF_RAMDUMP")) && *v) {
+ 		xref.ramdump = xstrdup(v);
+@@ -2048,6 +2052,7 @@
+ 
+ static void cart_nmi(void *sptr, bool level) {
+ 	struct dragon *md = sptr;
++	XREF_FDC_LOG("NMI %d\n", level);
+ 	MC6809_NMI_SET(md->CPU, level);
+ }
+ 
+diff -ruN pa/src/dragondos.c pb/src/dragondos.c
+--- pa/src/dragondos.c	2026-07-27 16:42:27.000000000 +0100
++++ pb/src/dragondos.c	2026-10-26 22:21:24.962163839 +0000
+@@ -40,6 +40,8 @@
+ #include "serialise.h"
+ #include "vdrive.h"
+ #include "wd279x.h"
++#include "xref.h"
++#include <stdio.h>
+ 
+ struct dragondos {
+ 	struct cart cart;
+@@ -290,6 +292,7 @@
+ // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+ 
+ static void latch_write(struct dragondos *d, unsigned D) {
++	XREF_FDC_LOG("LATCH %02x\n", D);
+ 	if (D != d->latch_old) {
+ 		LOG_MOD_DEBUG(2, "dragondos", "config reg: ");
+ 		if ((D ^ d->latch_old) & 0x03) {
+@@ -330,6 +333,7 @@
+ static void set_intrq(void *sptr, bool value) {
+ 	struct dragondos *d = sptr;
+ 	struct cart *c = &d->cart;
++	XREF_FDC_LOG("INTRQ %d en=%d\n", value, d->latch_nmi_enable);
+ 	if (value) {
+ 		if (d->latch_nmi_enable) {
+ 			DELEGATE_CALL(c->signal_nmi, 1);
+diff -ruN pa/src/vdrive.c pb/src/vdrive.c
+--- pa/src/vdrive.c	2026-07-27 16:42:27.000000000 +0100
++++ pb/src/vdrive.c	2026-10-26 22:21:24.962423689 +0000
+@@ -34,6 +34,8 @@
+ #include "vdisk.h"
+ #include "vdrive.h"
+ #include "xroar.h"
++#include "xref.h"
++#include <stdio.h>
+ 
+ #define BYTE_TIME (EVENT_TICK_RATE / 31250)
+ #define MAX_DRIVES (VDRIVE_MAX_DRIVES)
+@@ -633,6 +635,7 @@
+ 	if (vip->index_state == state)
+ 		return;
+ 	vip->index_state = state;
++	XREF_FDC_LOG("IDX %d hp=%u\n", state, vip->head_pos);
+ 	DELEGATE_CALL(vi->index_pulse, state);
+ }
+ 
+diff -ruN pa/src/wd279x.c pb/src/wd279x.c
+--- pa/src/wd279x.c	2026-07-27 16:42:27.000000000 +0100
++++ pb/src/wd279x.c	2026-10-26 22:21:24.961745126 +0000
+@@ -37,6 +37,8 @@
+ #include "vdrive.h"
+ #include "wd279x.h"
+ #include "xroar.h"
++#include "xref.h"
++#include <stdio.h>
+ 
+ static const struct ser_struct ser_struct_wd279x[] = {
+ 	SER_ID_STRUCT_ELEM(1,  struct WD279X, type),
+@@ -389,10 +391,12 @@
+ 			D = fdc->data_register;
+ 			break;
+ 	}
++	XREF_FDC_LOG("FDCR %u %02x\n", A & 3, D);
+ 	return D ^ fdc->invert_data;
+ }
+ 
+ void wd279x_write(struct WD279X *fdc, uint16_t A, uint8_t D) {
++	XREF_FDC_LOG("FDCW %u %02x\n", A & 3, D);
+ 	D ^= fdc->invert_data;
+ 	switch (A & 3) {
+ 	default:
+@@ -461,6 +465,9 @@
+ 
+ 	for (;;) {
+ 
++		XREF_FDC_LOG("FDC s=%u CR=%02x ST=%02x TR=%02x SR=%02x DR=%02x\n", fdc->state,
++			     fdc->command_register, fdc->status_register, fdc->track_register,
++			     fdc->sector_register, fdc->data_register);
+ 		// Log new states if requested:
+ 		if (logging.debug_fdc & LOG_FDC_STATE) {
+ 			static enum WD279X_state last_state = WD279X_state_invalid;
+diff -ruN pa/src/xref.h pb/src/xref.h
+--- pa/src/xref.h	2026-10-26 22:20:59.207967180 +0000
++++ pb/src/xref.h	2026-10-26 22:21:24.959197575 +0000
+@@ -33,4 +33,15 @@
+ 
+ extern struct xref_vdg_hooks xref_vdg;
+ 
++// 0005: DragonDOS / WD279x / vdrive debug events.  events is the event trace
++// (NULL when not tracing), tick() the reset-relative tick.
++struct xref_fdc_hooks {
++	void *events;
++	unsigned long long (*tick)(void);
++};
++extern struct xref_fdc_hooks xref_fdc;
++#define XREF_FDC_LOG(...) do { if (xref_fdc.events) { \
++		fprintf(xref_fdc.events, "%llu ", xref_fdc.tick()); \
++		fprintf(xref_fdc.events, __VA_ARGS__); } } while (0)
++
+ #endif
