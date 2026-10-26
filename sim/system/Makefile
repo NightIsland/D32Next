@@ -13,6 +13,12 @@
 #   make ghost      several keys held at once (ghosting rectangles, a 14-key
 #                   row/column chain, SHIFT combinations, SHIFT held while
 #                   typing) on XRoar (xroar-ref --keydown) and the RTL, compared
+#   make tape       CAS tapes (tools/tape/mkcas.py) on XRoar (xroar-ref --tape:
+#                   -load-tape, tape fast/pad/rewrite off; patch 0006) and the
+#                   RTL (media model behind dsk_*), compared incl. TAPE/MOTOR
+#                   events: CLOAD+RUN then CLOAD at end of tape; CLOADM+EXEC;
+#                   CLOAD"SECOND" from a two-file tape (dsk_size known);
+#                   gapped ASCII file (motor stop/start between blocks)
 #   FRAMES=n KEYS='F:TEXT' OUT=dir TBARGS='extra tb options'
 ROOT    := $(abspath ../..)
 FRAMES  ?= 70
@@ -26,7 +32,7 @@ RTL     := $(addprefix $(ROOT)/rtl/,dragon_core.v mc6809i.v sam6883.v vdg6847.v 
 VFLAGS  := -O3 --x-assign fast --x-initial fast --noassert -Wno-fatal \
            -CFLAGS "-O2 -march=native" $(ROOT)/rtl/lint.vlt
 
-.PHONY: all build run cmp lint clean m2 cart warm ghost
+.PHONY: all build run cmp lint clean m2 cart warm ghost tape
 all: cmp
 
 $(B)/ram_init.hex: $(GOLDEN)/ram_init.bin
@@ -60,7 +66,7 @@ m2:
 	  --frames out_m2/xroar/frames.bin out_m2/rtl/frames.bin --events out_m2/xroar/events.txt
 
 clean:
-	rm -rf $(B) out out_m2 out_cpu out_cart out_warm out_ghost
+	rm -rf $(B) out out_m2 out_cpu out_cart out_warm out_ghost out_tape
 
 # Cartridges: name, frames, keys, cart args (run.sh and tb take the same ones)
 CA := out_cart
@@ -161,3 +167,29 @@ ghost: $(B)/Vdragon_core
 	@echo "XRoar key matrix changes: $$(grep -c KEYS $(GO)/xroar/events.txt)"
 	python3 $(ROOT)/tools/tracediff --bus $(GO)/xroar/bus.txt $(GO)/rtl/bus.txt \
 	  --frames $(GO)/xroar/frames.bin $(GO)/rtl/frames.bin --events $(GO)/xroar/events.txt
+
+# Tapes: name, frames, keys, tb args (the media model's seed; dsk_size given
+# or not).  XRoar and the RTL run the same key script; bus trace, frames and
+# the TAPE/MOTOR event lines must be identical.
+TA := out_tape
+tape: $(B)/Vdragon_core
+	@mkdir -p $(TA); fail=0; \
+	for k in basic mc two gap; do python3 $(ROOT)/tools/tape/mkcas.py $$k $(TA)/$$k.cas > /dev/null || exit 1; done; \
+	one() { n=$$1; fr=$$2; k=$$3; shift 3; \
+	  $(ROOT)/tools/xroar-ref/run.sh --frames $$fr --keys "$$k" --tape $(TA)/$$n.cas --out $(TA)/x$$n > /dev/null 2>&1 || return 1; \
+	  $(MAKE) -s run FRAMES=$$fr KEYS="$$k" OUT=$(TA)/r$$n TBARGS="--tape $(TA)/$$n.cas $$*" > /dev/null || return 1; \
+	  grep -E ' (MOTOR|TAPE) ' $(TA)/x$$n/events.txt > $(TA)/x$$n/tape.txt; \
+	  grep -E ' (MOTOR|TAPE) ' $(TA)/r$$n/events.txt > $(TA)/r$$n/tape.txt; \
+	  echo "$$n: $$(grep -c 'MOTOR 1' $(TA)/x$$n/tape.txt) motor-on, $$(grep -c ' TAPE ' $(TA)/x$$n/tape.txt) level changes" \
+	    "(last $$(grep ' TAPE ' $(TA)/x$$n/tape.txt | tail -1 | cut -d' ' -f1)), $$(grep -c ' ff20 R' $(TA)/x$$n/bus.txt) PIA1 PA reads"; \
+	  if cmp -s $(TA)/x$$n/tape.txt $(TA)/r$$n/tape.txt; then echo "    TAPE/MOTOR events IDENTICAL"; \
+	  else echo "    TAPE/MOTOR events DIFFER:"; diff $(TA)/x$$n/tape.txt $(TA)/r$$n/tape.txt | head -5; return 1; fi; \
+	  python3 $(ROOT)/tools/tracediff --bus $(TA)/x$$n/bus.txt $(TA)/r$$n/bus.txt \
+	    --frames $(TA)/x$$n/frames.bin $(TA)/r$$n/frames.bin --events $(TA)/x$$n/events.txt | sed 's/^/    /'; \
+	  python3 $(ROOT)/tools/tracediff --bus $(TA)/x$$n/bus.txt $(TA)/r$$n/bus.txt \
+	    --frames $(TA)/x$$n/frames.bin $(TA)/r$$n/frames.bin --events $(TA)/x$$n/events.txt > /dev/null; }; \
+	one basic 300 '66:CLOAD\n;220:RUN\n;250:CLOAD\n' --tape-seed 1 || fail=1; \
+	one mc 410 '66:CLOADM\n;365:EXEC\n' --tape-seed 2 || fail=1; \
+	one two 370 '66:CLOAD"SECOND"\n;335:RUN\n' --tape-seed 3 --tape-size || fail=1; \
+	one gap 380 '66:CLOAD\n;345:RUN\n' --tape-seed 4 || fail=1; \
+	exit $$fail

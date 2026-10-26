@@ -7,8 +7,8 @@ KIND
   basic   one tokenised BASIC program "BASIC" (CLOAD, RUN)
   mc      one machine-code file "MC" at $3000, 3 data blocks (CLOADM, EXEC)
   two     two BASIC programs "FIRST" and "SECOND" (CLOAD"SECOND", RUN)
-  gap     gapped ASCII BASIC program "GAPPED" (gap flag set: BASIC stops
-          and restarts the motor between blocks; CLOAD, RUN)
+  gap     gapped ASCII BASIC program "GAPPED" in 48-byte blocks (gap flag
+          set: BASIC stops and restarts the motor between blocks; CLOAD, RUN)
 
 Format (Dragon/CoCo BASIC cassette, XRoar tape_cas.c): a file is
   leader (LEADER x $55), filename block, leader, data blocks, EOF block,
@@ -34,14 +34,14 @@ def block(t, data):
     return bytes([0x55, 0x3c, t, len(data)]) + data + bytes([(t + len(data) + sum(data)) & 0xff, 0x55])
 
 
-def cas_file(name, ftype, data, ascii_=False, gap=False, exec_=0, load=0):
+def cas_file(name, ftype, data, ascii_=False, gap=False, exec_=0, load=0, bsize=255):
     nb = name.ljust(8)[:8].encode() + bytes([ftype, 0xff if ascii_ else 0, 0xff if gap else 0,
                                              exec_ >> 8, exec_ & 0xff, load >> 8, load & 0xff])
     out = b'\x55' * LEADER + block(0, nb) + b'\x55' * LEADER
-    for i in range(0, len(data), 255):
+    for i in range(0, len(data), bsize):
         if gap and i:
             out += b'\x55' * LEADER
-        out += block(1, data[i:i + 255])
+        out += block(1, data[i:i + bsize])
     if gap:
         out += b'\x55' * LEADER
     return out + block(0xff, b'')
@@ -99,8 +99,8 @@ def main():
         img = basic('FIRST', [(10, 'PRINT "WRONG FILE"')]) + \
               basic('SECOND', [(10, 'CLS'), (20, 'PRINT "SECOND FILE OK"')])
     elif kind == 'gap':
-        text = ''.join(f'{n} PRINT "GAPPED LINE {n}"\r' for n in range(10, 400, 10)) + '400 END\r'
-        img = cas_file('GAPPED', 0, text.encode(), ascii_=True, gap=True)
+        text = ''.join(f'{n} PRINT "GAPPED LINE {n}"\r' for n in range(10, 60, 10)) + '60 END\r'
+        img = cas_file('GAPPED', 0, text.encode(), ascii_=True, gap=True, bsize=48)
     else:
         sys.exit(f'mkcas.py: unknown kind {kind}')
     open(out, 'wb').write(img)
