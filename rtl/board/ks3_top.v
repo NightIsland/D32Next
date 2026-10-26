@@ -1,0 +1,362 @@
+// ks3_top.v - D32Next top level for the KS3 = ZX Spectrum Next issue 5 PCB
+// (Artix-7 xc7a35tcsg324-2).  GPLv3.
+//
+// Port names and directions follow zxnext_top_issue5.vhd / zxnext_pins_issue5.xdc
+// (official ZX Next FPGA source, GPLv3) so rtl/board/ks3.xdc applies as is.
+// This file holds only clocking, I/O primitives, the official VHDL blocks
+// (rtl/board/next/) and pin tie-offs; the logic is in ks3_board.v.
+//
+// Clocks (docs/BOARD.md "Clocking"):
+//   MMCM1: 50 MHz x 22.75 = 1137.5 MHz VCO
+//          /40 = 28.4375 MHz clk_sys (2 x crystal; +52.8 ppm vs 2 x 14.218 MHz)
+//          /4  = 284.375 MHz to MMCM2,  /80 = 14.21875 MHz ICAP clock
+//   MMCM2: 284.375 / 19 x 63 = 942.93 MHz VCO
+//          /7  = 134.70 MHz clk_pix5 (TMDS, DDR -> 269.4 Mb/s per lane)
+//          /35 = 26.940789 MHz clk_pix, and clk_pix_ph (+29.6 deg = +3.05 ns,
+//          ADV7125 hold time, as the official CLK_28_PH)
+//   clk_pix / clk_sys = 1137.5/40 ... = 18/19 exactly.
+`default_nettype none
+
+module ks3_top (
+    input  wire        clock_50_i,
+
+    output wire [20:0] ram_addr_o,
+    inout  wire [15:0] ram_data_io,
+    output wire        ram_lb_n_o,
+    output wire        ram_ub_n_o,
+    output wire        ram_oe_n_o,
+    output wire        ram_we_n_o,
+    output wire        ram_cs_n_o,
+
+    inout  wire        ps2_clk_io,
+    inout  wire        ps2_data_io,
+    inout  wire        ps2_pin6_io,
+    inout  wire        ps2_pin2_io,
+
+    output wire        sd_cs0_n_o,
+    output wire        sd_cs1_n_o,
+    output wire        sd_sclk_o,
+    output wire        sd_mosi_o,
+    input  wire        sd_miso_i,
+
+    output wire        flash_cs_n_o,
+    output wire        flash_sclk_o,
+    output wire        flash_mosi_o,
+    input  wire        flash_miso_i,
+    output wire        flash_wp_o,
+    output wire        flash_hold_o,
+
+    input  wire        joyp1_i,
+    input  wire        joyp2_i,
+    input  wire        joyp3_i,
+    input  wire        joyp4_i,
+    input  wire        joyp6_i,
+    output wire        joyp7_o,
+    input  wire        joyp9_i,
+    output wire        joysel_o,
+
+    output reg         audioext_l_o,
+    output reg         audioext_r_o,
+    output reg         audioint_o,
+
+    input  wire        ear_port_i,
+    output wire        mic_port_o,
+
+    input  wire        btn_divmmc_n_i,
+    input  wire        btn_multiface_n_i,
+    input  wire        btn_reset_n_i,
+
+    output wire [7:0]  keyb_row_o,
+    input  wire [6:0]  keyb_col_i,
+
+    inout  wire        bus_rst_n_io,
+    output wire        bus_clk35_o,
+    output wire [15:0] bus_addr_o,
+    inout  wire [7:0]  bus_data_io,
+    output wire        bus_int_n_o,
+    input  wire        bus_int_in_i,
+    input  wire        bus_nmi_n_i,
+    inout  wire        bus_ramcs_io,
+    input  wire        bus_romcs_i,
+    input  wire        bus_wait_n_i,
+    output wire        bus_halt_n_o,
+    output wire        bus_iorq_n_o,
+    output wire        bus_m1_n_o,
+    output wire        bus_mreq_n_o,
+    inout  wire        bus_rd_n_io,
+    output wire        bus_wr_n_o,
+    output wire        bus_rfsh_n_o,
+    input  wire        bus_busreq_n_i,
+    output wire        bus_busack_n_o,
+    input  wire        bus_iorqula_n_i,
+    output wire        bus_y_o,
+    output wire        bus_p3_mtr_n_o,
+    output wire        bus_p3_drd_n_o,
+    output wire        bus_p3_dwr_n_o,
+
+    output wire [3:0]  rgb_r_o,         // DDR: bit N on the rising edge, N+4 on the falling
+    output wire [3:0]  rgb_g_o,
+    output wire [3:0]  rgb_b_o,
+    output wire        hsync_o,
+    output wire        vsync_o,
+    output wire        vgaclk_o,        // ADV7125 clock (upper nibble)
+    output wire        vgaclkn_o,       // 74ALVC574 clock (lower nibble)
+
+    output wire [3:0]  hdmi_p_o,
+    output wire [3:0]  hdmi_n_o,
+
+    inout  wire        i2c_scl_io,
+    inout  wire        i2c_sda_io,
+
+    inout  wire        esp_gpio0_io,
+    inout  wire        esp_gpio2_io,
+    input  wire        esp_rx_i,
+    output wire        esp_tx_o,
+    output wire        esp_cts_n_o,
+    input  wire        esp_rtr_n_i,
+
+    inout  wire [27:0] accel_io,
+
+    input  wire        XADC_VP,
+    input  wire        XADC_VN,
+    input  wire        XADC_15P,
+    input  wire        XADC_15N,
+    input  wire        XADC_7P,
+    input  wire        XADC_7N,
+    output wire        adc_control_o,
+
+    output wire        extras_o,
+    inout  wire        extras_2_io,
+    inout  wire        extras_3_io
+);
+
+// ---------------------------------------------------------------------------
+// Unused pins: the official top's reset/idle values (expansion bus disabled:
+// controls inactive, address/data released, buffer direction = in)
+
+assign sd_cs0_n_o = 1'b1;   assign sd_cs1_n_o = 1'b1;
+assign sd_sclk_o = 1'b0;    assign sd_mosi_o = 1'b0;
+assign flash_cs_n_o = 1'b1; assign flash_sclk_o = 1'b0; assign flash_mosi_o = 1'b0;
+assign flash_wp_o = 1'b0;   assign flash_hold_o = 1'b1;
+assign mic_port_o = 1'b0;
+assign ps2_clk_io = 1'bz;   assign ps2_data_io = 1'bz;      // receive only
+assign ps2_pin6_io = 1'bz;  assign ps2_pin2_io = 1'bz;
+assign bus_rst_n_io = 1'bz; assign bus_clk35_o = 1'b1;
+assign bus_addr_o = 16'hzzzz; assign bus_data_io = 8'hzz;
+assign bus_int_n_o = 1'bz;  assign bus_ramcs_io = 1'bz;
+assign bus_halt_n_o = 1'b1; assign bus_iorq_n_o = 1'b1; assign bus_m1_n_o = 1'b1;
+assign bus_mreq_n_o = 1'b1; assign bus_rd_n_io = 1'b1;  assign bus_wr_n_o = 1'b1;
+assign bus_rfsh_n_o = 1'b1; assign bus_busack_n_o = 1'b1; assign bus_y_o = 1'b0;
+assign bus_p3_mtr_n_o = 1'b1; assign bus_p3_drd_n_o = 1'b1; assign bus_p3_dwr_n_o = 1'b1;
+assign i2c_scl_io = 1'bz;   assign i2c_sda_io = 1'bz;
+assign esp_gpio0_io = 1'bz; assign esp_gpio2_io = 1'bz;
+assign esp_tx_o = 1'b1;     assign esp_cts_n_o = 1'b1;
+assign accel_io = 28'hzzzzzzz;
+assign adc_control_o = 1'bz;
+assign extras_o = 1'bz;     assign extras_2_io = 1'bz;  assign extras_3_io = 1'bz;
+
+// ---------------------------------------------------------------------------
+// Clocks
+
+wire clk50, fb1, fb2, c1_sys, c1_x, c1_icap, c2_pix5, c2_pix, c2_ph, lock1, lock2;
+wire clk_sys, clk_x, clk_icap, clk_pix5, clk_pix, clk_pix_ph;
+
+BUFG bufg_50 (.I(clock_50_i), .O(clk50));
+
+/* verilator lint_off PINCONNECTEMPTY */
+MMCME2_BASE #(
+    .BANDWIDTH("OPTIMIZED"), .CLKIN1_PERIOD(20.000), .DIVCLK_DIVIDE(1),
+    .CLKFBOUT_MULT_F(22.750), .CLKFBOUT_PHASE(0.0),
+    .CLKOUT0_DIVIDE_F(40.000), .CLKOUT1_DIVIDE(4), .CLKOUT2_DIVIDE(80),
+    .REF_JITTER1(0.010), .STARTUP_WAIT("FALSE")
+) mmcm1 (
+    .CLKIN1(clk50), .CLKFBIN(fb1), .CLKFBOUT(fb1), .CLKFBOUTB(),
+    .CLKOUT0(c1_sys), .CLKOUT0B(), .CLKOUT1(c1_x), .CLKOUT1B(), .CLKOUT2(c1_icap), .CLKOUT2B(),
+    .CLKOUT3(), .CLKOUT3B(), .CLKOUT4(), .CLKOUT5(), .CLKOUT6(),
+    .LOCKED(lock1), .PWRDWN(1'b0), .RST(1'b0));
+
+BUFG bufg_sys  (.I(c1_sys),  .O(clk_sys));
+BUFG bufg_x    (.I(c1_x),    .O(clk_x));
+BUFG bufg_icap (.I(c1_icap), .O(clk_icap));
+
+MMCME2_BASE #(
+    .BANDWIDTH("OPTIMIZED"), .CLKIN1_PERIOD(3.516), .DIVCLK_DIVIDE(19),
+    .CLKFBOUT_MULT_F(63.000), .CLKFBOUT_PHASE(0.0),
+    .CLKOUT0_DIVIDE_F(7.000), .CLKOUT1_DIVIDE(35), .CLKOUT2_DIVIDE(35),
+    .CLKOUT2_PHASE(29.571), .REF_JITTER1(0.010), .STARTUP_WAIT("FALSE")
+) mmcm2 (
+    .CLKIN1(clk_x), .CLKFBIN(fb2), .CLKFBOUT(fb2), .CLKFBOUTB(),
+    .CLKOUT0(c2_pix5), .CLKOUT0B(), .CLKOUT1(c2_pix), .CLKOUT1B(), .CLKOUT2(c2_ph), .CLKOUT2B(),
+    .CLKOUT3(), .CLKOUT3B(), .CLKOUT4(), .CLKOUT5(), .CLKOUT6(),
+    .LOCKED(lock2), .PWRDWN(1'b0), .RST(!lock1));
+/* verilator lint_on PINCONNECTEMPTY */
+
+BUFG bufg_pix5 (.I(c2_pix5), .O(clk_pix5));
+BUFG bufg_pix  (.I(c2_pix),  .O(clk_pix));
+BUFG bufg_ph   (.I(c2_ph),   .O(clk_pix_ph));
+
+wire locked = lock1 & lock2;
+
+// ---------------------------------------------------------------------------
+// clk_sys enables for the official input blocks (as CLK_28_*_EN at ~28 MHz)
+
+reg [8:0] div = 9'd0;
+reg       joy_en = 1'b0, mem_en = 1'b0;
+reg [1:0] rst_s = 2'b11;
+always @(posedge clk_sys) begin
+    div <= div + 9'd1;
+    joy_en <= div[6:0] == 7'h7f;          // 4.5 us
+    mem_en <= div == 9'h1ff;              // 18 us per membrane row
+    rst_s <= {rst_s[0], !locked};
+end
+wire por_sys = rst_s[1];
+
+// Next membrane: official scanner (8 rows x 7 cols).  Extended-key entries
+// into the 8x5 matrix are cancelled so o_cols is the raw matrix; we read it
+// one Spectrum half-row per clk.
+wire [4:0]  m_cols;
+wire [7:0]  m_rows;
+wire [15:0] m_ext;
+reg  [6:0]  kcol_q = 7'h7f;
+reg  [2:0]  mrow = 3'd0;
+reg  [39:0] mem_keys = 40'd0;
+always @(posedge clk_sys) begin
+    kcol_q <= keyb_col_i;
+    mrow <= mrow + 3'd1;
+    mem_keys[mrow*5 +: 5] <= ~m_cols;
+end
+
+membrane membrane_mod (
+    .i_CLK(clk_sys), .i_CLK_EN(mem_en), .i_reset(por_sys),
+    .i_rows(~(8'd1 << mrow)), .o_cols(m_cols),
+    .o_membrane_rows(m_rows), .o_membrane_ridx(), .i_membrane_cols(kcol_q),
+    .i_cancel_extended_entries(1'b1), .o_extended_keys(m_ext));
+
+genvar gi;
+generate for (gi = 0; gi < 8; gi = gi + 1) begin : g_row
+    assign keyb_row_o[gi] = m_rows[gi] ? 1'bz : 1'b0;      // open drain, as the official top
+end endgenerate
+
+// Joysticks: official MD/Atari reader (inputs sampled on the falling edge as
+// the official top does)
+reg  [5:0]  joy_q = 6'h3f;
+wire [11:0] joy_l, joy_r;
+always @(negedge clk_sys) joy_q <= {joyp9_i, joyp6_i, joyp4_i, joyp3_i, joyp2_i, joyp1_i};
+
+md6_joystick_connector_x2 joystick_mod (
+    .i_reset(por_sys), .i_CLK_28(clk_sys), .i_CLK_EN(joy_en),
+    .i_joy_1_n(joy_q[0]), .i_joy_2_n(joy_q[1]), .i_joy_3_n(joy_q[2]), .i_joy_4_n(joy_q[3]),
+    .i_joy_6_n(joy_q[4]), .i_joy_9_n(joy_q[5]),
+    .i_io_mode_en(1'b0), .i_io_mode_pin_7(1'b0),
+    .o_joy_7(joyp7_o), .o_joy_select(joysel_o),
+    .o_joy_left(joy_l), .o_joy_right(joy_r));
+
+// ---------------------------------------------------------------------------
+// Board logic + machine
+
+wire [20:0] ram_a;
+wire [15:0] ram_dq_o;
+wire        ram_dq_oe;
+wire [11:0] audio;
+wire        reboot;
+wire [7:0]  hd_r, hd_g, hd_b, vga_r, vga_g, vga_b;
+wire        hd_hs_n, hd_vs_n, hd_de, hd_audio_en, vga_hs_n, vga_vs_n;
+wire [15:0] hd_audio;
+
+/* verilator lint_off PINCONNECTEMPTY */
+ks3_board board (
+    .clk_sys(clk_sys), .clk_pix(clk_pix), .locked(locked),
+    .ram_a(ram_a), .ram_cs_n(ram_cs_n_o), .ram_oe_n(ram_oe_n_o), .ram_we_n(ram_we_n_o),
+    .ram_lb_n(ram_lb_n_o), .ram_ub_n(ram_ub_n_o),
+    .ram_dq_o(ram_dq_o), .ram_dq_oe(ram_dq_oe), .ram_dq_i(ram_data_io),
+    .mem_keys(mem_keys), .mem_ext(m_ext),
+    .ps2_clk(ps2_clk_io), .ps2_dat(ps2_data_io),
+    .joy_l(joy_l), .joy_r(joy_r),
+    .btn_reset_n(btn_reset_n_i), .btn_mf_n(btn_multiface_n_i),
+    .audio(audio), .reboot(reboot),
+    .hd_r(hd_r), .hd_g(hd_g), .hd_b(hd_b), .hd_hs_n(hd_hs_n), .hd_vs_n(hd_vs_n), .hd_de(hd_de),
+    .hd_audio(hd_audio), .hd_audio_en(hd_audio_en),
+    .vga_r(vga_r), .vga_g(vga_g), .vga_b(vga_b), .vga_hs_n(vga_hs_n), .vga_vs_n(vga_vs_n),
+    .vid_locked(),
+    .cart_we(), .cart_addr(), .cart_din());
+/* verilator lint_on PINCONNECTEMPTY */
+
+assign ram_addr_o  = ram_a;
+assign ram_data_io = ram_dq_oe ? ram_dq_o : 16'hzzzz;
+
+// ---------------------------------------------------------------------------
+// Audio: first-order sigma-delta (official dac.vhd) on the jack and speaker
+
+wire dac_o;
+dac #(.msbi_g(11)) audio_dac (.clk_i(clk_sys), .res_i(por_sys), .dac_i(audio), .dac_o(dac_o));
+always @(posedge clk_sys) begin
+    audioext_l_o <= dac_o;
+    audioext_r_o <= dac_o;
+    audioint_o   <= dac_o;
+end
+
+// ---------------------------------------------------------------------------
+// HDMI: official encoder (data islands carry audio) + A7 serialiser.
+// CTS = FREQ/1000 and N = 6144 keep the audio clock regeneration consistent
+// with the encoder's sample timer (fs = 48 x f_pix / 26941 = 47999.6 Hz).
+
+wire [9:0] tmds_r, tmds_g, tmds_b;
+hdmi #(.FREQ(26941000), .FS(48000), .CTS(26941), .N(6144)) hdmi_enc (
+    .I_CLK_PIXEL(clk_pix), .I_R(hd_r), .I_G(hd_g), .I_B(hd_b),
+    .I_BLANK(!hd_de), .I_HSYNC(hd_hs_n), .I_VSYNC(hd_vs_n), .I_576P_N(1'b0),
+    .I_AUDIO_ENABLE(hd_audio_en), .I_AUDIO_PCM_L(hd_audio), .I_AUDIO_PCM_R(hd_audio),
+    .O_RED(tmds_r), .O_GREEN(tmds_g), .O_BLUE(tmds_b));
+
+hdmi_out_xilinx_a7 hdmi_ser (
+    .clock_pixel_i(clk_pix), .clock_tdms_i(clk_pix5), .clock_tdms_n_i(1'b0),
+    .red_i(tmds_r), .green_i(tmds_g), .blue_i(tmds_b),
+    .tmds_out_p(hdmi_p_o), .tmds_out_n(hdmi_n_o));
+
+// ---------------------------------------------------------------------------
+// VGA / RGB, issue 5: ADV7125 (upper nibble, vgaclk_o rising) + 74ALVC574
+// (lower nibble, vgaclkn_o).  As the official top: colour taken on the
+// falling edge of the pixel clock into ODDRs clocked by the +3 ns clock;
+// syncs two extra clks for the ADV7125 pipeline.
+
+reg  [23:0] rgb_n = 24'd0;
+reg  [1:0]  hs_d = 2'b11, vs_d = 2'b11;
+always @(negedge clk_pix) rgb_n <= {vga_r, vga_g, vga_b};
+always @(posedge clk_pix) begin
+    hs_d <= {hs_d[0], vga_hs_n};
+    vs_d <= {vs_d[0], vga_vs_n};
+end
+
+ODDR #(.DDR_CLK_EDGE("SAME_EDGE"), .INIT(1'b1), .SRTYPE("SYNC")) oddr_vgaclk (
+    .Q(vgaclk_o), .C(clk_pix), .CE(1'b1), .D1(1'b1), .D2(1'b0), .R(1'b0), .S(1'b0));
+ODDR #(.DDR_CLK_EDGE("SAME_EDGE"), .INIT(1'b1), .SRTYPE("SYNC")) oddr_vgaclkn (
+    .Q(vgaclkn_o), .C(clk_pix), .CE(1'b1), .D1(1'b0), .D2(1'b1), .R(1'b0), .S(1'b0));
+ODDR #(.DDR_CLK_EDGE("SAME_EDGE"), .INIT(1'b1), .SRTYPE("SYNC")) oddr_hs (
+    .Q(hsync_o), .C(clk_pix), .CE(1'b1), .D1(hs_d[1]), .D2(hs_d[1]), .R(1'b0), .S(1'b0));
+ODDR #(.DDR_CLK_EDGE("SAME_EDGE"), .INIT(1'b1), .SRTYPE("SYNC")) oddr_vs (
+    .Q(vsync_o), .C(clk_pix), .CE(1'b1), .D1(vs_d[1]), .D2(vs_d[1]), .R(1'b0), .S(1'b0));
+
+generate for (gi = 0; gi < 4; gi = gi + 1) begin : g_rgb
+    ODDR #(.DDR_CLK_EDGE("SAME_EDGE"), .INIT(1'b0), .SRTYPE("SYNC")) oddr_r (
+        .Q(rgb_r_o[gi]), .C(clk_pix_ph), .CE(1'b1), .D1(rgb_n[16+gi]), .D2(rgb_n[20+gi]), .R(1'b0), .S(1'b0));
+    ODDR #(.DDR_CLK_EDGE("SAME_EDGE"), .INIT(1'b0), .SRTYPE("SYNC")) oddr_g (
+        .Q(rgb_g_o[gi]), .C(clk_pix_ph), .CE(1'b1), .D1(rgb_n[8+gi]), .D2(rgb_n[12+gi]), .R(1'b0), .S(1'b0));
+    ODDR #(.DDR_CLK_EDGE("SAME_EDGE"), .INIT(1'b0), .SRTYPE("SYNC")) oddr_b (
+        .Q(rgb_b_o[gi]), .C(clk_pix_ph), .CE(1'b1), .D1(rgb_n[gi]), .D2(rgb_n[4+gi]), .R(1'b0), .S(1'b0));
+end endgenerate
+
+// ---------------------------------------------------------------------------
+// Reboot into the Next core (flash slot 1) via ICAPE2 IPROG (official
+// flashboot_256, clock < 20 MHz)
+
+reg [1:0] rb_s = 2'b00, ir_s = 2'b11;
+always @(posedge clk_icap) begin
+    rb_s <= {rb_s[0], reboot};
+    ir_s <= {ir_s[0], !locked};
+end
+
+flashboot_256 fpga_config (
+    .i_CLK(clk_icap), .i_reset(ir_s[1]), .i_start(rb_s[1]), .i_coreid(4'd1));
+
+endmodule
+
+`default_nettype wire
