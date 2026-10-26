@@ -11,10 +11,11 @@ and `rtl/dragon_core.v`. Owner: board agent. Spec: ARCHITECTURE.md.
 | `rtl/board/sram_ctl.v` | Byte port onto the 2M×16 SRAM. It is a separate module so the future WD2797 can reuse it. |
 | `rtl/board/next/*` | Official ZX Next files, unmodified: `membrane.vhd`, `md6_joystick_connector_x2.vhd`, `flashboot_256.vhd` (GPLv3 headers kept) and `dac.vhd` (no licence notice, see Licences). |
 | `rtl/board/ks3.xdc` | Official `zxnext_pins_issue5.xdc` with the pins, I/O standards and bitstream/SPI configuration unchanged. It drops the Next core's `CLK_i0/1` route lines and its 16.9 ns clock. |
-| `rtl/board/ks3_timing.xdc` | Clock and asynchronous-group constraints, plus false paths for the asynchronous pins. |
+| `rtl/board/ks3_timing.xdc` | Clock and asynchronous-group constraints, false paths for the asynchronous pins, and the multicycle-2 constraint between dragon_core's ce-only flip-flops (see Timing). |
 | `tools/vivado/build.tcl` | Non-project Vivado build that produces the bitstream. |
 | `tools/next/core.cfg` | The Next firmware's per-core configuration file. |
 | `tools/board/xroar_palette.c` | Derives the RGB palette from XRoar's code. |
+| `tools/board/ce_flops.py` | Lists dragon_core's flip-flops (yosys) and the multicycle exclusions (from `ks3_timing.xdc`) for the sim/board ce check. |
 | `sim/board/` | Verilator testbench (`make`), yosys synthesis check (`make synth`). |
 
 ## Architecture
@@ -60,6 +61,54 @@ steps of 0.125, fractional divide only on CLKOUT0.
 The Dragon frame is 284 544 ticks, i.e. 49.9684 Hz instead of 49.9701 Hz,
 the same +52.8 ppm. The output frame period equals the Dragon frame period
 exactly (below).
+
+## Timing: multicycle paths in the core
+
+`ce` is high in every other clk_sys clk, and the core advances only on
+`ce`. A flip-flop that loads only in ce clks therefore changes only on the
+edge that ends a ce clk, and the next edge on which another such flip-flop
+loads comes two clks (70.3 ns) later. `ks3_timing.xdc` gives every path
+between two of them `set_multicycle_path 2 -setup` / `1 -hold`. The set is
+every FD* cell under `board/core` (CPU, SAM, PIAs, VDG and glue) except the
+`ce_excl` list, which holds flip-flops that load in clks without ce:
+
+| excluded | why |
+|---|---|
+| `kin`, `r_low`, `c_low`, `row_lo`, `col_lo`, `col_src` | keyboard ghosting matrix, one step per clk |
+| `warm_req` | follows the board's `reset_warm` in any clk |
+| `ram_q`, `vdata`, `rom_q`, `cart_q` | RAM/ROM read registers, read every clk (BRAM output registers); `vdata` is captured in the clk after the SAM's VDG fetch |
+| `vdg/fv`, `vdg/vram` | VDG fetch capture, written in the clk after `vdg_fetch` |
+| `pia*/side_*/{data,control}_postwrite` | one-clk hook strobes (unused, removed by synthesis) |
+
+Memories (BRAM, LUTRAM, SRL) are not FD* cells, so they keep single-cycle
+timing, e.g. the CPU -> SAM -> RAM port A/B address paths (7 ns slack in
+run 2). The critical path of Vivado run 2 (`cpu/Inst1_reg[1]` -> SAM
+register-write glitch cone -> `sam/b15_reg[8]`, 34.4 ns, 55 levels, WNS
++0.633 ns) is in the set, so it now has 70.3 ns.
+
+One glue change makes the CPU ce-only: on a warm reset the extra CPU
+`e_fall` used to come in the clk after the reset, which has no ce on the
+board. It now comes in the next ce clk, which is also the SAM's next cycle
+start, with the SAM address held at $FFFF until then (`warm_d`). With ce = 1
+(sim/system) nothing changes.
+
+**Simulation check.** Every sim/board run (`make` and each target) checks,
+after every clk_sys edge, every dragon_core flip-flop and small memory listed
+by `tools/board/ce_flops.py` (yosys `proc; flatten` of the RTL, 242
+variables, Verilator public signals, `build/ce_check.h`): a variable in the
+multicycle set (221) may change only on an edge that ends a ce clk. The
+exceptions are power-on, before the first cold reset, and cold-reset clks,
+provided the next edge is still in reset. The run prints which excluded
+variables changed on edges without ce. In the full `make`, all of them
+except `vdata` and `col_lo` did. `make ce-mutant` rebuilds with the old
+warm-reset strobe (extra `e_fall` in the clk without ce) and runs `buttons`.
+The check must fail it, and it does: `cpu.CpuState` and `cpu.rnRESET` change
+on an edge without ce.
+
+**Depth** (`make depth`, yosys proxy, LUT levels): unchanged by the
+constraint. CPU -> `sam.b15` is 78.75, CPU -> `sam.vin` 45, CPU -> RAM port B
+address 43.25, CPU -> `sam.vcol_q`/`vrow_q` 43.25/42.5, and everything else
+is <= 35. All of these except the BRAM address are now multicycle paths.
 
 ## Video
 
@@ -367,7 +416,8 @@ polynomial, bit 3 rule, InfoFrame checksum, channel status bit) makes it fail.
 
 `make depth` reports the logic depth of every register endpoint of
 `dragon_core` (yosys netlist, tools/board/logic_depth.py), a proxy for the
-c1_sys timing paths.
+c1_sys timing paths. `make ce-mutant` checks the ce-only check (see Timing).
+Every sim/board run also performs that ce-only check.
 
 `make synth` (yosys + GHDL plugin, `synth_xilinx -family xc7`) synthesises
 the whole top, VHDL included (stub: `flashboot_256`, which needs unisim). It completes with no errors or latches. It needs `-abc9`:

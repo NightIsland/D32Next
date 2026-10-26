@@ -10,6 +10,10 @@
 #   make keys       PS/2 + membrane -> Dragon matrix, function keys, joysticks
 #   make buttons    reset button short / long press
 #   make sound      type "PRINT 1+1" and "SOUND 100,5" over PS/2 after boot
+#   Every run also checks that each dragon_core flip-flop of the multicycle set
+#   (rtl/board/ks3_timing.xdc) changes only on edges ending a ce clk.
+#   make ce-mutant  proves that check: the warm-reset CPU strobe without ce
+#                   (the glue before the multicycle change) must fail it
 ROOT    := $(abspath ../..)
 FRAMES  ?= 70
 GOLDEN  ?= $(ROOT)/sim/golden/d32_boot
@@ -18,17 +22,23 @@ B       := build
 RTL     := $(ROOT)/rtl/board/ks3_board.v $(ROOT)/rtl/board/sram_ctl.v \
            $(addprefix $(ROOT)/rtl/,dragon_core.v mc6809i.v sam6883.v vdg6847.v pia6821.v)
 VFLAGS  := -O3 --x-assign fast --x-initial fast --noassert -Wno-fatal \
-           -CFLAGS "-O2 -march=native" $(ROOT)/rtl/lint.vlt public.vlt \
+           -CFLAGS "-O2 -march=native -I$(abspath $(B))" $(ROOT)/rtl/lint.vlt public.vlt $(B)/ce_check.vlt \
            -GDB_PERIOD=19\'d255 -GLONG_PRESS=7\'d10
 
-.PHONY: all video scan nocfg keys buttons sound synth depth build lint clean
+.PHONY: all video scan nocfg keys buttons sound synth depth build lint clean ce-mutant
 all: video scan nocfg keys buttons sound
 
 $(B)/ram_init.hex: $(GOLDEN)/ram_init.bin
 	mkdir -p $(B)
 	od -An -v -tx1 -w1 $< | tr -d ' ' > $@
 
-$(B)/Vks3_board: tb.cpp public.vlt $(RTL) $(ROOT)/rtl/lint.vlt $(B)/ram_init.hex
+# dragon_core flip-flops (yosys proc) and the multicycle exclusions -> ce check
+$(B)/ce_check.h: $(RTL) $(ROOT)/rtl/board/ks3_timing.xdc $(ROOT)/tools/board/ce_flops.py
+	mkdir -p $(B)
+	yosys -q -p 'read_verilog $(filter %dragon_core.v %mc6809i.v %sam6883.v %vdg6847.v %pia6821.v,$(RTL)); hierarchy -top dragon_core; proc; flatten; write_json $(B)/ce_ff.json'
+	python3 $(ROOT)/tools/board/ce_flops.py $(B)/ce_ff.json $(ROOT)/rtl/board/ks3_timing.xdc $(B)
+
+$(B)/Vks3_board: tb.cpp public.vlt $(RTL) $(ROOT)/rtl/lint.vlt $(B)/ram_init.hex $(B)/ce_check.h
 	verilator --cc --exe --build -j 2 $(VFLAGS) --top-module ks3_board \
 	  -GRAM_INIT='"$(abspath $(B)/ram_init.hex)"' -Mdir $(B)/obj $(RTL) $(abspath tb.cpp) -o ../Vks3_board
 build: $(B)/Vks3_board
@@ -55,6 +65,19 @@ keys: $(B)/Vks3_board
 buttons: $(B)/Vks3_board
 	mkdir -p out/buttons && rm -f out/buttons/*.ppm
 	$(B)/Vks3_board --rom $(ROM) --test buttons --out out/buttons
+
+# The check must catch a real violation: rebuild with the warm-reset extra
+# CPU e_fall in the clk after the reset (no ce on the board), run buttons.
+ce-mutant: $(B)/ce_check.h $(B)/ram_init.hex
+	mkdir -p $(B)/mutant out/mutant
+	sed 's/(ce \& warm_d))/warm_d)/' $(ROOT)/rtl/dragon_core.v > $(B)/mutant/dragon_core.v
+	! cmp -s $(ROOT)/rtl/dragon_core.v $(B)/mutant/dragon_core.v
+	verilator --cc --exe --build -j 2 $(VFLAGS) --top-module ks3_board \
+	  -GRAM_INIT='"$(abspath $(B)/ram_init.hex)"' -Mdir $(B)/mutant/obj \
+	  $(filter-out %dragon_core.v,$(RTL)) $(abspath $(B)/mutant/dragon_core.v) $(abspath tb.cpp) -o ../Vks3_board
+	if $(B)/mutant/Vks3_board --rom $(ROM) --test buttons --out out/mutant; then \
+	  echo "ce-mutant: the check did NOT catch the violation"; exit 1; \
+	else echo "ce-mutant: violation caught (expected)"; fi
 
 lint:
 	verilator --lint-only -Wall $(ROOT)/rtl/lint.vlt $(RTL) --top-module ks3_board

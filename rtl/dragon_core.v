@@ -144,11 +144,13 @@ reg         ras0_cyc = 1'b0;
 // is a model artefact (the MC6847 has no reset pin) and vdg6847.v has no such
 // mode, so the VDG keeps running (docs/ISSUES.md M4a).
 //   CPU: nRESET is low at the e_fall of R (the cycle completes and latches as
-//        usual, rnRESET <= 0), then one extra e_fall in the next clk with
+//        usual, rnRESET <= 0), then one extra e_fall in the next ce clk with
 //        nRESET high puts it in its RESET state with /RESET latched high (as
-//        the cold path does).  With ce = 1 that clk is also the SAM's next
-//        cycle start, which still sees the old state's address, so the bus
-//        is forced to the reset dead cycle ($FFFF read) there.
+//        the cold path does).  That clk is also the SAM's next cycle start,
+//        which still sees the old state's address, so the bus is forced to
+//        the reset dead cycle ($FFFF read) there.  warm_d is held from R to
+//        that ce clk, so the CPU only ever changes on ce clks (the
+//        multicycle constraint in rtl/board/ks3_timing.xdc relies on it).
 //   SAM: reset in the clk of R; its next cycle starts at R+1.
 //   PIA: reset in the clk of R (after XRoar's events at R; the PIA output
 //        registers then change for R+1, which the VDG treats as a change at R),
@@ -161,7 +163,7 @@ wire       warm  = e_fall & (warm_req | reset_warm);
 wire [1:0] pia_rd = {s_cyc == 3'd5, s_cyc == 3'd4} & {2{rnw_cyc}};
 always @(posedge clk) begin
     warm_req <= !reset && (warm_req | reset_warm) && !e_fall;
-    warm_d   <= warm;
+    warm_d   <= warm | (warm_d & ~ce);
     if (warm) pia_late <= pia_rd;
     else if (ce) pia_late <= 2'b00;
 end
@@ -182,7 +184,7 @@ reg [3:0] tst_lines /*verilator public_flat_rw*/ = 4'd0;
 /* verilator lint_off PINCONNECTEMPTY */
 mc6809i cpu (
     .D(rnw_cyc ? rd : dout_cyc), .DOut(cpu_dout), .ADDR(a), .RnW(rnw),
-    .clk(clk), .e_fall(e_fall | reset | (ce & ~started) | warm_d), .q_fall(q_fall),
+    .clk(clk), .e_fall(e_fall | reset | (ce & (~started | warm_d))), .q_fall(q_fall),
     .BS(), .BA(), .nIRQ(~(irq | tst_lines[0])), .nFIRQ(~(firq | tst_lines[1])), .nNMI(~tst_lines[2]),
     .AVMA(), .BUSY(), .LIC(), .nHALT(~tst_lines[3]), .nRESET(~(reset | warm)), .nDMABREQ(1'b1),
     .RegData());
