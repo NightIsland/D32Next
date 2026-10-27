@@ -27,7 +27,7 @@ osd 3  A long-named directory with sp~/
 osd 4  carts/
 osd 5  disks/
 osd 6  tapes/
-osd 7  README.TXT                        18B
+osd 7  README.TXT                         18B
 osd 8
 osd 23  Up/Down  Enter open  Bksp back  Esc
 attr 3 1 58
@@ -48,8 +48,8 @@ ps2 5a f0 5a
 wait osd ready
 osd 1  External:/disks
 osd 3  ..
-osd 4  Long Named Disk Image.vdk        181K
-osd 5  TEST.DSK                         180K
+osd 4  Long Named Disk Image.vdk         181K
+osd 5  TEST.DSK                          180K
 dump ext_disks
 # membrane DOWN (extended key 15 = index 55), membrane ENTER (index 30) on a file
 mem 55
@@ -71,10 +71,10 @@ ps2 e0 75 e0 f0 75
 wait osd ready
 ps2 e0 5a e0 f0 5a
 wait osd ready
-osd 1  External:/A long-named directory with spaces
+osd 1  External:..ng-named directory with sp~
 osd 3  ..
-osd 4  inner file.txt                     7B
-osd 5  Written by D32Next.txt          3200B
+osd 4  inner file.txt                      7B
+osd 5  Written by D32Next.txt           3200B
 dump ext_long
 frame
 # membrane LEFT (index 54) = back; Backspace again: the card list
@@ -105,7 +105,7 @@ wait osd ready
 osd 1  Internal:/machines/dragon
 osd 3  ..
 osd 4  core.bit                         3000B
-osd 5  d32.rom                           16K
+osd 5  d32.rom                            16K
 osd 6  d32next.cfg                        19B
 osd 7  ddos10.rom                       8192B
 dump int_dragon

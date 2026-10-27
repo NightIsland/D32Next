@@ -343,7 +343,11 @@ int main(int argc, char **argv) {
 			if (v != osd_snap[i]) osd_same = false;
 			osd_snap[i] = v;
 		}
-		if (osd_frame_req && osd_same && R->ks3_board__DOT__hlp__DOT__menu) {
+		static int menu_prev = 0;                   // menu open during the whole frame too
+		int menu_now = R->ks3_board__DOT__hlp__DOT__menu;
+		if (!menu_prev) osd_same = false;
+		menu_prev = menu_now;
+		if (osd_frame_req && osd_same && menu_now && !R->ks3_board__DOT__diag) {
 			long bad = 0, px = 0;
 			for (int y = 0; y < 576; y++)
 				for (int x = 0; x < 720; x++) {

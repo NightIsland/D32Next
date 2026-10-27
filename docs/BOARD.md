@@ -559,6 +559,13 @@ is committed and read by `$readmemh`; build.tcl passes it as `D32_FW_HEX`).
   interface; `blockdev_fatfs.c`; `blockdev_stub.c` if `fw/fatfs/` is empty),
   `osd.c`, `menu.c` (card list -> directories/files, dirs first, sorted;
   up/down/page, enter, back, Esc), `main.c` (mount, key decoding, test hooks).
+* **FatFs R0.16** (ChaN; licence `fw/fatfs/LICENSE.txt`), vendored unmodified
+  in `fw/fatfs/` except `ffconf.h`: FAT12/16/32, LFN (static buffer, code
+  page 437), read/write, 2 volumes, no RTC (timestamps 27 Oct 2026). No exFAT:
+  it adds 4.8 KiB code + 0.6 KiB data and then no longer fits 32 KiB (the
+  Next's cards are FAT anyway). Firmware: 17.5 KiB code, 9.8 KiB data/bss
+  (FatFs 10.9 KiB + 1.3 KiB code page), ~5 KiB left for the stack; M5c will
+  need `HELPER_KB = 48` (12 RAMB36).
 * **Outputs for M5b/M5c** (registers exist, wires unconnected in ks3_board):
   `pause`, per drive present/wp/base/size (4), tape present/base/size,
   cartridge base + load strobe.
@@ -669,6 +676,19 @@ diagnostics screen shows them, and MIC = DAC bit 5.
   disk in pages 0-11; `DIR`, `LOAD"HELLO"`, `RUN` typed over PS/2;
   `LOADED OK` appears in the Dragon's screen RAM, and every read the core's
   WD2797 makes through the media port returns the image byte.
+
+* `helper`: two SD cards on the SPI pins (`sdcard.h`: SPI-mode model,
+  internal = SDSC v1 superfloppy, external = SDHC with MBR; FAT32 images from
+  `tools/helper/mkcards.py`, mtools). `menu.script`: the firmware mounts both,
+  runs a FatFs write test (3200 bytes, long name, in a long-named directory),
+  an SRAM window test (byte/half/word, checked in the SRAM model too) and a raw
+  CMD24/CMD17 block test; then F11, PS/2 cursor keys, Enter, Backspace, Esc,
+  membrane DOWN/ENTER/LEFT and NMI+M drive the menu through both cards; OSD
+  rows and cursor attributes are checked, and 4 frames must equal a C++
+  render of the OSD buffer with the OSD font over the picture
+  (`out/helper/osd_N.ppm`). Afterwards mtools reads the written file back
+  (byte-exact), the raw block is checked and `fsck.fat -n` passes on both
+  images. About 0.4 s of machine time, a few minutes.
 
 `sim/hdmi` (`make`, 3 frames, seconds): `hdmi_tx` against an independent sink
 model. Every symbol must be legal for its period (control codes, preambles of
