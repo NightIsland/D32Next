@@ -1,10 +1,12 @@
-// main.c - D32Next helper firmware (M5a): mounts both SD cards, runs the OSD
-// media browser while the menu is open (hotkey F11 / NMI+M in hardware), and
-// on testbench request (HW_TEST) a FatFs write test and an SRAM window test.
+// main.c - D32Next helper firmware: mounts both SD cards, remounts the last
+// media (settings file), runs the OSD media menu while it is open (hotkey F11
+// / NMI+M in hardware) and the media manager's write-back at all times; on
+// testbench request (HW_TEST) a FatFs write test and an SRAM window test.
 #include "hw.h"
 #include "board_cfg.h"
 #include "blockdev.h"
 #include "menu.h"
+#include "media.h"
 #include "con.h"
 #include "sd.h"
 #include <string.h>
@@ -96,7 +98,7 @@ static void write_test(void)
 }
 
 // SRAM window: byte, halfword and word stores and loads at 2 MiB (page 128,
-// unused by the board) -> the testbench checks the SRAM model too
+// drive 2's slot: run before any mount) -> the testbench checks the SRAM model too
 static void sram_test(void)
 {
     volatile uint8_t *b = SRAM + 0x200000;
@@ -148,15 +150,17 @@ int main(void)
     if (t & 1) write_test();
     if (t & 2) sram_test();
     if (t & 4) raw_test();
+    media_init();
     con_puts("ready\n");
     int was = 0;
     for (;;) {
+        media_poll();
         int open = HW_MENU & 1;
         if (open != was) {
             was = open;
             if (!open) { con_puts("menu closed\n"); continue; }
             while (HW_KBD & KEV_VALID) ;           // drop stale events
-            menu_open();
+            menu_show();
         }
         if (!open) continue;
         int k = next_key();

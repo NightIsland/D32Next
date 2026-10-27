@@ -50,7 +50,7 @@ ROWS = [
     " FRAMES  IN {in_fr}  OUT {out_fr}",
     "",
     " LOADER  CONFIG {cfg_ok}  CART {cart}  DOS {dos}",
-    "         DISK {disk}  TAPE {tape}  (ONE ONLY, MAX 192K)",
+    "         DRIVES {disk}  TAPE {tape}  (MENU: F11, NMI+M)",
     " ROM CRC32 {rom_crc}   (D32 = E3879310)",
     " CART/DOS CRC32 {cart_crc}",
     " CONFIG  VGA 31K {cfg_sd}  SCANLINES {cfg_scan}  HDMI SND {cfg_hsnd}",

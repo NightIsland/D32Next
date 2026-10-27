@@ -16,6 +16,8 @@
 # The media directories get our own test files (docs/TESTPLAN.md):
 # carts/TESTAUTO.ROM, TESTEXEC.ROM (tools/cart/mkcart.py), disks/TEST.DSK
 # (tools/dos/mkdisk.py --test), tapes/TEST.CAS (tools/next/mkcas.py).
+# The core's media menu (F11) reads media from either card; these are on the
+# internal one under machines/DIR/ (the menu starts on the external card).
 #
 # Copy OUTDIR/machines onto the root of the Next SD card.
 set -e
@@ -52,17 +54,19 @@ Bitstream: $(basename "$bit"), $(size "$bit") bytes
 Files: core.bit (core2.bit = same, for firmware that expects that name),
 core.cfg, d32.rom (Dragon 32 BASIC, CRC-32 E3879310), ddos10.rom
 (DragonDOS 1.0, CRC-32 B44536F6).
-carts/  16 KiB cartridge ROMs (double 8 KiB images), 8.3 names
+carts/  8 or 16 KiB cartridge ROMs
         TESTAUTO.ROM starts by itself; TESTEXEC.ROM: EXEC 49152
-disks/  180 KiB DragonDOS images (40 track single sided), 8.3 names
+disks/  DragonDOS images: VDK, or raw 180/360/720 KiB
         TEST.DSK: DIR, LOAD"HELLO", RUN -> LOADED OK 42
-tapes/  .CAS cassette images up to 192 KiB, 8.3 names
+tapes/  .CAS cassette images up to 400 KiB
         TEST.CAS: CLOAD"HELLO", RUN -> TAPE OK 42; CLOADM"BYTES"
-Choose a disk OR a tape at launch, not both.  Without a cartridge,
-DragonDOS 1.0 is in the cartridge slot (disk or not).  Disk writes stay in
-the Next's memory (lost when the core restarts).  The tape plays while the
-Dragon's motor is on; a Dragon reset keeps its position, restarting the
-core rewinds it.
+Media menu: F11 or NMI+M (the Dragon pauses while it is open).  Drives 1-4,
+tape and cartridge: Enter = choose a file (both SD cards), Backspace =
+eject, "Rewind tape".  Disk writes are saved to the image file about 2 s
+after the last write, on eject, and before F1 / RESET-held returns to the
+Next (read-only files and write-protected VDKs are never written).  The
+last media are remounted at start-up (d32next.cfg).  Loading or removing a
+cartridge resets the Dragon; without one, DragonDOS 1.0 is in the slot.
 
 Keys: F1 / NMI+1 / RESET held 1 s = back to the Next.  F4, F12, NMI+4,
 RESET short = Dragon reset.  F2 / NMI+2 = VGA 15/31 kHz.  F7 / NMI+7 =

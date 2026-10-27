@@ -1,0 +1,174 @@
+# sim/board end-to-end media test (make e2e; DOS_LOAD build, tools/helper/
+# mkcards.py cards): menu -> mount TEST.DSK on drive 1 -> DragonDOS DIR,
+# LOAD"HELLO", RUN, SAVE"NEW" -> write-back after 2 s idle; SAVE"NEW2" ->
+# eject flushes, remount; SAVE"NEW3" -> F1 (reboot to Next) flushes first;
+# tape CLOAD via the menu; cartridge load (reset, autostart); power cycle ->
+# the firmware remounts all three from d32next.cfg.  The Makefile then checks
+# the card images on the host (mtools, fsck.fat, DragonDOS directory, XRoar).
+# Commands: see menu.script; type <keys> (PS/2, '|' = Enter, '~' = 30 frames),
+# screen <text> (Dragon text screen), ram <text> (ASCII anywhere in RAM), reboot <0/1>, restart (power cycle).
+wait vol 1 (External, CS1): mounted
+wait ready
+menu 0
+
+# F11, Enter on Drive 1: browser on the external card's root; Down Down Enter: disks
+ps2 78 f0 78
+wait osd ready
+osd 3  Drive 1    -
+ps2 5a f0 5a
+wait osd ready
+osd 1  External:/
+osd 5  disks/
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 5a f0 5a
+wait osd ready
+osd 1  External:/disks
+osd 5  TEST.DSK                          180K
+# Down Down Enter: mount TEST.DSK on drive 1 -> main screen, settings saved
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 5a f0 5a
+wait mount drive1 1:/DISKS/TEST.DSK
+wait cfg: saved
+wait osd ready
+osd 3  Drive 1    TEST.DSK
+osd 22  Disk inserted
+frame
+# Esc: the Dragon runs on
+ps2 76 f0 76
+wait menu closed
+menu 0
+
+# DragonDOS: DIR, LOAD"HELLO", RUN, SAVE"NEW" -> write-back after 2 s idle
+# (the menu opened during the Dragon's RAM test: wait for BASIC + DragonDOS)
+screen DRAGONDOS 1.0
+sleep 300
+type DIR|
+screen HELLO
+type LOAD"HELLO"|
+ram LOADED OK
+sleep 500
+type RUN|
+screen LOADED OK
+type SAVE"NEW"|
+wait writeback: drive 1
+# SAVE"NEW2", then eject drive 1 at once: the eject writes back first; remount
+type SAVE"NEW2"|
+sleep 1700
+ps2 78 f0 78
+wait osd ready
+osd 3  Drive 1    TEST.DSK
+ps2 66 f0 66
+wait writeback: drive 1
+wait eject drive1
+wait osd ready
+osd 3  Drive 1    -
+ps2 5a f0 5a
+wait osd ready
+osd 1  External:/disks
+ps2 5a f0 5a
+wait mount drive1 1:/DISKS/TEST.DSK
+wait osd ready
+osd 3  Drive 1    TEST.DSK
+ps2 76 f0 76
+wait menu closed
+# SAVE"NEW3", then F1 (reboot to Next): the firmware writes back, then reboots
+type SAVE"NEW3"|
+sleep 1700
+reboot 0
+ps2 05 f0 05
+wait reboot: flushing
+wait writeback: drive 1
+sleep 5
+reboot 1
+
+# tape: F11, Down x4 (Tape), Enter: browser where it was (disks); Backspace,
+# Down: tapes; Enter, Down, Enter: mount TEST.CAS; CLOAD"HELLO", RUN
+ps2 78 f0 78
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+attr 7 1 58
+ps2 5a f0 5a
+wait osd ready
+osd 1  External:/disks
+ps2 66 f0 66
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 5a f0 5a
+wait osd ready
+osd 1  External:/tapes
+osd 4  TEST.CAS                          868B
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 5a f0 5a
+wait mount tape 1:/TAPES/TEST.CAS
+wait osd ready
+osd 7  Tape       TEST.CAS
+ps2 76 f0 76
+wait menu closed
+type CLOAD"HELLO"|
+ram TAPE OK
+sleep 500
+type RUN|
+screen TAPE OK
+
+# cartridge: F11, Down (Cart), Enter: browser (tapes); Backspace, Up Up:
+# carts; Enter, Down, Enter: TESTAUTO.ROM loads, the core resets, it starts
+ps2 78 f0 78
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+attr 8 1 58
+ps2 5a f0 5a
+wait osd ready
+ps2 66 f0 66
+wait osd ready
+ps2 e0 75 e0 f0 75
+wait osd ready
+ps2 e0 75 e0 f0 75
+wait osd ready
+ps2 5a f0 5a
+wait osd ready
+osd 1  External:/carts
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 5a f0 5a
+wait mount cart 1:/CARTS/TESTAUTO.ROM
+wait osd ready
+osd 8  Cart       TESTAUTO.ROM
+osd 22  Cartridge loaded, reset
+ps2 76 f0 76
+wait menu closed
+screen D32NEXT CART TEST
+
+# power cycle: the firmware remounts everything from d32next.cfg
+restart
+wait D32Next helper firmware
+wait cfg: remount drive1 ok
+wait cfg: remount tape ok
+wait cfg: remount cart ok
+wait ready
+ps2 78 f0 78
+wait osd ready
+osd 3  Drive 1    TEST.DSK
+osd 4  Drive 2    -
+osd 7  Tape       TEST.CAS
+osd 8  Cart       TESTAUTO.ROM
+dump main_after_restart
+frame
+ps2 76 f0 76
+wait menu closed
+end

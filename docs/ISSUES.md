@@ -665,3 +665,32 @@ Progress note: docs/progress/m5b.md.
 11. **Open:** the board/helper must qualify the pixel stream with `ce & ~pause`; tape insertion while the motor runs
     is not cycle-defined; a header decode of a drive ejected and re-inserted within the decode re-runs it (STAT
     shows when it is done); write track (DSKINIT) still unsupported in the RTL (format images with mkdisk.py).
+
+## 2026-10-27 — M5c media manager (merge of m5b, helper ↔ core wiring, fw/media.c, menu, e2e)
+
+Spec: docs/MEDIA.md M5c.  Design: docs/BOARD.md "SRAM loading" (region map) and "Helper SoC and OSD menu".
+Progress note: docs/progress/m5c.md.
+
+1. **Merge of m5b** (only ks3_board.v conflicted: the core instance).  M5b open points fixed in the board:
+   the arbiter serves `med_*` first in every state, also while loading; the video path is qualified for the
+   pause (see 2).
+2. **Pause and video.**  `pause` holds the core's pixel stream (level outputs), and the OSD is composited
+   on the write side, so plain qualification would freeze the line buffers and hide the menu.  The board
+   instead runs its write side on by itself during a pause (912 x 312 cadence, last border colour, OSD) and
+   lets the core resume only when that stream is back at the paused position (<= 1 frame after the request
+   ends): genlock and the frame buffer never see a gap.  The pause starts only after a core frame start
+   since the last cold reset (before it, the board's line count isn't aligned with the core's frame: the
+   first e2e run lost the lock when F11 came during the RAM test); a cold reset ends a pause.
+3. **Firmware userfiles dropped** (core.cfg: ROMs + config only): cartridges are loaded at run time through
+   the loader (CART register, cold reset); disks/tapes only from the helper.  `MEDIA_PAGE`, `CART_PAGE`,
+   `*_UF` parameters are gone.  sim/board's `--disk/--tape/--cart/--image` are gone; `media` now drives the
+   arbiter path at page 72, `dos`/`cas` are the end-to-end `e2e`.
+4. **Tape swap / rewind while paused**: the core sees a present change only at a tick, so an eject and
+   re-insert inside one pause would neither rewind nor reset the player.  The firmware defers the insert
+   until the core has run (PAUSE bit 1 = 0), i.e. until the menu closes.  A disk swap inside one pause is
+   seen by the FDC as the new disk at the next tick (no eject in between; the header is re-decoded).
+5. **Reboot to the Next waits for the write-back** (REBOOT register handshake, 9.4 s fallback).
+6. **Open**: KS3 SD CS mapping still unconfirmed (fw/board_cfg.h); tape position is not persisted (the
+   core doesn't expose it); write-back is detected from changes of the dirty bitmap (a rewrite of an
+   already dirty block doesn't restart the 2 s timer, harmless: bits are cleared before the copy); loading
+   a 720 KiB image takes ~1 s at 7.1 MHz SPI with single-block reads (no CMD18 / DMA yet).

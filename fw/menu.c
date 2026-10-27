@@ -1,8 +1,11 @@
-// menu.c - OSD media browser: a card list (the mounted volumes, labels from
-// board_cfg.h), then directories and files on a card.  Keys: up/down,
-// page up/down, enter (open), back (parent; from a card's root to the card
-// list), escape (close).  Choosing a file only reports it (M5c mounts media).
+// menu.c - OSD media menu.  Main screen: drives 1-4, tape, cartridge with
+// their files, and "Rewind tape"; Enter on a slot opens the browser, Back
+// (Backspace / Delete / Left) ejects it.  Browser: a card list (the mounted
+// volumes, labels from board_cfg.h), then directories and files on a card;
+// up/down, page up/down, enter (open; a file is mounted on the slot), back
+// (parent; from the card list to the main screen).  Escape closes the menu.
 #include "menu.h"
+#include "media.h"
 #include "blockdev.h"
 #include "board_cfg.h"
 #include "osd.h"
@@ -25,6 +28,10 @@ static int depth;
 static struct { int sel, top; } stack[MAX_DEPTH + 1];
 static uint8_t mounted[BOARD_VOLUMES];
 static const char *status = "";
+static int slot = -1;                        // browsing for this slot; -1: main screen
+static int msel;                             // main screen row
+#define MROWS (M_SLOTS + 1)
+static const char *mlabel[MROWS] = { "Drive 1", "Drive 2", "Drive 3", "Drive 4", "Tape", "Cart", "Rewind tape" };
 
 static const uint8_t A_BG = ATTR(C_WHITE, C_BLUE), A_DIR = ATTR(C_YELLOW, C_BLUE),
                      A_CUR = ATTR(C_BLACK, C_CYAN), A_BAR = ATTR(C_BLACK, C_YELLOW),
@@ -90,8 +97,28 @@ static void size_str(char *b, uint32_t s)
     strcpy(b, p);
 }
 
+static void main_draw(void)
+{
+    osd_clear(A_BG);
+    osd_text(0, 0, OSD_W, " D32Next media", A_BAR);
+    osd_rtext(30, 0, 10, "F11 close ", A_BAR);
+    for (int r = 0; r < MROWS; r++) {
+        uint8_t a = r == msel ? A_CUR : A_BG;
+        osd_text(1, 3 + r, 11, mlabel[r], a);
+        if (r < M_SLOTS) {
+            const struct mslot *m = &mslot[r];
+            osd_text(12, 3 + r, 27, m->path[0] ? m->name : "-", r == msel ? A_CUR : A_DIR);
+            if (m->path[0] && m->ro && r < 4) osd_text(36, 3 + r, 3, "RO", r == msel ? A_CUR : A_INFO);
+        } else osd_text(12, 3 + r, 27, "", a);
+    }
+    if (status[0]) osd_text(1, 22, 38, status, A_INFO);
+    osd_text(1, 23, 38, "Enter choose  Bksp eject  Esc close", A_INFO);
+    con_puts("osd ready\n");
+}
+
 void menu_draw(void)
 {
+    if (slot < 0) { main_draw(); return; }
     osd_clear(A_BG);
     osd_text(0, 0, OSD_W, " D32Next media", A_BAR);
     osd_rtext(30, 0, 10, "F11 close ", A_BAR);
@@ -152,16 +179,17 @@ static void enter(void)
         strcat(path, e->sfn);
         strcat(disp, "/");
         strcat(disp, e->name);
-    } else {
-        static char msg[48];
-        strcpy(msg, "Selected: ");
-        strcat(msg, e->name);
-        status = msg;
+    } else {                                 // a file: mount it on the slot
+        static char f[MAX_PATH + 14];
+        strcpy(f, path);
+        if (f[strlen(f) - 1] != '/') strcat(f, "/");
+        strcat(f, e->sfn);
         con_puts("select ");
-        con_puts(path);
-        con_puts(path[strlen(path) - 1] == '/' ? "" : "/");
-        con_puts(e->sfn);
+        con_puts(f);
         con_putc('\n');
+        osd_text(1, 22, 38, "Loading...", A_INFO);
+        if (!media_mount(slot, f, e->name, 1)) slot = -1;   // back to the main screen
+        status = media_msg;
         menu_draw();
         return;
     }
@@ -170,8 +198,26 @@ static void enter(void)
     menu_draw();
 }
 
+static void main_key(int k)
+{
+    switch (k) {
+    case K_UP:    if (msel > 0) msel--; break;
+    case K_DOWN:  if (msel + 1 < MROWS) msel++; break;
+    case K_BACK:  if (msel < M_SLOTS) { media_eject(msel, 1); status = media_msg; } break;
+    case K_ENTER:
+        status = "";
+        if (msel == M_SLOTS) { media_rewind(); status = media_msg; break; }
+        slot = msel;
+        menu_open();
+        return;
+    default: return;
+    }
+    main_draw();
+}
+
 void menu_key(int k)
 {
+    if (slot < 0) { main_key(k); return; }
     switch (k) {
     case K_UP:    if (sel > 0) sel--; break;
     case K_DOWN:  if (sel + 1 < n_ent) sel++; break;
@@ -179,8 +225,8 @@ void menu_key(int k)
     case K_PGDN:  sel = sel + ROWS < n_ent ? sel + ROWS : n_ent - 1; break;
     case K_ENTER: enter(); return;
     case K_BACK:
-        if (vol < 0) return;
         status = "";
+        if (vol < 0) { slot = -1; break; }
         if (depth == 0) { vol = -1; sel = stack[0].sel; top = stack[0].top; }
         else {
             char *s = strrchr(path, '/');
@@ -202,6 +248,7 @@ void menu_key(int k)
 
 void menu_open(void)
 {
+    if (slot < 0) { main_draw(); return; }
     for (int v = 0; v < BOARD_VOLUMES; v++)
         if (!mounted[v]) mounted[v] = bd_mount(v) == 0;
     if (vol >= 0 && !mounted[vol]) vol = -1;
@@ -219,3 +266,10 @@ void menu_open(void)
 }
 
 void menu_set_mounted(int v, int m) { mounted[v] = m; }
+
+void menu_show(void)
+{
+    slot = -1;
+    status = "";
+    main_draw();
+}
