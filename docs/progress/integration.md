@@ -23,7 +23,10 @@ Updated 2026-10-27. Spec: docs/ARCHITECTURE.md ("Friday 30 Oct test build").
   m2 PASS, cart PASS (2), warm PASS, ghost PASS, cputest PASS (82).
   tape PASS: basic mc two gap warm dos (dos = DragonDOS cart + tape),
   run one scenario per call (make tape TAPES=x).
-  Pending: sim/board all, dos, cas, synth, depth.
+  sim/board (CORE_REV=HEAD): lint clean; video scan nocfg keys buttons sound
+  tape diag PASS; media PASS after tb fix (2nd run had tb traffic racing
+  the core's tape prefetch on the one-requester port; Makefile only).
+  Pending: fb fbfast fbslow standalone sados, cas, dos, synth, depth.
 - Pitfall: disk filled up (frames.bin ~100-256 MB per run); delete
   out_*/*/frames.bin, bus.txt after each gate.
 - f7f853c build.tcl gui()/Tcl vars, package.sh CRC check, TESTPLAN tape.
