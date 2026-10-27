@@ -22,12 +22,12 @@ Spec: docs/ARCHITECTURE.md; board details: docs/BOARD.md; tester checklist: docs
 - ce_excl: wd2797 disk-port flops (fdc/dsk_*, q_st, h*, f_q, f_done, g_*).
 
 ## Gate status
-- sim/board `make CORE_REV=HEAD all` (core e791f84): all PASS before the 26 Oct restart;
-  rerun after the restart in progress; `make synth` OK (~10.2k LUT, 26 BRAM36).
+- sim/board `make CORE_REV=HEAD all` (core e791f84, 17 runs, 31 min): all PASS;
+  ce-mutant caught; depth unchanged (CPU->sam.b15 77.75); synth OK (~10.2k LUT, 26 BRAM36).
 - `make dos` (slow, ~1 h under load, not in all) never finished (killed by restart).
 
 ## Next steps
-1. Confirm all/ce-mutant/depth green, commit (only own files: never rtl/*.v, sim/system).
+1. (done) gates green, committed.
 2. Run `make CORE_REV=HEAD dos` once (DragonDOS end-to-end via SRAM), record result.
 3. After the tape-player merge: check D32_CORE_TAPE connects; add its every-clk flops to
    ce_excl in rtl/board/ks3_timing.xdc; add a CAS end-to-end test (tapes/TEST.CAS).
