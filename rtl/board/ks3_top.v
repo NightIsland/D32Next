@@ -320,21 +320,13 @@ assign ram_addr_o  = ram_a;
 assign ram_data_io = ram_dq_oe ? ram_dq_o : 16'hzzzz;
 
 // ---------------------------------------------------------------------------
-// Audio: first-order sigma-delta (official dac.vhd) per jack channel; the
-// internal speaker takes the left one.  Left = right except for the
-// diagnostics test tone.
+// Audio: first-order sigma-delta (sd_dac.v) per jack channel; the internal
+// speaker takes the left one.  Left = right except for the diagnostics test
+// tone.
 
 wire dac_l, dac_r;
-dac
-`ifndef GHDL_GENERICS
-    #(.msbi_g(11))
-`endif
-    audio_dac_l (.clk_i(clk_sys), .res_i(por_sys), .dac_i(audio_l), .dac_o(dac_l));
-dac
-`ifndef GHDL_GENERICS
-    #(.msbi_g(11))
-`endif
-    audio_dac_r (.clk_i(clk_sys), .res_i(por_sys), .dac_i(audio_r), .dac_o(dac_r));
+sd_dac #(.W(12)) audio_dac_l (.clk(clk_sys), .reset(por_sys), .din(audio_l), .dout(dac_l));
+sd_dac #(.W(12)) audio_dac_r (.clk(clk_sys), .reset(por_sys), .din(audio_r), .dout(dac_r));
 always @(posedge clk_sys) begin
     audioext_l_o <= dac_l;
     audioext_r_o <= dac_r;
