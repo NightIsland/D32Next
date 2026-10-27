@@ -24,6 +24,7 @@
 #                   0-11: DIR, LOAD"HELLO", RUN typed over PS/2 -> "LOADED OK"
 #                   on the screen; every core media read equals the image (slow,
 #                   not in all)
+#   make cas        tape player end to end (slow, not in all; needs the tape core)
 #   make tape       EAR pin conditioning -> cas_in (square wave, glitch, relaxation)
 #   make diag       NMI held at power-on: diagnostics screen vs the template
 #                   render, live values, test tone, F10 (out/diag/diag.ppm)
@@ -49,13 +50,14 @@ CORE    := $(shell cd $(ROOT) && mkdir -p sim/board/$(B)/core && rm -f sim/board
 endif
 # ks3_board connects the core's media ports when it has them (as build.tcl)
 CORE_DEFS := $(if $(shell grep -l dsk_req $(filter %dragon_core.v,$(CORE))),-DD32_CORE_MEDIA) \
-             $(if $(shell grep -l tape_present $(filter %dragon_core.v,$(CORE))),-DD32_CORE_TAPE)
+             $(if $(shell grep -l tape_present $(filter %dragon_core.v,$(CORE))),-DD32_CORE_TAPE) \
+             $(if $(shell grep -l cart_dos $(filter %dragon_core.v,$(CORE))),-DD32_CORE_DOS)
 RTL     := $(ROOT)/rtl/board/ks3_board.v $(ROOT)/rtl/board/sram_ctl.v $(ROOT)/rtl/board/diag_rom.v $(CORE)
 VFLAGS  := -O3 --x-assign fast --x-initial fast --noassert -Wno-fatal \
            -CFLAGS "-O2 -march=native -I$(abspath $(B))" $(ROOT)/rtl/lint.vlt public.vlt $(B)/ce_check.vlt \
            -GDB_PERIOD=19\'d255 -GLONG_PRESS=7\'d10 $(CORE_DEFS)
 
-.PHONY: all video scan nocfg keys buttons sound media fb fbfast fbslow standalone sados diag dos tape synth depth build lint clean ce-mutant
+.PHONY: all video scan nocfg keys buttons sound media fb fbfast fbslow standalone sados diag dos cas tape synth depth build lint clean ce-mutant
 all: video scan nocfg keys buttons sound media fb fbfast fbslow standalone sados diag tape
 
 $(B)/ram_init.hex: $(GOLDEN)/ram_init.bin
@@ -169,6 +171,15 @@ dos: $(B)/dos/Vks3_board
 tape: $(B)/Vks3_board
 	mkdir -p out/tape
 	$(B)/Vks3_board --rom $(ROM) --test tape --frames 100 --out out/tape
+
+# CAS from the SD card (needs the core's tape player, D32_CORE_TAPE): our
+# test tape (tools/next/mkcas.py) in pages 0-11, CLOAD"HELLO" and RUN typed
+# over PS/2 -> "TAPE OK" on the screen; core media reads equal the image (slow)
+cas: $(B)/Vks3_board
+	mkdir -p out/cas
+	python3 $(ROOT)/tools/next/mkcas.py out/cas/TEST.CAS
+	$(B)/Vks3_board --rom $(ROM) --tape --image out/cas/TEST.CAS --frames 400 \
+	  --type 70 'CLOAD"HELLO"|~~~~~~RUN|' --expect 'TAPE OK' --out out/cas --ppm -1
 
 diag: $(B)/Vks3_board
 	mkdir -p out/diag

@@ -94,9 +94,10 @@ One source tree, four bitstreams, chosen by environment variables of
 * `D32_DOS_LOAD=0|1` (firmware builds): copy the DragonDOS ROM from page 13
   into the cartridge port when no cartridge was chosen, and tell the core
   (`cart_dos`). Default: 1 when `dragon_core` has the DragonDOS ports.
-* build.tcl also defines `D32_CORE_MEDIA` / `D32_CORE_TAPE` when
-  `dragon_core.v` has the `dsk_*` / `tape_present` ports, so `ks3_board`
-  connects them; it reads every `rtl/*.v`.
+* build.tcl also defines `D32_CORE_MEDIA` (`dsk_req`), `D32_CORE_DOS`
+  (`cart_dos`, with `dsk_present`) and `D32_CORE_TAPE` (`tape_present`) when
+  `dragon_core.v` has those ports, so `ks3_board` connects exactly what the
+  core has; it reads every `rtl/*.v`. sim/board's Makefile does the same.
 * The diagnostics screen's second line names the variant.
 
 ## Timing: multicycle paths in the core
@@ -588,6 +589,10 @@ diagnostics screen shows them, and MIC = DAC bit 5.
   `out/diag/diag.ppm` is the picture.
 * `tape`: EAR → `cas_in` (square wave followed, glitch ignored, both levels
   relax to the idle `cas_in` = 1 after 1.15 ms).
+* `cas` (slow, not in `all`; needs the tape player): `tools/next/mkcas.py`'s
+  TEST.CAS chosen as the tape (config +18) in pages 0-11; `CLOAD"HELLO"` and
+  `RUN` typed over PS/2; `TAPE OK` must appear in screen RAM and every core
+  media read must return the image byte.
 * `dos` (slow, not in `all`): firmware build with DragonDOS, tools/dos's test
   disk in pages 0-11; `DIR`, `LOAD"HELLO"`, `RUN` typed over PS/2;
   `LOADED OK` appears in the Dragon's screen RAM, and every read the core's
