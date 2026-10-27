@@ -259,7 +259,7 @@ reg [3:0] tst_lines /*verilator public_flat_rw*/ = 4'd0;
 /* verilator lint_off PINCONNECTEMPTY */
 mc6809i cpu (
     .D(rnw_cyc ? rd : dout_cyc), .DOut(cpu_dout), .ADDR(a), .RnW(rnw),
-    .clk(clk), .e_fall(e_fall | reset | (ce & (~started | warm_d) & ~pause)), .q_fall(q_fall),
+    .clk(clk), .e_fall(e_fall | reset | ((ce & (~started | warm_d)) & ~pause)), .q_fall(q_fall),
     .BS(), .BA(), .nIRQ(~(irq | tst_lines[0])), .nFIRQ(~(firq | tst_lines[1])), .nNMI(~(tst_lines[2] | dos_nmi)),
     .AVMA(), .BUSY(), .LIC(), .nHALT(~tst_lines[3]), .nRESET(~(reset | warm)), .nDMABREQ(1'b1),
     .RegData());
