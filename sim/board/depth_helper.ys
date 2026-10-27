@@ -1,0 +1,6 @@
+# helper SoC alone (sim/board: make depth): logic depth netlist for
+# tools/board/logic_depth.py and its resource estimate
+read_verilog ../../rtl/board/helper/picorv32.v ../../rtl/board/helper/helper.v
+synth_xilinx -family xc7 -top helper -abc9 -flatten
+tee -o build/helper_stat.txt stat
+write_json build/helper_depth.json

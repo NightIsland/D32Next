@@ -3,6 +3,7 @@ ghdl --std=08 -frelaxed -fsynopsys ../../rtl/board/next/membrane.vhd -e membrane
 ghdl --std=08 -fsynopsys ../../rtl/board/next/md6_joystick_connector_x2.vhd -e md6_joystick_connector_x2
 read_verilog synth_stubs.v
 read_verilog ../../rtl/mc6809i.v ../../rtl/sam6883.v ../../rtl/vdg6847.v ../../rtl/pia6821.v ../../rtl/dragon_core.v
+read_verilog ../../rtl/board/helper/picorv32.v ../../rtl/board/helper/helper.v ../../rtl/board/helper/osd_font.v
 read_verilog -DGHDL_GENERICS ../../rtl/board/sram_ctl.v ../../rtl/board/diag_rom.v ../../rtl/board/ks3_board.v ../../rtl/board/hdmi_tx.v ../../rtl/board/sd_dac.v ../../rtl/board/ks3_top.v
 # abc9.D: relaxed delay target; the default made ABC assert (ifMap.c) in wd2797
 scratchpad -set abc9.D 200000
