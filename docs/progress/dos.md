@@ -12,13 +12,14 @@
 - `make dos` on 5ad59d6: all 4 runs PASS (ddos10/ddos12a x {a: no disk, 200
   frames; d: DIR, LOAD"HELLO", RUN, SAVE"NEW", DIR, 900 frames}): bus trace,
   frames and final disk image identical to XRoar.
-- Working tree (uncommitted until make dos passes): no DSP inference (x458 and
-  x18 as adds), soft reset and latch update_signals one clk late.
-  Depth (own script, below): fdc max 23.25 (was 96).
+- 01706bc: no DSP inference (x458, x18 as adds), soft reset and latch
+  update_signals one clk late; `make dos` all 4 PASS again on it. Depth (own
+  script, below): fdc max 23.25 (was 96). yosys est. wd2797 ~2.0k LUT, 860 FF.
+- e0f757f: VDK scenario v<rom> added to make dos (not yet run in RTL).
 
 ## In progress / next
-1. Re-run `make dos` on the working tree; commit if green.
-2. Regression gates: sim/system make cmp m2 cputest cart warm ghost; sim/vdg
+1. Run the VDK scenario (make dos DOS_ROMS= ; or the v run alone).
+2. Regression gates (running: out_dos/gates.log): sim/system make cmp m2 cputest cart warm ghost; sim/vdg
    make test; sim/board make synth (board Makefile is the board agent's, in
    flux; `make depth` there failed on a mangled read line, so use
    scratchpad-style script: yosys `synth_xilinx -family xc7 -top dragon_core
