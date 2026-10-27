@@ -20,11 +20,18 @@ Updated 2026-10-27 14:00.
   OSD frame equals buffer render. make depth: helper max 11.2 LUT levels; yosys helper
   ~1.7k LUT, 8 RAMB36 + 1 RAMB18 (+1 RAMB18 font in ks3_board).
 
-## In progress
-- Full gates (make synth, all existing sim/board tests) running.
+## Gates (27 Oct, stub fw)
+- sim/board CORE_REV=HEAD: video scan nocfg keys buttons sound media fb fbfast fbslow
+  standalone sados diag tape dac: all PASS with the helper in. lint clean (both variants).
+- make synth (yosys, whole top): ~11.8k LUT (was ~10.1k), 32 RAMB36 + 5 RAMB18 (34.5 eq).
+- make depth: core unchanged (sam.b15 79); helper max 11.2 LUT levels.
+- Stub fw helper run: mount both, SRAM window ok, raw CMD24/CMD17 ok (image checked).
+
+## Waiting
+- FatFs: then `make helper` (menu.script expectations are drafted, unverified).
 
 ## FatFs
-- 13:05, 13:20: not yet in Mac Resources/. When there: copy ff.c ff.h diskio.h ffunicode.c
+- 13:05, 13:20, 14:50: not yet in Mac Resources/. When there: copy ff.c ff.h diskio.h ffunicode.c
   to fw/fatfs/ (NOT its ffconf.h), make -C fw, then full menu.script.
 
 ## How to test
