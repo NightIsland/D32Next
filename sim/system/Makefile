@@ -14,6 +14,14 @@
 #   make ghost      several keys held at once (ghosting rectangles, a 14-key
 #                   row/column chain, SHIFT combinations, SHIFT held while
 #                   typing) on XRoar (xroar-ref --keydown) and the RTL, compared
+#   make tape       CAS tapes (tools/tape/mkcas.py) on XRoar (xroar-ref --tape:
+#                   -load-tape, tape fast/pad/rewrite off; patch 0006) and the
+#                   RTL (media model behind dsk_*), compared incl. TAPE/MOTOR
+#                   events: CLOAD+RUN then CLOAD at end of tape; CLOADM+EXEC;
+#                   CLOAD"SECOND" from a two-file tape (dsk_size known);
+#                   gapped ASCII file (motor stop/start between blocks);
+#                   warm reset while the motor runs, then CLOAD again.
+#                   TAPES='basic mc two gap warm' selects scenarios
 #   FRAMES=n KEYS='F:TEXT' OUT=dir TBARGS='extra tb options'
 ROOT    := $(abspath ../..)
 FRAMES  ?= 70
@@ -23,11 +31,11 @@ ROM     ?= $(ROOT)/roms/d32.rom
 KEYS    ?=
 TBARGS  ?=
 B       := build
-RTL     := $(addprefix $(ROOT)/rtl/,dragon_core.v mc6809i.v sam6883.v vdg6847.v pia6821.v wd2797.v)
+RTL     := $(addprefix $(ROOT)/rtl/,dragon_core.v mc6809i.v sam6883.v vdg6847.v pia6821.v wd2797.v cas_player.v)
 VFLAGS  := -O3 --x-assign fast --x-initial fast --noassert -Wno-fatal \
            -CFLAGS "-O2 -march=native" $(ROOT)/rtl/lint.vlt
 
-.PHONY: all build run cmp lint clean m2 cart warm ghost
+.PHONY: all build run cmp lint clean m2 cart warm ghost tape
 all: cmp
 
 $(B)/ram_init.hex: $(GOLDEN)/ram_init.bin
@@ -61,7 +69,7 @@ m2:
 	  --frames out_m2/xroar/frames.bin out_m2/rtl/frames.bin --events out_m2/xroar/events.txt
 
 clean:
-	rm -rf $(B) out out_m2 out_cpu out_cart out_warm out_ghost out_dos
+	rm -rf $(B) out out_m2 out_cpu out_cart out_warm out_ghost out_dos out_tape
 
 # Cartridges: name, frames, keys, cart args (run.sh and tb take the same ones)
 CA := out_cart
@@ -203,4 +211,37 @@ dos: $(B)/Vdragon_core
 	for v in $(DOS_VDK_ROMS); do one v$$v 650 $$v $(DO)/test.vdk '$(DOS_VKEYS)' || fail=1; \
 	  echo "v$$v: $$(grep -c ' ff4[0-3] [RW]' $(DO)/xv$$v/bus.txt) FDC accesses (VDK)"; \
 	  sed 's/^/    /' $(DO)/rv$$v/diff.txt; grep -h wd2797 $(DO)/rv$$v/tb.log | sed 's/^/    /'; done; \
+	exit $$fail
+
+# Tapes: name, frames, keys, tb args (the media model's seed; dsk_size given
+# or not), XA = extra run.sh args.  XRoar and the RTL run the same key script
+# (and soft reset); bus trace, frames and the TAPE/MOTOR event lines must be
+# identical.
+TA := out_tape
+TAPES ?= basic mc two gap warm
+tape: $(B)/Vdragon_core
+	@mkdir -p $(TA); fail=0; \
+	for k in basic mc two gap; do python3 $(ROOT)/tools/tape/mkcas.py $$k $(TA)/$$k.cas > /dev/null || exit 1; done; \
+	one() { n=$$1; fr=$$2; k=$$3; c=$$4; shift 4; \
+	  $(ROOT)/tools/xroar-ref/run.sh --frames $$fr --keys "$$k" --tape $(TA)/$$c.cas $$XA --out $(TA)/x$$n > /dev/null 2>&1 || return 1; \
+	  w=$$(sed -n 's/^\([0-9]*\) RESET soft.*/--warm-reset \1/p' $(TA)/x$$n/events.txt); \
+	  $(MAKE) -s run FRAMES=$$fr KEYS="$$k" OUT=$(TA)/r$$n TBARGS="--tape $(TA)/$$c.cas $$w $$*" > /dev/null || return 1; \
+	  grep -E ' (MOTOR|TAPE) ' $(TA)/x$$n/events.txt > $(TA)/x$$n/tape.txt; \
+	  grep -E ' (MOTOR|TAPE) ' $(TA)/r$$n/events.txt > $(TA)/r$$n/tape.txt; \
+	  echo "$$n: $$(grep -c 'MOTOR 1' $(TA)/x$$n/tape.txt) motor-on, $$(grep -c ' TAPE ' $(TA)/x$$n/tape.txt) level changes" \
+	    "(last $$(grep ' TAPE ' $(TA)/x$$n/tape.txt | tail -1 | cut -d' ' -f1)), $$(grep -c ' ff20 R' $(TA)/x$$n/bus.txt) PIA1 PA reads"; \
+	  if cmp -s $(TA)/x$$n/tape.txt $(TA)/r$$n/tape.txt; then echo "    TAPE/MOTOR events IDENTICAL"; \
+	  else echo "    TAPE/MOTOR events DIFFER:"; diff $(TA)/x$$n/tape.txt $(TA)/r$$n/tape.txt | head -5; return 1; fi; \
+	  python3 $(ROOT)/tools/tracediff --bus $(TA)/x$$n/bus.txt $(TA)/r$$n/bus.txt \
+	    --frames $(TA)/x$$n/frames.bin $(TA)/r$$n/frames.bin --events $(TA)/x$$n/events.txt | sed 's/^/    /'; \
+	  python3 $(ROOT)/tools/tracediff --bus $(TA)/x$$n/bus.txt $(TA)/r$$n/bus.txt \
+	    --frames $(TA)/x$$n/frames.bin $(TA)/r$$n/frames.bin --events $(TA)/x$$n/events.txt > /dev/null; }; \
+	for t in $(TAPES); do XA=; case $$t in \
+	  basic) one basic 300 '66:CLOAD\n;220:RUN\n;250:CLOAD\n' basic --tape-seed 1 ;; \
+	  mc)    one mc 410 '66:CLOADM\n;365:EXEC\n' mc --tape-seed 2 ;; \
+	  two)   one two 370 '66:CLOAD"SECOND"\n;335:RUN\n' two --tape-seed 3 --tape-size ;; \
+	  gap)   one gap 380 '66:CLOAD\n;345:RUN\n' gap --tape-seed 4 ;; \
+	  warm)  XA='--soft-reset 32000000'; one warm 320 '66:CLOAD\n;140:CLOAD\n' basic --tape-seed 5 ;; \
+	  *) echo "tape: unknown scenario $$t"; false ;; \
+	  esac || fail=1; done; \
 	exit $$fail
