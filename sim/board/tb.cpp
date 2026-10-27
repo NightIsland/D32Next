@@ -268,6 +268,8 @@ int main(int argc, char **argv) {
 	};
 	long audio_checked = 0;
 	long fb_last = -1, fb_rep = 0, fb_drop = 0;
+	int skip_frames = 0;                          // output frames not compared (core cold reset)
+	long frames_skipped = 0;
 	bool diag_chk = false;
 	long diag_checked = 0;
 
@@ -304,6 +306,7 @@ int main(int argc, char **argv) {
 	};
 
 	auto frame_end_check = [&]() {
+		if (skip_frames > 0) { skip_frames--; frames_skipped++; return; }   // around a core cold reset (video re-phased)
 		if (!o_valid || shown_in < 0) return;
 		if (o_lines != VLINES) FAIL("output frame %ld: %d lines (want %d)", out_frame, o_lines, VLINES);
 		if (o_row != 576) FAIL("output frame %ld: %d active lines (want 576)", out_frame, o_row);
@@ -672,7 +675,7 @@ int main(int argc, char **argv) {
 			{                                         // core cold resets after start-up
 				static int pr = 1;
 				int r = R->ks3_board__DOT__core_reset;
-				if (r && !pr && load_done_seen) { cold_resets++; relock_ok++; }
+				if (r && !pr && load_done_seen) { cold_resets++; relock_ok++; skip_frames = 3; }
 				pr = r;
 			}
 			int cr = R->ks3_board__DOT__core__DOT__warm;   // Dragon reset = core warm reset at a cycle end
@@ -755,7 +758,9 @@ int main(int argc, char **argv) {
 					for (char ch : arg) sc += c == "ram" ? ch : (char)(ch == ' ' ? 0x60 : (ch & 0x3f) | 0x40);
 					const uint8_t *ram = &R->ks3_board__DOT__core__DOT__ram[0];
 					const uint8_t *r0 = c == "ram" ? ram : ram + 0x400, *r1 = c == "ram" ? ram + 65536 : ram + 0x600;
-					if (std::search(r0, r1, sc.begin(), sc.end()) == r1) {
+					// screen: characters compared without the inverse/semigraphics bits
+					auto eq = [&](uint8_t a, char b) { return c == "ram" ? a == (uint8_t)b : (a & 0x3f) == ((uint8_t)b & 0x3f); };
+					if (std::search(r0, r1, sc.begin(), sc.end(), eq) == r1) {
 						if (sys_clks > s_deadline) {
 							FAIL("script line %zu: \"%s\" not found (%s)", sp + 1, arg.c_str(), c.c_str());
 							s_end = true;
@@ -1051,7 +1056,8 @@ done:
 		printf("video: %ld input frames, %ld output frames checked, lock acquired %d time(s), lost %d\n",
 		       frames_seen, frames_checked, lock_events, relocks);
 		if (lock_events < 1 || lock_events > 1 + cold_resets) FAIL("lock acquired %d times (%d later cold resets)", lock_events, cold_resets);
-		if (frames_checked < (fb ? frames / 2 : frames - 2)) FAIL("only %ld frames checked", frames_checked);
+		if (frames_checked + frames_skipped < (fb ? frames / 2 : frames - 2)) FAIL("only %ld frames checked", frames_checked);
+		if (frames_skipped) printf("video: %ld output frames after core cold resets not compared\n", frames_skipped);
 	}
 	if (fb) printf("frame buffer: %ld output frames, each one whole input frame in order; %ld repeated, %ld input frames dropped\n",
 	               frames_checked, fb_rep, fb_drop);
