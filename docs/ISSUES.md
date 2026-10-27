@@ -491,3 +491,30 @@ edited.
    onto one `dsk_*` and keep both `dsk_present` and `tape_present` inputs. `make cas` (sim/board) is the board-level
    CAS end-to-end test (TEST.CAS from tools/next/mkcas.py, checked in XRoar). Two `mkcas.py` now exist
    (tools/tape/ and tools/next/); the board one only makes the packaged test tape.
+
+## 2026-10-27 — DragonDOS (rtl/wd2797.v, dragon_core cart_dos/dsk_*)
+
+Status: `sim/system make dos` identical to XRoar 1.12.1's DragonDOS cartridge for DragonDOS 1.0 (b44536f6) and
+1.2a (d4041f0a): boot without disk (200 frames) and DIR, LOAD"HELLO", RUN, SAVE"NEW", DIR on a mkdisk.py disk
+(900 frames, 16 021 959 cycles): bus trace, frames and the disk image after the run (XRoar's write-back vs the
+RTL's disk memory). Disk-port acks after random 1..63 clks. Progress note: docs/progress/dos.md.
+
+1. **Spec correction: DragonDOS does not use HALT.** XRoar's dragondos.c wires DRQ to the cartridge FIRQ line (CART,
+   PIA1 CB1) and INTRQ to NMI (gated by latch bit 5, set only on an INTRQ rising call, cleared on every falling call);
+   the ROM waits for DRQ with SYNC (FIRQ masked). HALT is RS-DOS (CoCo). No autorun: XRoar gives a "dragondos" cart
+   autorun 0, and the CART line is the DRQ alone.
+2. **Board inputs needed:** `cart_dos` = 1 with the DOS ROM in the cart port, `cart_autorun` = 0; `dsk_present`;
+   `dsk_size` (with 0 a raw image is taken as 40 cylinders x 1 side and bytes past the real image are read from
+   whatever SRAM holds; VDK headers are still read). ks3_board currently ties dsk_size to 0.
+3. **Formats:** VDK (header length, cylinders, heads, write-protect flag) and JVC/DSK with 18 x 256-byte sectors,
+   first sector 1 (headerless, or a header saying so), XRoar's headerless OS-9 check, double-sided by header.
+   Anything else is treated as no disk. Images up to 192 KiB (dsk_addr 18 bits). Writes go to the image in SRAM and
+   are lost at power-off (there is no write-back to the SD card).
+4. **Not modelled (reported by $display in simulation, none seen in make dos):** write track (DSKINIT/FORMAT),
+   transfers of other than 256 bytes (command bit 3 = 0), deleted data marks, single density, an event due within 2
+   ticks of being scheduled, a CPU write to TR/SR/CR/latch or a force interrupt exactly one tick before an FDC or
+   index event, an access during the (<= 4 clk) zero-time chain after an event, and XRoar re-raising NMI when INTRQ is
+   set again while the line is still high (needs a CPU change: the 6809 core is edge-triggered on nNMI).
+5. **xroar-ref:** run.sh `--dos ROM --disk IMAGE`; patch 0005 adds FDC/NMI/latch/index lines to the event trace only.
+6. **Depth/resources:** wd2797 ~2.0k LUT, 860 FF, 197 CARRY4 (yosys estimate); deepest FDC path 23 levels (CPU state
+   through e_fall). All its ce-side flops are ce-only; the disk-port sequencer is in ce_excl.
