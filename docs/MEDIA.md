@@ -1,0 +1,101 @@
+# Media service (milestone M5) — specification
+
+Owner: Architect. Status: specified 27 Oct 2026.
+
+## Goal
+
+Disks, tapes, cartridges (and later ROMs) come straight from the Next's SD
+cards, are chosen and swapped from an on-screen menu while the Dragon runs, and
+disk writes are saved back to the image file. No dependence on the firmware's
+`userfile` mechanism or its 0-15 page limit; all 4 MB of SRAM is usable.
+
+## Architecture
+
+```
+          +------------------- ks3_board -------------------------------+
+SD slots  |  sd_spi  <-->  helper SoC (PicoRV32 + BRAM, C firmware)      |
+ (2, KS3) |                   |  FatFs, media manager, OSD menu           |
+          |                   |  mailbox / SRAM port / OSD text buffer    |
+Pi Zero   |  (later) pi_spi --+  same block protocol as SD back end       |
+          |                   v                                          |
+          |  SRAM arbiter  <--+-- dragon_core dsk_* (per-drive base+size)|
+          |                   +-- loader, frame buffer                   |
+          |  video: OSD overlay on the Dragon picture                    |
+          +---------------------------------------------------------------+
+```
+
+* **Helper SoC** (`rtl/board/helper/`): PicoRV32 (ISC licence; from the PyPI
+  package `pythondata-cpu-picorv32`), RV32IMC at clk_sys (28.4 MHz) or a
+  derived clock, 32-64 KiB BRAM for code+data, memory-mapped peripherals:
+  SD SPI controller (both slots), SRAM window (DMA-style byte/word access
+  through the board arbiter), OSD text buffer, keyboard event FIFO, media
+  control registers, timer. Lives entirely in the board layer.
+* **Firmware** (`fw/`, C, gcc-riscv64-unknown-elf + picolibc): FatFs (R0.15,
+  BSD-style licence; source supplied by the user into `Resources/`), SD-SPI
+  disk I/O layer, media manager, OSD menu.
+* **Core changes** (`dragon_core`, `wd2797.v`, `cas_player.v`):
+  * up to 4 drives: per-drive `present`, `base` (SRAM byte address of the
+    image), `size` (bytes) and `wp` (write protect) registers, written by the
+    helper; geometry from VDK header or size (40/80 tracks, 1/2 sides,
+    18 x 256-byte sectors), as XRoar's vdisk.c; empty drives exactly as XRoar.
+  * tape image with its own base/size, independent of the disks; cartridge
+    loadable at run time through the existing cart load port.
+  * the core keeps its XRoar-exact timing: the helper never sits in the
+    timing path. Images are fully resident in SRAM; the core reads/writes SRAM.
+  * a `pause` input that stops the machine (gates `ce` for the whole core, so
+    the Dragon simply sees time stop) while the menu is open.
+  * write snooping: each core write to a disk image sets a dirty bit for its
+    256-byte sector (bitmap in BRAM, readable/clearable by the helper).
+* **Write-back**: the helper flushes dirty sectors to the image file on SD
+  after ~2 s of disk inactivity, on eject/swap, and before reboot to the Next.
+  Read-only files and write-protected images are never written.
+* **OSD**: text-mode overlay (e.g. 40 x 24 chars, 8x8 font, colour attributes)
+  composited in the board video path, so it works on HDMI, VGA and the
+  frame-buffer build. Reuse the diagnostics screen's font/template machinery.
+* **Input**: a hotkey opens the menu (PS/2 F11 and membrane NMI+M, both
+  configurable); while open, key events go to the helper, not the Dragon,
+  and the core is paused.
+
+## SD slots
+
+The KS3 has two SD slots: **internal** (OS-level files: cores, ROMs) and
+**external** (user content). Pins: `sd_cs0_n_o`, `sd_cs1_n_o` with shared
+SCLK/MOSI/MISO (issue 5 xdc). Which CS is which slot is **not yet known**
+(the Next core can swap them via NR 0x0A bit 5). Therefore:
+
+* firmware mounts both as FatFs volumes `0:` and `1:`;
+* a single table in `fw/board_cfg.h` maps volume -> CS line -> label
+  ("Internal", "External"), defaulting to CS0 = internal, CS1 = external;
+* a missing or unreadable card is not an error; the menu shows only what
+  mounted;
+* the defaults are revisited once the KS3 documentation or hardware tells us.
+
+ROMs and core files live on the internal card (`/machines/dragon/`); media is
+browsed on both, starting on the external card.
+
+## Pi Zero back end (later)
+
+KS3 connects the Pi over SPI on `accel_io`. The block protocol between the
+media manager and any back end is kept as a narrow C interface
+(`fw/blockdev.h`: open/read/write/size/list) so a Pi back end can implement it
+over SPI later (Pi as SPI master polling an FPGA mailbox plus an attention
+GPIO). No Pi work in M5.
+
+## Persistence
+
+`/machines/dragon/d32next.cfg` (internal card): last mounted media per drive,
+tape position, menu preferences. Plain text.
+
+## Milestones
+
+* **M5a** helper SoC + SD SPI + FatFs + OSD/keyboard plumbing, in sim with a
+  behavioural SD-card model backed by FAT32 images built with mtools; firmware
+  lists directories of both cards on the OSD.
+* **M5b** core: 4 drives with base/size/wp, independent tape, `pause`, dirty
+  bitmap; all existing XRoar comparisons still identical; new multi-drive and
+  80-track/double-sided DragonDOS tests vs XRoar.
+* **M5c** media manager + menu: mount/eject/swap disks and tapes, cartridge
+  load, write-back, persistence; end-to-end board sim (menu -> mount ->
+  DragonDOS DIR -> SAVE -> file on SD image updated).
+* **M5d** ROM loading from SD by the helper (firmware `resource` becomes
+  optional); Vivado build; hardware test.
