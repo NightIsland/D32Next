@@ -1598,7 +1598,100 @@ Constraints:
 
 Final report, concise: architecture as built (memory map), firmware structure, test evidence, resources/depth, FatFs status, and open points for M5c.
 
-_(no final report: agent stopped or superseded)_
+### Report (2026-10-27T14:43:36.675Z)
+
+## M5a report: helper SoC, SD, FatFs and the OSD menu
+
+M5a is done in simulation. The helper firmware mounts both cards, lists their directories on the OSD and is driven by PS/2 and membrane keys. All gates are green.
+
+**Branch.** The work is on branch `m5a` in /home/claude/d32next; master is untouched. Three Architect commits (90a4000, 01eb710, 8da021c: chat and agent archives) also landed on `m5a`, because the main checkout was on that branch when they were made. Bear that in mind when merging. My last commit is 66a5a5b.
+
+### Architecture as built (rtl/board/helper/helper.v, instance `board/hlp`, clk_sys)
+- **CPU:** PicoRV32, configured as **RV32IC**.
+  - Source: picorv32.v from PyPI `pythondata-cpu-picorv32` 1.0.post218, unmodified, ISC header kept.
+  - Why no M: the helper's time goes on SPI transfers. Leaving out multiply/divide saves about 1k LUT, and C makes code about 25% smaller. The few divides go to libgcc.
+  - No IRQ, no counters; illegal or misaligned accesses halt the CPU (trap).
+- **Memory map:**
+  - `0x0000_0000`: BRAM, 32 KiB (`HELPER_KB`), loaded with `$readmemh` from `fw/helper_fw.hex`.
+  - `0x1000_0000`: registers.
+    - 0x00 CON: console; the testbench prints it.
+    - 0x04 TIMER: clk_sys counter.
+    - 0x08 SPI: a read stalls until the byte is done.
+    - 0x0C SPICTL: [1:0] CS0/CS1, [15:8] SCLK half period − 1.
+    - 0x10 KBD FIFO: 16 entries of raw PS/2 bytes and membrane press/release events, queued only while the menu is open.
+    - 0x14 MENU, 0x18 PAUSE, 0x1C TEST (the testbench sets it; 0 on hardware).
+    - Media controls, write-only: 0x40+16·i drive i (present/wp, base, size); 0x80 tape; 0x90 cart load strobe + base.
+  - `0x2000_0000`: OSD buffer, 40×24 cells of {bg, fg, inverse, char}; bg 15 = transparent.
+  - `0x4000_0000`: 4 MiB SRAM window.
+- **SRAM:** the helper is arbiter client 4, lowest priority after loader, media, frame-buffer write and frame-buffer read. A media request still waits at most one other access.
+- **OSD:** composited before the line buffers in the same way as the diagnostics screen, so it appears on HDMI, VGA 31/15 kHz and the frame-buffer build. Each cell is 16×16 output pixels, and the 40×24 area is centred.
+  - The font is upper and lower case ASCII from the MC6847T1 set. `tools/board/diag_gen.py` generates it into `osd_font.v`; `diag_rom.v` is byte-identical to before.
+  - The diagnostics screen takes priority over the OSD.
+- **Hotkey:** F11 or NMI+M toggles the menu. M is masked from the Dragon while NMI is held, and the Dragon gets no keys while the menu is open.
+- **Outputs left unconnected for M5b/M5c** (wires `h_*` in ks3_board): `pause`, the four drives' present/wp/base/size, tape present/base/size, and cart base plus load strobe.
+- **Other edits:**
+  - ks3_top drives the SD pins.
+  - ks3_timing.xdc: false paths on `sd_*`.
+  - build.tcl adds the three helper files and defines `D32_FW_HEX` (fw/helper_fw.hex).
+  - lint.vlt waives picorv32.v.
+
+### Firmware (fw/, C)
+- **Start-up and build:** crt0.S, link.ld (asserts at least 3 KiB of stack), Makefile.
+  - There is no rv32ic multilib, so our code is compiled rv32ic and libgcc/picolibc come from rv32i.
+  - The hex image is committed, so Vivado needs no compiler.
+- **sd.c:** CMD0/8/55+41/58/16/17/24, SDSC byte addressing and SDHC block addressing; 395 kHz for init, then 7.1 MHz (`fw/board_cfg.h`).
+- **diskio.c:** FatFs glue for two volumes.
+- **blockdev.h:** the narrow back-end interface from MEDIA.md, with `bd_mount`, `bd_open`, `bd_read`, `bd_write`, `bd_size`, `bd_close` and `bd_list` (callback). `blockdev_fatfs.c` implements it over FatFs; `blockdev_stub.c` is the fallback when there is no FatFs.
+- **osd.c, menu.c:**
+  - Navigation goes from a card list ("Internal"/"External" from board_cfg.h) into directories and files. Directories come first, sorted case-insensitively.
+  - Keys: up/down/page, Enter, Back, Esc.
+  - Long names are shown; navigation uses the short names.
+  - It starts on the external card.
+- **main.c:** key decoding, the menu loop, and three test hooks (FatFs write test, SRAM window test, raw block test).
+
+### FatFs status
+- **Version:** R0.16, which the Architect asked for instead of R0.15. I staged the files straight from `Resources/ff16/source`, so no device-side tarball was made and there is nothing to delete.
+- **Vendored:** in `fw/fatfs/`, unmodified apart from `ffconf.h`. The licence notice is in `fw/fatfs/LICENSE.txt` and the file headers.
+  - `ffunicode.c` is 1.97 MB of source; only the code-page-437 table gets compiled.
+- **Configuration:** FAT12/16/32, long file names (static buffer, code page 437), read/write, 2 volumes, no RTC.
+- **Code size:** the firmware is 17.5 KiB of code plus 9.8 KiB of data/bss out of 32 KiB, leaving about 5 KiB for the stack. FatFs itself is 10.9 KiB, plus 1.3 KiB for the code page.
+- **exFAT: not enabled.** It adds 4.8 KiB of code and 0.6 KiB of data, and the firmware then no longer fits in 32 KiB. The Next's cards are FAT anyway.
+
+### Test evidence
+- **`make CORE_REV=HEAD all`:** all 16 runs PASS, plus dac. This includes the new `helper` target and all the existing tests, with the firmware running in every build.
+- **`make helper`** (`sim/board/sdcard.h` SPI-mode SD model; FAT32 images from `tools/helper/mkcards.py` via mtools):
+  - Internal card is SDSC v1 with no partition table; external is SDHC with an MBR.
+  - Both cards mount.
+  - The FatFs write test passes: 3200 bytes, written as a long-named file in a long-named directory, in uneven chunks.
+  - The SRAM window test passes (byte, halfword, word), and the SRAM model is spot-checked too.
+  - The raw CMD24/CMD17 block test passes.
+  - `menu.script` drives the menu with F11, PS/2 cursor keys, Enter, Backspace, Esc, membrane DOWN/ENTER/LEFT and NMI+M. It checks OSD rows and cursor attributes.
+  - 4 HDMI frames equal a C++ render of the OSD buffer over the picture (`out/helper/osd_N.ppm`).
+  - Afterwards on the host: mtools reads the written file back byte-exact, the raw block is checked, and `fsck.fat -n` is clean on both images.
+- **Testbench changes to existing behaviour:**
+  - `-GDIAG_WIN` is set to 100 ms in sim (hardware stays at 2 s), so the test's NMI+M isn't taken for "NMI held at start-up". The `diag` test still passes.
+  - The `TEST` register is driven by the testbench only.
+- **Lint:** clean (default and FB variants).
+
+### Resources and timing (yosys estimates)
+- **Helper alone:** about 1.7k LUT (plus 14 RAM32M register file), 922 flip-flops, 8 RAMB36 + 1 RAMB18 (OSD buffer). The font in ks3_board is one more RAMB18, so 9 BRAM36-equivalent in all. Both are within the limits (≤3k LUT, ≤16 BRAM36).
+- **Whole design:** about 11.8k LUT, up from about 10.1k, and 32 RAMB36 + 5 RAMB18 = 34.5 of 50. My estimate for Vivado is about 51% LUT.
+- **Depth:**
+  - The helper's deepest path is 11.2 LUT levels (`make depth` now also reports the helper). That is comfortably single-cycle at 35 ns.
+  - Helper flip-flops are under `board/hlp`, outside the multicycle set.
+  - The core's depth is unchanged (sam.b15 79).
+- **Synthesis:** `make synth` completes with no errors.
+
+### Open points for M5c
+1. Raise to `HELPER_KB = 48` (12 RAMB36) for the media manager; exFAT would also need this.
+2. Wire `pause` and the media controls once M5b's ports exist. Also add the dirty bitmap and write-back.
+3. The SD driver is byte-by-byte with the CPU polling (estimated 1 ms per sector, about 0.5 MB/s). Loading 720 KiB images will take about 1.5 s; a block DMA into SRAM would help.
+4. Long directory names are cut to 31 characters in the menu's path line.
+5. There is no rescan when a card is swapped (mount happens at boot, with a retry on menu open) and no autorepeat for membrane keys.
+6. Still to confirm on KS3 hardware: which CS is the internal card and which the external (board_cfg.h); the real SD timing at 7.1 MHz; and the OSD on real sinks.
+7. docs/MEDIA.md still says R0.15 and RV32IMC; that update is the Architect's.
+
+**Key files:** /home/claude/d32next/rtl/board/helper/{helper.v,picorv32.v,osd_font.v}, /home/claude/d32next/rtl/board/ks3_board.v, /home/claude/d32next/fw/, /home/claude/d32next/sim/board/{sdcard.h,menu.script,tb.cpp,Makefile,depth_helper.ys}, /home/claude/d32next/tools/helper/mkcards.py, /home/claude/d32next/docs/BOARD.md (section "Helper SoC and OSD menu" and the `helper` verification entry), /home/claude/d32next/docs/progress/m5a.md.
 
 ---
 
@@ -1643,7 +1736,90 @@ Constraints:
 
 Final report, concise: the register-port definition (exact, so M5a/M5c can use it), the test evidence table, depth/resources, and open points.
 
-_(no final report: agent stopped or superseded)_
+### Report (2026-10-27T17:04:46.555Z)
+
+M5b is finished. Every requested gate passes, and all eight new media scenarios give bus traces, frames, disk images and TAPE/MOTOR events identical to XRoar 1.12.1. The work is on branch `m5b` (6 commits on top of master 3c87175) in worktree /home/claude/m5b. The main tree /home/claude/d32next is on branch m5a, so I left it alone.
+
+## Register port (dragon_core.v header is normative)
+**What changed in the core's ports:** `dsk_req/we/addr/wdata/rdata/ack`, `dsk_present`, `tape_present` and `dsk_size` are removed. These are new:
+- `input pause`: gates `ce` for the whole machine.
+- **SRAM port `med_*`**: `output reg med_req` (one clk), `med_we`, `med_addr[21:0]`, `med_wdata[7:0]`; `input med_rdata[7:0]`, `med_ack` (one clk).
+  - `med_addr` is the full SRAM byte address (base + offset). Only one request is ever in flight, and any latency ≥ 1 clk is accepted.
+  - The core arbitrates the FDC and the tape internally (FDC first). The port runs every clk, ignores `reset`, and a request in flight is always completed.
+- **Register port `mr_*`**: `input mr_req` (one clk), `mr_we`, `mr_addr[9:0]`, `mr_wdata[31:0]`; `output reg mr_rdata[31:0]`, `mr_ack` (one clk).
+  - Register writes take effect in the clk of `mr_req`; `mr_ack` comes 1 clk later, or ≤ 5 clks for the bitmap.
+  - A bitmap request made while one is still pending is ignored, so wait for `mr_ack`.
+  - Nothing here is reset by `reset`; power-on values are 0.
+
+| mr_addr | name | access | bits |
+|---|---|---|---|
+| 0x000 | CTRL | rw | [3:0] drive d present, [4] tape present, [11:8] drive d write-protect |
+| 0x001 | STAT | r | [3:0] drive d inserted (header decoded, image valid), [11:8] drive d image not loadable |
+| 0x010+2m | BASE | rw | [21:0] SRAM byte address of medium m |
+| 0x011+2m | SIZE | rw | [21:0] image bytes; 0 = unknown |
+| 0x200+w | DIRTY | r / W1C | bit b = 256-byte SRAM block i = 32w+b (bytes 256i..256i+255) written by the core since last cleared |
+
+For BASE/SIZE, m = 0..3 are drives 0-3 and m = 4 is the tape.
+
+**Semantics for the helper:**
+- **Insert:** present 0→1 makes the core read and decode the header. This runs in any clk, including during reset and pause. The FDC then sees the disk at the next tick, with XRoar's update_signals behaviour.
+- **Eject:** present 1→0 ejects at the next tick.
+- **Changing media:** write BASE/SIZE only while that medium is not present. After clearing present, wait for its STAT bit to clear before setting it again.
+- **Write protect:** the effective value is the CTRL bit OR the VDK header flag. The FDC samples it at its next update_signals (insert/eject, drive select, side select, step, DOS reset), as XRoar's write-protect toggle does.
+- **Tape:** a present change rewinds and drops the prefetched byte. Change tapes with the motor off or while paused.
+- **Dirty bitmap:**
+  - Every FDC byte write sets the bit for its 256-byte SRAM block; a sector at an unaligned offset (VDK header) marks 2 blocks.
+  - The bitmap is not cleared by reset. Read, then write the same value back to clear (W1C), which is race-free.
+
+## Test evidence
+
+| Test | Result |
+|---|---|
+| media `two` ddos10 / ddos12a: DIR, COPY to drive 2, DIR2, LOAD/RUN from drive 2 | identical, both disk images identical, 17.8M cycles |
+| media `ds` ddos10 / ddos12a: 720K headerless 80T DS (LOAD/RUN a file on side 1 of cylinder 79, SAVE, DIR) | identical, image identical |
+| media `wp`: JVC + CTRL write-protect vs XRoar VDK with WP flag | identical, ?WP ERROR |
+| media `wpv`: VDK flag in the RTL | identical |
+| media `dt`: CLOAD, RUN, SAVE to disk, DIR | identical incl. 5543 TAPE/MOTOR events |
+| media `dtp`: `dt` with 60 random pauses (1..20000 clks) | identical |
+| cmp with 40 pauses | identical |
+| Dirty bitmap (every run) | read back equal to the written blocks, W1C clears it |
+| sim/system cmp, m2, cart, warm, ghost, cputest, tape (6 scenarios), dos (ddos10 a/d/v, ddos12a a/d) | PASS |
+| sim/vdg test | ALL PASS |
+| sim/board `CORE_REV=HEAD all` (15 tests), dos, cas, ce-mutant | PASS |
+
+DragonDOS 1-4 = latch 0-3 = XRoar fd0-3, so drive 1 / drive 2 in the task are DOS "drive 1" and "DIR2". The final RTL was re-checked after the last edits (cmp with pauses, `twoddos10`, `dtp`).
+
+## Depth and resources
+- **Depth:** the critical path is unchanged (sam.b15 79.75 levels, about 80 before). New paths are at most about 19 levels (fdc.cyls → cpu 18.5, fdc.h_bad 13.25).
+- **yosys synth, whole design:** about 11.1k LUTs (10.1k before), 24 RAMB36 + 5 RAMB18 (one more RAMB18, for the bitmap), 1 DSP.
+- **ce rules:** `ce_excl` gains `mp_*`, `med_*`, `mr_*`, `fdc/dsk_drv`, `fdc/h_*`. The sim/board ce check passes and ce-mutant is still caught.
+
+## Other changes
+- **wd2797.v:**
+  - Head cylinder per drive.
+  - Geometry per drive as vdisk.c, including the "≥ 88 single-sided cylinders means 720K double-sided" rule and +1 for a partial cylinder.
+  - Write-protect state taken at update_signals.
+  - The disk-port sequencer is no longer reset by `reset`.
+- **cas_player.v:** 22-bit position and size; insert/eject rewinds.
+- **tools/dos/mkdisk.py:** `--80`, `--ds`, `--empty`, `--test-ds`, `--wp`, `--selftest-ds`. The 80T DS layout is byte-identical to XRoar's `DSKINIT 2,2,80`: SPT 36, LSN*256 = file offset, directory on side 0, bitmap split at LSN 1440, tail bytes 50 24 AF DB.
+- **tools/xroar-ref/run.sh:** `--disk1..3`.
+- **sim/system:** tb has a 4 MiB SRAM model, unaligned bases, `--disk0..3`, `--diskN-out`, `--wp`, `--pause N[,SEED]` and `--base0`; new `make media` target.
+- **Board (minimal):** in ks3_board.v, CTRL is written every clk with `{tape, disk} & !loading`, base and size are 0, and `med_addr[17:0]` feeds the existing port, so today's userfile behaviour is kept. There is also the ce_excl edit in ks3_timing.xdc. The `D32_CORE_*` ifdefs for media are dropped.
+
+## Open points (docs/ISSUES.md, M5b section)
+1. **Side select comes from the WD2797 SSO, not the latch.** dragondos.c's $FF48 latch has no side bit, contrary to the task text.
+2. **Header reads happen during reset.** That is what inserts a pre-loaded disk at tick 0. The M5a arbiter should serve `med_*` in any state. ks3_board's arbiter doesn't serve media during loading, so the tie-off only sets present after loading; on hardware the disk is then inserted a few hundred ticks late, which is harmless.
+3. **M5a must qualify the pixel stream with `ce & ~pause`.** Level outputs such as `pix_valid` and `pixel` hold during a pause.
+4. **Not modelled or not cycle-defined:**
+   - Write track (DSKINIT) is still unsupported in the RTL; format images with mkdisk.py.
+   - Inserting a tape while the motor runs is not cycle-defined, in XRoar either.
+   - The cylinder count saturates at 255 (XRoar allows 256).
+
+## For memory
+- DragonDOS drive numbers are 1-4 (= latch 0-3 = XRoar fd0-3).
+- Yosys turns variable-index part-select register writes into mask flops, which breaks `tools/board/ce_flops.py`; use constant-index loops instead.
+- The ce-mutant sed pattern in the sim/board Makefile needs the literal `(ce & (~started | warm_d))` in dragon_core.v.
+
 
 ---
 
@@ -1698,4 +1874,99 @@ The chat archive is finished and committed as **01eb710** ("Chat archive 25-27 O
 - Pages are capped by size, often at 1–5 turns, despite `max_turns=50`.
 - A token past the end returns the last turn again, so `t94` currently gives back turn 93.
 - The chat had 94 turns (0–93) when I finished, and turn 93 was complete.
+
+---
+
+## 17. You are the M5c agent on D32Next: a cycle-exact Dragon 32 FPGA core for the ZX Spectrum Next KS3 that must mat
+
+_started 2026-10-27T17:05:19.422Z_
+
+### Brief
+
+You are the M5c agent on D32Next: a cycle-exact Dragon 32 FPGA core for the ZX Spectrum Next KS3 that must match XRoar 1.12.1. Read these in /home/claude/d32next:
+- README.md
+- docs/ARCHITECTURE.md (incl. "Interruption guards")
+- **docs/MEDIA.md** (your spec: milestones M5c and M5d)
+- docs/BOARD.md (section "Helper SoC and OSD menu")
+- docs/ISSUES.md (the M5a and M5b sections)
+- docs/progress/m5a.md and the m5b progress note on branch m5b (`git show m5b:docs/progress/m5b.md`)
+- the dragon_core.v header on branch m5b: the `mr_*` register port and the `med_*` SRAM port are normative
+
+Interruption rules (mandatory):
+- Keep docs/progress/m5c.md (≤60 lines) current.
+- Commit at least every ~40 min, WIP allowed.
+- Keep tool output small.
+- Delete frame dumps after use and keep ≥ 10 GB free (`df -h /`).
+- Work in the main checkout /home/claude/d32next on branch master. M5a is already on master; branch m5b is in worktree /home/claude/m5b. Don't edit that worktree, only merge from it.
+
+Tasks, in order:
+
+1. **Merge m5b into master.** Expect conflicts in rtl/board/ks3_board.v, ks3_timing.xdc, build.tcl, sim/board files and the docs. Keep both sides' functionality:
+   - the helper SoC and OSD (m5a);
+   - the new core media ports (m5b).
+
+   Then fix M5b's open points:
+   - (2) the board arbiter must serve `med_*` in every state, including while loading;
+   - (3) qualify the core pixel stream for the video path so pause is handled correctly; the picture holds steady while paused.
+
+   Gates after the merge, all must pass before you go further:
+   - sim/system: `cmp`, `m2`, `cart`, `warm`, `ghost`, `cputest`, `tape`, `dos`, `media`;
+   - sim/vdg: `test`;
+   - sim/hdmi;
+   - sim/board: `make CORE_REV=HEAD all` (incl. helper), `dos`, `cas`, ce-mutant, `synth`, `depth`.
+
+   Commit the merge as soon as it is green.
+
+2. **Wire the helper to the core:** the helper's media control registers → the core's `mr_*` port, using the M5b semantics: insert/eject sequencing via STAT, BASE/SIZE only while the medium is absent, W1C dirty bitmap. Also wire `pause`, and cartridge load at run time through the cart load port.
+   - Raise `HELPER_KB` to 48 if the media manager needs it.
+   - Drop the firmware-userfile media path. It's superseded: the helper owns media now. Keep firmware `resource` ROM loading and the standalone build working.
+
+3. **Media manager and menu in firmware:**
+   - Mount and eject disk images on drives 1-4 (VDK, raw 180K/360K/720K; refuse anything larger or unknown, with a message). Images are loaded whole into SRAM, at a region map you define and document; avoid the frame-buffer pages and firmware pages.
+   - Tapes (.CAS): mount, eject, rewind.
+   - Cartridges (.ROM, 8K images mirrored to 16K, or 16K): load and remove, then reset.
+   - The menu shows each drive, the tape and the cart, with their current files.
+   - **Write-back:** dirty sectors are flushed to the image file on SD after about 2 s with no FDC writes, on eject or swap, and before "reboot to Next". Read-only files and write-protected images are never written.
+   - **Persistence:** /machines/dragon/d32next.cfg on the internal card holds the last mounts per drive, plus tape and cart. Remount them at start-up.
+   - The internal/external CS mapping and labels stay in fw/board_cfg.h (still unconfirmed on KS3).
+   - Optional, if cheap: SD multi-block reads or a simple SPI-to-SRAM DMA to speed up loading a 720K image.
+
+4. **End-to-end board simulation** (sim/board, SD model with mtools images):
+   - boot;
+   - F11 → choose a disk on the external card → mount on drive 1;
+   - type DIR, LOAD"HELLO", RUN, SAVE"NEW";
+   - wait for write-back;
+   - check with mtools on the host that the image on the card now contains NEW, and that `fsck.fat -n` is clean;
+   - then a tape CLOAD via the menu;
+   - then a cart load;
+   - then a restart that remounts from d32next.cfg.
+
+   Also check the bus trace for the disk part against XRoar with the same image. That's the core's job, already verified, so a spot check is enough.
+
+5. Update docs/BOARD.md, MEDIA.md (only the status line for M5c; the Architect owns the rest), docs/TESTPLAN.md (media steps now use the menu), tools/next/core.cfg (no media userfiles) and tools/next/package.sh. Give a resource and depth summary.
+
+Constraints:
+- Verilog-2005 and C; minimalist style.
+- Change verified core modules only with trace evidence.
+- Commit only your files.
+
+Final report, concise: merge result with a gate table, wiring, SRAM region map, firmware behaviour, end-to-end evidence, resources/depth, and open points for a hardware build.
+
+_(no final report: agent stopped or superseded)_
+
+---
+
+## 18. Update the D32Next chat archive by following /home/claude/d32next/docs/archive/HOWTO.md exactly: append only t
+
+_started 2026-10-27T19:08:17.517Z_
+
+### Brief
+
+Update the D32Next chat archive by following /home/claude/d32next/docs/archive/HOWTO.md exactly: append only the turns after `last_turn_archived` in docs/archive/STATE, then update STATE. Also regenerate docs/archive/agent-reports.md with tools/archive_agents.py as HOWTO.md describes.
+
+Important: another agent is in the middle of a git merge in /home/claude/d32next (.git/MERGE_HEAD exists), so **do not run git commit or git add**. Only write the three files (chat archive, STATE, agent-reports.md). Then copy them to the outputs folder: `cp docs/archive/chat-2026-10-25_27.md docs/archive/agent-reports.md /mnt/user-data/outputs/`.
+
+Final report: the new last turn number and the file sizes.
+
+_(no final report: agent stopped or superseded)_
 
