@@ -62,10 +62,10 @@ b. The firmware loads only the ROMs (no media questions any more: disks,
    * **On failure:** what the firmware printed (photo), which step of the
      menu failed, any error text. If the core starts but the screen is
      black: go to step 2 (diagnostics) before anything else.
-c. If the firmware refuses (e.g. "Only supported on issue 2") or there is
-   no extra-cores menu: note the firmware version (shown at boot) and use
-   build **C/D** by whatever means you have to load a bitstream (JTAG, the
-   firmware's core updater). C/D need no ROM files.
+c. Firmware 1.45 supports multicore on the KS3 (tester, 27 Oct), so this
+   should not happen. If the firmware still refuses or starts A without its
+   ROMs: note the firmware version and use build **C/D** (no ROM files
+   needed), installed the same way. JTAG is not needed for any step.
 
 ## 2. Diagnostics screen (please photograph it at least once)
 
@@ -118,6 +118,10 @@ With build A, BASIC screen showing:
 ## 4. Video on VGA (and RGB 15 kHz)
 
 * Connect the VGA monitor. **Success:** the same picture at 31 kHz.
+  The core always sends 720x576 at 50 Hz (a PAL Dragon), whatever video
+  mode (0-6, 50/60 Hz) the Next is set to. If the monitor shows the Next
+  menu in 50 Hz mode it should show the core; if not, note what the monitor
+  reports, and whether it shows the Next itself at 50 Hz.
 * Press **F2** (PS/2) or **NMI + 2**: switches VGA to 15 kHz RGB (for a
   SCART TV / 15 kHz monitor; a normal VGA monitor will lose the picture,
   press again to come back). Build B has no 15 kHz mode.

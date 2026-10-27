@@ -497,6 +497,10 @@ toggles as XRoar's autorun model does (every 100 ms of XRoar event time =
 1 431 818 ticks from the cold reset), so autostart cartridges start; a
 non-autostart cartridge can still be run with `EXEC 49152`.
 
+**Tester (27 Oct):** the KS3 runs firmware 1.45, which supports multicore
+on the KS3 (with larger bitstream slots). No JTAG is fitted on the test board,
+so everything is installed through the firmware.
+
 **Unknowns (need firmware or hardware).** The public firmware refuses
 multicore on boards other than issue 2 (`cores.c`: "Only supported on issue
 2!"). KS2 uses a forked firmware (QL core: 1.44db), and v1.46 is to rework
