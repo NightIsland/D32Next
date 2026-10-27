@@ -24,14 +24,18 @@ Spec: docs/ARCHITECTURE.md; board details: docs/BOARD.md; tester checklist: docs
 ## Gate status
 - sim/board `make CORE_REV=HEAD all` (core e791f84, 17 runs, 31 min): all PASS;
   ce-mutant caught; depth unchanged (CPU->sam.b15 77.75); synth OK (~10.2k LUT, 26 BRAM36).
-- `make dos` (slow, ~1 h under load, not in all) never finished (killed by restart).
+- After the D32_CORE_DOS split (6484e02): media, fb, diag rerun on HEAD: PASS; lint clean
+  against HEAD and the tape branch.
+- `make B=build_tape CORE_REV=worktree-agent-a7461640f31763c4f cas`: PASS (TEST.CAS via
+  SRAM, 318 core media reads equal the image, "TAPE OK 42" on screen).
+- `make CORE_REV=HEAD dos` (slow, ~2 h under load, not in all): running.
 
 ## Next steps
 1. (done) gates green, committed.
 2. Run `make CORE_REV=HEAD dos` once (DragonDOS end-to-end via SRAM), record result.
 3. Tape branch (worktree-agent-a7461640f31763c4f): board side pre-integrated (defines
-   D32_CORE_MEDIA/DOS/TAPE, ce_excl tape/*). `make B=build_tape CORE_REV=<that branch> cas`
-   running (CAS end-to-end). After the Architect's merge: rerun all + dos + cas on HEAD.
+   D32_CORE_MEDIA/DOS/TAPE, ce_excl tape/*); cas PASS. After the Architect's merge:
+   rerun all + dos + cas on HEAD.
 4. Final report to the Architect (variants, evidence, resources, hardware-only items).
 
 ## How to test
