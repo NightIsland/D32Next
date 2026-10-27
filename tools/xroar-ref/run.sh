@@ -24,6 +24,7 @@
 #   --disk IMAGE       disk in drive 0 (-load-fd0).  The image is copied to
 #                      DIR/disk.<ext> first; XRoar writes the changes back to
 #                      that copy on exit (the extension selects VDK/JVC)
+#   --disk1..3 IMAGE   disk in drive 1..3 (-load-fdN), copied to DIR/diskN.<ext>
 #   --soft-reset T[,T] soft reset (reset button) after the CPU step that
 #                      contains the first cycle ending at or after tick T (0004)
 #   --soft-reset-vdg 0|1  0: the soft reset leaves the VDG alone   [1 = stock]
@@ -47,7 +48,7 @@ XROAR=${XROAR:-${D32_REF:-$(cd "$(dirname "$0")/../../.." && pwd)/ref}/xroar-bui
 MACHINE=dragon32
 ROM= ALTBAS= OUT= FRAMES=10 TICKS= RAMINIT=pattern KEYS= HOLD=3 GAP=3
 SIRQ= SFIRQ= SNMI= SHALT=
-DOS= DISK= CART= CARTAUTO=0 SRESET= SRVDG=1 KEYDOWN= TAPE=
+DOS= DISK= DISK1= DISK2= DISK3= CART= CARTAUTO=0 SRESET= SRVDG=1 KEYDOWN= TAPE=
 FROMRESET=0 BUS=1 EVENTS=1 DUMP=1 GZIP=0 PPM=0
 
 while [ $# -gt 0 ]; do
@@ -69,6 +70,9 @@ while [ $# -gt 0 ]; do
 	--cart-autorun) CARTAUTO=1 ;;
 	--dos) DOS=$2; shift ;;
 	--disk) DISK=$2; shift ;;
+	--disk1) DISK1=$2; shift ;;
+	--disk2) DISK2=$2; shift ;;
+	--disk3) DISK3=$2; shift ;;
 	--soft-reset) SRESET=$2; shift ;;
 	--soft-reset-vdg) SRVDG=$2; shift ;;
 	--key-hold) HOLD=$2; shift ;;
@@ -135,6 +139,14 @@ if [ -n "$DISK" ]; then
 	cp "$DISK" "$OUT/disk.${DISK##*.}"
 	set -- "$@" -load-fd0 "$OUT/disk.${DISK##*.}"
 fi
+for n in 1 2 3; do
+	eval "D=\$DISK$n"
+	[ -n "$D" ] || continue
+	[ -f "$D" ] || { echo "run.sh: disk image $D not found" >&2; exit 1; }
+	rm -f "$OUT"/disk$n.*
+	cp "$D" "$OUT/disk$n.${D##*.}"
+	set -- "$@" -load-fd$n "$OUT/disk$n.${D##*.}"
+done
 
 if [ -n "$TAPE" ]; then
 	[ -f "$TAPE" ] || { echo "run.sh: tape $TAPE not found" >&2; exit 1; }
@@ -158,7 +170,7 @@ XREF_SOFT_RESET=$SRESET XREF_SOFT_RESET_VDG=$SRVDG XREF_KEYDOWN=$KEYDOWN \
 
 {
 	echo "# xroar-ref run.sh"
-	echo "machine=$MACHINE rom_md5=$(md5sum < "$ROM" | cut -c1-32)${CART:+ cart_md5=$(md5sum < "$CART" | cut -c1-32) cart_autorun=$CARTAUTO}${DOS:+ dos_md5=$(md5sum < "$DOS" | cut -c1-32)}${DISK:+ disk_md5=$(md5sum < "$DISK" | cut -c1-32)}${SRESET:+ soft_reset=$SRESET vdg=$SRVDG}${TAPE:+ tape_md5=$(md5sum < "$TAPE" | cut -c1-32)}${ALTBAS:+ altbas_md5=$(md5sum < "$ALTBAS" | cut -c1-32)} frames=$FRAMES ticks=$TICKS ram_init=$RAMINIT keys=$KEYS${KEYDOWN:+ keydown=$KEYDOWN} hold=$HOLD gap=$GAP"
+	echo "machine=$MACHINE rom_md5=$(md5sum < "$ROM" | cut -c1-32)${CART:+ cart_md5=$(md5sum < "$CART" | cut -c1-32) cart_autorun=$CARTAUTO}${DOS:+ dos_md5=$(md5sum < "$DOS" | cut -c1-32)}${DISK:+ disk_md5=$(md5sum < "$DISK" | cut -c1-32)}${DISK1:+ disk1_md5=$(md5sum < "$DISK1" | cut -c1-32)}${DISK2:+ disk2_md5=$(md5sum < "$DISK2" | cut -c1-32)}${DISK3:+ disk3_md5=$(md5sum < "$DISK3" | cut -c1-32)}${SRESET:+ soft_reset=$SRESET vdg=$SRVDG}${TAPE:+ tape_md5=$(md5sum < "$TAPE" | cut -c1-32)}${ALTBAS:+ altbas_md5=$(md5sum < "$ALTBAS" | cut -c1-32)} frames=$FRAMES ticks=$TICKS ram_init=$RAMINIT keys=$KEYS${KEYDOWN:+ keydown=$KEYDOWN} hold=$HOLD gap=$GAP"
 	echo "xroar $*" | sed "s|$TMP|<tmp>|g; s|$REPO/|<repo>/|g"
 } > "$OUT/cmdline.txt"
 

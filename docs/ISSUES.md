@@ -616,3 +616,37 @@ Progress note: docs/progress/integration.md.
    activity guard 0.65, ce & cart_dos 0.66, ce constant in the core 0.69, negedge input-latching sim wrapper
    0.71. None is worth changing verified RTL before Friday; not changed.
 8. **build.tcl** has `gui(...)` settings at the top (and accepts D32_* Tcl variables) for Vivado's Run Tcl Script.
+
+## 2026-10-27 — M5b media core (dragon_core media/register port, wd2797 drives 0-3, cas_player, pause)
+
+Spec: docs/MEDIA.md M5b.  Interface: dragon_core.v header (`pause`, `med_*`, `mr_*` with the register map).
+Progress note: docs/progress/m5b.md.
+
+1. **Interface change.** `dsk_*`/`dsk_present`/`tape_present`/`dsk_size` are gone.  `med_*` = the SRAM port (full
+   22-bit byte address, base + offset added in the core, one request in flight, any latency); `mr_*` = the register
+   port (CTRL/STAT/BASE/SIZE per medium, DIRTY bitmap words).  The core arbitrates FDC and tape (FDC first; each
+   has at most one request outstanding, so the other waits at most one access).  ks3_board ties the register port
+   to today's behaviour (CTRL written every clk with `{tape, 3'b0, disk}`, BASE/SIZE 0 = page MEDIA_PAGE, size
+   unknown) and keeps adding MEDIA_PAGE; ks3_timing.xdc ce_excl gains mp_*, med_*, mr_*, fdc/dsk_drv, fdc/h_*.
+2. **XRoar insert/eject semantics** (vdrive.c): a drive is inserted when its header has been decoded (the
+   decoder runs every clk, also in reset and pause, so a drive present before the reset is inserted at tick 0 as
+   with -load-fdN); insert and eject call update_signals (ready, write protect, rotation restart only if the
+   index event isn't running).  Head cylinder per drive (vdrive current_cyl, kept across eject).  The FDC's write
+   protect state is sampled at update_signals (insert/eject, latch write, SSO, step, DOS reset), as XRoar, so a
+   CTRL write-protect change shows at the next of those.  Effective protect = CTRL bit | VDK header flag (the
+   helper can add protection, not remove a VDK's).
+3. **Side select comes from the WD2797 SSO (command bit 1), not the $FF48 latch**: dragondos.c's latch has drive
+   select (D1..0), motor, density, precomp and NMI enable only; the task text said "side select from the latch".
+4. **DragonDOS drive numbers are 1-4** (latch 0-3 = XRoar fd0-fd3): "DIR2" is the second drive.
+5. **Geometry**: as vdisk.c incl. the JVC rule "≥ 88 single-sided cylinders → double-sided 720K" (a headerless
+   737280-byte image is 80T DS) and +1 cylinder for a partial one ≥ 1 sector; up to 255 cylinders (XRoar 256).
+   DragonDOS 80T DS layout (tools/dos/mkdisk.py, checked byte for byte against XRoar's DSKINIT 2,2,80): SPT 36,
+   LSN*256 = image offset, directory/backup on side 0 of tracks 20/16, bitmap sector 1 = LSN 0..1439, sector 2 =
+   1440..2879, tail bytes 50 24 AF DB.  XRoar writes a DS JVC back with a 2-byte header (18, 2).
+6. **Tape**: base/size per descriptor, positions up to 4 MiB with a size (192 KiB limit only with size 0).  A tape
+   present change rewinds and drops the prefetch; the running pulse ends normally (XRoar tape_open_reading keeps
+   the waggle event).  Change tapes with the motor off or paused (not cycle-defined in XRoar either).
+7. **Dirty bitmap**: one bit per 256-byte SRAM block (16 Kibit, 512 x 32 BRAM), set for every FDC byte write,
+   read/W1C by the helper; not cleared by reset.  An unaligned image (VDK 12-byte header) marks 2 blocks/sector.
+8. **pause** gates ce for the whole machine (`cep = ce & ~pause`).  Outputs that are levels (pix_valid, pixel...)
+   hold during a pause: the board must qualify the pixel stream with `ce & ~pause` (M5a).

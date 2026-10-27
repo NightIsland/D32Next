@@ -22,6 +22,8 @@
 #                   gapped ASCII file (motor stop/start between blocks);
 #                   warm reset while the motor runs, then CLOAD again.
 #                   TAPES='basic mc two gap warm' selects scenarios
+#   make media      M5b media service: two drives, 80T DS, write protect,
+#                   disk + tape, random pauses (below); MEDIA='...' selects
 #   FRAMES=n KEYS='F:TEXT' OUT=dir TBARGS='extra tb options'
 ROOT    := $(abspath ../..)
 FRAMES  ?= 70
@@ -35,7 +37,7 @@ RTL     := $(addprefix $(ROOT)/rtl/,dragon_core.v mc6809i.v sam6883.v vdg6847.v 
 VFLAGS  := -O3 --x-assign fast --x-initial fast --noassert -Wno-fatal \
            -CFLAGS "-O2 -march=native" $(ROOT)/rtl/lint.vlt
 
-.PHONY: all build run cmp lint clean m2 cart warm ghost tape
+.PHONY: all build run cmp lint clean m2 cart warm ghost tape media
 all: cmp
 
 $(B)/ram_init.hex: $(GOLDEN)/ram_init.bin
@@ -69,7 +71,7 @@ m2:
 	  --frames out_m2/xroar/frames.bin out_m2/rtl/frames.bin --events out_m2/xroar/events.txt
 
 clean:
-	rm -rf $(B) out out_m2 out_cpu out_cart out_warm out_ghost out_dos out_tape
+	rm -rf $(B) out out_m2 out_cpu out_cart out_warm out_ghost out_dos out_tape out_media
 
 # Cartridges: name, frames, keys, cart args (run.sh and tb take the same ones)
 CA := out_cart
@@ -247,3 +249,62 @@ tape: $(B)/Vdragon_core
 	  *) echo "tape: unknown scenario $$t"; false ;; \
 	  esac || fail=1; done; \
 	exit $$fail
+
+# M5b media (D32Next): XRoar vs the RTL with the media descriptors (drives at
+# unaligned SRAM bases, dirty bitmap checked by the tb at the end of every
+# run).  Disk images after the run compared with XRoar's write-back (data
+# after the header: XRoar writes a JVC header for a DS disk).  <v> = DOS ROM.
+#   two<v>  drive 1 test disk, drive 2 empty: DIR, COPY HELLO.BAS to drive 2,
+#           DIR2, LOAD"HELLO:2", RUN
+#   ds<v>   80T DS 720K headerless (XRoar's >= 88 cylinders rule): DIR, LOAD
+#           and RUN FAR.BAS (side 1, cylinder 79), SAVE"NEW", DIR
+#   wp      write protect: RTL JVC + CTRL write-protect bit, XRoar the same
+#           disk as a VDK with the write-protect flag: DIR, SAVE -> ?WP ERROR
+#   wpv     the RTL with that VDK (header flag) itself
+#   dt      tape + disk: CLOAD, RUN, SAVE"T" to disk, DIR
+#   dtp     dt with 60 random pauses (pause input; an XRoar run as dt's)
+MO := out_media
+MEDIA ?= twoddos10 twoddos12a dsddos10 dsddos12a wp wpv dt dtp
+MK2 := 130:DIR\n;250:COPY"HELLO.BAS"TO"HELLO.BAS:2"\n;620:DIR2\n;770:LOAD"HELLO:2"\n;900:RUN\n
+MKDS := 130:DIR\n;280:LOAD"FAR"\n;400:RUN\n;480:SAVE"NEW"\n;800:DIR\n
+MKWP := 130:DIR\n;250:SAVE"X"\n
+MKDT := 130:CLOAD\n;290:RUN\n;330:SAVE"T"\n;560:DIR\n
+media: $(B)/Vdragon_core
+	@mkdir -p $(MO); M=$(ROOT)/tools/dos/mkdisk.py; \
+	python3 $$M $(MO)/t.dsk --test && python3 $$M $(MO)/e.dsk --empty && python3 $$M $(MO)/ds.dsk --test-ds && \
+	python3 $$M --wp $(MO)/twp.vdk --test && python3 $(ROOT)/tools/tape/mkcas.py basic $(MO)/basic.cas > /dev/null || exit 1; \
+	one() { n=$$1; fr=$$2; rom=$$3; k=$$4; xa=$$5; ra=$$6; \
+	  $(ROOT)/tools/xroar-ref/run.sh --frames $$fr --dos $(ROOT)/roms/$$rom.rom $$xa --keys "$$k" \
+	    --out $(MO)/x$$n > /dev/null 2>&1 || { echo "$$n: xroar failed"; return 1; }; \
+	  mkdir -p $(MO)/r$$n; $(B)/Vdragon_core --rom $(ROM) --frames $$fr --dos $(ROOT)/roms/$$rom.rom --keys "$$k" \
+	    $$ra --out $(MO)/r$$n > $(MO)/r$$n/tb.log 2>&1 || { tail -2 $(MO)/r$$n/tb.log; return 1; }; \
+	  python3 $(ROOT)/tools/tracediff --bus $(MO)/x$$n/bus.txt $(MO)/r$$n/bus.txt \
+	    --frames $(MO)/x$$n/frames.bin $(MO)/r$$n/frames.bin --events $(MO)/x$$n/events.txt > $(MO)/r$$n/diff.txt; r=$$?; \
+	  for d in 0 1; do [ -f $(MO)/r$$n/disk$$d.dsk ] || continue; x=$$(ls $(MO)/x$$n/disk$$( [ $$d = 0 ] || echo $$d).* | grep -v bak); \
+	    if python3 -c "import sys; a=open(sys.argv[1],'rb').read(); b=open(sys.argv[2],'rb').read(); sys.exit(a[len(a)%256:]!=b[len(b)%256:])" $$x $(MO)/r$$n/disk$$d.dsk; \
+	    then echo "drive $$d image: IDENTICAL" >> $(MO)/r$$n/diff.txt; else echo "drive $$d image: DIFFERENT" >> $(MO)/r$$n/diff.txt; r=1; fi; done; \
+	  if [ -f $(MO)/r$$n/events.txt ]; then grep -E ' (MOTOR|TAPE) ' $(MO)/x$$n/events.txt > $(MO)/x$$n/tape.txt; \
+	    grep -E ' (MOTOR|TAPE) ' $(MO)/r$$n/events.txt > $(MO)/r$$n/tape.txt; \
+	    if cmp -s $(MO)/x$$n/tape.txt $(MO)/r$$n/tape.txt; then echo "TAPE/MOTOR events ($$(wc -l < $(MO)/x$$n/tape.txt)): IDENTICAL" >> $(MO)/r$$n/diff.txt; \
+	    else echo "TAPE/MOTOR events: DIFFERENT" >> $(MO)/r$$n/diff.txt; r=1; fi; fi; \
+	  echo "$$n: $$(grep -c ' ff4[0-3] [RW]' $(MO)/x$$n/bus.txt) FDC accesses, $$(grep -c ' ff48 W' $(MO)/x$$n/bus.txt) latch writes"; \
+	  sed 's/^/    /' $(MO)/r$$n/diff.txt; grep -h 'wd2797\|tb: [0-9]* media\|pauses' $(MO)/r$$n/tb.log | sed 's/^/    /'; \
+	  rm -f $(MO)/r$$n/frames.bin $(MO)/x$$n/frames.bin; return $$r; }; \
+	sc() { case $$1 in \
+	  two*) one $$1 1000 $${1#two} '$(MK2)' "--disk $(MO)/t.dsk --disk1 $(MO)/e.dsk" \
+	          "--disk $(MO)/t.dsk --disk1 $(MO)/e.dsk --disk0-out $(MO)/r$$1/disk0.dsk --disk1-out $(MO)/r$$1/disk1.dsk --dsk-seed 11" ;; \
+	  ds*)  one $$1 900 $${1#ds} '$(MKDS)' "--disk $(MO)/ds.dsk" "--disk $(MO)/ds.dsk --disk0-out $(MO)/r$$1/disk0.dsk --dsk-seed 12" ;; \
+	  wp)   one wp 400 ddos10 '$(MKWP)' "--disk $(MO)/twp.vdk" "--disk $(MO)/t.dsk --wp 0 --disk0-out $(MO)/rwp/disk0.dsk" ;; \
+	  wpv)  one wpv 400 ddos10 '$(MKWP)' "--disk $(MO)/twp.vdk" "--disk $(MO)/twp.vdk --disk0-out $(MO)/rwpv/disk0.dsk" ;; \
+	  dt)   one dt 700 ddos10 '$(MKDT)' "--disk $(MO)/t.dsk --tape $(MO)/basic.cas" \
+	          "--disk $(MO)/t.dsk --tape $(MO)/basic.cas --disk0-out $(MO)/rdt/disk0.dsk --tape-seed 7 --events" ;; \
+	  dtp)  one dtp 700 ddos10 '$(MKDT)' "--disk $(MO)/t.dsk --tape $(MO)/basic.cas" \
+	          "--disk $(MO)/t.dsk --tape $(MO)/basic.cas --disk0-out $(MO)/rdtp/disk0.dsk --tape-seed 8 --pause 60,3 --events" ;; \
+	  *) echo "media: unknown scenario $$1"; false ;; esac; }; \
+	fail=0; set -- $(MEDIA); \
+	while [ $$# -gt 0 ]; do \
+	  sc $$1 > $(MO)/$$1.log 2>&1 & p1=$$!; a=$$1; shift; \
+	  if [ $$# -gt 0 ]; then sc $$1 > $(MO)/$$1.log 2>&1 & p2=$$!; b=$$1; shift; else p2=; b=; fi; \
+	  wait $$p1 || fail=1; cat $(MO)/$$a.log; \
+	  if [ -n "$$p2" ]; then wait $$p2 || fail=1; cat $(MO)/$$b.log; fi; \
+	done; exit $$fail

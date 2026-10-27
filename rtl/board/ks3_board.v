@@ -342,6 +342,7 @@ wire [7:0] tb_dsk_wdata = 8'd0;
 `endif
 wire        c_dsk_req, c_dsk_we;
 wire [17:0] c_dsk_addr;
+wire [21:0] c_med_addr;                          // dragon_core med_addr (M5b)
 wire [7:0]  c_dsk_wdata;
 assign dsk_req   = tb_dsk_req | c_dsk_req;
 assign dsk_we    = tb_dsk_req ? tb_dsk_we    : c_dsk_we;
@@ -701,16 +702,14 @@ dragon_core #(.RAM_INIT(RAM_INIT)) core (
     .rom_we(rom_we), .rom_addr(rom_addr), .rom_din(rom_din),
     .cart_we(cart_we), .cart_addr(rom_addr), .cart_din(rom_din),
     .cart_present(cfg_cart | dos_on), .cart_autorun(CART_AUTORUN != 0 && !dos_on),
-`ifdef D32_CORE_DOS
-    .cart_dos(dos_on), .dsk_present(dsk_present),
-`endif
-`ifdef D32_CORE_MEDIA
-    .dsk_req(c_dsk_req), .dsk_we(c_dsk_we), .dsk_addr(c_dsk_addr), .dsk_wdata(c_dsk_wdata),
-    .dsk_rdata(dsk_rdata), .dsk_ack(dsk_ack), .dsk_size(18'd0),
-`endif
-`ifdef D32_CORE_TAPE
-    .tape_present(tape_present),
-`endif
+    // D32Next M5b tie-off (until the media helper, M5a): today's userfile
+    // layout through the media descriptors, written in every clk: drive 0 or
+    // the tape (exclusive) at SRAM byte 0 (+MEDIA_PAGE below), size unknown.
+    .cart_dos(dos_on), .pause(1'b0),
+    .med_req(c_dsk_req), .med_we(c_dsk_we), .med_addr(c_med_addr), .med_wdata(c_dsk_wdata),
+    .med_rdata(dsk_rdata), .med_ack(dsk_ack),
+    .mr_req(1'b1), .mr_we(1'b1), .mr_addr(10'd0), .mr_wdata({27'd0, tape_present, 3'd0, dsk_present}),
+    .mr_rdata(), .mr_ack(),
     .keys(diag ? 56'd0 : keys), .joy_axis(joy_axis), .joy_fire(joy_fire), .cas_in(cas_in),
     .pixel(pixel), .pix_valid(pix_valid), .line_start(line_start),
     .frame_start(frame_start), .burst(), .pix_blank(pix_blank), .in_padding(),
@@ -720,24 +719,10 @@ dragon_core #(.RAM_INIT(RAM_INIT)) core (
     .cyc_end(), .cyc_addr(), .cyc_rnw(), .cyc_data(), .irq(), .firq(),
     .sam_cr(), .vmode());
 /* verilator lint_on PINCONNECTEMPTY */
-// Without the core's ports (D32_CORE_MEDIA: dsk_*; D32_CORE_DOS: cart_dos, dsk_present;
-// D32_CORE_TAPE: tape_present) the media port serves only the testbench.
-`ifndef D32_CORE_MEDIA
-assign c_dsk_req = 1'b0; assign c_dsk_we = 1'b0; assign c_dsk_addr = 18'd0; assign c_dsk_wdata = 8'd0;
+assign c_dsk_addr = c_med_addr[17:0];
 /* verilator lint_off UNUSEDSIGNAL */
-wire media_unused = dsk_ack | (|dsk_rdata);
+wire [3:0] med_hi_unused = c_med_addr[21:18];
 /* verilator lint_on UNUSEDSIGNAL */
-`endif
-`ifndef D32_CORE_DOS
-/* verilator lint_off UNUSEDSIGNAL */
-wire dos_unused = dsk_present;
-/* verilator lint_on UNUSEDSIGNAL */
-`endif
-`ifndef D32_CORE_TAPE
-/* verilator lint_off UNUSEDSIGNAL */
-wire tape_unused = tape_present;
-/* verilator lint_on UNUSEDSIGNAL */
-`endif
 
 // Tape out: XRoar's tape output is the DAC (PIA1 PA7..2); the MIC pin is
 // one bit, so it is the DAC's top bit (level >= mid-scale).
