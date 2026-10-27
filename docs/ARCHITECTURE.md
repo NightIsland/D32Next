@@ -281,8 +281,10 @@ DAC PA2-7; single-bit sound PB1; cassette PA0/CA2; cartridge on S=3/S=6 + CB1.
 * Every agent keeps `docs/progress/<name>.md` (≤60 lines: done/in progress/next
   steps/how to test/pitfalls) and commits at least every ~40 min, WIP allowed.
 * Concurrency capped at 2 agents; agents keep tool output small.
-* Tape player lives on branch `worktree-agent-a7461640f31763c4f` (complete,
-  f023d25), merge pending (Thursday).
+* Tape branch merged into master (f29d911); integration complete at ff62f01:
+  all sim/system, sim/vdg, sim/hdmi and sim/board gates green; own GPLv3 DAC
+  (sd_dac.v) replaces the unlicensed dac.vhd. Media arbitration: tape_present
+  selects the CAS player, else the WD2797, on the single dsk_* port.
 
 ## Resume point (2026-10-26, paused by weekly usage limit until 2026-10-30 20:00)
 
