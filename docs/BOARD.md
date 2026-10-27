@@ -642,12 +642,12 @@ the whole top, VHDL included (stub: `flashboot_256`, which needs unisim). It com
 the default `abc` mapper did not finish on the `dragon_core` glue partition
 (the keyboard-ghosting network) in 40 minutes.
 
-| (yosys estimate, default build, core at e791f84 incl. wd2797) | whole design | board layer only | xc7a35t |
+| (yosys estimate, default build, merged core: wd2797 + cas_player, 801195c) | whole design | board layer only | xc7a35t |
 |---|---|---|---|
-| LUT (+SRL) | 10 160 + 30 (49 %) | 2 280 + 30 (ks3_board 1 480, diag_rom 93, hdmi_tx 560 + 27, sram_ctl 40, top 85) | 20 800 |
+| LUT (+SRL) | 10 080 + 30 (48 %) | 2 280 + 30 (ks3_board 1 480, diag_rom 93, hdmi_tx 560 + 27, sram_ctl 40, top 85) | 20 800 |
 | FF | 4 240 (10 %) | 1 770 (incl. hdmi_tx 670) | 41 600 |
 | BRAM36 equiv. | 26 = 24 RAMB36 + 4 RAMB18 (52 %) | 1.5 = 3 RAMB18 (line buffers, diagnostics template) | 50 |
-| DSP48 | 3 (audio gain; wd2797 2) | 1 | 90 |
+| DSP48 | 1 (audio gain; wd2797 uses adds) | 1 | 90 |
 | MMCM / BUFG | 2 / 6 | | 5 / 32 |
 | OSERDESE2 | 8 (4 lanes x master/slave) | 8 | 150 |
 

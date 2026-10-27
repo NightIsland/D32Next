@@ -26,7 +26,11 @@ Updated 2026-10-27. Spec: docs/ARCHITECTURE.md ("Friday 30 Oct test build").
   sim/board (CORE_REV=HEAD): lint clean; video scan nocfg keys buttons sound
   tape diag PASS; media PASS after tb fix (2nd run had tb traffic racing
   the core's tape prefetch on the one-requester port; Makefile only).
-  Pending: fb fbfast fbslow standalone sados, cas, dos, synth, depth.
+  fb fbfast fbslow standalone sados PASS; ce-mutant caught; cas PASS (318
+  core reads = image, TAPE OK); dac PASS; depth OK (sam.b15 79.00, pre-merge
+  701965a 79.50; ABC abort is pre-existing); synth OK (10.1k LUT, 24 RAMB36
+  + 4 RAMB18, 1 DSP). depth/synth: json/stat paths now under $(B).
+  Pending: sim/board dos (slow, ~1.5 h).
 - Pitfall: disk filled up (frames.bin ~100-256 MB per run); delete
   out_*/*/frames.bin, bus.txt after each gate.
 - f7f853c build.tcl gui()/Tcl vars, package.sh CRC check, TESTPLAN tape.
