@@ -23,7 +23,7 @@
 //
 // Build options (tools/vivado/build.tcl writes d32_build.vh and defines
 // D32_BUILD_VH): D32_VIDEO_FB, D32_STANDALONE, D32_ROM_HEX, D32_DOS_HEX,
-// D32_DOS_LOAD; see docs/BOARD.md "Build variants".
+// D32_DOS_LOAD, D32_FW_HEX (helper firmware); see docs/BOARD.md "Build variants".
 `default_nettype none
 `ifdef D32_BUILD_VH
 `include "d32_build.vh"
@@ -43,13 +43,17 @@
 `ifndef D32_DOS_LOAD
 `define D32_DOS_LOAD 0
 `endif
+`ifndef D32_FW_HEX
+`define D32_FW_HEX ""
+`endif
 
 module ks3_top #(
     parameter VIDEO_FB   = `D32_VIDEO_FB,
     parameter STANDALONE = `D32_STANDALONE,
     parameter ROM_HEX    = `D32_ROM_HEX,
     parameter DOS_HEX    = `D32_DOS_HEX,
-    parameter DOS_LOAD   = `D32_DOS_LOAD
+    parameter DOS_LOAD   = `D32_DOS_LOAD,
+    parameter FW_HEX     = `D32_FW_HEX
 ) (
     input  wire        clock_50_i,
 
@@ -167,8 +171,6 @@ module ks3_top #(
 // Unused pins: the official top's reset/idle values (expansion bus disabled:
 // controls inactive, address/data released, buffer direction = in)
 
-assign sd_cs0_n_o = 1'b1;   assign sd_cs1_n_o = 1'b1;
-assign sd_sclk_o = 1'b0;    assign sd_mosi_o = 1'b0;
 assign flash_cs_n_o = 1'b1; assign flash_sclk_o = 1'b0; assign flash_mosi_o = 1'b0;
 assign flash_wp_o = 1'b0;   assign flash_hold_o = 1'b1;
 assign ps2_clk_io = 1'bz;   assign ps2_data_io = 1'bz;      // receive only
@@ -298,7 +300,8 @@ wire [15:0] hd_audio_l, hd_audio_r;
 
 /* verilator lint_off PINCONNECTEMPTY */
 ks3_board #(
-    .VIDEO_FB(VIDEO_FB), .STANDALONE(STANDALONE), .ROM_HEX(ROM_HEX), .DOS_HEX(DOS_HEX), .DOS_LOAD(DOS_LOAD)
+    .VIDEO_FB(VIDEO_FB), .STANDALONE(STANDALONE), .ROM_HEX(ROM_HEX), .DOS_HEX(DOS_HEX), .DOS_LOAD(DOS_LOAD),
+    .FW_HEX(FW_HEX)
 ) board (
     .clk_sys(clk_sys), .clk_pix(clk_pix), .locked(locked),
     .ram_a(ram_a), .ram_cs_n(ram_cs_n_o), .ram_oe_n(ram_oe_n_o), .ram_we_n(ram_we_n_o),
@@ -309,6 +312,8 @@ ks3_board #(
     .joy_l(joy_l), .joy_r(joy_r),
     .btn_reset_n(btn_reset_n_i), .btn_mf_n(btn_multiface_n_i), .btn_drive_n(btn_divmmc_n_i),
     .ear(ear_port_i), .mic(mic_port_o),
+    .sd_sclk(sd_sclk_o), .sd_mosi(sd_mosi_o), .sd_miso(sd_miso_i),
+    .sd_cs0_n(sd_cs0_n_o), .sd_cs1_n(sd_cs1_n_o),
     .audio_l(audio_l), .audio_r(audio_r), .reboot(reboot),
     .hd_r(hd_r), .hd_g(hd_g), .hd_b(hd_b), .hd_hs_n(hd_hs_n), .hd_vs_n(hd_vs_n), .hd_de(hd_de),
     .hd_audio_l(hd_audio_l), .hd_audio_r(hd_audio_r), .hd_audio_en(hd_audio_en),

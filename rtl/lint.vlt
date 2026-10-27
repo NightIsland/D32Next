@@ -5,6 +5,8 @@
 lint_off -file "*/mc6809i.v"
 lint_off -rule SIDEEFFECT -file "*/mc6809i.v"
 lint_off -rule UNOPTFLAT -file "*/mc6809i.v"
+// PicoRV32 (third-party, unmodified, rtl/board/helper/) is not linted either.
+lint_off -file "*/picorv32.v"
 // mc6809i.v carries `timescale (upstream); the rest of the RTL has none.
 lint_off -rule TIMESCALEMOD
 // False loop: SAM e_fall is structurally a function of the CPU address at

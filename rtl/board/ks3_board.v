@@ -77,6 +77,8 @@ module ks3_board #(
     parameter [18:0] DB_PERIOD  = 19'd262143, // debounce sample period (clk_sys clks, 9.2 ms)
     parameter [6:0]  LONG_PRESS = 7'd108,   // reset button long press (DB periods, ~1 s)
     parameter [25:0] DIAG_WIN   = 26'd56875000, // NMI held this long after power-on: diagnostics (2 s)
+    parameter        FW_HEX     = "",       // helper firmware ($readmemh, 32-bit words; fw/Makefile)
+    parameter        HELPER_KB  = 32,       // helper BRAM (code + data)
     parameter        RAM_INIT   = ""        // sim only: passed to dragon_core
 ) (
     input  wire        clk_sys,
@@ -108,6 +110,12 @@ module ks3_board #(
     // tape (raw pins)
     input  wire        ear,
     output reg         mic,
+    // SD card slots (SPI; CS0/CS1 -> volume/label table in fw/board_cfg.h)
+    output wire        sd_sclk,
+    output wire        sd_mosi,
+    input  wire        sd_miso,
+    output wire        sd_cs0_n,
+    output wire        sd_cs1_n,
 
     // audio (clk_sys): 12-bit unsigned, 4095 = XRoar's 4.70 V full scale
     output wire [11:0] audio_l, audio_r,
@@ -280,7 +288,10 @@ reg  [6:0]  fr_x = 7'd0;
 wire [33:0] ff_q = ff_mem[ff_rp];
 
 reg        busy = 1'b0;
-reg  [1:0] gnt = 2'd0;                           // 0 loader, 1 media, 2 fb write, 3 fb read
+reg  [2:0] gnt = 3'd0;                           // 0 loader, 1 media, 2 fb write, 3 fb read, 4 helper
+wire       h_req, h_we, h_wide;
+wire [21:0] h_addr;
+wire [15:0] h_wdata;
 wire       s_ack;
 wire [15:0] s_rdata;
 wire       s_done = busy && s_ack;
@@ -290,27 +301,31 @@ always @(posedge clk_sys)
         if (s_ack) busy <= 1'b0;
     end else begin
         busy <= 1'b1;
-        if (loading) begin gnt <= 2'd0; busy <= !ld_bram; end
-        else if (dk_pend) gnt <= 2'd1;
-        else if (ff_n >= 6'd16 || (ff_n != 6'd0 && !fr_on)) gnt <= 2'd2;
-        else if (fr_on) gnt <= 2'd3;
+        if (loading) begin gnt <= 3'd0; busy <= !ld_bram; end
+        else if (dk_pend) gnt <= 3'd1;
+        else if (ff_n >= 6'd16 || (ff_n != 6'd0 && !fr_on)) gnt <= 3'd2;
+        else if (fr_on) gnt <= 3'd3;
+        else if (h_req) gnt <= 3'd4;
         else busy <= 1'b0;
     end
 
-assign ld_ack  = ld_bram ? bt : s_done && gnt == 2'd0;
+assign ld_ack  = ld_bram ? bt : s_done && gnt == 3'd0;
 assign ld_data = !ld_bram ? s_rdata[7:0] : ld == LD_ROM ? sa_qr : sa_qd;
 
 reg [21:0] s_addr;
 always @* case (gnt)
-    2'd0:    s_addr = ld_addr;
-    2'd1:    s_addr = {1'b0, MEDIA_PAGE, 14'd0} + {4'd0, dk_addr};
-    2'd2:    s_addr = {FB_BASE + {3'd0, ff_q[33:32], ff_q[31:16]}, 1'b0};
-    default: s_addr = {FB_BASE + {3'd0, fr_b, fr_j, fr_x}, 1'b0};
+    3'd0:    s_addr = ld_addr;
+    3'd1:    s_addr = {1'b0, MEDIA_PAGE, 14'd0} + {4'd0, dk_addr};
+    3'd2:    s_addr = {FB_BASE + {3'd0, ff_q[33:32], ff_q[31:16]}, 1'b0};
+    3'd3:    s_addr = {FB_BASE + {3'd0, fr_b, fr_j, fr_x}, 1'b0};
+    default: s_addr = h_addr;
 endcase
 
 sram_ctl sram (
-    .clk(clk_sys), .reset(por), .req(busy), .we(gnt == 2'd2 || (gnt == 2'd1 && dk_we)),
-    .wide(gnt[1]), .addr(s_addr), .wdata(gnt == 2'd2 ? ff_q[15:0] : {8'd0, dk_wdata}),
+    .clk(clk_sys), .reset(por), .req(busy),
+    .we(gnt == 3'd2 || (gnt == 3'd1 && dk_we) || (gnt == 3'd4 && h_we)),
+    .wide(gnt == 3'd2 || gnt == 3'd3 || (gnt == 3'd4 && h_wide)), .addr(s_addr),
+    .wdata(gnt == 3'd2 ? ff_q[15:0] : gnt == 3'd4 ? h_wdata : {8'd0, dk_wdata}),
     .ack(s_ack), .rdata(s_rdata),
     .ram_a(ram_a), .ram_cs_n(ram_cs_n), .ram_oe_n(ram_oe_n), .ram_we_n(ram_we_n),
     .ram_lb_n(ram_lb_n), .ram_ub_n(ram_ub_n), .dq_o(ram_dq_o), .dq_oe(ram_dq_oe), .dq_i(ram_dq_i));
@@ -321,7 +336,7 @@ always @(posedge clk_sys) begin
     if (dsk_req && !dk_pend) begin
         dk_pend <= 1'b1; dk_we <= dsk_we; dk_addr <= dsk_addr; dk_wdata <= dsk_wdata;
     end
-    if (s_done && gnt == 2'd1) begin
+    if (s_done && gnt == 3'd1) begin
         dk_pend <= 1'b0; dsk_ack <= 1'b1; dsk_rdata <= s_rdata[7:0];
     end
     if (por) dk_pend <= 1'b0;
@@ -396,7 +411,9 @@ reg  [11:0] p_to = 12'd0;
 reg         p_e0 = 1'b0, p_f0 = 1'b0;
 reg  [47:0] p_hist = 48'd0;                   // last 6 bytes, newest in [7:0] (diagnostics)
 reg  [255:0] p_down = 256'd0;                 // {E0, code[6:0]}; F7 (0x83) -> 0x02
+reg         p_stb = 1'b0;                     // byte received (p_hist[7:0]), to the helper
 always @(posedge clk_sys) begin
+    p_stb <= 1'b0;
     pc_s <= {pc_s[1:0], ps2_clk};
     pd_s <= {pd_s[1:0], ps2_dat};
     pc_flt <= {pc_flt[2:0], pc_s[2]};
@@ -410,6 +427,7 @@ always @(posedge clk_sys) begin
         // 11th edge = stop bit: p_sh = {parity, d7..d0, start}
         if (p_n == 4'd10 && !p_sh[0] && pd_s[2] && ^p_sh[9:1]) begin
             p_hist <= {p_hist[39:0], p_sh[8:1]};
+            p_stb <= 1'b1;
             if (p_sh[8:1] == 8'he0 || p_sh[8:1] == 8'he1) p_e0 <= 1'b1;
             else if (p_sh[8:1] == 8'hf0) p_f0 <= 1'b1;
             else begin
@@ -596,8 +614,9 @@ endfunction
 
 wire        pc_shift = p_down[8'h12] | p_down[8'h59];
 wire        mem_sym  = mem_keys[36];
-// NMI button held: the digit rows (A11, A12 = indices 15..24) are function keys
-wire [55:0] mem_eff  = {mem_ext, mem_keys} & ~({46'd0, {10{bmf}}} << 15);
+// NMI button held: the digit rows (A11, A12 = indices 15..24) are function keys,
+// and M (37) is the menu hotkey
+wire [55:0] mem_eff  = {mem_ext, mem_keys} & ~({46'd0, {10{bmf}}} << 15) & ~{18'd0, bmf, 37'd0};
 
 reg  [8:0]  ks = 9'd0;
 reg  [55:0] k_acc = 56'd0, keys = 56'd0;
@@ -694,6 +713,7 @@ wire [5:0]  dac;
 wire        sbs_enabled, sbs_level, mux_enabled, cas_motor;
 wire [1:0]  mux_source;
 reg         diag = 1'b0;
+wire        menu;                             // helper menu open (OSD shown, keys to the helper)
 
 /* verilator lint_off PINCONNECTEMPTY */
 dragon_core #(.RAM_INIT(RAM_INIT)) core (
@@ -711,7 +731,7 @@ dragon_core #(.RAM_INIT(RAM_INIT)) core (
 `ifdef D32_CORE_TAPE
     .tape_present(tape_present),
 `endif
-    .keys(diag ? 56'd0 : keys), .joy_axis(joy_axis), .joy_fire(joy_fire), .cas_in(cas_in),
+    .keys(diag || menu ? 56'd0 : keys), .joy_axis(joy_axis), .joy_fire(joy_fire), .cas_in(cas_in),
     .pixel(pixel), .pix_valid(pix_valid), .line_start(line_start),
     .frame_start(frame_start), .burst(), .pix_blank(pix_blank), .in_padding(),
     .hs_n(), .fs_n(),
@@ -874,12 +894,69 @@ always @(posedge clk_sys)
 wire [3:0] d_pix = !d_on ? 4'd8 : d_solid || d_bits[3'd7 - d_gx] ? d_fg : 4'd8;
 
 // ===========================================================================
+// Helper SoC (rtl/board/helper/helper.v): SD cards, SRAM window (arbiter
+// client 4), OSD menu, key events.  OSD overlay: 40 x 24 cells of the 8x8
+// OSD font, one font pixel = 2 ticks x 1 input line (16 x 16 output px),
+// centred in the window (ticks 40..679, lines 48..239), composited before
+// the line buffers like the diagnostics screen (so HDMI, VGA 31/15 kHz and
+// the frame buffer all show it).  Same pipeline: the cell is read at the
+// position two ticks ahead, its font row in the following clk, and both are
+// latched with the next tick.  Background 15 = transparent (Dragon picture).
+// ===========================================================================
+
+wire [9:0]  ox   = dx - 10'd40;
+/* verilator lint_off UNUSEDSIGNAL */
+wire [9:0]  ox2  = dx2 - 10'd40;              // cell read: only the column [9:4]
+/* verilator lint_on UNUSEDSIGNAL */
+wire [8:0]  oy   = dy - 9'd48;
+wire [9:0]  o_ra = {oy[7:3], 5'd0} + {2'd0, oy[7:3], 3'd0} + {4'd0, ox2[9:4]};   // row * 40 + col
+wire [15:0] o_rq;
+wire [7:0]  o_fq;
+reg  [2:0]  o_gy = 3'd0, o_gx = 3'd0;
+reg  [7:0]  o_bits = 8'd0;
+reg  [8:0]  o_at = 9'd0;                      // {bg, fg, inverse}
+reg         o_on = 1'b0;
+osd_font ofont (.clk(clk_sys), .a({o_rq[6:0], o_gy}), .q(o_fq));
+always @(posedge clk_sys)
+    if (wr) begin
+        o_gy <= oy[2:0];
+        o_gx <= ox[3:1];
+        o_on <= menu && ox < 10'd640 && oy < 9'd192;
+        o_bits <= o_fq;
+        o_at <= o_rq[15:7];
+    end
+wire       o_bit = o_bits[3'd7 - o_gx] ^ o_at[0];
+wire [3:0] o_pix = o_bit ? o_at[4:1] : o_at[8:5];
+wire       o_vis = o_on && o_pix != 4'd15;
+
+wire       h_ack = s_done && gnt == 3'd4;
+/* verilator lint_off UNUSEDSIGNAL */
+wire        h_pause, h_tape, h_cart_load, h_trap;
+wire [3:0]  h_drv_present, h_drv_wp;
+wire [87:0] h_drv_base, h_drv_size;
+wire [21:0] h_tape_base, h_tape_size, h_cart_base;
+/* verilator lint_on UNUSEDSIGNAL */
+// pause and the media controls go to dragon_core in M5b/M5c (not connected yet)
+helper #(.MEM_KB(HELPER_KB), .FW_HEX(FW_HEX)) hlp (
+    .clk(clk_sys), .reset(por),
+    .sd_sclk(sd_sclk), .sd_mosi(sd_mosi), .sd_miso(sd_miso), .sd_cs0_n(sd_cs0_n), .sd_cs1_n(sd_cs1_n),
+    .s_req(h_req), .s_we(h_we), .s_wide(h_wide), .s_addr(h_addr), .s_wdata(h_wdata),
+    .s_ack(h_ack), .s_rdata(s_rdata),
+    .ps2_stb(p_stb), .ps2_byte(p_hist[7:0]), .mem_keys({mem_ext, mem_keys}),
+    .hotkey(p_down[8'h78] | (bmf & mem_keys[37])),
+    .osd_re(wr), .osd_ra(o_ra), .osd_rq(o_rq), .menu(menu),
+    .pause(h_pause), .drv_present(h_drv_present), .drv_wp(h_drv_wp),
+    .drv_base(h_drv_base), .drv_size(h_drv_size), .tape_present(h_tape),
+    .tape_base(h_tape_base), .tape_size(h_tape_size), .cart_base(h_cart_base),
+    .cart_load(h_cart_load), .trap(h_trap));
+
+// ===========================================================================
 // Line buffers (clk_sys write): 4 lines x 1024 ticks x 4 bits, ring slot =
 // input line[1:0].  Blanking is stored as BLACK.
 // ===========================================================================
 
 reg        fs_tog = 1'b0;
-wire [3:0] wpix = diag ? d_pix : pix_blank ? 4'd8 : pixel;
+wire [3:0] wpix = diag ? d_pix : o_vis ? o_pix : pix_blank ? 4'd8 : pixel;
 reg  [3:0] lbuf  [0:4095];
 reg  [3:0] lbuf2 [0:4095];
 always @(posedge clk_sys)
@@ -906,14 +983,14 @@ reg  [8:0]  fr_jn = 9'd0;
 reg  [8:0]  j_req = 9'd0;                     // clk_pix: line wanted next (stable 64 us)
 reg         rq_tog = 1'b0;
 wire        ff_push = VIDEO_FB != 0 && wr && fb_run && fx < 10'd720 && fy < 9'd288 && fx[2:0] == 3'd6;
-wire        ff_pop  = s_done && gnt == 2'd2;
+wire        ff_pop  = s_done && gnt == 3'd2;
 reg  [15:0] rbuf [0:511];                     // 4 lines x 128 words
 always @(posedge clk_sys) begin
     if (ff_push) begin
         ff_mem[ff_wp] <= {fb_w, fy, fx[9:3], wpix, f_acc};
         ff_wp <= ff_wp + 5'd1;
     end
-    if (s_done && gnt == 2'd3) rbuf[{fr_j[1:0], fr_x}] <= s_rdata;
+    if (s_done && gnt == 3'd3) rbuf[{fr_j[1:0], fr_x}] <= s_rdata;
 end
 always @(posedge clk_sys) begin : fb_ctl
     reg [1:0] r_n;
@@ -923,7 +1000,7 @@ always @(posedge clk_sys) begin : fb_ctl
     // line requests from clk_pix
     rq_s <= {rq_s[1:0], rq_tog};
     if (rq_s[2] ^ rq_s[1]) begin fr_pend <= 1'b1; fr_jn <= j_req; end
-    if (s_done && gnt == 2'd3) begin
+    if (s_done && gnt == 3'd3) begin
         fr_x <= fr_x + 7'd1;
         if (fr_x == 7'd89) fr_on <= 1'b0;
     end

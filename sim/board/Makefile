@@ -26,6 +26,13 @@
 #                   not in all)
 #   make cas        tape player end to end (slow, not in all; needs the tape core)
 #   make tape       EAR pin conditioning -> cas_in (square wave, glitch, relaxation)
+#   make helper     helper SoC + firmware (fw/): two SD cards (tools/helper/
+#                   mkcards.py FAT32 images: internal SDSC, external SDHC with
+#                   MBR) on the SPI pins; boot, mount, FatFs write test, SRAM
+#                   window test, menu driven by PS/2 and membrane keys
+#                   (menu.script) with OSD text and frame render checks; then
+#                   the written file is checked with mtools and both images
+#                   with fsck.fat
 #   make dac        rtl/board/sd_dac.v (audio DAC) bit for bit vs a C model of
 #                   the XAPP154 DAC it replaced (tb_dac.cpp)
 #   make diag       NMI held at power-on: diagnostics screen vs the template
@@ -54,13 +61,14 @@ endif
 CORE_DEFS := $(if $(shell grep -l dsk_req $(filter %dragon_core.v,$(CORE))),-DD32_CORE_MEDIA) \
              $(if $(shell grep -l tape_present $(filter %dragon_core.v,$(CORE))),-DD32_CORE_TAPE) \
              $(if $(shell grep -l cart_dos $(filter %dragon_core.v,$(CORE))),-DD32_CORE_DOS)
-RTL     := $(ROOT)/rtl/board/ks3_board.v $(ROOT)/rtl/board/sram_ctl.v $(ROOT)/rtl/board/diag_rom.v $(CORE)
+HELPER  := $(ROOT)/rtl/board/helper/helper.v $(ROOT)/rtl/board/helper/picorv32.v $(ROOT)/rtl/board/helper/osd_font.v
+RTL     := $(ROOT)/rtl/board/ks3_board.v $(ROOT)/rtl/board/sram_ctl.v $(ROOT)/rtl/board/diag_rom.v $(HELPER) $(CORE)
 VFLAGS  := -O3 --x-assign fast --x-initial fast --noassert -Wno-fatal \
            -CFLAGS "-O2 -march=native -I$(abspath $(B))" $(ROOT)/rtl/lint.vlt public.vlt $(B)/ce_check.vlt \
            -GDB_PERIOD=19\'d255 -GLONG_PRESS=7\'d10 $(CORE_DEFS)
 
-.PHONY: all video scan nocfg keys buttons sound media fb fbfast fbslow standalone sados diag dos cas tape dac synth depth build lint clean ce-mutant
-all: video scan nocfg keys buttons sound media fb fbfast fbslow standalone sados diag tape dac
+.PHONY: helper all video scan nocfg keys buttons sound media fb fbfast fbslow standalone sados diag dos cas tape dac synth depth build lint clean ce-mutant
+all: video scan nocfg keys buttons sound media fb fbfast fbslow standalone sados diag tape dac helper
 
 $(B)/ram_init.hex: $(GOLDEN)/ram_init.bin
 	mkdir -p $(B)
@@ -79,10 +87,15 @@ $(B)/%.hex: $(ROOT)/roms/%.rom
 	mkdir -p $(B)
 	od -An -v -tx1 -w1 $< | tr -d ' ' > $@
 
-TBDEPS := tb.cpp public.vlt $(RTL) $(ROOT)/rtl/lint.vlt $(B)/ram_init.hex $(B)/ce_check.h $(B)/diag_ref.h
+# helper firmware image (fw/Makefile; committed, rebuilt when the toolchain is there)
+FW      := $(ROOT)/fw/helper_fw.hex
+$(FW): $(wildcard $(ROOT)/fw/*.[chS] $(ROOT)/fw/fatfs/*.[ch]) $(ROOT)/fw/link.ld $(ROOT)/fw/Makefile
+	$(MAKE) -C $(ROOT)/fw
+
+TBDEPS := tb.cpp sdcard.h $(FW) public.vlt $(RTL) $(ROOT)/rtl/lint.vlt $(B)/ram_init.hex $(B)/ce_check.h $(B)/diag_ref.h
 # $(call vbuild,dir,extra -G flags)
 vbuild = mkdir -p $(1)/obj && verilator --cc --exe --build -j 2 $(VFLAGS) --top-module ks3_board \
-	  -GRAM_INIT='"$(abspath $(B)/ram_init.hex)"' $(2) -Mdir $(1)/obj $(RTL) $(abspath tb.cpp) -o ../Vks3_board
+	  -GRAM_INIT='"$(abspath $(B)/ram_init.hex)"' -GFW_HEX='"$(FW)"' $(2) -Mdir $(1)/obj $(RTL) $(abspath tb.cpp) -o ../Vks3_board
 $(B)/Vks3_board: $(TBDEPS)
 	$(call vbuild,$(B),)
 $(B)/fb/Vks3_board: $(TBDEPS)
@@ -215,3 +228,17 @@ synth:
 	sed 's|^read_verilog \.\./\.\./rtl/mc6809i.v.*|read_verilog $(CORE)|; s|\.\./\.\./|$(ROOT)/|g; s|read_verilog synth_stubs.v|read_verilog $(abspath synth_stubs.v)|; s|-DGHDL_GENERICS|-DGHDL_GENERICS $(CORE_DEFS)|; s|build/synth_stat.txt|$(B)/synth_stat.txt|' synth.ys > $(B)/synth.ys
 	yosys -m ghdl -q -l $(B)/synth.log $(B)/synth.ys
 	cat $(B)/synth_stat.txt
+
+# helper SoC, SD cards, FatFs, OSD menu (menu.script); then the host checks the
+# file the firmware wrote (mtools) and both file systems (fsck.fat -n)
+helper: $(B)/Vks3_board
+	mkdir -p out/helper && rm -f out/helper/*.ppm
+	python3 $(ROOT)/tools/helper/mkcards.py out/helper
+	$(B)/Vks3_board --rom $(ROM) --frames 100000 --sd0 out/helper/internal.img:sdsc --sd1 out/helper/external.img \
+	  --script menu.script --out out/helper
+	python3 -c 'import sys; sys.stdout.buffer.write(b"".join(b"D32Next FatFs write test, #%03d\r\n" % i for i in range(100)))' > out/helper/wrtest.want
+	MTOOLS_SKIP_CHECK=1 mtype -i out/helper/external.img@@1M "::/A long-named directory with spaces/Written by D32Next.txt" > out/helper/wrtest.got
+	cmp out/helper/wrtest.want out/helper/wrtest.got && echo "helper: written file equals the expected 3200 bytes (mtools)"
+	dd if=out/helper/external.img of=out/helper/ext_part.img bs=1M skip=1 status=none
+	fsck.fat -n out/helper/ext_part.img > out/helper/fsck_ext.txt && fsck.fat -n out/helper/internal.img > out/helper/fsck_int.txt
+	echo "helper: fsck.fat -n clean on both images"

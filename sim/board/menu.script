@@ -1,0 +1,19 @@
+# sim/board helper test (make helper): the firmware boots, mounts both cards,
+# runs the FatFs write test and the SRAM window test (test bits 1, 2), then
+# the menu is driven with PS/2 and membrane keys and the OSD checked.
+# Commands: wait <console text> | ps2 <hex bytes> | mem <key index> |
+# nmi 0/1 | sleep <ms> | test <bits> | osd <row> <text> | attr <row> <col>
+# <hex> | menu 0/1 | dump <name> | frame | sram <addr> <byte> | end
+test 3
+wait vol 0 (Internal, CS0): mounted
+wait vol 1 (External, CS1): mounted
+wait wrtest: ok 3200
+wait sramtest: ok 0
+wait ready
+menu 0
+ps2 78 f0 78
+wait osd ready
+menu 1
+dump ext_root
+frame
+end
