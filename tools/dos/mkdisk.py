@@ -20,6 +20,8 @@ byte for byte against images made in XRoar 1.12.1 (DSKINIT, then SAVE; see
 usage:
   mkdisk.py OUT.dsk [NAME.EXT=FILE ...]      add files from host files
   mkdisk.py OUT.dsk --test                   the D32Next test disk (make dos)
+  mkdisk.py OUT.vdk --test                   the same as a VDK image (12-byte header
+                                             as XRoar writes it)
   mkdisk.py --selftest IMAGE                 rebuild the XRoar-made reference
                                              (HELLO.BAS at 324, PROG2.BAS at
                                              252) and compare with IMAGE
@@ -131,7 +133,10 @@ def main(a):
         listing(open(a[1], 'rb').read())
         return 0
     if len(a) == 2 and a[1] == '--test':
-        open(a[0], 'wb').write(test_disk())
+        img = test_disk()
+        if a[0].lower().endswith('.vdk'):
+            img = bytes([0x64, 0x6b, 12, 0, 0x10, 0x10, 0x58, 0, TRACKS, 1, 0, 0]) + img
+        open(a[0], 'wb').write(img)
         return 0
     if not a:
         print(__doc__)

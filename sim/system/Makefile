@@ -169,15 +169,20 @@ ghost: $(B)/Vdragon_core
 #         RUN, SAVE"NEW", DIR; bus trace and frames compared, and the image
 #         after the run (XRoar writes it back to its copy) compared with the
 #         RTL's disk memory.  Disk-port acks come after random 1..63 clks.
+#   v<v>  (DOS_VDK_ROMS) the same disk as a VDK image: DIR, LOAD"HELLO",
+#         SAVE"V" (650 frames), image compared too (XRoar rewrites the header)
 # The runs of one ROM go in parallel.  DOS_ROMS: ddos10 = DragonDOS 1.0,
 # ddos12a = DragonDOS 1.2a (roms/, not committed).
 DOS_ROMS ?= ddos10 ddos12a
 DOS_KEYS := 130:DIR\n;300:LOAD"HELLO"\n;450:RUN\n;550:SAVE"NEW"\n;750:DIR\n
 DOS_FRAMES := 900
+DOS_VDK_ROMS ?= ddos10
+DOS_VKEYS := 130:DIR\n;300:LOAD"HELLO"\n;450:SAVE"V"\n
 DO := out_dos
 .PHONY: dos
 dos: $(B)/Vdragon_core
-	@mkdir -p $(DO); python3 $(ROOT)/tools/dos/mkdisk.py $(DO)/test.dsk --test || exit 1; \
+	@mkdir -p $(DO); python3 $(ROOT)/tools/dos/mkdisk.py $(DO)/test.dsk --test && \
+	python3 $(ROOT)/tools/dos/mkdisk.py $(DO)/test.vdk --test || exit 1; \
 	one() { n=$$1; fr=$$2; rom=$$3; disk=$$4; k=$$5; \
 	  $(ROOT)/tools/xroar-ref/run.sh --frames $$fr --dos $(ROOT)/roms/$$rom.rom $${disk:+--disk $$disk} --keys "$$k" \
 	    --out $(DO)/x$$n > /dev/null 2>&1 || { echo "$$n: xroar failed"; return 1; }; \
@@ -185,7 +190,7 @@ dos: $(B)/Vdragon_core
 	    $${disk:+--disk $$disk --disk-out $(DO)/r$$n/disk.dsk} --out $(DO)/r$$n > $(DO)/r$$n/tb.log || return 1; \
 	  python3 $(ROOT)/tools/tracediff --bus $(DO)/x$$n/bus.txt $(DO)/r$$n/bus.txt \
 	    --frames $(DO)/x$$n/frames.bin $(DO)/r$$n/frames.bin --events $(DO)/x$$n/events.txt > $(DO)/r$$n/diff.txt; r=$$?; \
-	  if [ -n "$$disk" ]; then if cmp -s $(DO)/x$$n/disk.dsk $(DO)/r$$n/disk.dsk; then echo "disk image: IDENTICAL" >> $(DO)/r$$n/diff.txt; \
+	  if [ -n "$$disk" ]; then if cmp -s $(DO)/x$$n/disk.$${disk##*.} $(DO)/r$$n/disk.dsk; then echo "disk image: IDENTICAL" >> $(DO)/r$$n/diff.txt; \
 	    else echo "disk image: DIFFERENT" >> $(DO)/r$$n/diff.txt; r=1; fi; fi; \
 	  return $$r; }; \
 	fail=0; for v in $(DOS_ROMS); do \
@@ -194,4 +199,8 @@ dos: $(B)/Vdragon_core
 	  wait $$pa || fail=1; wait $$pd || fail=1; \
 	  for n in a$$v d$$v; do echo "$$n: $$(grep -c ' ff4[0-3] [RW]' $(DO)/x$$n/bus.txt) FDC accesses, $$(grep -c ' fffc R' $(DO)/x$$n/bus.txt) NMIs, $$(grep -c ' fff6 R' $(DO)/x$$n/bus.txt) FIRQs"; \
 	    sed 's/^/    /' $(DO)/r$$n/diff.txt; grep -h wd2797 $(DO)/r$$n/tb.log | sed 's/^/    /'; done; \
-	done; exit $$fail
+	done; \
+	for v in $(DOS_VDK_ROMS); do one v$$v 650 $$v $(DO)/test.vdk '$(DOS_VKEYS)' || fail=1; \
+	  echo "v$$v: $$(grep -c ' ff4[0-3] [RW]' $(DO)/xv$$v/bus.txt) FDC accesses (VDK)"; \
+	  sed 's/^/    /' $(DO)/rv$$v/diff.txt; grep -h wd2797 $(DO)/rv$$v/tb.log | sed 's/^/    /'; done; \
+	exit $$fail
