@@ -101,6 +101,11 @@ tape position, menu preferences. Plain text.
 * **M5c** media manager + menu: mount/eject/swap disks and tapes, cartridge
   load, write-back, persistence; end-to-end board sim (menu -> mount ->
   DragonDOS DIR -> SAVE -> file on SD image updated).
+* **M5c — DONE (27 Oct)**: helper -> core `mr_*` wiring, pause with steady
+  picture, run-time cartridge load, media manager (drives 1-4: VDK / raw
+  180/360/720K; tape; cartridge), menu, write-back (2 s idle, eject, reboot),
+  d32next.cfg remount; `make e2e`: the SD image after DIR/LOAD/RUN/SAVE equals
+  XRoar's. HELPER_KB 48; ~12.7k LUT, 36 RAMB36 + 6 RAMB18 (yosys).
 * **M5d** ROM loading from SD by the helper (firmware `resource` becomes
   optional); Vivado build; hardware test.
 * **M5e** disk formatting: WD2797 Write Track / Read Track as XRoar
