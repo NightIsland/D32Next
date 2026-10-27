@@ -10,18 +10,15 @@ Updated 2026-10-27.
 4. End-to-end sim/board (menu mount, DIR/LOAD/RUN/SAVE, write-back, mtools/fsck, tape, cart, remount).
 5. Docs, core.cfg, package.sh; resources/depth.
 
-## Status
-- 1: merge resolved (ks3_board core instance); arbiter media-first in every state; pause:
-  c_pause (ce clks only), write side free-runs 912x312 with last border colour + OSD,
-  core resumes at the paused stream position. Gates run on a snapshot copy of the
-  merge state (scratchpad gt/); merge NOT committed yet. WIP snapshot: refs/wip/m5c.
-- 2+3 written (uncommitted, main tree): helper mr_* bridge (0x3000_0000), CART/CARTBASE/
-  REBOOT regs, board run-time cart load + reboot handshake, userfile media dropped;
-  fw media.c (region map, mount/eject, write-back, d32next.cfg), menu main screen,
-  HELPER_KB 48. make helper PASS (new menu.script).
-- 4: e2e.script + make e2e (dos/cas = e2e) running; one genlock loss at ~0.64 s to debug
-  (TB_PAUSELOG=1 prints pause transitions).
-- 5: core.cfg, package.sh, TESTPLAN, BOARD.md (SRAM map, helper) updated; Verification TODO.
+## Status (after container restart, 27 Oct evening)
+- 1 DONE: merge 02dc2d8.  Board gates on the merge state all PASS (helper video scan nocfg keys
+  buttons sound media fb fbfast fbslow standalone sados diag tape dac dos cas ce-mutant synth depth);
+  sim/system cmp m2 cart warm ghost cputest tape dos PASS, vdg, hdmi PASS; system media to rerun
+  (needs D32_REF=/home/claude/ref when run outside the main checkout).
+- 2+3 committed WIP (7a45ab7, 6b57396): helper mr_* bridge, CART/REBOOT, fw media.c + menu.
+- Pause genlock loss FIXED (pause only after a core frame start since the last cold reset).
+- 4: e2e: mount + DIR ok; LOAD lost keys while DIR still printing -> script waits for
+  "FREE BYTES".  Rerunning e2e (~1 h, 2 cores).  Then: all/helper on M5c tree, synth, depth.
 
 ## How to test
 - sim/system: cmp m2 cart warm ghost cputest tape dos media; sim/vdg test; sim/hdmi
@@ -30,3 +27,5 @@ Updated 2026-10-27.
 ## Pitfalls
 - CORE_REV=HEAD uses the committed core: commit first (or omit CORE_REV).
 - frames.bin is big: delete after gates (scratchpad gate scripts do).
+- e2e is slow (~1 h): never pkill by a pattern that matches other runs.
+- tb `screen`/`ram` searches must stay throttled (was ~10x slowdown).
