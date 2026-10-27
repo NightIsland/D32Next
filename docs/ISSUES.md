@@ -582,3 +582,37 @@ remaining tape (5 715 433 cycles, 320 frames, ?IO ERROR in both). Test tapes: `t
    rdrop` (load on dsk_ack/dsk_req in any clk); all other player state is ce-only.
 8. **Not done:** .WAV / real-tape EAR input (cas_in is ANDed with the player level, so an EAR comparator can
    drive cas_in later), tape output (MIC, CSAVE to SD), XRoar's fast/pad options, CUE data.
+
+## 2026-10-27 — Integration (tape merge, sd_dac, Friday build)
+
+Status: tape branch (f023d25) merged into master (f29d911). Gates on the merged tree: sim/system cmp m2 cart warm ghost
+cputest tape (6 scenarios) dos (5 runs); sim/vdg; sim/hdmi; sim/board video scan nocfg keys buttons sound media fb
+fbfast fbslow standalone sados diag tape dac cas, ce-mutant, lint, synth, depth (dos: see progress/integration.md).
+Progress note: docs/progress/integration.md.
+
+1. **Media port arbitration (dragon_core.v).** `tape_present` selects the port statically: with it, `dsk_req/addr`
+   come from cas_player and `dsk_ack` goes only to it, and wd2797 sees `dsk_present & cart_dos & !tape_present`
+   (no disk) and no ack; without it the FDC has the port (`dsk_we` forced 0 for the tape). Pure combinational mux,
+   no added latency, so each medium's timing is exactly that of its own tests. No change to wd2797.v or
+   cas_player.v. A runtime change of `tape_present` with a request in flight is undefined (the board sets it at
+   load time only).
+2. **Merge fix:** cas_player's CRA write decode uses `a_cyc[1:0]` (master's `a_cyc` is 4 bits; `a_cyc == 1` missed
+   the $FF25.. mirrors).
+3. **Tape + DragonDOS** (the default hardware configuration: DOS cartridge loaded, tape chosen) had no test; new
+   sim/system `make tape` scenario `dos`: identical to XRoar (`--dos ddos10 --tape`).
+4. **sim/system tb:** keeps both media models unchanged (`--disk` DOS model, `--tape` tape model; exclusive), so
+   the existing make dos/tape runs keep their exact ack timing. XRoar reference rebuilt with 0001-0006
+   (`/home/claude/ref/xroar-build`; the DOS-only build is kept as `xroar-build-dos-only`).
+5. **sim/board:** `media`'s disk+tape run drove tb traffic into the port while the core's CAS player prefetched
+   (one requester at a time): tb artefact, tb traffic removed from that run. `depth`/`synth` wrote their json/stat
+   to a hard-coded `build/` (broke with `B=`): now `$(B)/`. yosys-abc still aborts (giaTim.c assertion) in
+   `depth` and `synth` with yosys 0.33, also on pre-merge 701965a; depth numbers comparable (sam.b15 79.00 vs
+   79.50 before the merge).
+6. **DAC:** `rtl/board/sd_dac.v` (GPLv3) replaces `next/dac.vhd`: bit-identical stream (sim/board `make dac`: C
+   model of XAPP154, 24M clks; the same tb passes on GHDL's conversion of the old VHDL and fails on a mutant).
+7. **Sim speed:** cmp 0.63 Mticks/s on this box; pre-DOS 701965a measures 0.73 here (the 1.1 figure isn't
+   reproducible on the current machine). gprof: ~57 % of the time is Verilator's "ico" region (logic depending
+   on top-level inputs such as `ce`/`keys`, re-run on every eval); wd2797 + cas_player ~9 %. Tried: FDC
+   activity guard 0.65, ce & cart_dos 0.66, ce constant in the core 0.69, negedge input-latching sim wrapper
+   0.71. None is worth changing verified RTL before Friday; not changed.
+8. **build.tcl** has `gui(...)` settings at the top (and accepts D32_* Tcl variables) for Vivado's Run Tcl Script.
