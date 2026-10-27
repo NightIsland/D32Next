@@ -17,7 +17,13 @@ Updated 2026-10-27. Spec: docs/ARCHITECTURE.md ("Friday 30 Oct test build").
   tb.cpp keeps both media models; xroar-ref run.sh/README/build.sh combined).
 - XRoar reference rebuilt with 0001-0006: /home/claude/ref/xroar-build
   (old DOS-only build kept as xroar-build-dos-only).
-- make cmp PASS (0.63 Mticks/s). make dos running (build/make_dos.log).
+- Gate results on merged RTL (f29d911 core RTL, unchanged since):
+  sim/system cmp PASS (0.63 Mticks/s); dos PASS (5/5 runs, 3 disk images
+  IDENTICAL, 20 min); sim/vdg test ALL PASS; sim/hdmi PASS; sim/board dac PASS.
+  Pending (lost to container restart): sim/system m2 cart warm ghost cputest
+  tape(+dos scenario); sim/board all, dos, cas, synth, depth.
+- f7f853c build.tcl gui()/Tcl vars, package.sh CRC check, TESTPLAN tape.
+  Package check with dummy .bit: tree/core.cfg consistent with ks3_board.
 - DAC: rtl/board/sd_dac.v + sim/board make dac (C model of XAPP154), PASS;
   the same tb vs GHDL-converted dac.vhd PASS; mutant FAIL. dac.vhd removed.
 - Speed: no cheap fix (see notes below).
