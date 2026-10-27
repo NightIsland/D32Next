@@ -38,15 +38,15 @@
 // every 31 s, never tears.  Lines are fetched two output line pairs ahead
 // into a 4-line read buffer.  VGA carries the same 31 kHz stream (no 15 kHz).
 //
-// SRAM: the Next firmware loads files to 16 KiB pages before starting the
-// core (core.cfg resource=/userfile=/config=, docs/BOARD.md).  Layout, all
-// inside the first 256 KiB (the block that survives a core reboot): disk or
-// tape image pages 0-11, ROM 12, DragonDOS ROM 13, config 14, cartridge 15.
-// The loader reads the config block, then copies the ROM page and, if the
-// cartridge userfile was selected, the cartridge page (else, with DOS_LOAD,
-// the DragonDOS page) into dragon_core while holding it in reset.  After
-// that the SRAM serves the core's media port (disk or tape image) and, with
-// VIDEO_FB, the frame buffer.  STANDALONE = 1 takes the ROMs from BRAM
+// SRAM: the Next firmware loads the ROMs and the config block to 16 KiB pages
+// before starting the core (core.cfg resource=/config=, docs/BOARD.md): ROM
+// 12, DragonDOS ROM 13, config 14.  The loader reads the config block, then
+// copies the ROM page and, with DOS_LOAD, the DragonDOS page into dragon_core
+// while holding it in reset.  Media (disks, tape, cartridge) are loaded into
+// SRAM by the helper SoC (fw/media.c region map); the SRAM serves the core's
+// media port (med_*) in every state, the helper's window and, with VIDEO_FB,
+// the frame buffer.  A cartridge change (helper CART) reruns the cartridge
+// step of the loader.  STANDALONE = 1 takes the ROMs from BRAM
 // initialised at build time (ROM_HEX, DOS_HEX) instead of SRAM.
 //
 // Diagnostics: holding NMI while the core starts (first ~2 s), or NMI+D / F10
