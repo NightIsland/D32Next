@@ -27,12 +27,11 @@ Updated 2026-10-27 14:00.
 - make depth: core unchanged (sam.b15 79); helper max 11.2 LUT levels.
 - Stub fw helper run: mount both, SRAM window ok, raw CMD24/CMD17 ok (image checked).
 
-## Waiting
-- FatFs: then `make helper` (menu.script expectations are drafted, unverified).
-
-## FatFs
-- 13:05, 13:20, 14:50: not yet in Mac Resources/. When there: copy ff.c ff.h diskio.h ffunicode.c
-  to fw/fatfs/ (NOT its ffconf.h), make -C fw, then full menu.script.
+## FatFs (R0.16, per Architect; replaces R0.15)
+- Staged from Mac Resources/ff16/source (files directly, no tarball), vendored in fw/fatfs/
+  unmodified except ffconf.h (437, LFN static, 2 vols, NORTC). No exFAT (+4.8 KiB, overflows 32 KiB).
+- fw: 17.5 KiB text + 9.8 KiB bss of 32 KiB. `make helper` PASS (menu, write test, mtools, fsck).
+- Full `make CORE_REV=HEAD all` rerun with FatFs fw: running (log /tmp/claude-0/all2.log).
 
 ## How to test
 - make -C fw; cd sim/board; make CORE_REV=HEAD helper (and all, synth, depth, lint)
