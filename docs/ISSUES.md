@@ -655,3 +655,13 @@ Progress note: docs/progress/m5b.md.
    core request older than 63 clks, so the tie-off sets the present bits only after loading (the disk is then
    inserted a few hundred ticks after tick 0; harmless on hardware).  The M5a arbiter should serve med_* in any
    state (latency is free for the core; < 64 clks keeps margins).
+10. **Verification (sim/system `make media`, all identical to XRoar 1.12.1: bus trace, frames, every disk image after
+    the run, TAPE/MOTOR events; dirty bitmap read back and W1C-checked by the tb in every run):** two drives (COPY to
+    drive 2, DIR2, LOAD/RUN from drive 2) with DragonDOS 1.0 and 1.2a; 80T DS 720K (LOAD/RUN a file on side 1 of
+    cylinder 79, SAVE, DIR) with both ROMs; write protect (CTRL bit vs XRoar VDK flag; and the VDK flag in the RTL):
+    ?WP ERROR; tape + disk (CLOAD, RUN, SAVE to disk, DIR); the same with 60 random pauses (1..20000 clks).  All
+    earlier gates pass unchanged.  Synthesis: ~11.1k LUT (was 10.1k), +1 RAMB18 (bitmap); depth unchanged
+    (sam.b15 79.75), new paths <= ~19 levels.
+11. **Open:** the board/helper must qualify the pixel stream with `ce & ~pause`; tape insertion while the motor runs
+    is not cycle-defined; a header decode of a drive ejected and re-inserted within the decode re-runs it (STAT
+    shows when it is done); write track (DSKINIT) still unsupported in the RTL (format images with mkdisk.py).
