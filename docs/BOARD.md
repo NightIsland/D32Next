@@ -515,6 +515,54 @@ bitstream file name it expects are all unconfirmed. Every page number is a
 `CART_PAGE`, `CART_UF`, `MEDIA_PAGE`, `DSK_UF`, `TAPE_UF`, plus
 `CART_AUTORUN`); keep them in step with core.cfg.
 
+## Helper SoC and OSD menu (M5a, docs/MEDIA.md)
+
+`rtl/board/helper/helper.v` (instance `board/hlp`): PicoRV32 at clk_sys plus
+peripherals; firmware in `fw/` (C, `make -C fw` -> `fw/helper_fw.hex`, which
+is committed and read by `$readmemh`; build.tcl passes it as `D32_FW_HEX`).
+
+* **CPU: RV32IC** (`COMPRESSED_ISA`, no MUL/DIV, no IRQ, no counters). The
+  helper is I/O-bound (SPI bytes, FatFs bookkeeping); C saves ~25 % of code
+  BRAM, and the few divides go to libgcc. M (PCPI mul + div) would add
+  ~1k LUT for no visible gain. Illegal/misaligned accesses trap (halt).
+* **Memory map**: BRAM `0x0000_0000` (`HELPER_KB`, 32 KiB = 8 RAMB36, code +
+  data + stack); registers `0x1000_0000` (console, timer = clk counter, SPI
+  data/control, key FIFO, menu, pause, media controls, test); OSD buffer
+  `0x2000_0000`; SRAM window `0x4000_0000` (4 MiB, byte address, through the
+  arbiter). Details in the header of helper.v and `fw/hw.h`.
+* **SRAM**: arbiter client 4, lowest priority (loader, media, frame-buffer
+  write, frame-buffer read first), so a media request still waits at most one
+  other access. A word load is two 16-bit SRAM reads, stores follow the byte
+  strobes. Nothing in M5a's firmware uses SRAM except the window test.
+* **SD**: SPI mode 0 master, SCLK half period = (div + 1) clks (firmware: 395
+  kHz init, 7.1 MHz after; div 0 = 14.2 MHz), MISO sampled at the rising
+  edge straight from the pin, CS0/CS1 from SPICTL. Reading the data register
+  stalls the CPU until the byte is done. Pins `sd_*` of ks3_top are now
+  driven (false paths in ks3_timing.xdc). Volume/CS/label table:
+  `fw/board_cfg.h` (CS0 = "Internal", CS1 = "External", to be confirmed).
+* **Keys**: **F11** or **NMI + M** toggles the menu (M is masked from the
+  Dragon while NMI is held). While open: the OSD is shown, the Dragon gets no
+  keys, `pause` is requested (not yet connected: M5b), and a 16-entry FIFO
+  queues raw PS/2 bytes and membrane key press/release events (mem_eff index)
+  for the firmware.
+* **OSD**: 40 x 24 cells, 16 bits each (char, inverse, fg, bg; bg 15 =
+  transparent), one RAMB18, dual port. Overlay in ks3_board like the
+  diagnostics screen, before the line buffers (so HDMI, VGA 31/15 kHz and the
+  frame buffer all show it): one font pixel = 2 ticks x 1 input line (16 x 16
+  output px per cell), centred (output 80..719 x 96..479). Font: ASCII from
+  the MC6847T1 set (upper and lower case), generated with the diagnostics
+  font by `tools/board/diag_gen.py` into `rtl/board/helper/osd_font.v`
+  (RAMB18). Diagnostics screen wins over the OSD.
+* **Firmware**: `crt0.S`, `link.ld`, `sd.c` (CMD0/8/55+41/58/16/17/24,
+  SDSC byte and SDHC block addressing), `diskio.c` (FatFs glue, two
+  volumes), `blockdev.h` (narrow open/read/write/size/list back-end
+  interface; `blockdev_fatfs.c`; `blockdev_stub.c` if `fw/fatfs/` is empty),
+  `osd.c`, `menu.c` (card list -> directories/files, dirs first, sorted;
+  up/down/page, enter, back, Esc), `main.c` (mount, key decoding, test hooks).
+* **Outputs for M5b/M5c** (registers exist, wires unconnected in ks3_board):
+  `pause`, per drive present/wp/base/size (4), tape present/base/size,
+  cartridge base + load strobe.
+
 ## Build and install
 
 1. **Bitstream** (Vivado 2023.1 or later, free edition; part xc7a35tcsg324-2):

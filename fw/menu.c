@@ -95,7 +95,7 @@ void menu_draw(void)
     osd_clear(A_BG);
     osd_text(0, 0, OSD_W, " D32Next media", A_BAR);
     osd_rtext(30, 0, 10, "F11 close ", A_BAR);
-    if (vol < 0) osd_text(1, 1, 38, "Cards", A_INFO);
+    if (vol < 0) osd_text(1, 1, 38, "Cards", A_BG);
     else {
         char b[OSD_W + 1];
         const char *l = board_vols[vol].label;
@@ -106,7 +106,7 @@ void menu_draw(void)
         if (!disp[0]) d = 1;
         if (n + d > 38) { s += n + d - 38 + 2; b[n++] = '.'; b[n++] = '.'; }
         strcpy(b + n, s);
-        osd_text(1, 1, 38, b, A_INFO);
+        osd_text(1, 1, 38, b, A_BG);
     }
     for (int r = 0; r < ROWS; r++) {
         int i = top + r;

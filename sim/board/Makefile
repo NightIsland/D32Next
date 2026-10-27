@@ -213,13 +213,18 @@ $(B)/dac/Vsd_dac: tb_dac.cpp $(ROOT)/rtl/board/sd_dac.v
 dac: $(B)/dac/Vsd_dac
 	$(B)/dac/Vsd_dac
 
-# dragon_core logic depth per register endpoint (yosys, tools/board/logic_depth.py):
+# dragon_core (and helper SoC) logic depth per register endpoint (yosys, tools/board/logic_depth.py):
 # a proxy for the c1_sys (35.2 ns) timing paths, ~30 LUT levels max
 depth:
 	mkdir -p $(B)
 	sed 's|^read_verilog .*|read_verilog $(CORE)|; s|build/core_depth.json|$(B)/core_depth.json|' depth.ys > $(B)/depth.ys
 	yosys -q -l $(B)/depth.log $(B)/depth.ys
 	python3 $(ROOT)/tools/board/logic_depth.py $(B)/core_depth.json dragon_core --top 30
+	# helper SoC (board level, outside the multicycle set: single-cycle at clk_sys)
+	sed 's|\.\./\.\./|$(ROOT)/|g; s|build/|$(B)/|g' depth_helper.ys > $(B)/depth_helper.ys
+	yosys -q -l $(B)/depth_helper.log $(B)/depth_helper.ys
+	python3 $(ROOT)/tools/board/logic_depth.py $(B)/helper_depth.json helper --top 15
+	grep -E "LUT|RAMB|CARRY|FD|Number of cells" $(B)/helper_stat.txt
 
 # yosys + GHDL plugin: synth_xilinx -family xc7 of ks3_top (resource estimate,
 # synthesis-only errors).  Needs: apt-get install yosys yosys-plugin-ghdl ghdl-gcc

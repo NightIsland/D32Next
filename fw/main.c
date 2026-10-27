@@ -54,38 +54,43 @@ static int next_key(void)
 // ---- testbench requests ----------------------------------------------------
 
 #define WT_PATH "1:/A long-named directory with spaces/Written by D32Next.txt"
-#define WT_LINES 100
-static void wt_line(char *b, int i)            // 32 bytes
+#define WT_SIZE  3200                          // 100 lines of 32 bytes
+static char wt_byte(uint32_t i)
 {
-    memcpy(b, "D32Next FatFs write test, #000\r\n", 32);
-    b[27] = '0' + i / 100; b[28] = '0' + i / 10 % 10; b[29] = '0' + i % 10;
+    static const char l[] = "D32Next FatFs write test, #000\r\n";
+    uint32_t n = i / 32, c = i % 32;
+    return c == 27 ? '0' + n / 100 : c == 28 ? '0' + n / 10 % 10 : c == 29 ? '0' + n % 10 : l[c];
 }
 
 static void write_test(void)
 {
-    static char buf[WT_LINES * 32], rd[WT_LINES * 32];
-    for (int i = 0; i < WT_LINES; i++) wt_line(buf + 32 * i, i);
+    static char buf[700];                      // uneven chunks across sectors
     const char *r = "ok";
     int h = bd_open(WT_PATH, BD_CREATE | BD_WRITE);
     if (h < 0) r = "create failed";
     else {
-        for (uint32_t o = 0; o < sizeof buf; o += 700) {     // uneven chunks across sectors
-            uint32_t n = sizeof buf - o < 700 ? sizeof buf - o : 700;
-            if (bd_write(h, o, buf + o, n) != (int)n) r = "write failed";
+        for (uint32_t o = 0; o < WT_SIZE; o += sizeof buf) {
+            uint32_t n = WT_SIZE - o < sizeof buf ? WT_SIZE - o : sizeof buf;
+            for (uint32_t i = 0; i < n; i++) buf[i] = wt_byte(o + i);
+            if (bd_write(h, o, buf, n) != (int)n) r = "write failed";
         }
         if (bd_close(h)) r = "close failed";
         h = bd_open(WT_PATH, BD_READ);
         if (h < 0) r = "reopen failed";
         else {
-            if (bd_size(h) != sizeof buf) r = "size differs";
-            if (bd_read(h, 0, rd, sizeof rd) != (int)sizeof rd || memcmp(buf, rd, sizeof buf)) r = "read back differs";
+            if (bd_size(h) != WT_SIZE) r = "size differs";
+            for (uint32_t o = 0; o < WT_SIZE; o += sizeof buf) {
+                uint32_t n = WT_SIZE - o < sizeof buf ? WT_SIZE - o : sizeof buf;
+                if (bd_read(h, o, buf, n) != (int)n) r = "read failed";
+                for (uint32_t i = 0; i < n; i++) if (buf[i] != wt_byte(o + i)) r = "read back differs";
+            }
             bd_close(h);
         }
     }
     con_puts("wrtest: ");
     con_puts(r);
     con_putc(' ');
-    con_dec(sizeof buf);
+    con_dec(WT_SIZE);
     con_putc('\n');
 }
 
