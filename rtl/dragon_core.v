@@ -46,14 +46,56 @@
 //                 port; cart_autorun must be 0, as XRoar's default for it):
 //                 WD2797 + latch on P2 (S=6, $FF40-$FF5F), INTRQ -> NMI (gated
 //                 by the latch), DRQ -> CART (PIA1 CB1).  See wd2797.v.
-//   dsk_*         media port: the image (disk or tape) in the board's memory.
-//                 dsk_req/dsk_we/dsk_addr/dsk_wdata out (one-clk request, one
-//                 at a time, byte offset), dsk_ack (one clk, 1 <= latency < 64
-//                 clks) with dsk_rdata; dsk_size = image size, 0 = unknown.
-//                 Shared by the DragonDOS drive 0 (wd2797.v, when dsk_present)
-//                 and the CAS player (cas_player.v, when tape_present; read
-//                 only).  One medium at a time: tape_present selects the tape
-//                 and disables the drive.  Runs on every clk (not ce-only).
+//   pause         stops the machine (D32Next M5b): ce is gated for the whole
+//                 machine, so the Dragon sees time stop (bus trace = the
+//                 unpaused trace with the paused clks removed).  The every-clk
+//                 parts keep running: media port, register port, header
+//                 decode, tape prefetch, keyboard matrix, reset_warm request.
+//   med_*         media SRAM port (one request in flight): med_req (one clk)
+//                 with med_we, med_addr (SRAM byte address = medium base +
+//                 offset, 22 bits) and med_wdata; med_ack (one clk, any
+//                 latency >= 1 clk; < 64 clks keeps the tape and the FDC far
+//                 inside their margins) with med_rdata.  The core arbitrates
+//                 the WD2797 (drives 0-3, read/write) and the CAS player (read
+//                 only) onto it; both may be active together.  Runs on every
+//                 clk (not ce-only) and is not reset by `reset` (a request in
+//                 flight completes; the requester ignores the answer).
+//   mr_*          media register port, written/read by the board (helper):
+//                 mr_req (one clk) with mr_we, mr_addr, mr_wdata; mr_ack (one
+//                 clk) with mr_rdata for reads, 1 clk after mr_req for the
+//                 registers, <= 5 clks for the dirty bitmap.  A register
+//                 write takes effect in the clk of mr_req; a new mr_req may
+//                 follow at once for registers, after mr_ack for the bitmap
+//                 (a bitmap request while one is pending is ignored).  Not
+//                 reset by `reset`; power-on values 0.  32-bit words:
+//     mr_addr     reg        bits
+//     0x000       CTRL  rw   [3:0] drive d present, [4] tape present,
+//                            [11:8] drive d write protect
+//     0x001       STAT  r    [3:0] drive d inserted (header decoded, image
+//                            valid: the FDC sees a disk), [11:8] drive d
+//                            image not loadable (seen as no disk)
+//     0x010+2m    BASE  rw   [21:0] SRAM byte address of medium m's image
+//     0x011+2m    SIZE  rw   [21:0] image size in bytes (0 = unknown)
+//                            m = 0..3: drives 0-3, m = 4: tape
+//     0x200+w     DIRTY r    bit b = 256-byte SRAM block 32*w+b (SRAM bytes
+//                            [256*i, 256*i+255], i = 32*w+b) was written
+//                            by the core since the bit was last cleared;
+//                 DIRTY w    write 1 = clear that bit (write-1-to-clear: a
+//                            core write after the read sets it again)
+//                 Medium semantics (as XRoar's insert/eject): a drive's
+//                 present 0 -> 1 = insert (header read and decoded, then the
+//                 FDC sees the disk at the next tick; STAT shows it), 1 -> 0 =
+//                 eject at the next tick.  Change BASE/SIZE only while the
+//                 medium is not present; after clearing present, wait for its
+//                 STAT bit to clear before setting it again.  Write protect =
+//                 CTRL bit | the VDK header flag, taken by the FDC at its next
+//                 update_signals (see wd2797.v).  Tape present 0 -> 1 / 1 -> 0
+//                 = insert / eject, both rewind (see cas_player.v); change
+//                 tapes with the motor off or the core paused.  The bitmap
+//                 marks every byte the FDC writes (sector writes); a sector
+//                 at an unaligned image offset (VDK header) marks 2 blocks.
+//                 Writes to undecoded addresses are ignored, reads give 0.
+//                 With cart_dos = 0 the drives are empty (headers not read).
 //   reset_warm    the Dragon reset button = XRoar machine reset(soft): at the
 //                 end of the CPU cycle in which it is high (or the next cycle
 //                 end, if it pulses between them) the CPU, both PIAs, the
@@ -89,15 +131,19 @@ module dragon_core #(
     input  wire        cart_present,
     input  wire        cart_autorun,
     input  wire        cart_dos,
-    output wire        dsk_req,
-    output wire        dsk_we,
-    output wire [17:0] dsk_addr,
-    output wire [7:0]  dsk_wdata,
-    input  wire [7:0]  dsk_rdata,
-    input  wire        dsk_ack,
-    input  wire        dsk_present,
-    input  wire        tape_present,
-    input  wire [17:0] dsk_size,
+    input  wire        pause,
+    output reg         med_req = 1'b0,
+    output reg         med_we = 1'b0,
+    output reg  [21:0] med_addr = 22'd0,
+    output reg  [7:0]  med_wdata = 8'd0,
+    input  wire [7:0]  med_rdata,
+    input  wire        med_ack,
+    input  wire        mr_req,
+    input  wire        mr_we,
+    input  wire [9:0]  mr_addr,
+    input  wire [31:0] mr_wdata,
+    output reg  [31:0] mr_rdata = 32'd0,
+    output reg         mr_ack = 1'b0,
     input  wire [55:0] keys,
     input  wire [63:0] joy_axis,
     input  wire [1:0]  joy_fire,
@@ -133,10 +179,13 @@ module dragon_core #(
 // (nRESET=1), leaving it in its RESET state with /RESET latched high, so its
 // first bus cycle is the $FFFF dead cycle ending at tick 16.
 
+// pause (D32Next M5b): the machine's tick enable
+wire cep = ce & ~pause;
+
 reg started = 1'b0;
 always @(posedge clk)
     if (reset) started <= 1'b0;
-    else if (ce) started <= 1'b1;
+    else if (cep) started <= 1'b1;
 
 
 wire        e_fall, q_fall, cycle_start;
@@ -188,9 +237,9 @@ wire       warm  = e_fall & (warm_req | reset_warm);
 wire [1:0] pia_rd = {s_cyc == 3'd5, s_cyc == 3'd4} & {2{rnw_cyc}};
 always @(posedge clk) begin
     warm_req <= !reset && (warm_req | reset_warm) && !e_fall;
-    warm_d   <= warm | (warm_d & ~ce);
+    warm_d   <= warm | (warm_d & ~cep);
     if (warm) pia_late <= pia_rd;
-    else if (ce) pia_late <= 2'b00;
+    else if (cep) pia_late <= 2'b00;
 end
 wire [15:0] a_bus   = warm_d ? 16'hffff : a;
 wire        rnw_bus = rnw | warm_d;
@@ -209,13 +258,13 @@ reg [3:0] tst_lines /*verilator public_flat_rw*/ = 4'd0;
 /* verilator lint_off PINCONNECTEMPTY */
 mc6809i cpu (
     .D(rnw_cyc ? rd : dout_cyc), .DOut(cpu_dout), .ADDR(a), .RnW(rnw),
-    .clk(clk), .e_fall(e_fall | reset | (ce & (~started | warm_d))), .q_fall(q_fall),
+    .clk(clk), .e_fall(e_fall | reset | (cep & (~started | warm_d))), .q_fall(q_fall),
     .BS(), .BA(), .nIRQ(~(irq | tst_lines[0])), .nFIRQ(~(firq | tst_lines[1])), .nNMI(~(tst_lines[2] | dos_nmi)),
     .AVMA(), .BUSY(), .LIC(), .nHALT(~tst_lines[3]), .nRESET(~(reset | warm)), .nDMABREQ(1'b1),
     .RegData());
 
 sam6883 sam (
-    .clk(clk), .ce(ce), .reset(reset | ~started | warm),
+    .clk(clk), .ce(cep), .reset(reset | ~started | warm),
     .a(a_bus), .rnw(rnw_bus), .s(s),
     .cycle_start(cycle_start), .e_fall(e_fall), .q_fall(q_fall), .e(), .q(),
     .ram_we_n(ram_we_n), .ras0(ras0), .ras1(ras1_unused), .zrow(zrow), .zcol(zcol),
@@ -254,7 +303,7 @@ reg        cart_tgl = 1'b0, cart_lvl = 1'b0;
 always @(posedge clk)
     if (reset) begin
         cart_cnt <= 21'd0; cart_tgl <= 1'b0; cart_lvl <= 1'b0;
-    end else if (ce) begin
+    end else if (cep) begin
         cart_cnt <= cart_cnt == CART_T - 21'd1 ? 21'd0 : cart_cnt + 21'd1;
         if (cart_cnt == CART_T - 21'd1) begin
             cart_tgl <= 1'b1;
@@ -264,29 +313,104 @@ always @(posedge clk)
 wire cart_firq = cart_lvl & cart_autorun & cart_present;
 
 // ---------------------------------------------------------------------------
-// DragonDOS cartridge (XRoar dragondos.c): FDC + latch on P2, its disk port.
-// The media port carries one medium: with tape_present it belongs to the CAS
-// player (below) and the drive sees no disk, else to the FDC.  The selection
-// is a static board input, so the mux adds no state and no latency.
-// The disk port is wd2797's only; a second media requester would be
-// multiplexed onto dsk_* here.
+// Media (D32Next M5b): register port, descriptors, the SRAM port arbiter and
+// the dirty bitmap.  Every clk, not ce-only (rtl/board/ks3_timing.xdc
+// ce_excl: mp_*, med_*, mr_*), not reset by `reset`.
 
+reg  [3:0]   mp_dp = 4'd0, mp_wp = 4'd0;   // CTRL: drive present, write protect
+reg          mp_tp = 1'b0;                 // CTRL: tape present
+reg  [109:0] mp_base = 110'd0, mp_size = 110'd0;   // {tape, drive 3..0} x 22 bits
+wire [3:0]   dsk_ins, dsk_bad;
+wire         mr_reg = mr_addr[9:5] == 5'd0;
+wire [2:0]   mr_m = mr_addr[3:1];          // medium of BASE/SIZE (0x10-0x19)
+wire         mr_bs = mr_addr[9:4] == 6'd1 && mr_m <= 3'd4;
+
+always @(posedge clk) begin
+    mr_ack <= 1'b0;
+    if (mr_req && mr_we) begin
+        if (mr_addr == 10'd0) begin
+            mp_dp <= mr_wdata[3:0]; mp_tp <= mr_wdata[4]; mp_wp <= mr_wdata[11:8];
+        end
+        if (mr_bs && !mr_addr[0]) mp_base[mr_m * 22 +: 22] <= mr_wdata[21:0];
+        if (mr_bs && mr_addr[0])  mp_size[mr_m * 22 +: 22] <= mr_wdata[21:0];
+    end
+    if (mr_req && mr_reg) begin
+        mr_ack <= 1'b1;
+        mr_rdata <= mr_addr == 10'd0 ? {20'd0, mp_wp, 3'd0, mp_tp, mp_dp} :
+                    mr_addr == 10'd1 ? {20'd0, dsk_bad, 4'd0, dsk_ins} :
+                    !mr_bs ? 32'd0 : {10'd0, mr_addr[0] ? mp_size[mr_m * 22 +: 22] : mp_base[mr_m * 22 +: 22]};
+    end
+    if (mp_dst == 2'd2 && mp_dop) begin mr_ack <= 1'b1; mr_rdata <= mp_dq; end
+end
+
+// SRAM port: requests from the FDC (registered strobe) and the CAS player
+// (ce-qualified strobe) wait in mp_fq / mp_tq; one goes out when the port is
+// idle (FDC first).  The base is added on the way in.
+wire        fdc_req, fdc_we, tape_req;
+wire [1:0]  fdc_drv;
+wire [21:0] fdc_addr, tape_addr;
+wire [7:0]  fdc_wdata;
+reg         mp_fq = 1'b0, mp_tq = 1'b0, mp_fw = 1'b0, mp_busy = 1'b0, mp_own = 1'b0;
+reg  [21:0] mp_fa = 22'd0, mp_ta = 22'd0;
+reg  [7:0]  mp_fd = 8'd0;
+// dirty bitmap: one bit per 256-byte SRAM block, 512 x 32 (one BRAM)
+reg  [31:0] mp_dmap [0:511];
+reg  [31:0] mp_dq = 32'd0, mp_hm = 32'd0;
+reg  [8:0]  mp_da = 9'd0, mp_ha = 9'd0;
+reg  [1:0]  mp_dst = 2'd0;
+reg         mp_dop = 1'b0, mp_sp = 1'b0, mp_hp = 1'b0, mp_hw = 1'b0;
+reg  [13:0] mp_si = 14'd0;
+integer     mp_i;
+initial for (mp_i = 0; mp_i < 512; mp_i = mp_i + 1) mp_dmap[mp_i] = 32'd0;
+
+always @(posedge clk) begin
+    // dirty bitmap: read-modify-write; a core write's mark before a helper op
+    mp_dq <= mp_dmap[mp_da];
+    case (mp_dst)
+    2'd0: if (mp_sp) begin mp_da <= mp_si[13:5]; mp_dop <= 1'b0; mp_dst <= 2'd1; end
+          else if (mp_hp) begin mp_da <= mp_ha; mp_dop <= 1'b1; mp_dst <= 2'd1; end
+    2'd1: mp_dst <= 2'd2;
+    default: begin
+        if (!mp_dop) begin mp_dmap[mp_da] <= mp_dq | (32'd1 << mp_si[4:0]); mp_sp <= 1'b0; end
+        else begin
+            if (mp_hw) mp_dmap[mp_da] <= mp_dq & ~mp_hm;
+            mp_hp <= 1'b0;
+        end
+        mp_dst <= 2'd0;
+    end
+    endcase
+    if (mr_req && mr_addr[9] && !mp_hp) begin
+        mp_hp <= 1'b1; mp_hw <= mr_we; mp_ha <= mr_addr[8:0]; mp_hm <= mr_wdata;
+    end
+    // SRAM port
+    med_req <= 1'b0;
+    if (fdc_req) begin
+        mp_fq <= 1'b1; mp_fw <= fdc_we; mp_fd <= fdc_wdata;
+        mp_fa <= mp_base[fdc_drv * 22 +: 22] + fdc_addr;
+    end
+    if (tape_req) begin mp_tq <= 1'b1; mp_ta <= mp_base[88 +: 22] + tape_addr; end
+    if (med_ack) mp_busy <= 1'b0;
+    else if (!mp_busy && mp_fq) begin
+        med_req <= 1'b1; med_we <= mp_fw; med_addr <= mp_fa; med_wdata <= mp_fd;
+        mp_fq <= 1'b0; mp_own <= 1'b0; mp_busy <= 1'b1;
+        if (mp_fw) begin mp_sp <= 1'b1; mp_si <= mp_fa[21:8]; end
+    end else if (!mp_busy && mp_tq) begin
+        med_req <= 1'b1; med_we <= 1'b0; med_addr <= mp_ta;
+        mp_tq <= 1'b0; mp_own <= 1'b1; mp_busy <= 1'b1;
+    end
+end
+
+// DragonDOS cartridge (XRoar dragondos.c): FDC + latch on P2, drives 0-3.
 wire       dos_nmi, dos_drq, dos_den;
 wire [7:0] dos_dout;
-wire        fdc_req, fdc_we, tape_req;
-wire [17:0] fdc_addr, tape_addr;
-wire [7:0]  fdc_wdata;
-assign dsk_req   = tape_present ? tape_req  : fdc_req;
-assign dsk_addr  = tape_present ? tape_addr : fdc_addr;
-assign dsk_we    = !tape_present & fdc_we;
-assign dsk_wdata = fdc_wdata;
 wd2797 fdc (
-    .clk(clk), .ce(ce), .reset(reset), .soft_reset(warm & cart_dos),
+    .clk(clk), .ce(cep), .reset(reset), .soft_reset(warm & cart_dos),
     .access(e_fall && s_cyc == 3'd6 && cart_dos), .rnw(rnw_cyc), .a(a_cyc), .din(dout_cyc),
     .dout(dos_dout), .dout_en(dos_den), .nmi(dos_nmi), .drq(dos_drq),
-    .dsk_req(fdc_req), .dsk_we(fdc_we), .dsk_addr(fdc_addr), .dsk_wdata(fdc_wdata),
-    .dsk_rdata(dsk_rdata), .dsk_ack(dsk_ack & !tape_present),
-    .dsk_present(dsk_present & cart_dos & !tape_present), .dsk_size(dsk_size));
+    .dsk_req(fdc_req), .dsk_we(fdc_we), .dsk_drv(fdc_drv), .dsk_addr(fdc_addr), .dsk_wdata(fdc_wdata),
+    .dsk_rdata(med_rdata), .dsk_ack(med_ack & !mp_own),
+    .dsk_present(mp_dp & {4{cart_dos}}), .dsk_wp(mp_wp), .dsk_size(mp_size[87:0]),
+    .dsk_ins(dsk_ins), .dsk_bad(dsk_bad));
 
 // ---------------------------------------------------------------------------
 // PIAs
@@ -308,11 +432,11 @@ wire [7:0] p1_pb_in_source, p1_pb_in_sink;
 reg fs_seen_low = 1'b0;
 always @(posedge clk)
     if (reset) fs_seen_low <= 1'b0;
-    else if (ce && !fs_n) fs_seen_low <= 1'b1;
+    else if (cep && !fs_n) fs_seen_low <= 1'b1;
 
 /* verilator lint_off PINCONNECTEMPTY */
 pia6821 pia0 (
-    .clk(clk), .ce(ce), .reset(reset | (warm & ~pia_rd[0]) | pia_late[0]),
+    .clk(clk), .ce(cep), .reset(reset | (warm & ~pia_rd[0]) | pia_late[0]),
     .access(e_fall && s_cyc == 3'd4), .rnw(rnw_cyc), .rs(a_cyc[1:0]), .din(dout_cyc), .dout(p0_dout),
     .pa_in_sink(p0_pa_in_sink), .pa_out_sink(p0_pa_out_sink),
     .pb_in_source(p0_pb_in_source), .pb_in_sink(p0_pb_in_sink),
@@ -326,7 +450,7 @@ pia6821 pia0 (
     .ddra(), .ora(), .cra(), .ddrb(), .orb(), .crb());
 
 pia6821 pia1 (
-    .clk(clk), .ce(ce), .reset(reset | (warm & ~pia_rd[1]) | pia_late[1]),
+    .clk(clk), .ce(cep), .reset(reset | (warm & ~pia_rd[1]) | pia_late[1]),
     .access(e_fall && s_cyc == 3'd5), .rnw(rnw_cyc), .rs(a_cyc[1:0]), .din(dout_cyc), .dout(p1_dout),
     .pa_in_sink({7'h7f, ~(cas_in & tape_level)}), .pa_out_sink(p1_pa_out_sink),
     .pb_in_source(p1_pb_in_source), .pb_in_sink(p1_pb_in_sink),
@@ -464,12 +588,12 @@ assign mux_source  = {p0_cb2_v, p0_ca2_v};
 // the write data so the player acts in the write's own e_fall clk:
 // CA2 = 0 only for CRA[5:3] = 110 (output, reset).
 cas_player tape (
-    .clk(clk), .ce(ce), .reset(reset), .warm(warm),
-    .present(tape_present), .size(dsk_size),
+    .clk(clk), .ce(cep), .reset(reset), .warm(warm),
+    .present(mp_tp), .size(mp_size[88 +: 22]),
     .cra_wr(e_fall && s_cyc == 3'd5 && a_cyc[1:0] == 2'd1 && !rnw_cyc),
     .ca2_new(!(dout_cyc[5] & dout_cyc[4] & !dout_cyc[3])),
     .level(tape_level), .motor(cas_motor),
-    .rd_req(tape_req), .rd_addr(tape_addr), .rd_data(dsk_rdata), .rd_ack(dsk_ack & tape_present));
+    .rd_req(tape_req), .rd_addr(tape_addr), .rd_data(med_rdata), .rd_ack(med_ack & mp_own));
 
 wire [10:0] snd_state = {sbs_enabled, sbs_level, mux_enabled,
                          mux_enabled ? mux_source : 2'd0,
@@ -493,7 +617,7 @@ wire fb_low = sbs_enabled | bus_hi;
 always @(posedge clk) begin
     if (reset) begin
         snd_prev <= 11'd0; snd_valid <= 1'b0; bus_hi <= 1'b0; fs_prev <= 1'b1;
-    end else if (ce) begin
+    end else if (cep) begin
         snd_prev <= snd_state;
         fs_prev <= fs_n;
         bus_hi <= bus_hi_new;
@@ -510,7 +634,7 @@ assign p1_pb_in_sink   = {5'h1f, 1'b0, ~(snd_valid & fb_low), 1'b0};
 assign vmode = {p1_pb_out_source[7:3] & p1_pb_out_sink[7:3], 3'd0};
 
 vdg6847 vdg (
-    .clk(clk), .ce(ce), .reset(reset), .soft_reset(warm),
+    .clk(clk), .ce(cep), .reset(reset), .soft_reset(warm),
     .gm(vmode[6:4]), .ag(vmode[7]), .css(vmode[3]),
     .vdg_fetch(vdg_fetch), .vdata(vdata),
     .hs_n(hs_n), .fs_n(fs_n),

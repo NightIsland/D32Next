@@ -26,12 +26,17 @@
 // pulse after it, as XRoar reads one pulse ahead.  The level holds.
 //
 // Tape position: kept across warm resets (XRoar never rewinds); a cold reset
-// rewinds to byte 0 (the board has no other way to rewind).
+// rewinds to byte 0.  D32Next M5b: a change of `present` (insert or eject,
+// XRoar tape_open_reading / tape_close_reading) also rewinds to byte 0 and
+// drops the prefetched byte; the running pulse ends as it would, and the
+// pulse after it comes from the new tape (eject: level 0.5, stop).  The
+// board should change tapes with the motor off or the core paused (the
+// prefetch of the new first byte needs < 64 clks).
 //
-// End of the image: `size` bytes if size != 0.  With size = 0 (unknown, the
-// Next firmware loads only the file), the end is found from the content: the
-// first byte between blocks ($55 leader ... $3C sync, type, length, data,
-// checksum) that is not $55, $AA or $3C; and at most 192 KiB.
+// End of the image: `size` bytes if size != 0 (up to 4 MiB).  With size = 0
+// (unknown, the Next firmware loads only the file), the end is found from the
+// content: the first byte between blocks ($55 leader ... $3C sync, type,
+// length, data, checksum) that is not $55, $AA or $3C; and at most 192 KiB.
 //
 // Media port: rd_req is a one-clk request for the byte at rd_addr (=pos, the
 // next byte to play), answered by rd_ack with rd_data (latency >= 1 and < 64
@@ -48,18 +53,19 @@ module cas_player (
     input  wire        reset,         // cold reset: motor off, rewind
     input  wire        warm,          // warm reset at this ce clk: motor off
     input  wire        present,       // a CAS image is loaded
-    input  wire [17:0] size,          // image size in bytes, 0 = unknown
+    input  wire [21:0] size,          // image size in bytes, 0 = unknown
     input  wire        cra_wr,        // PIA1 CRA written at this ce clk
     input  wire        ca2_new,       // PIA_VALUE_CA2 after that write
     output reg         level /*verilator public_flat_rd*/ = 1'b1,  // tape level >= 0.5
     output reg         motor = 1'b0,
     output wire        rd_req,
-    output wire [17:0] rd_addr,
+    output wire [21:0] rd_addr,       // byte offset in the image
     input  wire [7:0]  rd_data,
     input  wire        rd_ack
 );
 
-reg  [17:0] pos = 18'd0;              // next byte to play
+reg  [21:0] pos = 22'd0;              // next byte to play
+reg         pres_q = 1'b0;            // present at the last tick
 reg  [7:0]  cur = 8'd0;               // byte being played
 reg  [2:0]  nb = 3'd0;                // next bit within cur
 reg         np = 1'b0;                // next pulse within the bit
@@ -71,8 +77,9 @@ reg  [7:0]  rbyte = 8'd0;             // prefetched byte at pos
 reg         rvalid = 1'b0, rbusy = 1'b0, rdrop = 1'b0;
 
 wire start = nb == 3'd0 && !np;            // the next pulse starts a byte
-wire pmax  = pos[17] & pos[16];       // 192 KiB
-wire eot   = !present || pmax || (size != 18'd0 ? pos == size :
+wire chg   = present != pres_q;       // insert / eject at this tick
+wire pmax  = size == 22'd0 && pos[17] & pos[16];   // 192 KiB
+wire eot   = !present || pmax || (size != 22'd0 ? pos == size :
              ph == 2'd0 && rbyte != 8'h55 && rbyte != 8'haa && rbyte != 8'h3c);
 wire [7:0] byte_ = start ? rbyte : cur;
 wire [12:0] w = byte_[nb] ? 13'd3488 : 13'd6496;
@@ -87,9 +94,10 @@ wire consume = take && start && !eot;
 
 always @(posedge clk)
     if (reset) begin
-        level <= 1'b1; motor <= 1'b0; pos <= 18'd0; cur <= 8'd0; nb <= 3'd0; np <= 1'b0;
-        cnt <= 13'd0; active <= 1'b0; ph <= 2'd0; bcnt <= 8'd0;
+        level <= 1'b1; motor <= 1'b0; pos <= 22'd0; cur <= 8'd0; nb <= 3'd0; np <= 1'b0;
+        cnt <= 13'd0; active <= 1'b0; ph <= 2'd0; bcnt <= 8'd0; pres_q <= present;
     end else if (ce) begin
+        pres_q <= present;
         motor <= run_on & !warm;
         if (warm || !run_on) active <= 1'b0;
         else if (active) cnt <= cnt - 13'd1;
@@ -101,8 +109,10 @@ always @(posedge clk)
             np <= !np;
             if (np) nb <= nb + 3'd1;
         end
-        if (consume) begin
-            cur <= rbyte; pos <= pos + 18'd1;
+        if (chg) begin
+            pos <= 22'd0; nb <= 3'd0; np <= 1'b0; ph <= 2'd0;
+        end else if (consume) begin
+            cur <= rbyte; pos <= pos + 22'd1;
             case (ph)
             2'd0: if (rbyte == 8'h3c) ph <= 2'd1;
             2'd1: ph <= 2'd2;
@@ -113,8 +123,8 @@ always @(posedge clk)
     end
 
 // Prefetch (loads in any clk: ce_excl).  An answer to a request made before a
-// cold reset is dropped.
-assign rd_req  = ce && present && !reset && !rvalid && !rbusy && !pmax;
+// cold reset or a tape change is dropped.
+assign rd_req  = ce && present && !chg && !reset && !rvalid && !rbusy && !pmax;
 assign rd_addr = pos;
 always @(posedge clk) begin
     if (rd_req) rbusy <= 1'b1;
@@ -122,7 +132,7 @@ always @(posedge clk) begin
         rbusy <= 1'b0; rdrop <= 1'b0;
         if (!rdrop) begin rbyte <= rd_data; rvalid <= 1'b1; end
     end
-    if (reset) begin
+    if (reset || (ce && chg)) begin
         rvalid <= 1'b0; rdrop <= rbusy & !rd_ack;
     end else if (ce && consume) rvalid <= 1'b0;
 end
