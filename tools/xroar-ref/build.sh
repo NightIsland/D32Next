@@ -3,8 +3,8 @@
 #
 #   tools/xroar-ref/build.sh [SRC_DIR [BUILD_DIR]]
 #
-# SRC_DIR   pristine XRoar 1.12.1 source   (default /home/claude/ref/xroar-1.12.1)
-# BUILD_DIR scratch copy, wiped each time  (default /home/claude/ref/xroar-build)
+# SRC_DIR   pristine XRoar 1.12.1 source   (default $D32_REF/xroar-1.12.1; D32_REF defaults to ../ref beside the repo)
+# BUILD_DIR scratch copy, wiped each time  (default $D32_REF/xroar-build)
 #
 # Applies 0*.patch in order: 0001 headless configure, 0002 trace hooks,
 # 0003 scripted CPU IRQ/FIRQ/NMI/HALT lines (cputest stimulus), 0004 scripted
@@ -15,8 +15,9 @@
 set -eu
 
 HERE=$(cd "$(dirname "$0")" && pwd)
-SRC=${1:-/home/claude/ref/xroar-1.12.1}
-BUILD=${2:-/home/claude/ref/xroar-build}
+REF=${D32_REF:-$(cd "$(dirname "$0")/../../.." && pwd)/ref}   # default: ref/ beside the repo
+SRC=${1:-$REF/xroar-1.12.1}
+BUILD=${2:-$REF/xroar-build}
 
 [ -f "$SRC/src/dragon/dragon.c" ] || { echo "build.sh: no XRoar source in $SRC" >&2; exit 1; }
 grep -qF 'AC_INIT([xroar],[1.12.1])' "$SRC/configure.ac" || echo "build.sh: warning: $SRC is not XRoar 1.12.1" >&2

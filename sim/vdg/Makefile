@@ -4,7 +4,8 @@
 #   FRAMES=n SEED=s    run length / stimulus seed
 #   (the last four runs add machine soft resets: soft_reset vs mc6847_reset())
 
-XROAR  ?= /home/claude/ref/xroar-1.12.1
+D32_REF ?= $(abspath $(dir $(lastword $(MAKEFILE_LIST)))../../../ref)
+XROAR  ?= $(D32_REF)/xroar-1.12.1
 FRAMES ?= 120
 SEED   ?= 1
 RTL    := ../../rtl/vdg6847.v

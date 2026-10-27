@@ -1,5 +1,6 @@
 # PIA unit test: rtl/pia6821.v in lockstep with XRoar's mc6821.c.
-XROAR ?= /home/claude/ref/xroar-1.12.1
+D32_REF ?= $(abspath $(dir $(lastword $(MAKEFILE_LIST)))../../../ref)
+XROAR ?= $(D32_REF)/xroar-1.12.1
 TICKS ?= 20000000
 SEEDS ?= 1 2 3 4 5
 RTL   := ../../rtl/pia6821.v

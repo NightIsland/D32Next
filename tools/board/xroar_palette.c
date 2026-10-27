@@ -3,7 +3,7 @@
  * brightness 52, contrast 52, saturation 50, hue 0, chroma phase 90 deg,
  * PAL colourspace).  These are the values in rtl/board/ks3_board.v pal().
  *
- *   X=/home/claude/ref/xroar-1.12.1   (configured tree: needs its build/ dir)
+ *   X=$D32_REF/xroar-1.12.1   (configured tree: needs its build/ dir)
  *   gcc -include stdbool.h -I$X/src -I$X -I$X/build -o /tmp/pal \
  *       tools/board/xroar_palette.c $X/src/colourspace.c -lm && /tmp/pal
  * GPLv3 (follows XRoar src/vdg_palette.c, src/vo_render.c, (c) Ciaran Anscomb).
