@@ -286,6 +286,19 @@ DAC PA2-7; single-bit sound PB1; cassette PA0/CA2; cartridge on S=3/S=6 + CB1.
   (sd_dac.v) replaces the unlicensed dac.vhd. Media arbitration: tape_present
   selects the CAS player, else the WD2797, on the single dsk_* port.
 
+## Friday test package (built 27 Oct, user's Vivado 2026.1, from 40855a8)
+
+| build | dir | c1_sys WNS | WHS | LUT | BRAM |
+|---|---|---|---|---|---|
+| A main (624-line genlock) | build/ks3 | +3.97 | +0.070 | 8928 | 26 |
+| B HDMI fallback (625/27 MHz FB) | build/ks3-fb | +3.72 | +0.036 | 8993 | 25.5 |
+| C standalone (ROMs in BRAM) | build/ks3-sa | +3.18 | +0.073 | 8953 | 32 |
+
+Packaged on the Mac: `D32Next/D32Next-KS3-test.zip` (machines/dragon +
+machines/dragonfb + TESTPLAN.md) and `D32Next-KS3-standalone-PRIVATE.zip`
+(machines/dragonsa; contains ROMs — tester only). Build D (standalone + FB)
+not built.
+
 ## Resume point (2026-10-26, paused by weekly usage limit until 2026-10-30 20:00)
 
 * `main` = 9dfb103 (all gates green). Unfinished M4b-prep work (multicycle-2
