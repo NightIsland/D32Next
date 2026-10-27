@@ -76,6 +76,10 @@ set_false_path -to [get_ports {keyb_row_o[*] joyp7_o joysel_o audioext_l_o audio
 #   fdc/dsk_*, q_st, h, h_i, h_pres, h_rem, f_q, f_done, g_*
 #                 wd2797 disk-port sequencer (DragonDOS): runs every clk
 #                 against ks3_board's media port (wd2797.v "Disk port")
+#   mp_*, med_*, mr_*, fdc/dsk_drv, fdc/h_*
+#                 D32Next M5b media: register port, descriptors, SRAM port
+#                 arbiter, dirty bitmap (dragon_core.v "Media"), header
+#                 decode per drive (wd2797.v): every clk
 set ce_excl {
     board/core/kin_reg*
     board/core/r_low_reg*
@@ -108,6 +112,11 @@ set ce_excl {
     board/core/fdc/f_q_reg*
     board/core/fdc/f_done_reg*
     board/core/fdc/g_*_reg*
+    board/core/fdc/dsk_drv_reg*
+    board/core/fdc/h_*_reg*
+    board/core/mp_*_reg*
+    board/core/med_*_reg*
+    board/core/mr_*_reg*
 }
 set ce_filter {NAME =~ board/core/* && REF_NAME =~ FD*}
 foreach p $ce_excl { append ce_filter " && NAME !~ $p" }

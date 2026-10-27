@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Make a DragonDOS disk image (raw 180K: 40 tracks x 18 sectors x 256 bytes).
+"""Make a DragonDOS disk image: raw (headerless JVC) 40 or 80 tracks, 1 or 2
+sides, 18 sectors x 256 bytes (180K, 360K, 360K DS, 720K).
 
 The layout is the one DragonDOS 1.0 and 1.2a write themselves, checked
 byte for byte against images made in XRoar 1.12.1 (DSKINIT, then SAVE; see
@@ -7,10 +8,14 @@ byte for byte against images made in XRoar 1.12.1 (DSKINIT, then SAVE; see
   * DSKINIT fills every sector with $E5.
   * Directory on track 20, a backup copy on track 16 (written together).
     Sector 1: free-sector bitmap, bit (lsn & 7) of byte lsn >> 3 set = free
-    (LSN = track * 18 + sector - 1); bytes $FC..$FF = tracks, sectors per
-    track and their complements (28 12 D7 ED).  Sector 2: zero (the bitmap
-    continuation for larger disks).  Sectors 3..18: 10 entries of 25 bytes
+    (LSN = track * spt + sector - 1, spt = 18 per side: 36 double-sided,
+    sectors 19..36 on side 1); bytes $FC..$FF = tracks, spt and their
+    complements (40T SS: 28 12 D7 ED, 80T DS: 50 24 AF DB).  Sector 1 holds
+    LSNs 0..1439 (bytes 0..179), sector 2 LSNs 1440.. (zero for 40T SS).
+    Directory and backup: side 0 only.  Sectors 3..18: 10 entries of 25 bytes
     each (bytes 250..255 zero).  An unused entry is $89 then 24 zero bytes.
+  * Image: track t side h at ((t * sides + h) * 18) * 256, so LSN * 256.
+    80T DS layout checked against XRoar's DSKINIT 2,2,80 (--selftest-ds).
   * A file entry: flags (0), name (8, zero padded), extension (3), four
     extents of (LSN hi, LSN lo, sector count), then the number of bytes used
     in the last sector.
@@ -18,18 +23,26 @@ byte for byte against images made in XRoar 1.12.1 (DSKINIT, then SAVE; see
     2 = binary), load address, length, exec address (big-endian), $AA.
 
 usage:
-  mkdisk.py OUT.dsk [NAME.EXT=FILE ...]      add files from host files
+  mkdisk.py [--80] [--ds] OUT.dsk [NAME.EXT=FILE ...]   add files from host
+                                             files (--80: 80 tracks, --ds:
+                                             double-sided)
+  mkdisk.py [--80] [--ds] OUT.dsk --empty    a freshly DSKINITed disk
   mkdisk.py OUT.dsk --test                   the D32Next test disk (make dos)
   mkdisk.py OUT.vdk --test                   the same as a VDK image (12-byte header
                                              as XRoar writes it)
+  mkdisk.py OUT.dsk --test-ds                80T DS test disk (720K, headerless:
+                                             XRoar's >= 88 cylinders rule makes it DS)
+  mkdisk.py [--wp] OUT.vdk ...               --wp: VDK write-protect flag set
   mkdisk.py --selftest IMAGE                 rebuild the XRoar-made reference
                                              (HELLO.BAS at 324, PROG2.BAS at
                                              252) and compare with IMAGE
   mkdisk.py --list IMAGE                     print the directory
+  mkdisk.py --selftest-ds IMAGE              compare IMAGE (JVC, header
+                                             skipped) with an empty 80T DS disk
 """
 import sys
 
-TRACKS, SPT = 40, 18
+TRACKS, SPT = 40, 18        # set by --80 / --ds (SPT = sectors per track, both sides)
 DIR_TRACK, BAK_TRACK = 20, 16
 BASIC_START = 0x2401        # BASIC program start with DragonDOS
 TOKENS = {'REM': 0x82, 'PRINT': 0x87, '=': 0xcb}
@@ -44,7 +57,7 @@ class Disk:
         self.img = bytearray([0xe5]) * (TRACKS * SPT * 256)
         self.free = [True] * (TRACKS * SPT)
         for t in (DIR_TRACK, BAK_TRACK):
-            for s in range(1, SPT + 1):
+            for s in range(1, 19):
                 self.free[lsn_of(t, s)] = False
         self.entries = []
 
@@ -65,12 +78,12 @@ class Disk:
 
     def image(self):
         d = bytearray()
-        bm = bytearray(256)
+        bm = bytearray(512)
         for l, f in enumerate(self.free):
             if f:
-                bm[l >> 3] |= 1 << (l & 7)
+                bm[(l >> 3) + (76 if l >= 1440 else 0)] |= 1 << (l & 7)
         bm[0xfc:0x100] = bytes([TRACKS, SPT, TRACKS ^ 0xff, SPT ^ 0xff])
-        d += bm + bytes(256)
+        d += bm
         ents = self.entries + [bytes([0x89]) + bytes(24)] * (160 - len(self.entries))
         for s in range(16):
             d += b''.join(ents[s * 10:s * 10 + 10]) + bytes(6)
@@ -107,6 +120,22 @@ def test_disk():
     return d.image()
 
 
+def test_disk_ds():
+    """80T DS test disk: HELLO.BAS as on the 40T one, FAR.BAS on side 1 of the
+    last cylinder (LSN 79*36+20 = track 79 sector 21 = side 1 sector 3)."""
+    d = Disk()
+    prog = basic([(10, ['A', '=', '42']),
+                  (20, ['REM', 'X' * 200]),
+                  (30, ['REM', 'Y' * 200]),
+                  (40, ['PRINT', '"LOADED OK";A'])])
+    d.add('HELLO', 'BAS', dos_file(1, BASIC_START, prog, 0x8b8d))
+    far = basic([(10, ['B', '=', '7']),
+                 (20, ['REM', 'Z' * 240]),
+                 (30, ['PRINT', '"FAR OK";B'])])
+    d.add('FAR', 'BAS', dos_file(1, BASIC_START, far, 0x8b8d), 79 * 36 + 20)
+    return d.image()
+
+
 def listing(img):
     t = lsn_of(DIR_TRACK, 3) * 256
     for i in range(160):
@@ -119,6 +148,25 @@ def listing(img):
 
 
 def main(a):
+    global TRACKS, SPT
+    wp = 0
+    while a and a[0] in ('--80', '--ds', '--wp'):
+        o = a.pop(0)
+        if o == '--80':
+            TRACKS = 80
+        elif o == '--ds':
+            SPT = 36
+        else:
+            wp = 1
+    if a and a[0] == '--selftest-ds':
+        TRACKS, SPT = 80, 36
+        ref = open(a[1], 'rb').read()
+        ok = Disk().image() == ref[len(ref) % 256:]
+        print('selftest-ds:', 'IDENTICAL' if ok else 'DIFFERENT', a[1])
+        return 0 if ok else 1
+    if len(a) == 2 and a[1] == '--empty':
+        open(a[0], 'wb').write(Disk().image())
+        return 0
     if a and a[0] == '--selftest':
         ref = open(a[1], 'rb').read()
         d = Disk()
@@ -130,12 +178,15 @@ def main(a):
         print('selftest:', 'IDENTICAL' if ok else 'DIFFERENT', a[1])
         return 0 if ok else 1
     if a and a[0] == '--list':
-        listing(open(a[1], 'rb').read())
+        img = open(a[1], "rb").read()
+        listing(img[len(img) % 256:])
         return 0
-    if len(a) == 2 and a[1] == '--test':
-        img = test_disk()
+    if len(a) == 2 and a[1] in ('--test', '--test-ds'):
+        if a[1] == '--test-ds':
+            TRACKS, SPT = 80, 36
+        img = test_disk() if a[1] == '--test' else test_disk_ds()
         if a[0].lower().endswith('.vdk'):
-            img = bytes([0x64, 0x6b, 12, 0, 0x10, 0x10, 0x58, 0, TRACKS, 1, 0, 0]) + img
+            img = bytes([0x64, 0x6b, 12, 0, 0x10, 0x10, 0x58, 0, TRACKS, SPT // 18, wp, 0]) + img
         open(a[0], 'wb').write(img)
         return 0
     if not a:
