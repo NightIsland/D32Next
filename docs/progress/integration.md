@@ -21,8 +21,11 @@ Updated 2026-10-27. Spec: docs/ARCHITECTURE.md ("Friday 30 Oct test build").
   sim/system cmp PASS (0.63 Mticks/s); dos PASS (5/5 runs, 3 disk images
   IDENTICAL, 20 min); sim/vdg test ALL PASS; sim/hdmi PASS; sim/board dac PASS.
   m2 PASS, cart PASS (2), warm PASS, ghost PASS, cputest PASS (82).
-  Pending (lost to container restart):
-  tape(+dos scenario); sim/board all, dos, cas, synth, depth.
+  tape PASS: basic mc two gap warm dos (dos = DragonDOS cart + tape),
+  run one scenario per call (make tape TAPES=x).
+  Pending: sim/board all, dos, cas, synth, depth.
+- Pitfall: disk filled up (frames.bin ~100-256 MB per run); delete
+  out_*/*/frames.bin, bus.txt after each gate.
 - f7f853c build.tcl gui()/Tcl vars, package.sh CRC check, TESTPLAN tape.
   Package check with dummy .bit: tree/core.cfg consistent with ks3_board.
 - DAC: rtl/board/sd_dac.v + sim/board make dac (C model of XAPP154), PASS;
