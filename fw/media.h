@@ -22,4 +22,3 @@ int  media_mount(int s, const char *path, const char *name, int save);   // 0 = 
 void media_eject(int s, int save);
 void media_rewind(void);
 void media_poll(void);                 // write-back, deferred tape insertion, reboot
-void media_flush_all(void);
