@@ -103,3 +103,14 @@ tape position, menu preferences. Plain text.
   DragonDOS DIR -> SAVE -> file on SD image updated).
 * **M5d** ROM loading from SD by the helper (firmware `resource` becomes
   optional); Vivado build; hardware test.
+* **M5e** disk formatting: WD2797 Write Track / Read Track as XRoar
+  (`wd279x.c`, `vdisk.c`), "new blank disk" from the menu. See docs/ROADMAP.md.
+* **M5f** tape recording to .CAS (agreed 27 Oct, before M5d): decode the
+  cassette output (1200/2400 Hz cycle lengths, as XRoar's tape writer) while
+  the motor runs into a tape-write SRAM area; helper appends to / creates a
+  .CAS on SD with the same flush points as disk write-back; separate "record"
+  slot in the menu. Verify byte-for-byte against XRoar tape-write. Optional
+  cross-check: a passive tap on the ROM's cassette byte-output routine (read A
+  from the CPU's register outputs when its entry is fetched; no skipping, so
+  timing is unaffected) — not primary, because custom/turbo savers bypass the
+  ROM.
