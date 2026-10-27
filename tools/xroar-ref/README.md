@@ -5,7 +5,7 @@ set that writes the reference traces the Verilator model of `dragon_core` is
 compared against (ARCHITECTURE.md §7).
 
 ```
-tools/xroar-ref/build.sh                 # -> /home/claude/ref/xroar-build/src/xroar (~15 s)
+tools/xroar-ref/build.sh                 # -> $D32_REF/xroar-build/src/xroar (~15 s)
 tools/xroar-ref/run.sh --frames 10 --out sim/out/boot      # Dragon 32 PAL cold boot
 tools/xroar-ref/run.sh --frames 150 --keys '66:PRINT 1+1\n' --ppm --out sim/out/kbd
 tools/xroar-ref/frame2ppm.py sim/out/boot/frames.bin /tmp/f --all --crop --ydouble
@@ -13,7 +13,7 @@ tools/xroar-ref/frame2ppm.py sim/out/boot/frames.bin /tmp/f --all --crop --ydoub
 
 | file | what |
 |---|---|
-| `build.sh [SRC [BUILD]]` | copies pristine source (default `/home/claude/ref/xroar-1.12.1`) to BUILD (default `/home/claude/ref/xroar-build`, wiped), applies `0*.patch`, configures with every UI/audio driver off, builds. Needs only gcc + make. zlib/libpng are used if present. |
+| `build.sh [SRC [BUILD]]` | copies pristine source (default `$D32_REF/xroar-1.12.1`) to BUILD (default `$D32_REF/xroar-build`, wiped), applies `0*.patch`, configures with every UI/audio driver off, builds. Needs only gcc + make. zlib/libpng are used if present. |
 | `0001-configure-headless-without-opengl.patch` | XRoar 1.12.1's `configure` has no `--without-opengl` option and fails without GL headers. This patch forces `with_opengl=no`. |
 | `0002-xref-trace-instrumentation.patch` | The trace hooks: `src/xref.h` (new), `dragon/dragon.c` (most of the code), `mc6847/mc6847.c` (fetch timing and line number), `mc6883.[ch]` (exposes the VDG address counter). When no `XREF_*` variable is set, behaviour is exactly stock. |
 | `0003-xref-scripted-cpu-lines.patch` | Test stimulus for the 6809 coverage tests (`sim/system make cputest`): `XREF_IRQ/FIRQ/NMI/HALT` drive the CPU lines from tick-interval scripts (below), in `dragon.c` only. Inactive unless one of those variables is set. |

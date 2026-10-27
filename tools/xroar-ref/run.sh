@@ -36,14 +36,14 @@
 #   --no-bus, --no-events, --no-frames   skip that output
 #   --gzip             gzip bus.txt, events.txt and frames.bin afterwards
 #   --ppm              write last_frame.ppm (cropped, line-doubled) too
-#   --xroar PATH       binary (default $XROAR, else /home/claude/ref/xroar-build/src/xroar)
+#   --xroar PATH       binary (default $XROAR, else $D32_REF/xroar-build/src/xroar, D32_REF default ../ref beside the repo)
 #
 # Outputs in DIR: bus.txt, events.txt, frames.bin, ram_init.bin, cmdline.txt
 set -eu
 
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/../.." && pwd)
-XROAR=${XROAR:-/home/claude/ref/xroar-build/src/xroar}
+XROAR=${XROAR:-${D32_REF:-$(cd "$(dirname "$0")/../../.." && pwd)/ref}/xroar-build/src/xroar}
 MACHINE=dragon32
 ROM= ALTBAS= OUT= FRAMES=10 TICKS= RAMINIT=pattern KEYS= HOLD=3 GAP=3
 SIRQ= SFIRQ= SNMI= SHALT=

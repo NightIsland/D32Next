@@ -2,7 +2,8 @@
 #   make test           lint + both variants, default length
 #   make test TICKS=N   override length (crystal ticks per seed)
 
-XROAR  ?= /home/claude/ref/xroar-1.12.1
+D32_REF ?= $(abspath $(dir $(lastword $(MAKEFILE_LIST)))../../../ref)
+XROAR  ?= $(D32_REF)/xroar-1.12.1
 RTL    := ../../rtl/sam6883.v
 TICKS  ?= 30000000
 SEEDS  ?= 1 2
