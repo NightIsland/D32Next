@@ -8,20 +8,19 @@
 // precomp, D5 NMI enable.  Reads of $FF44-$FF4F leave the bus unchanged.
 //
 // Time.  XRoar runs everything from an event queue; here the clk of tick t
-// (ce) does, in XRoar's order:
-//   A  the CPU access whose cycle ends at t (register side effects, the
-//      latch), the warm reset (dragondos_reset after the CPU step), disk
-//      insertion / ejection;
-//   F  a command written at t runs its zero-time state chain (now = t);
-//   X  the vdrive index / index-reset events and the FDC state event due at
-//      t+1 (now = t+1), in XRoar's queue order (FIFO among same-tick events).
-// Registers therefore hold the state after all events <= t+1 at the end of
-// the clk of t, i.e. "events at T are visible from tick T".  nmi (to the
-// CPU) is combinational so that a cycle-end access that raises or clears
-// INTRQ is seen by the CPU's e_fall sample of that cycle (XRoar latches NMI
-// at the start of the next cycle, after the transfer).  drq (CART, PIA1 CB1)
-// is registered: an access that clears DRQ at t shows at t+1 (a falling CB1
-// edge; DragonDOS uses the rising edge).
+// (ce) applies the CPU access whose cycle ends at t, then the vdrive index
+// events and the FDC state event due at t+1 (XRoar's FIFO order among
+// same-tick events), so registers show "events at T from tick T".  Zero-time
+// state chains run one state per clk with XRoar's now frozen; the time of the
+// next event goes through a pipeline (see "Pipelining" below for the
+// details and the cases reported as not modelled).  nmi (to the CPU) is
+// combinational so that a cycle-end access that raises or clears INTRQ is
+// seen by the CPU's e_fall sample of that cycle (XRoar latches NMI at the
+// start of the next cycle, after the transfer).  drq (CART, PIA1 CB1) is
+// registered: an access that clears DRQ at t shows at t+1 (a falling CB1
+// edge; DragonDOS uses the rising edge).  The warm reset and the latch's
+// update_signals take effect one clk after their cycle end (nothing can
+// observe the difference unless an event is due right then: reported).
 //
 // Track model (vdisk_format_track, double density, 18 x 256-byte sectors,
 // interleave 2, as XRoar formats JVC/VDK images, then vdisk_write_sector):

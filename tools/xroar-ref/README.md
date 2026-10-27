@@ -18,6 +18,7 @@ tools/xroar-ref/frame2ppm.py sim/out/boot/frames.bin /tmp/f --all --crop --ydoub
 | `0002-xref-trace-instrumentation.patch` | The trace hooks: `src/xref.h` (new), `dragon/dragon.c` (most of the code), `mc6847/mc6847.c` (fetch timing and line number), `mc6883.[ch]` (exposes the VDG address counter). When no `XREF_*` variable is set, behaviour is exactly stock. |
 | `0003-xref-scripted-cpu-lines.patch` | Test stimulus for the 6809 coverage tests (`sim/system make cputest`): `XREF_IRQ/FIRQ/NMI/HALT` drive the CPU lines from tick-interval scripts (below), in `dragon.c` only. Inactive unless one of those variables is set. |
 | `0004-xref-soft-reset-cart-trace-keydown.patch` | `XREF_SOFT_RESET` scripted soft reset (the reset button), `XREF_SOFT_RESET_VDG`, and `CART` events (cartridge FIRQ line), in `dragon.c` only. Inactive unless set; CART events only go to the event trace. |
+| `0005-xref-dragondos-fdc-events.patch` | DragonDOS debugging: with `XREF_EVENTS`, the event trace also gets `FDC s=<state> CR ST TR SR DR` (every wd279x state-machine step), `FDCW`/`FDCR <reg> <data>` (register accesses), `INTRQ <l> en=<nmi enable>`, `NMI <l>` (cartridge NMI line), `LATCH <d>` ($FF48 writes) and `IDX <l> hp=<head_pos>` (vdrive index). No effect on emulation. |
 | `run.sh` | Wrapper: `--machine dragon32\|dragon64 --rom F --frames N \| --ticks N --ram-init pattern\|clear\|set --keys SPEC --cart FILE [--cart-autorun] --soft-reset T --gzip --ppm --out DIR`. Passes ROMs explicitly (`-extbas`), points `-rompath` at an empty temporary directory (so no DOS cartridge is picked up automatically) and adds `-no-machine-cart -tv-type pal -ram 32 -no-ratelimit -ui null -ao null`. `run.sh --help` lists every option. |
 | `frame2ppm.py` | Frame dump to PPM (P6). `--crop` keeps ticks 134..877, `--ydouble` doubles lines, `--frame N\|--last\|--all`. |
 
@@ -41,6 +42,12 @@ Headless invocation without run.sh:
 | `XREF_SOFT_RESET="T[,T...]"` | (0004) soft reset: at the end of the first CPU cycle ending at or after tick T the CPU run loop is stopped, so the current `mc6809_run()` step (an instruction, or an interrupt entry's stacking) completes; then `dragon_run()` calls `dragon_reset(soft)` exactly as `xroar_soft_reset()` does between UI run slices. Logged as `<t> RESET soft ...` with t = end tick of the last cycle before the reset. The time base and frame counters continue. |
 | `XREF_KEYDOWN="F-G:SCAN[,SCAN...][;...]"` | (0004) Dragon matrix keys (DSCAN code = row·8+col, decimal or 0x hex) pressed together at the FS rise that starts frame F and released at the one that starts frame G, with no shift chords: for ghosting tests (`sim/system make ghost`). Logged as `KEYS` like `XREF_KEYS`. |
 | `XREF_SOFT_RESET_VDG=0` | (0004) the soft reset skips `mc6847_reset()` (a real MC6847 has no reset pin; see docs/ISSUES.md). Default 1 = stock XRoar. |
+
+`run.sh --dos ROM` adds `-cart d32next-dos -cart-type dragondos -cart-rom ROM
+-no-cart-autorun` (XRoar's DragonDOS cartridge: WD2797, DRQ -> CART, INTRQ -> NMI).
+`--disk IMAGE` copies the image to `DIR/disk.<ext>` and adds `-load-fd0` with
+that copy (inserted after the start-up reset, so the first index pulse is at
+tick 2 872 576); XRoar writes the changed image back to the copy on exit.
 
 `run.sh --cart FILE` adds `-cart d32next-cart -cart-type rom -cart-rom /abs/FILE`
 and `-cart-autorun` (with `--cart-autorun`) or `-no-cart-autorun`. XRoar's
