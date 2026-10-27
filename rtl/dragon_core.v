@@ -73,7 +73,16 @@
 //                            [11:8] drive d write protect
 //     0x001       STAT  r    [3:0] drive d inserted (header decoded, image
 //                            valid: the FDC sees a disk), [11:8] drive d
-//                            image not loadable (seen as no disk)
+//                            image not loadable (seen as no disk), [15:12]
+//                            drive d's image grew (= GEOM d [11])
+//     0x004+d     GEOM  r    drive d's geometry (M5e; valid while inserted):
+//                            [7:0] cylinders, [9:8] sides (0-2), [10] split
+//                            layout (side 1 at header + 368640), [11] grown:
+//                            a write track (format) extended the image since
+//                            the insertion (vdisk_extend_disk); its extent is
+//                            then header + cylinders x sides x 4608 bytes
+//                            (split: header + 737280), the new tracks hold 0
+//                            where nothing was written.  See wd2797.v.
 //     0x010+2m    BASE  rw   [21:0] SRAM byte address of medium m's image
 //     0x011+2m    SIZE  rw   [21:0] image size in bytes (0 = unknown)
 //                            m = 0..3: drives 0-3, m = 4: tape
@@ -322,6 +331,7 @@ reg  [3:0]   mp_dp = 4'd0, mp_wp = 4'd0;   // CTRL: drive present, write protect
 reg          mp_tp = 1'b0;                 // CTRL: tape present
 reg  [109:0] mp_base = 110'd0, mp_size = 110'd0;   // {tape, drive 3..0} x 22 bits
 wire [3:0]   dsk_ins, dsk_bad;
+wire [47:0]  dsk_geom;
 integer      mp_j;
 wire         mr_reg = mr_addr[9:5] == 5'd0;
 wire [2:0]   mr_m = mr_addr[3:1];          // medium of BASE/SIZE (0x10-0x19)
@@ -342,7 +352,9 @@ always @(posedge clk) begin
     if (mr_req && mr_reg) begin
         mr_ack <= 1'b1;
         mr_rdata <= mr_addr == 10'd0 ? {20'd0, mp_wp, 3'd0, mp_tp, mp_dp} :
-                    mr_addr == 10'd1 ? {20'd0, dsk_bad, 4'd0, dsk_ins} :
+                    mr_addr == 10'd1 ? {16'd0, dsk_geom[47], dsk_geom[35], dsk_geom[23], dsk_geom[11],
+                                        dsk_bad, 4'd0, dsk_ins} :
+                    mr_addr[9:2] == 8'd1 ? {20'd0, dsk_geom[mr_addr[1:0] * 12 +: 12]} :
                     !mr_bs ? 32'd0 : {10'd0, mr_addr[0] ? mp_size[mr_m * 22 +: 22] : mp_base[mr_m * 22 +: 22]};
     end
     if (mp_dst == 2'd2 && mp_dop) begin mr_ack <= 1'b1; mr_rdata <= mp_dq; end
@@ -415,7 +427,7 @@ wd2797 fdc (
     .dsk_req(fdc_req), .dsk_we(fdc_we), .dsk_drv(fdc_drv), .dsk_addr(fdc_addr), .dsk_wdata(fdc_wdata),
     .dsk_rdata(med_rdata), .dsk_ack(med_ack & !mp_own),
     .dsk_present(mp_dp & {4{cart_dos}}), .dsk_wp(mp_wp), .dsk_size(mp_size[87:0]),
-    .dsk_ins(dsk_ins), .dsk_bad(dsk_bad));
+    .dsk_ins(dsk_ins), .dsk_bad(dsk_bad), .dsk_geom(dsk_geom));
 
 // ---------------------------------------------------------------------------
 // PIAs

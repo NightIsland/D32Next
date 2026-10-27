@@ -1,4 +1,4 @@
-roms/
+roms
 obj_dir/
 *.ppm
 *.png
