@@ -455,6 +455,7 @@ int main(int argc, char **argv) {
 	size_t sp = 0;
 	uint64_t s_until = 0, s_deadline = 0, restart_t = 0;
 	int restarts = 0, cold_resets = 0, relock_ok = 0;
+	uint64_t last_dwrite = 0;                    // last core disk write (script diskidle)
 	bool s_end = false, h_trap = false;
 	uint64_t mem_hold = 0, mem_rel_t = 0;
 	auto show_screen = [&]() {                    // the Dragon's text screen, for the log
@@ -608,6 +609,7 @@ int main(int argc, char **argv) {
 		c_pend = 1; c_we = R->ks3_board__DOT__c_dsk_we; c_addr = R->ks3_board__DOT__c_dsk_addr; c_t0 = sys_clks;
 		c_wd = R->ks3_board__DOT__c_dsk_wdata;
 		core_media++;
+		if (c_we) last_dwrite = sys_clks;
 	} else if (c_pend && R->ks3_board__DOT__dsk_ack) {
 		c_pend = 0;
 		uint8_t m = (sram[c_addr >> 1] >> (8 * (c_addr & 1))) & 0xff;
@@ -762,6 +764,8 @@ int main(int argc, char **argv) {
 						break;
 					}
 					s_deadline = 0;
+				} else if (c == "diskidle") {         // diskidle <ms>: no core disk write for that long
+					if (sys_clks - last_dwrite < (uint64_t)atol(arg.c_str()) * MS) break;
 				} else if (c == "text") show_screen();   // text: print the Dragon's text screen
 				else if (c == "reboot") {           // reboot <0/1>: the board's reboot output
 					if ((int)top->reboot != atoi(arg.c_str())) FAIL("script line %zu: reboot %d", sp + 1, top->reboot);
@@ -772,10 +776,13 @@ int main(int argc, char **argv) {
 				} else if (c == "end") { s_end = true; frames = in_frame + 2; }
 				else { FAIL("script line %zu: unknown command %s", sp + 1, c.c_str()); s_end = true; }
 				if (!s_end || c == "end") printf("script: %s\n", l.c_str());
-				if (s_end && c != "end") frames = in_frame + 2;   // failed: stop soon
 				sp++;
 			}
 
+			{                                         // a failed script stops the run soon
+				static bool stop = false;
+				if (s_end && sp < scr.size() && !stop) { stop = true; frames = in_frame + 2; }
+			}
 			// ---- typing (video test): one key per 2 frames' worth of clks
 			// (press, hold, release, gap: the ROM debounces)
 			if (!type_str.empty() && type_pos < 2 * type_str.size() && in_frame >= type_frame && ps2_idle && now >= keyphase_t) {
