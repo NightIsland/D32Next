@@ -15,18 +15,16 @@
 - 01706bc: no DSP inference (x458, x18 as adds), soft reset and latch
   update_signals one clk late; `make dos` all 4 PASS again on it. Depth (own
   script, below): fdc max 23.25 (was 96). yosys est. wd2797 ~2.0k LUT, 860 FF.
-- e0f757f: VDK scenario v<rom> added to make dos (not yet run in RTL).
+- e0f757f: VDK scenario v<rom> in make dos: vddos10 PASS (bus, frames, image
+  incl. the VDK header XRoar rewrites).
+- Gates green on e0f757f RTL: sim/system cmp m2 cart warm ghost cputest,
+  sim/vdg make test; sim/board make synth ran (board agent's flow).
+- 5f9dac4: docs/ISSUES.md DragonDOS section. Final report sent to Architect.
 
 ## In progress / next
-1. Run the VDK scenario (make dos DOS_ROMS= ; or the v run alone).
-2. Regression gates (running: out_dos/gates.log): sim/system make cmp m2 cputest cart warm ghost; sim/vdg
-   make test; sim/board make synth (board Makefile is the board agent's, in
-   flux; `make depth` there failed on a mangled read line, so use
-   scratchpad-style script: yosys `synth_xilinx -family xc7 -top dragon_core
-   -abc9 -flatten` on rtl/*.v incl. wd2797.v, then tools/board/logic_depth.py).
-3. ce_excl: wd2797 disk-port flops (q_st, h_*, h_i, g_*, f_done, f_q, dsk_*)
-   change on any clk -> must be in ce_excl of rtl/board/ks3_timing.xdc.
-4. docs/ISSUES.md entry + final report.
+- Nothing open in scope.  Possible follow-ups: write track (DSKINIT), NMI
+  re-trigger while INTRQ high (needs a CPU input), board dsk_size wiring,
+  sim speed (wd2797's comb block costs ~30-40% sim throughput).
 
 ## How to test
 - `cd sim/system && make build && make dos` (~45 min on 2 cores; ROMs
