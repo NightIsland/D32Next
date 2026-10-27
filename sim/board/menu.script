@@ -17,10 +17,23 @@ sram 200101 24
 wait ready
 menu 0
 
-# F11: the menu opens on the external card's root (dirs first, sorted)
+# F11: the menu opens on the main screen (no media: d32next.cfg has none)
 ps2 78 f0 78
 wait osd ready
 menu 1
+osd 0  D32Next media                F11 close
+osd 3  Drive 1    -
+osd 6  Drive 4    -
+osd 7  Tape       -
+osd 8  Cart       -
+osd 9  Rewind tape
+osd 23  Enter choose  Bksp eject  Esc close
+attr 3 1 58
+dump main
+frame
+# Enter on Drive 1: the browser opens on the external card's root (dirs first, sorted)
+ps2 5a f0 5a
+wait osd ready
 osd 0  D32Next media                F11 close
 osd 1  External:/
 osd 3  A long-named directory with sp~/
@@ -51,14 +64,16 @@ osd 3  ..
 osd 4  Long Named Disk Image.vdk         181K
 osd 5  TEST.DSK                          180K
 dump ext_disks
-# membrane DOWN (extended key 15 = index 55), membrane ENTER (index 30) on a file
+# membrane DOWN (extended key 15 = index 55), membrane ENTER (index 30) on a
+# file: not a disk image (random bytes, no VDK header, odd size) -> refused
 mem 55
 wait osd ready
 attr 4 1 58
 mem 30
 wait select 1:/DISKS/LONGNA~1.VDK
 wait osd ready
-osd 22  Selected: Long Named Disk Image.vdk
+osd 1  External:/disks
+osd 22  Unknown disk image size
 # Backspace: back to the root, cursor back on disks
 ps2 66 f0 66
 wait osd ready
@@ -114,7 +129,8 @@ frame
 ps2 76 f0 76
 wait menu closed
 menu 0
-# NMI + M opens it again where it was; F11 closes it
+# NMI + M opens it again (main screen); Enter goes back to the browser where it was;
+# Backspace on the card list returns to the main screen; F11 closes it
 nmi 1
 sleep 30
 mem 37
@@ -122,6 +138,9 @@ sleep 5
 nmi 0
 wait osd ready
 menu 1
+osd 3  Drive 1    -
+ps2 5a f0 5a
+wait osd ready
 osd 1  Internal:/machines/dragon
 frame
 ps2 78 f0 78

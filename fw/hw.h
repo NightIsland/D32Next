@@ -9,16 +9,19 @@
 #define HW_SPICTL   REG(0x0c)   // [1:0] CS asserted, [15:8] half period - 1
 #define HW_KBD      REG(0x10)   // R: pop event, [31] valid [9:8] type [7:0] code
 #define HW_MENU     REG(0x14)   // [0] menu open (OSD, keys, pause)
-#define HW_PAUSE    REG(0x18)   // [0] pause request
+#define HW_PAUSE    REG(0x18)   // [0] pause request; R [1] core paused
 #define HW_TEST     REG(0x1c)   // R: testbench request bits (0 on hardware)
-#define HW_DRV_CTL(i)  REG(0x40 + 16 * (i))   // [0] present [1] wp (write-only)
-#define HW_DRV_BASE(i) REG(0x44 + 16 * (i))
-#define HW_DRV_SIZE(i) REG(0x48 + 16 * (i))
-#define HW_TAPE_CTL    REG(0x80)
-#define HW_TAPE_BASE   REG(0x84)
-#define HW_TAPE_SIZE   REG(0x88)
-#define HW_CART_LOAD   REG(0x90)
-#define HW_CART_BASE   REG(0x94)
+#define HW_CART     REG(0x20)   // W [0] change cartridge, [1] ROM from CARTBASE; R [0] loading
+#define HW_CARTBASE REG(0x24)
+#define HW_REBOOT   REG(0x28)   // R [0] reboot requested; W [0] reboot now
+
+// dragon_core media register port (map: dragon_core.v header)
+#define MR(i)       (*(volatile uint32_t *)(0x30000000u + 4u * (i)))
+#define MR_CTRL     MR(0x000)   // [3:0] drive present, [4] tape present, [11:8] drive wp
+#define MR_STAT     MR(0x001)   // [3:0] drive inserted, [11:8] image not loadable
+#define MR_BASE(m)  MR(0x010 + 2 * (m))   // m = 0..3 drives, 4 tape
+#define MR_SIZE(m)  MR(0x011 + 2 * (m))
+#define MR_DIRTY(w) MR(0x200 + (w))       // 256-byte SRAM blocks 32w..32w+31, W1C
 
 #define KEV_VALID   0x80000000u
 #define KEV_PS2     0

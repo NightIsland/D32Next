@@ -9,9 +9,11 @@
     { 0, "Internal" },    /* volume 0: CS0 */ \
     { 1, "External" },    /* volume 1: CS1 */ \
 }
-#define BOARD_START_VOL 1
+#define BOARD_START_VOL 1          // the menu starts on the external card
+// settings file (last mounts), on the internal card
+#define BOARD_CFG_PATH "0:/machines/dragon/d32next.cfg"
 struct board_vol { int cs; const char *label; };
-extern const struct board_vol board_vols[BOARD_VOLUMES];   // main.c          // the menu starts on the external card
+extern const struct board_vol board_vols[BOARD_VOLUMES];   // main.c
 
 // SPI SCLK half period - 1 in clk_sys clks (28.4375 MHz)
 #define SD_DIV_SLOW 35             // 395 kHz for card initialisation

@@ -10,11 +10,16 @@
 //                (cell = addr[11:2], 40 x 24 used, row-major): [6:0] char,
 //                [7] inverse, [11:8] fg, [15:12] bg (palette index; 15 =
 //                transparent).  Byte writes honoured on [7:0] / [15:8].
+//   0x3000_0000  dragon_core media register port (mr_*): 32-bit word i =
+//                mr_addr i (0x000..0x3ff: CTRL, STAT, BASE/SIZE, DIRTY; map
+//                and semantics in the dragon_core.v header).  Word accesses
+//                only; the CPU waits for mr_ack (registers 2 clks, bitmap
+//                <= 6); an address the core doesn't answer reads 0 after 15.
 //   0x4000_0000  SRAM window, 4 MiB (byte address = addr[21:0]) through the
 //                board arbiter (lowest priority).  A word read is two 16-bit
 //                SRAM reads; writes follow mem_wstrb (byte / halfword / word).
 //                The CPU waits for the arbiter (typically 3-20 clks a half).
-// Registers (offset from 0x1000_0000; media registers are write-only):
+// Registers (offset from 0x1000_0000):
 //   0x00 CON     W: console byte (sim/board prints it)
 //   0x04 TIMER   R: clk_sys counter (28.4375 MHz)
 //   0x08 SPI     W: send a byte (waits if busy); R: waits for the transfer to
@@ -29,12 +34,17 @@
 //   0x14 MENU    [0] menu open: OSD shown, keys go to the helper, not the
 //                Dragon, pause requested.  The hotkey (F11 / NMI+M) toggles
 //                it; W sets it.
-//   0x18 PAUSE   [0] extra pause request (pause = menu | this)
+//   0x18 PAUSE   [0] extra pause request (pause = menu | this); R [1] the
+//                core is paused (ks3_board: within a tick of the request; the
+//                resume follows the release by <= 1 frame)
 //   0x1C TEST    R: testbench request bits (sim/board sets them; 0 in hardware)
-//   0x40+16*i    drive i (0..3): +0 [0] present [1] write protect, +4 base
-//                (SRAM byte address), +8 size (bytes)
-//   0x80         tape: +0 [0] present, +4 base, +8 size
-//   0x90         cartridge: +0 W [0] = 1: load strobe, +4 base
+//   0x20 CART    W [0] = 1: change the cartridge, [1] = 1: a ROM cartridge,
+//                16 KiB from CARTBASE in SRAM, 0: none (DragonDOS in builds
+//                that have it); the board loader copies it and cold-resets
+//                the core.  R [0] board loader busy
+//   0x24 CARTBASE  SRAM byte address of the cartridge image
+//   0x28 REBOOT  R [0] reboot to the Next requested (RESET long press, F1);
+//                W [0] = 1: reboot now (the firmware flushes media first)
 // Unmapped addresses read 0 and ignore writes.
 `default_nettype none
 
@@ -68,17 +78,21 @@ module helper #(
     input  wire [9:0]  osd_ra,
     output reg  [15:0] osd_rq,
     output reg         menu,
-    // machine control (dragon_core ports, M5b/M5c)
+    // machine control (ks3_board / dragon_core)
     output wire        pause,
-    output reg  [3:0]  drv_present,
-    output reg  [3:0]  drv_wp,
-    output wire [87:0] drv_base,        // drive i at [22*i +: 22]
-    output wire [87:0] drv_size,
-    output reg         tape_present,
-    output reg  [21:0] tape_base,
-    output reg  [21:0] tape_size,
-    output reg  [21:0] cart_base,
-    output reg         cart_load,       // 1 clk
+    input  wire        paused,          // the core is paused (ks3_board c_pause)
+    output reg         mr_req = 1'b0,   // dragon_core media register port
+    output reg         mr_we = 1'b0,
+    output reg  [9:0]  mr_addr = 10'd0,
+    output reg  [31:0] mr_wdata = 32'd0,
+    input  wire        mr_ack,
+    input  wire [31:0] mr_rdata,
+    output reg  [21:0] cart_base = 22'd0,
+    output reg         cart_go = 1'b0,  // 1 clk: change the cartridge (CART)
+    output reg         cart_rom = 1'b0, // with cart_go: ROM cartridge / none
+    input  wire        loading,         // board loader busy
+    input  wire        reboot_rq,       // reboot to the Next requested
+    output reg         reboot = 1'b0,   // reboot now
     output wire        trap             // CPU halted (illegal / misaligned)
 );
 
@@ -171,14 +185,12 @@ reg        sp_busy = 1'b0;
 reg        fw_pause = 1'b0;
 reg        s_run = 1'b0, s_h = 1'b0;    // SRAM transfer running, current half
 reg [15:0] s_lo = 16'd0;
-reg [21:0] dbase [0:3];
-reg [21:0] dsize [0:3];
+reg        m_run = 1'b0;                // media register access running
+reg [3:0]  m_to = 4'd0;
 assign sd_mosi  = sp_o[7];
 assign sd_cs0_n = !spi_cs[0];
 assign sd_cs1_n = !spi_cs[1];
 assign pause    = menu | fw_pause;
-assign drv_base = {dbase[3], dbase[2], dbase[1], dbase[0]};
-assign drv_size = {dsize[3], dsize[2], dsize[1], dsize[0]};
 
 // SRAM half h of the current word: wide unless a single byte is written
 wire [1:0]  hs  = s_h ? mem_wstrb[3:2] : mem_wstrb[1:0];
@@ -194,7 +206,7 @@ endcase
 
 always @(posedge clk) begin
     mem_ready <= 1'b0;
-    cart_load <= 1'b0;
+    cart_go <= 1'b0;
     con_stb <= 1'b0;
     timer <= timer + 32'd1;
 
@@ -241,25 +253,26 @@ always @(posedge clk) begin
                end
         6'h04: io_q <= {kn != 5'd0, 21'd0, kq[kr]};
         6'h05: begin io_q <= {31'd0, menu}; if (wr) menu <= mem_wdata[0]; end
-        6'h06: begin io_q <= {31'd0, fw_pause}; if (wr) fw_pause <= mem_wdata[0]; end
+        6'h06: begin io_q <= {30'd0, paused, fw_pause}; if (wr) fw_pause <= mem_wdata[0]; end
         6'h07: io_q <= tb_test;
-        default: if (wr) begin
-            if (mem_addr[7:6] == 2'b01) case (mem_addr[3:2])     // drives 0x40..0x7f
-                2'd0: begin drv_present[mem_addr[5:4]] <= mem_wdata[0]; drv_wp[mem_addr[5:4]] <= mem_wdata[1]; end
-                2'd1: dbase[mem_addr[5:4]] <= mem_wdata[21:0];
-                2'd2: dsize[mem_addr[5:4]] <= mem_wdata[21:0];
-                default: ;
-            endcase
-            case (mem_addr[7:2])
-            6'h20: tape_present <= mem_wdata[0];
-            6'h21: tape_base <= mem_wdata[21:0];
-            6'h22: tape_size <= mem_wdata[21:0];
-            6'h24: cart_load <= mem_wdata[0];
-            6'h25: cart_base <= mem_wdata[21:0];
-            default: ;
-            endcase
-        end
+        6'h08: begin io_q <= {31'd0, loading}; if (wr && mem_wdata[0]) begin cart_go <= 1'b1; cart_rom <= mem_wdata[1]; end end
+        6'h09: begin io_q <= {10'd0, cart_base}; if (wr) cart_base <= mem_wdata[21:0]; end
+        6'h0a: begin io_q <= {31'd0, reboot_rq}; if (wr) reboot <= mem_wdata[0]; end
+        default: ;
         endcase
+    end
+    4'h3: begin                                         // dragon_core register port
+        rsel <= 2'd1;
+        mr_req <= 1'b0;
+        if (!m_run) begin
+            m_run <= 1'b1; mr_req <= 1'b1; mr_we <= wr; mr_addr <= mem_addr[11:2];
+            mr_wdata <= mem_wdata; m_to <= 4'd0;
+        end else begin
+            m_to <= m_to + 4'd1;
+            if (mr_ack || &m_to) begin
+                m_run <= 1'b0; mem_ready <= 1'b1; io_q <= mr_ack ? mr_rdata : 32'd0;
+            end
+        end
     end
     4'h4: begin                                         // SRAM window
         rsel <= 2'd1;
@@ -284,7 +297,7 @@ always @(posedge clk) begin
         menu <= 1'b0; fw_pause <= 1'b0; spi_cs <= 2'b00; spi_div <= 8'd35;
         sp_busy <= 1'b0; sd_sclk <= 1'b0; sp_o <= 8'hff;
         s_run <= 1'b0; s_req <= 1'b0; kn <= 5'd0; kw <= 4'd0; kr <= 4'd0;
-        drv_present <= 4'd0; drv_wp <= 4'd0; tape_present <= 1'b0;
+        m_run <= 1'b0; mr_req <= 1'b0; reboot <= 1'b0;
     end
 end
 

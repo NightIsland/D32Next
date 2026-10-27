@@ -4,14 +4,14 @@
 #                   frame vs the input frame it shows, audio model; then the
 #                   core's pixel stream (ce = every other clk) vs the XRoar
 #                   golden with tracediff
-#   make scan       as video with config scanline weight 2 and VGA 15 kHz,
-#                   plus a cartridge selected (loader copies page 15)
+#   make scan       as video with config scanline weight 2 and VGA 15 kHz
 #   make nocfg      no firmware config block (defaults), pix clock phase 30
 #   make keys       PS/2 + membrane -> Dragon matrix, function keys, joysticks
 #   make buttons    reset button short / long press
 #   make sound      type "PRINT 1+1" and "SOUND 100,5" over PS/2 after boot
-#   make media      disk image selected: 4000 random media-port accesses
-#                   against a model while the video runs; disk+tape flags
+#   make media      4000 random accesses through the board's media port (the
+#                   arbiter path of dragon_core med_*) against a model of the
+#                   drive 0 slot while the video runs
 #   make fb         VIDEO_FB build (625-line 27 MHz output, SRAM frame buffer),
 #                   async clocks at the nominal ratio, diagnostics screen on
 #                   (every frame distinct), DragonDOS loaded from page 13,
@@ -19,12 +19,16 @@
 #                   so frames are repeated / dropped (never torn)
 #   make standalone STANDALONE build (ROM in BRAM, none in SRAM): boot vs golden
 #   make sados      STANDALONE with DragonDOS in BRAM: loader check
-#   make dos        firmware build with DragonDOS (page 13 -> cartridge port,
-#                   cart_dos) and tools/dos/mkdisk.py's test disk in pages
-#                   0-11: DIR, LOAD"HELLO", RUN typed over PS/2 -> "LOADED OK"
-#                   on the screen; every core media read equals the image (slow,
-#                   not in all)
-#   make cas        tape player end to end (slow, not in all; needs the tape core)
+#   make e2e        end to end media service (DOS_LOAD build, e2e.script; slow,
+#                   not in all): SD cards from mkcards.py; menu -> TEST.DSK on
+#                   drive 1 -> DIR, LOAD"HELLO", RUN, SAVE"NEW" -> write-back;
+#                   SAVE"NEW2" + eject, SAVE"NEW3" + F1 (both write back first);
+#                   tape CLOAD via the menu; cartridge load; power cycle ->
+#                   remount from d32next.cfg.  Then on the host: the disk image
+#                   on the card (mtools) lists NEW/NEW2/NEW3 and equals XRoar's
+#                   after the same commands; the core's WD2797 accesses equal
+#                   XRoar's (bus trace, status reads aside); the settings file;
+#                   fsck.fat -n on both cards.  make dos / make cas = make e2e
 #   make tape       EAR pin conditioning -> cas_in (square wave, glitch, relaxation)
 #   make helper     helper SoC + firmware (fw/): two SD cards (tools/helper/
 #                   mkcards.py FAT32 images: internal SDSC, external SDHC with
@@ -69,7 +73,7 @@ VFLAGS  := -O3 --x-assign fast --x-initial fast --noassert -Wno-fatal \
            -CFLAGS "-O2 -march=native -I$(abspath $(B))" $(ROOT)/rtl/lint.vlt public.vlt $(B)/ce_check.vlt \
            -GDB_PERIOD=19\'d255 -GLONG_PRESS=7\'d10 -GDIAG_WIN=26\'d2843750 $(CORE_DEFS)
 
-.PHONY: helper all video scan nocfg keys buttons sound media fb fbfast fbslow standalone sados diag dos cas tape dac synth depth build lint clean ce-mutant
+.PHONY: helper all video scan nocfg keys buttons sound media fb fbfast fbslow standalone sados diag dos cas e2e tape dac synth depth build lint clean ce-mutant
 all: video scan nocfg keys buttons sound media fb fbfast fbslow standalone sados diag tape dac helper
 
 $(B)/ram_init.hex: $(GOLDEN)/ram_init.bin
@@ -118,8 +122,7 @@ video: $(B)/Vks3_board
 
 scan: $(B)/Vks3_board
 	mkdir -p out/scan && rm -f out/scan/*.ppm
-	python3 $(ROOT)/tools/cart/mkcart.py exec out/scan/cart.rom
-	$(B)/Vks3_board --rom $(ROM) --cart out/scan/cart.rom --frames 6 --scan 2 --sd 0 --out out/scan --ppm 4
+	$(B)/Vks3_board --rom $(ROM) --frames 6 --scan 2 --sd 0 --out out/scan --ppm 4
 
 nocfg: $(B)/Vks3_board
 	mkdir -p out/nocfg && rm -f out/nocfg/*.ppm
@@ -155,10 +158,7 @@ clean:
 
 media: $(B)/Vks3_board
 	mkdir -p out/media
-	$(B)/Vks3_board --rom $(ROM) --frames 8 --disk --media 4000 --out out/media
-	# disk and tape chosen: tape wins.  No tb traffic here: the core's tape
-	# player uses the port itself (one requester at a time).
-	$(B)/Vks3_board --rom $(ROM) --frames 3 --disk --tape --out out/media
+	$(B)/Vks3_board --rom $(ROM) --frames 8 --media 4000 --out out/media
 
 # clk_sys 28.4375 MHz, clk_pix 27.000 MHz (half periods in ps), then +-8 %
 FB_RUN = $(B)/fb/Vks3_board --rom $(ROM) --dos $(DOS) --fb --nmi --media 3000
@@ -181,24 +181,38 @@ sados: $(B)/sados/Vks3_board
 	mkdir -p out/sados
 	$(B)/sados/Vks3_board --rom $(ROM) --dos $(DOS) --standalone --frames 2 --out out/sados
 
-dos: $(B)/dos/Vks3_board
-	mkdir -p out/dos
-	python3 $(ROOT)/tools/dos/mkdisk.py out/dos/test.dsk --test
-	$(B)/dos/Vks3_board --rom $(ROM) --dos $(DOS) --disk --image out/dos/test.dsk --frames 520 \
-	  --type 130 'DIR|~~~~LOAD"HELLO"|~~~~RUN|' --expect 'LOADED OK' --out out/dos --ppm -1
+E2E_KEYS := 130:DIR\n;300:LOAD"HELLO"\n;450:RUN\n;550:SAVE"NEW"\n;700:SAVE"NEW2"\n;850:SAVE"NEW3"\n
+E2E_MT  := MTOOLS_SKIP_CHECK=1
+dos cas: e2e
+e2e: $(B)/dos/Vks3_board
+	rm -rf out/e2e && mkdir -p out/e2e
+	python3 $(ROOT)/tools/helper/mkcards.py out/e2e
+	$(B)/dos/Vks3_board --rom $(ROM) --dos $(DOS) --frames 100000 --sd0 out/e2e/internal.img:sdsc \
+	  --sd1 out/e2e/external.img --script e2e.script --fdc out/e2e/fdc.txt --no-ce --out out/e2e
+	rm -f out/e2e/frames.bin
+	$(E2E_MT) mcopy -i out/e2e/external.img@@1M ::/disks/TEST.DSK out/e2e/TEST.DSK
+	python3 $(ROOT)/tools/dos/mkdisk.py --list out/e2e/TEST.DSK | tee out/e2e/dir.txt
+	for f in NEW NEW2 NEW3; do grep -q "^$$f *\.BAS" out/e2e/dir.txt || { echo "e2e: $$f.BAS missing"; exit 1; }; done
+	$(E2E_MT) mtype -i out/e2e/internal.img ::/machines/dragon/d32next.cfg | tee out/e2e/d32next.cfg
+	grep -q '^drive1=1:/DISKS/TEST.DSK|TEST.DSK$$' out/e2e/d32next.cfg && grep -q '^tape=1:/TAPES/TEST.CAS|' out/e2e/d32next.cfg && \
+	  grep -q '^cart=1:/CARTS/TESTAUTO.ROM|' out/e2e/d32next.cfg
+	dd if=out/e2e/external.img of=out/e2e/ext_part.img bs=1M skip=1 status=none
+	fsck.fat -n out/e2e/ext_part.img > out/e2e/fsck_ext.txt && fsck.fat -n out/e2e/internal.img > out/e2e/fsck_int.txt
+	rm -f out/e2e/ext_part.img
+	echo "e2e: NEW, NEW2, NEW3 on the card's TEST.DSK; d32next.cfg; fsck.fat -n clean on both cards"
+	# XRoar with the same disk and commands: the same image, the same WD2797 accesses
+	python3 $(ROOT)/tools/dos/mkdisk.py out/e2e/xtest.dsk --test
+	$(ROOT)/tools/xroar-ref/run.sh --frames 1000 --dos $(DOS) --disk out/e2e/xtest.dsk --keys '$(E2E_KEYS)' --out out/e2e/x > /dev/null 2>&1
+	cmp out/e2e/x/disk.dsk out/e2e/TEST.DSK && echo "e2e: card image equals XRoar's after the same commands"
+	awk '$$2 ~ /^ff4[0-3]$$/ && !($$2 == "ff40" && $$3 == "R") { print $$2, $$3, $$4 }' out/e2e/x/bus.txt > out/e2e/x/fdc.txt
+	rm -f out/e2e/x/bus.txt out/e2e/x/frames.bin
+	head -n $$(wc -l < out/e2e/x/fdc.txt) out/e2e/fdc.txt | cmp - out/e2e/x/fdc.txt && \
+	  echo "e2e: $$(wc -l < out/e2e/x/fdc.txt) WD2797 accesses equal XRoar's (status reads aside)"
 
 tape: $(B)/Vks3_board
 	mkdir -p out/tape
 	$(B)/Vks3_board --rom $(ROM) --test tape --frames 100 --out out/tape
 
-# CAS from the SD card (needs the core's tape player, D32_CORE_TAPE): our
-# test tape (tools/next/mkcas.py) in pages 0-11, CLOAD"HELLO" and RUN typed
-# over PS/2 -> "TAPE OK" on the screen; core media reads equal the image (slow)
-cas: $(B)/Vks3_board
-	mkdir -p out/cas
-	python3 $(ROOT)/tools/next/mkcas.py out/cas/TEST.CAS
-	$(B)/Vks3_board --rom $(ROM) --tape --image out/cas/TEST.CAS --frames 400 \
-	  --type 70 'CLOAD"HELLO"|~~~~~~RUN|' --expect 'TAPE OK' --out out/cas --ppm -1
 
 diag: $(B)/Vks3_board
 	mkdir -p out/diag

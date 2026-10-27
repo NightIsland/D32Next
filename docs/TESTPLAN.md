@@ -52,8 +52,8 @@ and button inputs, so we can tell a board problem from a Dragon one.
 a. Install: hold **C** during a hard reset to enter the firmware's extra
    cores menu; pick a free slot, SPACE to choose "Dragon 32", flash it, ENTER
    to run. (Or from NextBASIC: `.CORE DRAGON` once flashed.)
-b. The firmware asks for a **cartridge**, a **disk** and a **tape**: press
-   SPACE (none) for all three this first time.
+b. The firmware loads only the ROMs (no media questions any more: disks,
+   tapes and cartridges come from the core's own media menu, F11).
    * **Success:** within ~3 s a green screen with
      `(C) 1982 DRAGON DATA LTD`, `16K BASIC INTERPRETER 1.0`,
      `(C) 1982 BY MICROSOFT`, then `OK` and a flashing cursor (the RAM test
@@ -83,11 +83,12 @@ time; the same keys leave it. The Dragon keeps running underneath.
     orange" equals yellow in this palette).
   * `CLOCKS MMCM LOCK 1 VIDEO LOCK 1 LOSS 00`; `FRAMES IN xxxx OUT xxxx`:
     both hex counters must be counting.
-  * `LOADER CONFIG 1` (0 with C/D is fine), `CART`, `DOS`, `DISK`, `TAPE`
-    flags (1 = loaded/chosen), `ROM CRC32 E3879310` (anything else: the
-    ROM in SRAM is wrong or was overwritten), `CART/DOS CRC32`
-    (`6DB4B13A` = DragonDOS 1.0; with a cartridge chosen: that cartridge's
-    CRC; `00000000` = nothing).
+  * `LOADER CONFIG 1` (0 with C/D is fine), `CART`, `DOS` flags (1 =
+    loaded), `DRIVES` (hex digit, bit d = drive d+1 has a disk) and `TAPE`
+    from the media menu, `ROM CRC32 E3879310` (anything else: the ROM in
+    SRAM is wrong or was overwritten), `CART/DOS CRC32` (`6DB4B13A` =
+    DragonDOS 1.0; with a cartridge loaded: that cartridge's CRC;
+    `00000000` = nothing).
   * `MEMBRANE` / `EXTENDED`: press and hold Next keys; one bit per key
     turns from green 0 to yellow 1. `PS/2 BYTES`: the last 6 bytes the
     keyboard sent (press A: `1C`, release: `F0 1C`).
@@ -198,22 +199,43 @@ PLAY "O3CDEFGAB"
 * **Note:** stick type (Atari / MD 3 / MD 6 button), which directions or
   buttons don't respond (diagnostics `JOY` bits).
 
-## 10. Cartridge
+## 10. Media menu
 
-Restart the core (F1 to the Next, start Dragon 32 again) and choose
-`carts/TESTAUTO.ROM` at the cartridge question.
+Press **F11** (or hold NMI and press M). The Dragon pauses and a blue menu
+covers the picture: `Drive 1`..`Drive 4`, `Tape`, `Cart` with their files
+(`-` = none), and `Rewind tape`. Up/Down choose a line; **Enter** opens the
+file browser (cards first: `Internal` / `External`; it starts on the
+external card); Enter on a file mounts it on that line and returns;
+**Backspace** (or Left / Delete / membrane DELETE) on a line ejects it; Esc
+or F11 closes the menu and the Dragon carries on where it stopped.
 
-* **Success:** the cartridge starts by itself (~2-3 s after the RAM test): a
-  cleared screen with a title and a row of graphics blocks; pressing keys
-  shows their code. Diagnostics: `CART 1`, `DOS 0`.
-* Then with `carts/TESTEXEC.ROM`: BASIC starts normally; `EXEC 49152` prints
-  a message and returns to `OK`.
-* If you have real Dragon cartridge images (16 KiB; double 8 KiB ones), try
-  one and note the result.
+* **Success:** the menu opens and closes cleanly, the picture around it
+  stays steady (no rolling, the TV/monitor doesn't resync), the Dragon
+  continues exactly where it was (e.g. a running `FOR` loop or a flashing
+  cursor).
+* **Note:** which cards are listed (`Internal`, `External`; a missing card
+  is simply not shown) and whether the names match the slots on your KS3:
+  the CS-to-slot mapping is still a guess (`fw/board_cfg.h`).
+  Our test media are on the internal card under `machines/dragon/`.
 
-## 11. DragonDOS disk
+## 11. Cartridge
 
-Restart the core, no cartridge, choose `disks/TEST.DSK` as the disk, no tape.
+Menu, `Cart`, Enter, choose `carts/TESTAUTO.ROM`.
+
+* **Success:** the menu says `Cartridge loaded, reset`; after closing it the
+  cartridge starts by itself (~2-3 s): a cleared screen with a title and a
+  row of graphics blocks; pressing keys shows their code. Diagnostics:
+  `CART 1`, `DOS 0`.
+* Then `carts/TESTEXEC.ROM` the same way: BASIC starts normally;
+  `EXEC 49152` prints a message and returns to `OK`.
+* Backspace on `Cart` removes it: the Dragon resets with DragonDOS again.
+* If you have real Dragon cartridge images (8 or 16 KiB), try one and note
+  the result.
+
+## 12. DragonDOS disk
+
+No cartridge (DragonDOS in the slot). Menu, `Drive 1`, Enter, choose
+`disks/TEST.DSK`; close the menu.
 
 ```
 DIR
@@ -224,17 +246,23 @@ DIR
 ```
 * **Success:** DIR lists `HELLO.BAS` and `DATA.BIN` and free space; RUN
   prints `LOADED OK 42`; SAVE works and the second DIR also lists `NEW.BAS`.
-  Diagnostics: `DOS 1`, `DISK 1`. (Changes stay in the Next's memory only
-  and are lost when the core restarts; the file on the SD card is not
-  changed.)
-* **Note:** error messages (`?IO ERROR`, `?NE ERROR` ...), how long DIR takes,
-  photos. Try your own 180 KiB `.DSK`/`.VDK` images too.
+  Diagnostics: `DOS 1`, `DRIVES 1`.
+* **Write-back:** wait 3 s, then go back to the Next (F1) and look at
+  `TEST.DSK` on the card (e.g. in a PC emulator, or start the core again and
+  `DIR`): `NEW.BAS` must be there. The core writes changed sectors back
+  about 2 s after the last disk write, when a disk is ejected or replaced,
+  and before F1 / RESET-held returns to the Next. Read-only files (DOS
+  attribute) and write-protected VDKs are never written (`RO` in the menu).
+* **Remount:** restart the core: `Drive 1` still shows `TEST.DSK`
+  (`machines/dragon/d32next.cfg` on the internal card).
+* Try drives 2-4 (`DIR2` etc.), 360/720 KiB and VDK images of your own; a
+  file of another size is refused with a message.
+* **Note:** error messages (`?IO ERROR`, `?NE ERROR` ...), how long mounting
+  a 720 KiB image takes, photos.
 
-## 12. Cassette from the SD card
+## 13. Cassette from the SD card
 
-All builds have the tape player. Restart the core, no cartridge, no disk,
-choose `tapes/TEST.CAS` as the tape (DragonDOS stays in the cartridge slot;
-that is fine, it sees no disk).
+Menu, `Tape`, Enter, choose `tapes/TEST.CAS`; close the menu.
 
 ```
 CLOAD "HELLO"
@@ -243,17 +271,14 @@ CLOADM "BYTES"
 ?PEEK(12288),PEEK(12543)
 ```
 * **Success:** `F HELLO`, `OK`; RUN prints `TAPE OK 42`; CLOADM shows
-  `F BYTES`, `OK`; the PEEKs print `0 255`. Diagnostics: `TAPE 1`, `DISK 0`.
-* Choose **one** of disk and tape: they share the same memory, and with both
-  the tape wins. Tapes larger than 192 KiB don't fit (the diagnostics ROM CRC
-  or `CONFIG` would then be wrong).
-* The tape plays only while the Dragon's motor relay is on, from the start
-  of the file each time the core starts. A Dragon reset keeps the tape
-  position (as a real recorder); to rewind, restart the core (F1, start
-  Dragon 32 again).
+  `F BYTES`, `OK`; the PEEKs print `0 255`. Diagnostics: `TAPE 1`.
+* A disk and a tape can be mounted together. Tapes up to 400 KiB.
+* The tape plays while the Dragon's motor relay is on and keeps its position
+  across a Dragon reset (as a real recorder); `Rewind tape` in the menu
+  rewinds it (it takes effect when the menu closes).
 * **Note:** where it stops (no `F HELLO` = file not found; `?IO ERROR`).
 
-## 13. Cassette through EAR / MIC (optional)
+## 14. Cassette through EAR / MIC (optional)
 
 * EAR: play a Dragon tape (or a WAV of one) into the EAR socket, type
   `CLOAD` (or `CLOADM`). The diagnostics screen's `EAR` / `CAS IN` bits
@@ -263,7 +288,7 @@ CLOADM "BYTES"
 * MIC: `CSAVE "T"` with a recorder on MIC, then CLOAD it back through EAR
   (or check the recording in Audacity: a 1200/2400 Hz square wave).
 
-## 14. Reset
+## 15. Reset
 
 * **RESET button short press**, **F4**, **F12**, **NMI + 4**: Dragon reset.
   **Success:** back to `OK` quickly **without** the RAM test, and `LIST`
@@ -271,12 +296,14 @@ CLOADM "BYTES"
 * **Note:** anything that isn't a clean warm start (garbage, the program
   gone, a cold start).
 
-## 15. Back to the Next
+## 16. Back to the Next
 
 * **F1**, **NMI + 1**, or **hold RESET for 1 s**: the Next restarts into its
-  own core / menu. **Note:** if it hangs or starts something else.
+  own core / menu (after writing pending disk changes to the card; if the
+  core's helper doesn't answer, after 9 s anyway). **Note:** if it hangs or
+  starts something else, or how long it takes with a disk mounted.
 
-## 16. Builds B, C, D
+## 17. Builds B, C, D
 
 If time allows, repeat steps 1-3 and 7 with build B even if A worked (it
 tells us whether B is a safe fallback on this monitor), and steps 1-2 with C

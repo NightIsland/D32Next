@@ -59,12 +59,7 @@ module ks3_board #(
     parameter [6:0]  ROM_PAGE   = 7'd12,    // resource=d32.rom,12
     parameter [6:0]  CFG_PAGE   = 7'd14,    // config=14,0
     parameter [13:0] CFG_OFFSET = 14'd0,
-    parameter [6:0]  CART_PAGE  = 7'd15,    // userfile=CARTS,cartridge,15,0
-    parameter [3:0]  CART_UF    = 4'd0,     // index of that userfile line in core.cfg
     parameter        CART_AUTORUN = 1,      // CART line toggled as XRoar's autorun ROM cart
-    parameter [6:0]  MEDIA_PAGE = 7'd0,     // userfile=DISKS,disk,0,0 / TAPES,tape,0,0
-    parameter [3:0]  DSK_UF     = 4'd1,     // disk userfile index (config +16+i)
-    parameter [3:0]  TAPE_UF    = 4'd2,     // tape userfile index
     parameter [6:0]  DOS_PAGE   = 7'd13,    // resource=ddos10.rom,13 (8 KiB)
     parameter        DOS_LOAD   = 0,        // 1: no cartridge selected -> DragonDOS ROM into the cartridge port
     parameter        STANDALONE = 0,        // 1: ROMs from BRAM (ROM_HEX, DOS_HEX), not SRAM
@@ -78,7 +73,7 @@ module ks3_board #(
     parameter [6:0]  LONG_PRESS = 7'd108,   // reset button long press (DB periods, ~1 s)
     parameter [25:0] DIAG_WIN   = 26'd56875000, // NMI held this long after power-on: diagnostics (2 s)
     parameter        FW_HEX     = "",       // helper firmware ($readmemh, 32-bit words; fw/Makefile)
-    parameter        HELPER_KB  = 32,       // helper BRAM (code + data)
+    parameter        HELPER_KB  = 48,       // helper BRAM (code + data; fw/Makefile MEM_KB)
     parameter        RAM_INIT   = ""        // sim only: passed to dragon_core
 ) (
     input  wire        clk_sys,
@@ -150,25 +145,30 @@ wire por = !(&por_cnt);
 
 
 // ===========================================================================
-// SRAM loader: config block, then ROM, then the cartridge if selected (else,
-// with DOS_LOAD, the DragonDOS ROM, mirrored to 16 KiB).  STANDALONE: the
-// ROMs come from BRAM (one byte every other clk) instead of SRAM.
+// SRAM loader: config block, then ROM, then (DOS_LOAD) the DragonDOS ROM,
+// mirrored to 16 KiB.  Later the helper changes the cartridge (cart_go):
+// a ROM cartridge (16 KiB from SRAM at cart_base) or none (DragonDOS again
+// where built in); the core is cold-reset (the loader holds it in reset).
+// STANDALONE: the ROMs come from BRAM (one byte every other clk), not SRAM.
 // ===========================================================================
 
 localparam LD_CFG = 2'd0, LD_ROM = 2'd1, LD_CART = 2'd2, LD_DONE = 2'd3;
 localparam DOS_GO = DOS_LOAD != 0 && (STANDALONE == 0 || DOS_HEX != "");
 reg  [1:0]  ld = LD_CFG;
 reg  [13:0] lc = 14'd0;
-reg         cfg_ok = 1'b1, cfg_sd = 1'b1, cfg_hsnd = 1'b1, cfg_cart = 1'b0;
-reg         cfg_dsk = 1'b0, cfg_tape = 1'b0, dos_on = 1'b0;
+reg         cfg_ok = 1'b1, cfg_sd = 1'b1, cfg_hsnd = 1'b1;
+reg         cart_on = 1'b0, dos_on = 1'b0;    // ROM cartridge / DragonDOS in the cartridge port
+reg  [21:0] cart_src = 22'd0;                 // SRAM byte address of the ROM cartridge
+wire        h_cart_go, h_cart_rom;            // helper: change the cartridge
+wire [21:0] h_cart_base;
 reg  [1:0]  cfg_scan = 2'd0;
 wire        ld_ack;
 wire [7:0]  ld_data;
 
 wire [21:0] ld_addr = ld == LD_CFG ? {1'b0, CFG_PAGE, CFG_OFFSET + lc} :
                       ld == LD_ROM ? {1'b0, ROM_PAGE, lc} :
-                      cfg_cart     ? {1'b0, CART_PAGE, lc} : {1'b0, DOS_PAGE, 1'b0, lc[12:0]};
-wire        ld_bram = STANDALONE != 0 && (ld == LD_ROM || (ld == LD_CART && !cfg_cart));
+                      cart_on      ? cart_src + {8'd0, lc} : {1'b0, DOS_PAGE, 1'b0, lc[12:0]};
+wire        ld_bram = STANDALONE != 0 && (ld == LD_ROM || (ld == LD_CART && !cart_on));
 
 // "/MACHINES/" at +32: the firmware writes it, so it marks a valid block
 reg [7:0] cfg_magic;
@@ -200,8 +200,12 @@ always @(posedge clk_sys) begin
     if (rom_we)  rom_crc  <= crc8(rom_crc, rom_din);
     if (cart_we) cart_crc <= crc8(cart_crc, rom_din);
     if (por) begin
-        ld <= LD_CFG; lc <= 14'd0; cfg_ok <= 1'b1; dos_on <= 1'b0;
+        ld <= LD_CFG; lc <= 14'd0; cfg_ok <= 1'b1; dos_on <= 1'b0; cart_on <= 1'b0;
         rom_crc <= 32'hffffffff; cart_crc <= 32'hffffffff;
+    end else if (h_cart_go && ld == LD_DONE) begin
+        ld <= h_cart_rom || DOS_GO ? LD_CART : LD_DONE; lc <= 14'd0;
+        cart_on <= h_cart_rom; dos_on <= !h_cart_rom && DOS_GO; cart_src <= h_cart_base;
+        cart_crc <= 32'hffffffff;
     end else if (ld_ack) begin
         lc <= lc + 14'd1;
         case (ld)
@@ -212,23 +216,19 @@ always @(posedge clk_sys) begin
             6'd6: cfg_hsnd <= ld_data[0];
             default: ;
             endcase
-            if (lc[5:0] == {2'b01, CART_UF}) cfg_cart <= ld_data[0];
-            if (lc[5:0] == {2'b01, DSK_UF})  cfg_dsk  <= ld_data[0];
-            if (lc[5:0] == {2'b01, TAPE_UF}) cfg_tape <= ld_data[0];
             if (lc[5:0] >= 6'd32 && lc[5:0] < 6'd42 && ld_data != cfg_magic) cfg_ok <= 1'b0;
             if (lc[5:0] == 6'd41) begin
                 ld <= LD_ROM; lc <= 14'd0;
                 if (!cfg_ok || ld_data != "/") begin   // no firmware block: defaults
-                    cfg_sd <= 1'b1; cfg_scan <= 2'd0; cfg_hsnd <= 1'b1; cfg_cart <= 1'b0;
-                    cfg_dsk <= 1'b0; cfg_tape <= 1'b0;
+                    cfg_sd <= 1'b1; cfg_scan <= 2'd0; cfg_hsnd <= 1'b1;
                 end
             end
         end
         LD_ROM: begin
             rom_we <= 1'b1; rom_addr <= lc; rom_din <= ld_data;
             if (&lc) begin
-                ld <= cfg_cart || DOS_GO ? LD_CART : LD_DONE;
-                dos_on <= !cfg_cart && DOS_GO;
+                ld <= DOS_GO ? LD_CART : LD_DONE;
+                dos_on <= DOS_GO;
             end
         end
         default: begin                                     // LD_CART: cartridge or DOS
@@ -265,17 +265,15 @@ end endgenerate
 // at most one frame buffer access (latency < 16 clks).
 // ===========================================================================
 
-// media port (dragon_core dsk_*; tape uses the same port)
+// media port (dragon_core med_*: drives and tape; SRAM byte address)
 wire        dsk_req, dsk_we;
-wire [17:0] dsk_addr;
+wire [21:0] dsk_addr;
 wire [7:0]  dsk_wdata;
 reg         dsk_ack = 1'b0;
 reg  [7:0]  dsk_rdata = 8'd0;
 reg         dk_pend = 1'b0, dk_we = 1'b0;
-reg  [17:0] dk_addr = 18'd0;
+reg  [21:0] dk_addr = 22'd0;
 reg  [7:0]  dk_wdata = 8'd0;
-wire        dsk_present  = cfg_dsk & !cfg_tape;   // both selected: the tape overwrote the disk
-wire        tape_present = cfg_tape;
 
 // frame buffer state (VIDEO_FB; logic below the line buffers)
 localparam [20:0] FB_BASE = 21'h060000;        // word address = byte 0x0C0000 = page 48
@@ -316,7 +314,7 @@ assign ld_data = !ld_bram ? s_rdata[7:0] : ld == LD_ROM ? sa_qr : sa_qd;
 reg [21:0] s_addr;
 always @* case (gnt)
     3'd0:    s_addr = ld_addr;
-    3'd1:    s_addr = {1'b0, MEDIA_PAGE, 14'd0} + {4'd0, dk_addr};
+    3'd1:    s_addr = dk_addr;
     3'd2:    s_addr = {FB_BASE + {3'd0, ff_q[33:32], ff_q[31:16]}, 1'b0};
     3'd3:    s_addr = {FB_BASE + {3'd0, fr_b, fr_j, fr_x}, 1'b0};
     default: s_addr = h_addr;
@@ -344,21 +342,19 @@ always @(posedge clk_sys) begin
 end
 
 // Test access to the media port (sim/board drives these through Verilator;
-// constant 0 in synthesis).  The core's requests are connected when it has
-// the port (D32_CORE_MEDIA).
+// constant 0 in synthesis).
 `ifdef VERILATOR
 reg        tb_dsk_req   /*verilator public_flat_rw*/ = 1'b0;
 reg        tb_dsk_we    /*verilator public_flat_rw*/ = 1'b0;
-reg [17:0] tb_dsk_addr  /*verilator public_flat_rw*/ = 18'd0;
+reg [21:0] tb_dsk_addr  /*verilator public_flat_rw*/ = 22'd0;
 reg [7:0]  tb_dsk_wdata /*verilator public_flat_rw*/ = 8'd0;
 `else
 wire       tb_dsk_req = 1'b0, tb_dsk_we = 1'b0;
-wire [17:0] tb_dsk_addr = 18'd0;
+wire [21:0] tb_dsk_addr = 22'd0;
 wire [7:0] tb_dsk_wdata = 8'd0;
 `endif
 wire        c_dsk_req, c_dsk_we;
-wire [17:0] c_dsk_addr;
-wire [21:0] c_med_addr;                          // dragon_core med_addr (M5b)
+wire [21:0] c_dsk_addr;
 wire [7:0]  c_dsk_wdata;
 assign dsk_req   = tb_dsk_req | c_dsk_req;
 assign dsk_we    = tb_dsk_req ? tb_dsk_we    : c_dsk_we;
@@ -656,7 +652,12 @@ always @(posedge clk_sys) begin
     if (fk[1] & ~fk_q[1]) vga_sd_t <= ~vga_sd_t;
     if (fk[3] & ~fk_q[3]) scan_t <= scan_t + 2'd1;
 end
-assign reboot = key_reboot | btn_reboot;
+// The helper flushes disk writes to the SD card first (REBOOT register); if
+// it doesn't answer, the reboot happens anyway after 2^28 clks (9.4 s).
+wire        h_reboot;
+reg  [28:0] rb_wait = 29'd0;
+always @(posedge clk_sys) if ((key_reboot | btn_reboot) && !rb_wait[28]) rb_wait <= rb_wait + 29'd1;
+assign reboot = h_reboot | rb_wait[28];
 wire vga_15k = VIDEO_FB == 0 && !(cfg_sd ^ vga_sd_t);   // no 15 kHz with the frame buffer
 wire [1:0] scan_w = cfg_scan + scan_t;
 
@@ -669,7 +670,7 @@ wire [1:0] scan_w = cfg_scan + scan_t;
 // BASIC warm-starts); held keys keep the CPU in its reset sequence.
 reg  [9:0] rst_cnt = 10'd0;
 always @(posedge clk_sys)
-    if (por || loading) rst_cnt <= 10'd1023;
+    if (por || loading || h_cart_go) rst_cnt <= 10'd1023;
     else if (rst_cnt != 10'd0) rst_cnt <= rst_cnt - 10'd1;
 wire core_reset = rst_cnt != 10'd0;           // >= 1023 clks, released synchronously
 wire warm_reset = btn_reset_rq | fk[2];
@@ -717,6 +718,9 @@ wire [1:0]  mux_source;
 reg         diag = 1'b0;
 wire        menu;                             // helper menu open (OSD shown, keys to the helper)
 wire        h_pause;                          // helper pause request (menu | PAUSE register)
+wire        h_mr_req, h_mr_we, h_mr_ack;      // helper -> dragon_core media register port
+wire [9:0]  h_mr_addr;
+wire [31:0] h_mr_wdata, h_mr_rdata;
 reg         c_pause = 1'b0;                   // dragon_core pause (below: video write side)
 
 /* verilator lint_off PINCONNECTEMPTY */
@@ -724,18 +728,13 @@ dragon_core #(.RAM_INIT(RAM_INIT)) core (
     .clk(clk_sys), .ce(ce), .reset(core_reset), .reset_warm(warm_reset),
     .rom_we(rom_we), .rom_addr(rom_addr), .rom_din(rom_din),
     .cart_we(cart_we), .cart_addr(rom_addr), .cart_din(rom_din),
-    .cart_present(cfg_cart | dos_on), .cart_autorun(CART_AUTORUN != 0 && !dos_on),
-    // M5b register-port tie-off (until the M5c helper wiring): today's
-    // userfile layout through the media descriptors, written in every clk:
-    // drive 0 or the tape (exclusive) at SRAM byte 0 (+MEDIA_PAGE below),
-    // size unknown; present once the config block is read (the arbiter
-    // serves media in every state, also while loading).
+    .cart_present(cart_on | dos_on), .cart_autorun(CART_AUTORUN != 0 && !dos_on),
+    // media: SRAM port through the arbiter, register port from the helper
     .cart_dos(dos_on), .pause(c_pause),
-    .med_req(c_dsk_req), .med_we(c_dsk_we), .med_addr(c_med_addr), .med_wdata(c_dsk_wdata),
+    .med_req(c_dsk_req), .med_we(c_dsk_we), .med_addr(c_dsk_addr), .med_wdata(c_dsk_wdata),
     .med_rdata(dsk_rdata), .med_ack(dsk_ack),
-    .mr_req(1'b1), .mr_we(1'b1), .mr_addr(10'd0),
-    .mr_wdata({27'd0, tape_present & ld != LD_CFG, 3'd0, dsk_present & ld != LD_CFG}),
-    .mr_rdata(), .mr_ack(),
+    .mr_req(h_mr_req), .mr_we(h_mr_we), .mr_addr(h_mr_addr), .mr_wdata(h_mr_wdata),
+    .mr_rdata(h_mr_rdata), .mr_ack(h_mr_ack),
     .keys(diag || menu ? 56'd0 : keys), .joy_axis(joy_axis), .joy_fire(joy_fire), .cas_in(cas_in),
     .pixel(pixel), .pix_valid(pix_valid), .line_start(line_start),
     .frame_start(frame_start), .burst(), .pix_blank(pix_blank), .in_padding(),
@@ -745,10 +744,9 @@ dragon_core #(.RAM_INIT(RAM_INIT)) core (
     .cyc_end(), .cyc_addr(), .cyc_rnw(), .cyc_data(), .irq(), .firq(),
     .sam_cr(), .vmode());
 /* verilator lint_on PINCONNECTEMPTY */
-assign c_dsk_addr = c_med_addr[17:0];
-/* verilator lint_off UNUSEDSIGNAL */
-wire [3:0] med_hi_unused = c_med_addr[21:18];
-/* verilator lint_on UNUSEDSIGNAL */
+// drive / tape flags for the diagnostics screen (the helper's CTRL writes)
+reg [4:0] mr_ctrl = 5'd0;
+always @(posedge clk_sys) if (h_mr_req && h_mr_we && h_mr_addr == 10'd0) mr_ctrl <= h_mr_wdata[4:0];
 
 // Tape out: XRoar's tape output is the DAC (PIA1 PA7..2); the MIC pin is
 // one bit, so it is the DAC's top bit (level >= mid-scale).
@@ -835,9 +833,9 @@ always @(posedge clk_sys) begin
     relocks <= relocks_p;                     // display only (may be caught mid-change)
 end
 
-wire [511:0] diag_hv = {320'd0, 3'b000, cfg_tape, 3'b000, cfg_hsnd, 2'b00, cfg_scan,
+wire [511:0] diag_hv = {320'd0, 3'b000, mr_ctrl[4], 3'b000, cfg_hsnd, 2'b00, cfg_scan,
                         3'b000, cfg_sd, 3'b000, vl_s[2], 3'b000, lock_s[1], 3'b000, dos_on,
-                        3'b000, cfg_dsk, 3'b000, cfg_cart, 3'b000, cfg_ok, relocks, out_fr, in_fr,
+                        mr_ctrl[3:0], 3'b000, cart_on, 3'b000, cfg_ok, relocks, out_fr, in_fr,
                         p_hist, ~cart_crc, ~rom_crc};
 wire [127:0] diag_bv = {40'd0, ~btn_drive_n, bmf, brst, cas_motor, mic, cas_in, ear_x, ear_s[1],
                         joy_r, joy_l, mem_ext, mem_keys};
@@ -953,12 +951,8 @@ wire       o_vis = o_on && o_pix != 4'd15;
 
 wire       h_ack = s_done && gnt == 3'd4;
 /* verilator lint_off UNUSEDSIGNAL */
-wire        h_tape, h_cart_load, h_trap;
-wire [3:0]  h_drv_present, h_drv_wp;
-wire [87:0] h_drv_base, h_drv_size;
-wire [21:0] h_tape_base, h_tape_size, h_cart_base;
+wire        h_trap;                           // sim/board watches it
 /* verilator lint_on UNUSEDSIGNAL */
-// pause and the media controls go to dragon_core in M5b/M5c (not connected yet)
 helper #(.MEM_KB(HELPER_KB), .FW_HEX(FW_HEX)) hlp (
     .clk(clk_sys), .reset(por),
     .sd_sclk(sd_sclk), .sd_mosi(sd_mosi), .sd_miso(sd_miso), .sd_cs0_n(sd_cs0_n), .sd_cs1_n(sd_cs1_n),
@@ -967,10 +961,11 @@ helper #(.MEM_KB(HELPER_KB), .FW_HEX(FW_HEX)) hlp (
     .ps2_stb(p_stb), .ps2_byte(p_hist[7:0]), .mem_keys({mem_ext, mem_keys}),
     .hotkey(p_down[8'h78] | (bmf & mem_keys[37])),
     .osd_re(wr), .osd_ra(o_ra), .osd_rq(o_rq), .menu(menu),
-    .pause(h_pause), .drv_present(h_drv_present), .drv_wp(h_drv_wp),
-    .drv_base(h_drv_base), .drv_size(h_drv_size), .tape_present(h_tape),
-    .tape_base(h_tape_base), .tape_size(h_tape_size), .cart_base(h_cart_base),
-    .cart_load(h_cart_load), .trap(h_trap));
+    .pause(h_pause), .paused(c_pause),
+    .mr_req(h_mr_req), .mr_we(h_mr_we), .mr_addr(h_mr_addr), .mr_wdata(h_mr_wdata),
+    .mr_ack(h_mr_ack), .mr_rdata(h_mr_rdata),
+    .cart_base(h_cart_base), .cart_go(h_cart_go), .cart_rom(h_cart_rom), .loading(loading),
+    .reboot_rq(key_reboot | btn_reboot), .reboot(h_reboot), .trap(h_trap));
 
 // ===========================================================================
 // Line buffers (clk_sys write): 4 lines x 1024 ticks x 4 bits, ring slot =

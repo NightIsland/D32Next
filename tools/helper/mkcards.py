@@ -8,12 +8,16 @@ internal.img  36 MiB, no partition table ("superfloppy"), used as an SDSC
               card in the test: /machines/dragon/ with stand-in ROM files
               and d32next.cfg.
 external.img  41 MiB, MBR with one FAT32 partition (type 0x0C) at 1 MiB,
-              used as an SDHC card: /disks, /tapes, /carts, a long-named
-              directory, README.TXT.
+              used as an SDHC card: /disks (TEST.DSK = tools/dos/mkdisk.py
+              --test, a random-content .vdk that is no disk image), /tapes
+              (TEST.CAS = tools/next/mkcas.py), /carts (TESTAUTO.ROM =
+              tools/cart/mkcart.py auto), a long-named directory, README.TXT.
 FAT32 needs >= 65525 clusters (FatFs decides the type from the count), so the
 images use 512-byte clusters.  File contents are deterministic.
 """
 import os, struct, subprocess, sys
+
+TOOLS = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 
 def run(*a):
     subprocess.run(a, check=True, stdout=subprocess.DEVNULL, env=dict(os.environ, MTOOLS_SKIP_CHECK='1'))
@@ -53,10 +57,12 @@ def main(od):
     run('mkfs.fat', '-F', '32', '-s', '1', '-n', 'DRAGON', '--offset', '2048', e)
     p = e + '@@1M'
     run('mmd', '-i', p, '::/disks', '::/tapes', '::/carts', '::/A long-named directory with spaces')
-    put(p, '/disks/TEST.DSK', blob(184320, 4), tmp)
+    for tool, name in (('dos/mkdisk.py', 'TEST.DSK'), ('next/mkcas.py', 'TEST.CAS'), ('cart/mkcart.py', 'TESTAUTO.ROM')):
+        f = os.path.join(od, name)
+        a = [f, '--test'] if name == 'TEST.DSK' else ['auto', f] if name == 'TESTAUTO.ROM' else [f]
+        subprocess.run([sys.executable, os.path.join(TOOLS, tool)] + a, check=True, stdout=subprocess.DEVNULL)
+        run('mcopy', '-i', p, f, '::/%s/%s' % ({'DSK': 'disks', 'CAS': 'tapes', 'ROM': 'carts'}[name[-3:]], name))
     put(p, '/disks/Long Named Disk Image.vdk', blob(184332, 5), tmp)
-    put(p, '/tapes/TEST.CAS', blob(1200, 6), tmp)
-    put(p, '/carts/TESTAUTO.ROM', blob(16384, 7), tmp)
     put(p, '/A long-named directory with spaces/inner file.txt', b'inside\n', tmp)
     put(p, '/README.TXT', b'D32Next test card\n', tmp)
     os.remove(tmp)

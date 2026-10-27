@@ -97,12 +97,11 @@ player, ROM cartridges, EAR/MIC.
   and give it only to the tester who owns the ROMs.** The diagnostics
   screen says `STANDALONE` and shows the ROM's CRC-32.
 * `D32_DOS_LOAD=0|1` (firmware builds): copy the DragonDOS ROM from page 13
-  into the cartridge port when no cartridge was chosen, and tell the core
+  into the cartridge port when no cartridge is loaded, and tell the core
   (`cart_dos`). Default: 1 when `dragon_core` has the DragonDOS ports.
-* build.tcl also defines `D32_CORE_MEDIA` (`dsk_req`), `D32_CORE_DOS`
-  (`cart_dos`, with `dsk_present`) and `D32_CORE_TAPE` (`tape_present`) when
-  `dragon_core.v` has those ports, so `ks3_board` connects exactly what the
-  core has; it reads every `rtl/*.v`. sim/board's Makefile does the same.
+* build.tcl also defines `D32_CORE_MEDIA`, `D32_CORE_DOS`, `D32_CORE_TAPE`
+  from the core's source (historic; since M5c `ks3_board` always connects the
+  M5b media ports and ignores them). It reads every `rtl/*.v`.
 * The diagnostics screen's second line names the variant.
 * **Vivado GUI** (Tools > Run Tcl Script..., with no project open): the GUI
   can't set environment variables. Either edit the `gui(...)` lines at the
@@ -376,8 +375,8 @@ which plays a square-wave test tone: **500 Hz left, 1000 Hz right**.
   pin is one bit, so it carries DAC >= 32 (mid-scale), a square wave of the
   CSAVE sine.
 * The motor relay (PIA1 CA2), EAR pin, conditioned EAR, `cas_in` and MIC are
-  on the diagnostics screen. CAS files from the SD card are played by the
-  core's tape player (`rtl/cas_player.v`, `tape_present`, see SRAM loading);
+  on the diagnostics screen. CAS files from the SD card (media menu) are
+  played by the core's tape player (`rtl/cas_player.v`, see "Helper SoC");
   its level is ANDed with `cas_in`, so EAR and a CAS tape can't both drive
   PA0 at once in practice (EAR idles at 1).
 
@@ -435,87 +434,79 @@ The issue 5 top drives `ram_addr_o = S[21:1]`, with even S on D7:0 (LB) and
 odd S on D15:8 (UB). `sram_ctl.v` uses the same mapping. The PCB's A10/A18
 swap is in the wiring, and both cores drive the same pins, so it is invisible.
 
-Everything lives in pages 0–15, the first 256 KiB block (the only one
-guaranteed to survive a core reboot, see below):
+The firmware loads only the ROMs and the config block, into pages 12–14 of
+the first 256 KiB block (the only one guaranteed to survive a core reboot,
+see below). Disks, tapes and cartridges are **not** firmware userfiles any
+more (M5c): the helper SoC loads them from either SD card into the SRAM
+regions below while the Dragon runs ("Helper SoC and OSD menu").
 
-| page | content | core.cfg | used by |
+| page | content | core.cfg / owner | used by |
 |---|---|---|---|
-| 0–11 | DragonDOS disk image (single-sided 40-track, 180 KiB) **or** cassette image (.CAS, ≤ 192 KiB); optional | `userfile=DISKS,disk,0,0` (userfile 1), `userfile=TAPES,tape,0,0` (userfile 2) | the core's media port (`dsk_*`), at run time |
 | 12 | Dragon 32 ROM `d32.rom` (16 KiB, BASIC at $8000) | `resource=d32.rom,12` | loader → dragon_core ROM BRAM |
-| 13 | DragonDOS ROM `ddos10.rom` (8 KiB) | `resource=ddos10.rom,13` | loader → cartridge BRAM (mirrored) when no cartridge was chosen (`DOS_LOAD`) |
+| 13 | DragonDOS ROM `ddos10.rom` (8 KiB) | `resource=ddos10.rom,13` | loader → cartridge BRAM (mirrored) when no cartridge is loaded (`DOS_LOAD`) |
 | 14 | config block (256 B at offset 0) | `config=14,0` | loader |
-| 15 | cartridge ROM (16 KiB, optional) | `userfile=CARTS,cartridge,15,0` (userfile 0) | loader → dragon_core cartridge BRAM |
+| 22–46 | tape image (.CAS, ≤ 400 KiB) | helper (`fw/media.c`) | the core's tape player (`med_*`) |
+| 47 | cartridge image (16 KiB; 8 KiB images written twice) | helper | loader → cartridge BRAM (CART register) |
+| 48–71 | frame buffer (VIDEO_FB builds) | ks3_board | video |
+| 72–255 | drives 1–4: 46 pages (736 KiB) each from page 72 + 46 d | helper | the core's WD2797 (`med_*`), written back by the helper |
+
+Pages 0–11 and 15 are unused now; 16–21 are left alone (firmware pages).
 
 Config block (`cores.c`): +0 timing mode, **+1 scandoubler** (VGA 31/15 kHz),
 +2 50/60 Hz (ignored: this is a PAL Dragon), +3 PS/2 mode (ignored: keyboard
 on the PS/2 port), **+4 scanline weight**, +5 internal speaker (ignored),
-**+6 HDMI sound**, **+16+i "userfile i selected"**, +32 core path
-`"/MACHINES/<DIR>/"`. Userfile order in core.cfg is fixed: **0 = cartridge
-(+16), 1 = disk (+17), 2 = tape (+18)**. The loader takes the block as valid only if
+**+6 HDMI sound**, +16+i "userfile i selected" (ignored), +32 core path
+`"/MACHINES/<DIR>/"`. The loader takes the block as valid only if
 +32..+41 reads `/MACHINES/`. Otherwise (e.g. the bitstream was loaded by
-JTAG) it uses the defaults: scandoubler on, no scanlines, HDMI sound on, no
-cartridge. The ROM is copied regardless, so a JTAG-loaded core needs the ROM
-put in SRAM some other way.
+JTAG) it uses the defaults: scandoubler on, no scanlines, HDMI sound on. The
+ROM is copied regardless, so a JTAG-loaded core needs the ROM put in SRAM
+some other way.
 
 **Page choices (M3 review decision).** The changelog (3.01.06) says only
 *even multiples of 256 KiB* survive a core reboot (the HSWAPEN pin sits on an
 SRAM address line); pages 16–31 are the first odd block and 16/18/21 are
-firmware pages. So everything is packed into pages 0–15: a 180 KiB disk
-image needs 12 pages (0–11), leaving 12–15 for ROM(s), config and
-cartridge. Larger images (360/720 KiB) need firmware support for pages
-≥ 32 (question for the Next team, v1.46) or a disk read path to the SD card.
+firmware pages. So the ROMs and config stay in pages 12–14. Media don't need
+to survive a reboot: the helper reloads them from the SD card (d32next.cfg).
 
-**Media port (disk and tape images).** After loading, `ks3_board` serves
-the core's `dsk_*` port from SRAM: a one-clk `dsk_req` with `dsk_we`,
-`dsk_addr[17:0]` (byte offset into the image, from page `MEDIA_PAGE` = 0)
-and `dsk_wdata` is latched, goes through the arbiter (media first) and
-`sram_ctl` as a byte access, and is answered by a one-clk `dsk_ack` with
-`dsk_rdata`, 4..9 clks later (one request at a time; < 64 required). Writes go
-to the SRAM image in place (lost at power-off). `dsk_present` = config +17,
-`tape_present` = config +18, `dsk_size` = 0 (the firmware doesn't tell us
-the size; the core takes the geometry from the VDK header or defaults to
-180 KiB). Disk and tape share pages 0–11, so **choose one at launch**: with
-both, the firmware loads the tape over the disk, and the board reports only
-the tape (`dsk_present` = 0). The core multiplexes its DragonDOS controller
-and tape player onto the one port. Without the core's ports
-(`D32_CORE_MEDIA` / `D32_CORE_TAPE` undefined) the port serves only the
-testbench.
-
-**Images larger than 192 KiB** don't fit: the firmware loads a userfile's
-whole length from page 0 on, so a bigger file would run into page 12+ (ROM,
-DragonDOS, config, cartridge) if the firmware loads it before those, or be
-cut short by them if after; the board can't see the file size. The
-diagnostics screen shows `MAX 192K` next to the disk/tape flags; a wrong ROM
-CRC or `CONFIG 0` there after choosing a big tape means it overran.
+**Media port.** `ks3_board` serves the core's `med_*` port (WD2797 and tape
+player, arbitrated in the core) from SRAM **in every state, also while
+loading** (the core reads disk headers at any time): a one-clk `med_req`
+with `med_we`, `med_addr[21:0]` (SRAM byte address = medium base + offset,
+added in the core) and `med_wdata` is latched, goes through the arbiter
+(media first) and `sram_ctl` as a byte access, and is answered by a one-clk
+`med_ack` with `med_rdata`, 4..9 clks later (one request at a time; < 64
+required). The core's register port `mr_*` (per-medium CTRL/STAT/BASE/SIZE,
+dirty bitmap) belongs to the helper.
 
 **DragonDOS.** With `DOS_LOAD` (default in Vivado builds once the core has the
-DragonDOS ports), when no cartridge is chosen the loader copies page 13
+DragonDOS ports), when no cartridge is loaded the loader copies page 13
 (8 KiB, read twice so it mirrors at $E000 as on the real cartridge) into the
 core's cartridge BRAM and sets `cart_present`, `cart_dos` and no autorun. A
-chosen cartridge replaces the DOS.
+cartridge loaded from the menu replaces the DOS (the drives then look empty
+to the core, as in XRoar); removing it brings the DOS back.
 
 **Cartridge.** `dragon_core` holds the cartridge in its own 16 KiB BRAM
-(S=3, $C000–$FEFF, A13..0), loaded from page 15 when the config says
-userfile 0 was selected (`cart_present`). It behaves as XRoar's plain ROM
-cartridge: S=3 reads return the ROM, S=3 writes put the ROM byte on the bus
-(unexpanded Dragon 32), P2/S=6 is not decoded and EXTMEM is never asserted.
-`CART_AUTORUN = 1` (default): the CART line on PIA1 CB1 toggles as XRoar's
-autorun model does (every 100 ms of XRoar event time = 1 431 818 ticks from
-the cold reset), so autostart cartridges start; a non-autostart cartridge
-can still be run with `EXEC 49152`. The firmware loads only the file's
-length, so an **8 KiB image must be doubled to 16 KiB** on the SD card
-(`cat x.rom x.rom > x16.rom`; a real 8 KiB ROM mirrors the same way).
+(S=3, $C000–$FEFF, A13..0). The helper writes the image to page 47 and
+strobes the CART register: the loader copies 16 KiB from there (or, for
+"none", the DragonDOS ROM) into the cartridge port while it holds the core in
+reset, so a cartridge change is a cold reset, as in XRoar. It behaves as
+XRoar's plain ROM cartridge: S=3 reads return the ROM, S=3 writes put the ROM
+byte on the bus (unexpanded Dragon 32), P2/S=6 is not decoded and EXTMEM is
+never asserted. `CART_AUTORUN = 1` (default): the CART line on PIA1 CB1
+toggles as XRoar's autorun model does (every 100 ms of XRoar event time =
+1 431 818 ticks from the cold reset), so autostart cartridges start; a
+non-autostart cartridge can still be run with `EXEC 49152`.
 
 **Unknowns (need firmware or hardware).** The public firmware refuses
 multicore on boards other than issue 2 (`cores.c`: "Only supported on issue
 2!"). KS2 uses a forked firmware (QL core: 1.44db), and v1.46 is to rework
 this. So which firmware runs the KS3, whether it accepts pages > 31, and the
-bitstream file name it expects are all unconfirmed. Every page number is a
-`ks3_board` parameter (`ROM_PAGE`, `DOS_PAGE`, `CFG_PAGE`, `CFG_OFFSET`,
-`CART_PAGE`, `CART_UF`, `MEDIA_PAGE`, `DSK_UF`, `TAPE_UF`, plus
-`CART_AUTORUN`); keep them in step with core.cfg.
+bitstream file name it expects are all unconfirmed. Every firmware page
+number is a `ks3_board` parameter (`ROM_PAGE`, `DOS_PAGE`, `CFG_PAGE`,
+`CFG_OFFSET`, plus `CART_AUTORUN`); keep them in step with core.cfg. The
+media regions are in `fw/media.c`.
 
-## Helper SoC and OSD menu (M5a, docs/MEDIA.md)
+## Helper SoC and OSD menu (M5a, M5c; docs/MEDIA.md)
 
 `rtl/board/helper/helper.v` (instance `board/hlp`): PicoRV32 at clk_sys plus
 peripherals; firmware in `fw/` (C, `make -C fw` -> `fw/helper_fw.hex`, which
@@ -525,10 +516,11 @@ is committed and read by `$readmemh`; build.tcl passes it as `D32_FW_HEX`).
   helper is I/O-bound (SPI bytes, FatFs bookkeeping); C saves ~25 % of code
   BRAM, and the few divides go to libgcc. M (PCPI mul + div) would add
   ~1k LUT for no visible gain. Illegal/misaligned accesses trap (halt).
-* **Memory map**: BRAM `0x0000_0000` (`HELPER_KB`, 32 KiB = 8 RAMB36, code +
+* **Memory map**: BRAM `0x0000_0000` (`HELPER_KB`, 48 KiB = 12 RAMB36, code +
   data + stack); registers `0x1000_0000` (console, timer = clk counter, SPI
-  data/control, key FIFO, menu, pause, media controls, test); OSD buffer
-  `0x2000_0000`; SRAM window `0x4000_0000` (4 MiB, byte address, through the
+  data/control, key FIFO, menu, pause, cartridge, reboot, test); OSD buffer
+  `0x2000_0000`; dragon_core media register port `0x3000_0000` (word i =
+  `mr_addr` i); SRAM window `0x4000_0000` (4 MiB, byte address, through the
   arbiter). Details in the header of helper.v and `fw/hw.h`.
 * **SRAM**: arbiter client 4, lowest priority (loader, media, frame-buffer
   write, frame-buffer read first), so a media request still waits at most one
@@ -542,9 +534,31 @@ is committed and read by `$readmemh`; build.tcl passes it as `D32_FW_HEX`).
   `fw/board_cfg.h` (CS0 = "Internal", CS1 = "External", to be confirmed).
 * **Keys**: **F11** or **NMI + M** toggles the menu (M is masked from the
   Dragon while NMI is held). While open: the OSD is shown, the Dragon gets no
-  keys, `pause` is requested (not yet connected: M5b), and a 16-entry FIFO
-  queues raw PS/2 bytes and membrane key press/release events (mem_eff index)
-  for the firmware.
+  keys, `pause` is requested, and a 16-entry FIFO queues raw PS/2 bytes and
+  membrane key press/release events (mem_eff index) for the firmware.
+* **Pause** (`pause` = menu | PAUSE register): `ks3_board` raises the core's
+  `pause` (ce gated in the whole machine) at the next tick and keeps the
+  video going by itself: its write side runs on at the Dragon's cadence
+  (912 ticks x 312 lines, `e_ls`/`e_fs`) with the border colour of the last
+  frame and the OSD on top, so the picture holds steady and genlock (or the
+  frame buffer) never sees a gap; the menu is opaque and covers the active
+  area. When the request ends, the core resumes only once this stream is
+  back at the position where it paused (a whole number of frames, <= 20 ms
+  later), so the stream it continues is seamless. PAUSE bit 1 reads back
+  whether the core is paused.
+* **Core media registers** (`0x3000_0000`): a bridge to dragon_core's
+  `mr_*` port (map and insert/eject semantics in the dragon_core.v header):
+  the CPU waits for `mr_ack` (2 clks for a register, <= 6 for the dirty
+  bitmap; an unanswered address reads 0 after 15). `ks3_board` snoops CTRL
+  for the diagnostics screen (`DRIVES`, `TAPE`).
+* **Cartridge** (CART, CARTBASE): W CART [0] = 1 starts a change: [1] = 1 a
+  ROM cartridge, 16 KiB from SRAM at CARTBASE, 0 = none (DragonDOS where
+  built in); the loader copies it and cold-resets the core; R [0] = loader
+  busy.
+* **Reboot to the Next** (F1, NMI+1, RESET held): the board raises REBOOT
+  [0]; the firmware writes back dirty disk sectors, then writes REBOOT = 1
+  and the board reboots. Without an answer the board reboots after 2^28
+  clks (9.4 s) anyway.
 * **OSD**: 40 x 24 cells, 16 bits each (char, inverse, fg, bg; bg 15 =
   transparent), one RAMB18, dual port. Overlay in ks3_board like the
   diagnostics screen, before the line buffers (so HDMI, VGA 31/15 kHz and the
@@ -557,18 +571,49 @@ is committed and read by `$readmemh`; build.tcl passes it as `D32_FW_HEX`).
   SDSC byte and SDHC block addressing), `diskio.c` (FatFs glue, two
   volumes), `blockdev.h` (narrow open/read/write/size/list back-end
   interface; `blockdev_fatfs.c`; `blockdev_stub.c` if `fw/fatfs/` is empty),
-  `osd.c`, `menu.c` (card list -> directories/files, dirs first, sorted;
-  up/down/page, enter, back, Esc), `main.c` (mount, key decoding, test hooks).
+  `osd.c`, `menu.c` (main screen + browser, below), `media.c` (media
+  manager, below), `main.c` (mount, remount, key decoding, test hooks, main
+  loop: write-back poll, menu).
+* **Menu** (`fw/menu.c`): the main screen lists `Drive 1`..`Drive 4`,
+  `Tape`, `Cart` with their files (`RO` = never written back) and `Rewind
+  tape`; Enter on a slot opens the browser (card list -> directories/files,
+  dirs first, sorted; up/down/page, enter, back; starts on the external card,
+  then where it was), Enter on a file mounts it on the slot; Back on a slot
+  ejects it; Esc / F11 closes. Results show on row 22.
+* **Media manager** (`fw/media.c`): images are loaded whole into SRAM
+  (regions in "SRAM loading"). Disks: VDK (`dk` header; its write-protect
+  flag is honoured) or raw 184 320 / 368 640 / 737 280 bytes; anything else,
+  or larger than the 736 KiB slot, is refused with a message. Insert: eject
+  the old image (write-back first; CTRL present 0, STAT clears), copy the
+  file, clear the slot's dirty bits, BASE/SIZE, CTRL present (+ write protect
+  for a read-only file or VDK flag), wait for STAT inserted or not loadable
+  (100 ms; without DragonDOS the drive stays set but the core sees no disk).
+  Tapes (.CAS, <= 400 KiB): present 0 -> 1 rewinds in the core, but the core
+  only sees a change at a tick, so after an eject while paused the
+  re-insertion (swap, `Rewind tape`) waits until the core has run again
+  (when the menu closes). Cartridges: 8 KiB (written twice) or 16 KiB, then
+  the CART register (reset); Back = none (DragonDOS), reset. A disk swap
+  while paused is seen by the FDC as the new disk at the next tick.
+* **Write-back**: every 50 ms the firmware reads the dirty-bitmap words of
+  each writable mounted drive; when they have not changed for 2 s, or before
+  an eject / swap / reboot to the Next, it clears the set bits (W1C) and then
+  writes those 256-byte blocks (runs of up to 16, clipped to the image) to
+  the image file at offset (address - base). Clearing first means a write
+  during the flush is caught next time. Read-only files and write-protected
+  VDKs are never written.
+* **Persistence**: `0:/machines/dragon/d32next.cfg` (`BOARD_CFG_PATH`, the
+  internal card) holds one line per slot, `drive1=<path>|<name>` ...
+  `tape=`, `cart=` (empty = none), rewritten after each mount / eject; at
+  start-up every listed medium is mounted again (a cartridge resets the
+  Dragon once more). The tape position is not kept (the core does not
+  report it).
 * **FatFs R0.16** (ChaN; licence `fw/fatfs/LICENSE.txt`), vendored unmodified
   in `fw/fatfs/` except `ffconf.h`: FAT12/16/32, LFN (static buffer, code
   page 437), read/write, 2 volumes, no RTC (timestamps 27 Oct 2026). No exFAT:
   it adds 4.8 KiB code + 0.6 KiB data and then no longer fits 32 KiB (the
-  Next's cards are FAT anyway). Firmware: 17.5 KiB code, 9.8 KiB data/bss
-  (FatFs 10.9 KiB + 1.3 KiB code page), ~5 KiB left for the stack; M5c will
-  need `HELPER_KB = 48` (12 RAMB36).
-* **Outputs for M5b/M5c** (registers exist, wires unconnected in ks3_board):
-  `pause`, per drive present/wp/base/size (4), tape present/base/size,
-  cartridge base + load strobe.
+  Next's cards are FAT anyway). Firmware (M5c): 21.0 KiB code, 16.7 KiB
+  data/bss (FatFs, 4 KiB transfer buffer, slot table), ~9.4 KiB left for the
+  stack, so `HELPER_KB = 48` (12 RAMB36; fw/Makefile `MEM_KB`).
 
 ## Build and install
 
@@ -592,18 +637,18 @@ is committed and read by `$readmemh`; build.tcl passes it as `D32_FW_HEX`).
    * `tools/next/core.cfg`, a `README.txt` (build, keys);
    * `d32.rom` (16 KiB, CRC-32 E3879310) and `ddos10.rom` (8 KiB, B44536F6)
      from `<romdir>` (`roms/` is not in git; sizes and CRCs are checked);
-   * `carts/` (16 KiB cartridge ROMs; double 8 KiB ones), `disks/` (180 KiB
-     DragonDOS images) and `tapes/` (.CAS ≤ 192 KiB), 8.3 file names, with our
-     test media: `TESTAUTO.ROM`, `TESTEXEC.ROM`, `TEST.DSK`, `TEST.CAS`
-     (docs/TESTPLAN.md).
+   * `carts/`, `disks/`, `tapes/` with our test media: `TESTAUTO.ROM`,
+     `TESTEXEC.ROM`, `TEST.DSK`, `TEST.CAS` (docs/TESTPLAN.md). Any
+     directory on either card works: the media menu browses both.
    Copy `<outdir>/machines` to the card's root.
 3. **Flash and run:** hold **C** during a hard reset (F1) to enter the
    firmware's extra-cores menu. Pick a slot 8–31, press SPACE to choose
    "Dragon 32" and flash it, then ENTER to run. The firmware loads `d32.rom`
-   and `ddos10.rom`, asks for the optional cartridge, disk and tape (SPACE
-   skips; choose a disk or a tape, not both), writes the config page and
-   reboots into the core. From NextBASIC, `.CORE DRAGON` starts it.
-4. **Back to the Next:** F1, NMI+1, or hold RESET for a second.
+   and `ddos10.rom`, writes the config page and reboots into the core
+   (core.cfg has no userfiles: media come from the core's menu, F11). From
+   NextBASIC, `.CORE DRAGON` starts it.
+4. **Back to the Next:** F1, NMI+1, or hold RESET for a second (pending disk
+   writes are saved to the card first).
 
 For bench testing without the firmware, load `ks3_top.bit` over JTAG.
 The ROM then has to be in SRAM page 12 already, e.g. left there by an earlier
@@ -628,8 +673,7 @@ diagnostics screen shows them, and MIC = DAC bit 5.
   The core's pixel stream, with `ce` = every other clk, **matches the
   XRoar golden boot** (tracediff, 70 frames).
 * `scan`: scanline weight 2 from the config, and the 15 kHz VGA stream
-  (1440×288, csync shape, content) checked frame by frame. A cartridge is
-  selected: the loader copies all 16 384 bytes of page 15 to the core once.
+  (1440×288, csync shape, content) checked frame by frame.
 * `nocfg`: no config block, so defaults are used. The pixel clock starts at a
   different phase.
 * `keys`: 32 PS/2 and membrane cases, including shift forcing, E0 codes,
@@ -639,13 +683,12 @@ diagnostics screen shows them, and MIC = DAC bit 5.
 * `sound`: types `PRINT 1+1` and `SOUND 100,5` over PS/2 after boot. BASIC
   prints 2, and the mixer matches a C model of `sound.c` on every clk while
   the DAC plays (level 0..4094).
-* `media`: disk chosen in the config; 4 000 random byte reads/writes through
-  the media port (random gaps, some back to back) while the video runs, each
-  checked against a model of the image; latency 1..63 clks (max 6); at the end
-  the SRAM equals the model in pages 0-11 and is unchanged everywhere else.
-  A second run with disk and tape both chosen: `tape_present` = 1,
-  `dsk_present` = 0, and the core's tape player reads the image through
-  SRAM (no tb traffic then: the port has one requester at a time).
+* `media`: 4 000 random byte reads/writes through the board's media port
+  (the arbiter path of `med_*`; random gaps, some back to back) at the drive
+  1 slot (page 72) while the video runs, each checked against a model;
+  latency 1..63 clks (max 6); at the end the SRAM equals the model there and
+  is unchanged everywhere else. In every run, each core media request
+  (DragonDOS, tape) must return / write the SRAM model's byte.
 * `fb`, `fbfast`, `fbslow` (VIDEO_FB build, DragonDOS loaded from page 13,
   diagnostics screen on so that every input frame differs, 3 000 media
   accesses meanwhile): 625-line timing; **every output frame equals one whole
@@ -668,22 +711,30 @@ diagnostics screen shows them, and MIC = DAC bit 5.
   relax to the idle `cas_in` = 1 after 1.15 ms).
 * `dac`: `sd_dac.v` bit for bit against a C model of the XAPP154 DAC it
   replaced (every level, square, sine, random input, resets; 24M clks).
-* `cas` (slow, not in `all`): `tools/next/mkcas.py`'s
-  TEST.CAS chosen as the tape (config +18) in pages 0-11; `CLOAD"HELLO"` and
-  `RUN` typed over PS/2; `TAPE OK` must appear in screen RAM and every core
-  media read must return the image byte.
-* `dos` (slow, not in `all`): firmware build with DragonDOS, tools/dos's test
-  disk in pages 0-11; `DIR`, `LOAD"HELLO"`, `RUN` typed over PS/2;
-  `LOADED OK` appears in the Dragon's screen RAM, and every read the core's
-  WD2797 makes through the media port returns the image byte.
+* `e2e` (= `dos` = `cas`; slow, not in `all`; DOS_LOAD build, `--no-ce`):
+  `e2e.script` with the `mkcards.py` cards: F11, Drive 1, browse to
+  `TEST.DSK`, mount; `DIR`, `LOAD"HELLO"`, `RUN` (`LOADED OK`), `SAVE"NEW"`
+  -> the firmware writes back after 2 s idle; `SAVE"NEW2"` and an eject at
+  once -> written back before the eject, remount; `SAVE"NEW3"` and F1 ->
+  written back before the board's `reboot`; tape `TEST.CAS` via the menu,
+  `CLOAD"HELLO"`, `RUN` (`TAPE OK`); cartridge `TESTAUTO.ROM` (loaded into
+  the cartridge port byte for byte, reset, autostarts); power cycle -> the
+  firmware remounts all three from `d32next.cfg`. Every frame is checked as
+  in `video`, also while the menu pauses the core. On the host: mtools
+  copies `TEST.DSK` off the card, its DragonDOS directory lists NEW, NEW2,
+  NEW3 and it **equals XRoar's image** after the same commands; the core's
+  WD2797 accesses (bus trace at $FF40-$FF43, status reads aside) equal
+  XRoar's; `d32next.cfg` holds the three mounts; `fsck.fat -n` is clean on
+  both cards.
 
 * `helper`: two SD cards on the SPI pins (`sdcard.h`: SPI-mode model,
   internal = SDSC v1 superfloppy, external = SDHC with MBR; FAT32 images from
   `tools/helper/mkcards.py`, mtools). `menu.script`: the firmware mounts both,
   runs a FatFs write test (3200 bytes, long name, in a long-named directory),
   an SRAM window test (byte/half/word, checked in the SRAM model too) and a raw
-  CMD24/CMD17 block test; then F11, PS/2 cursor keys, Enter, Backspace, Esc,
-  membrane DOWN/ENTER/LEFT and NMI+M drive the menu through both cards; OSD
+  CMD24/CMD17 block test; then F11 (main screen), PS/2 cursor keys, Enter,
+  Backspace, Esc, membrane DOWN/ENTER/LEFT and NMI+M drive the menu through
+  both cards (a file that is no disk image is refused with a message); OSD
   rows and cursor attributes are checked, and 4 frames must equal a C++
   render of the OSD buffer with the OSD font over the picture
   (`out/helper/osd_N.ppm`). Afterwards mtools reads the written file back
