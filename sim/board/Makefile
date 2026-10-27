@@ -204,7 +204,7 @@ dac: $(B)/dac/Vsd_dac
 # a proxy for the c1_sys (35.2 ns) timing paths, ~30 LUT levels max
 depth:
 	mkdir -p $(B)
-	sed 's|^read_verilog .*|read_verilog $(CORE)|' depth.ys > $(B)/depth.ys
+	sed 's|^read_verilog .*|read_verilog $(CORE)|; s|build/core_depth.json|$(B)/core_depth.json|' depth.ys > $(B)/depth.ys
 	yosys -q -l $(B)/depth.log $(B)/depth.ys
 	python3 $(ROOT)/tools/board/logic_depth.py $(B)/core_depth.json dragon_core --top 30
 
