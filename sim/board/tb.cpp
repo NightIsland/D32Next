@@ -930,7 +930,7 @@ int main(int argc, char **argv) {
 					if (resets_seen != 1) FAIL("short reset press: %d core resets", resets_seen);
 					else printf("buttons: short reset press = Dragon reset ok\n");
 					if (top->reboot) FAIL("short press rebooted");
-					top->btn_reset_n = 0; btn_t0 = now + CLKU * (255 * 20 + 30000); btn_step++; break;
+					top->btn_reset_n = 0; btn_t0 = now + CLKU * (255 * 20 + 600000); btn_step++; break;   // the helper answers REBOOT once it has booted
 				case 3:
 					if (!top->reboot) FAIL("long reset press did not request reboot");
 					else printf("buttons: long reset press = reboot ok\n");
