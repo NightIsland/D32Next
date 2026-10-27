@@ -31,7 +31,8 @@ Updated 2026-10-27 14:00.
 - Staged from Mac Resources/ff16/source (files directly, no tarball), vendored in fw/fatfs/
   unmodified except ffconf.h (437, LFN static, 2 vols, NORTC). No exFAT (+4.8 KiB, overflows 32 KiB).
 - fw: 17.5 KiB text + 9.8 KiB bss of 32 KiB. `make helper` PASS (menu, write test, mtools, fsck).
-- Full `make CORE_REV=HEAD all` rerun with FatFs fw: running (log /tmp/claude-0/all2.log).
+- `make CORE_REV=HEAD all` with FatFs fw (incl. helper): all 16 runs PASS + dac (27 Oct 16:30).
+- M5a DONE; open points for M5c in the final report / docs/BOARD.md.
 
 ## How to test
 - make -C fw; cd sim/board; make CORE_REV=HEAD helper (and all, synth, depth, lint)
