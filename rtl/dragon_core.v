@@ -46,10 +46,14 @@
 //                 port; cart_autorun must be 0, as XRoar's default for it):
 //                 WD2797 + latch on P2 (S=6, $FF40-$FF5F), INTRQ -> NMI (gated
 //                 by the latch), DRQ -> CART (PIA1 CB1).  See wd2797.v.
-//   dsk_*         disk image port of the DragonDOS drive 0 (wd2797.v header):
+//   dsk_*         media port: the image (disk or tape) in the board's memory.
 //                 dsk_req/dsk_we/dsk_addr/dsk_wdata out (one-clk request, one
-//                 at a time), dsk_ack (one clk, >= 1 clk later) with dsk_rdata,
-//                 dsk_present, dsk_size.  Runs on every clk (not ce-only).
+//                 at a time, byte offset), dsk_ack (one clk, 1 <= latency < 64
+//                 clks) with dsk_rdata; dsk_size = image size, 0 = unknown.
+//                 Shared by the DragonDOS drive 0 (wd2797.v, when dsk_present)
+//                 and the CAS player (cas_player.v, when tape_present; read
+//                 only).  One medium at a time: tape_present selects the tape
+//                 and disables the drive.  Runs on every clk (not ce-only).
 //   reset_warm    the Dragon reset button = XRoar machine reset(soft): at the
 //                 end of the CPU cycle in which it is high (or the next cycle
 //                 end, if it pulses between them) the CPU, both PIAs, the
@@ -62,10 +66,11 @@
 //   joy_axis      4 x 16-bit XRoar axis values {port1 y, port1 x, port0 y,
 //                 port0 x}; 16'd32767 = XRoar with no joystick
 //   joy_fire      fire buttons (pull PA0/PA1 rows)
-//   cas_in        cassette level >= 0.5 (XRoar with no tape: 0.5 -> 1)
+//   cas_in        cassette level >= 0.5 (XRoar with no tape: 0.5 -> 1), ANDed
+//                 with the CAS player's level (1 when no tape is present)
 //   pixel..hs_n   VDG outputs (see vdg6847.v)
 //   dac, sbs_*, mux_*, cas_motor  audio/cassette state as XRoar's sound and
-//                 tape hooks see it
+//                 tape hooks see it (cas_motor = XRoar's tape motor state)
 `default_nettype none
 
 module dragon_core #(
@@ -91,6 +96,7 @@ module dragon_core #(
     input  wire [7:0]  dsk_rdata,
     input  wire        dsk_ack,
     input  wire        dsk_present,
+    input  wire        tape_present,
     input  wire [17:0] dsk_size,
     input  wire [55:0] keys,
     input  wire [63:0] joy_axis,
@@ -259,17 +265,28 @@ wire cart_firq = cart_lvl & cart_autorun & cart_present;
 
 // ---------------------------------------------------------------------------
 // DragonDOS cartridge (XRoar dragondos.c): FDC + latch on P2, its disk port.
+// The media port carries one medium: with tape_present it belongs to the CAS
+// player (below) and the drive sees no disk, else to the FDC.  The selection
+// is a static board input, so the mux adds no state and no latency.
 // The disk port is wd2797's only; a second media requester would be
 // multiplexed onto dsk_* here.
 
 wire       dos_nmi, dos_drq, dos_den;
 wire [7:0] dos_dout;
+wire        fdc_req, fdc_we, tape_req;
+wire [17:0] fdc_addr, tape_addr;
+wire [7:0]  fdc_wdata;
+assign dsk_req   = tape_present ? tape_req  : fdc_req;
+assign dsk_addr  = tape_present ? tape_addr : fdc_addr;
+assign dsk_we    = !tape_present & fdc_we;
+assign dsk_wdata = fdc_wdata;
 wd2797 fdc (
     .clk(clk), .ce(ce), .reset(reset), .soft_reset(warm & cart_dos),
     .access(e_fall && s_cyc == 3'd6 && cart_dos), .rnw(rnw_cyc), .a(a_cyc), .din(dout_cyc),
     .dout(dos_dout), .dout_en(dos_den), .nmi(dos_nmi), .drq(dos_drq),
-    .dsk_req(dsk_req), .dsk_we(dsk_we), .dsk_addr(dsk_addr), .dsk_wdata(dsk_wdata),
-    .dsk_rdata(dsk_rdata), .dsk_ack(dsk_ack), .dsk_present(dsk_present & cart_dos), .dsk_size(dsk_size));
+    .dsk_req(fdc_req), .dsk_we(fdc_we), .dsk_addr(fdc_addr), .dsk_wdata(fdc_wdata),
+    .dsk_rdata(dsk_rdata), .dsk_ack(dsk_ack & !tape_present),
+    .dsk_present(dsk_present & cart_dos & !tape_present), .dsk_size(dsk_size));
 
 // ---------------------------------------------------------------------------
 // PIAs
@@ -278,7 +295,8 @@ wire [7:0] p0_dout, p0_pa_out_sink, p0_pb_out_source, p0_pb_out_sink;
 /* verilator lint_off UNUSEDSIGNAL */
 wire [7:0] p1_dout, p1_pa_out_sink, p1_pb_out_source, p1_pb_out_sink;   // PA1-0, PB2/PB0 outputs unused
 /* verilator lint_on UNUSEDSIGNAL */
-wire       p0_ca2, p0_cb2_src, p0_cb2_snk, p1_ca2, p1_cb2_src, p1_cb2_snk;
+wire       p0_ca2, p0_cb2_src, p0_cb2_snk, p1_cb2_src, p1_cb2_snk;
+wire       tape_level;                // TAPE: CAS player level
 wire       p0_irqa, p0_irqb, p1_irqa, p1_irqb;
 wire [7:0] p0_pa_in_sink, p0_pb_in_source, p0_pb_in_sink;
 wire [7:0] p1_pb_in_source, p1_pb_in_sink;
@@ -310,12 +328,12 @@ pia6821 pia0 (
 pia6821 pia1 (
     .clk(clk), .ce(ce), .reset(reset | (warm & ~pia_rd[1]) | pia_late[1]),
     .access(e_fall && s_cyc == 3'd5), .rnw(rnw_cyc), .rs(a_cyc[1:0]), .din(dout_cyc), .dout(p1_dout),
-    .pa_in_sink({7'h7f, ~cas_in}), .pa_out_sink(p1_pa_out_sink),
+    .pa_in_sink({7'h7f, ~(cas_in & tape_level)}), .pa_out_sink(p1_pa_out_sink),
     .pb_in_source(p1_pb_in_source), .pb_in_sink(p1_pb_in_sink),
     .pb_out_source(p1_pb_out_source), .pb_out_sink(p1_pb_out_sink),
     .ca1(1'b0), .cb1(cart_dos ? dos_drq : cart_firq),   // printer ACK: none; CART
     .ca2_in_sink(1'b1), .cb2_in_source(1'b0), .cb2_in_sink(1'b1),
-    .ca2_out_sink(p1_ca2), .cb2_out_source(p1_cb2_src), .cb2_out_sink(p1_cb2_snk),
+    .ca2_out_sink(), .cb2_out_source(p1_cb2_src), .cb2_out_sink(p1_cb2_snk),
     .irqa(p1_irqa), .irqb(p1_irqb),
     .pa_preread(), .pb_preread(), .pa_postwrite(), .pb_postwrite(),
     .ca_postwrite(), .cb_postwrite(),
@@ -439,7 +457,19 @@ assign sbs_enabled = !(p1_pb_out_source[1] ^ p1_pb_out_sink[1]);
 assign sbs_level   = p1_pb_out_source[1] & p1_pb_out_sink[1];
 assign mux_enabled = p1_cb2_v;
 assign mux_source  = {p0_cb2_v, p0_ca2_v};
-assign cas_motor   = p1_ca2;
+
+// ---------------------------------------------------------------------------
+// TAPE: CAS player (rtl/cas_player.v).  XRoar's tape motor follows PIA1 CA2
+// at each CRA write (pia1a_control_postwrite); the value is decoded here from
+// the write data so the player acts in the write's own e_fall clk:
+// CA2 = 0 only for CRA[5:3] = 110 (output, reset).
+cas_player tape (
+    .clk(clk), .ce(ce), .reset(reset), .warm(warm),
+    .present(tape_present), .size(dsk_size),
+    .cra_wr(e_fall && s_cyc == 3'd5 && a_cyc[1:0] == 2'd1 && !rnw_cyc),
+    .ca2_new(!(dout_cyc[5] & dout_cyc[4] & !dout_cyc[3])),
+    .level(tape_level), .motor(cas_motor),
+    .rd_req(tape_req), .rd_addr(tape_addr), .rd_data(dsk_rdata), .rd_ack(dsk_ack & tape_present));
 
 wire [10:0] snd_state = {sbs_enabled, sbs_level, mux_enabled,
                          mux_enabled ? mux_source : 2'd0,

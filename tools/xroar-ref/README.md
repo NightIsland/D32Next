@@ -19,7 +19,8 @@ tools/xroar-ref/frame2ppm.py sim/out/boot/frames.bin /tmp/f --all --crop --ydoub
 | `0003-xref-scripted-cpu-lines.patch` | Test stimulus for the 6809 coverage tests (`sim/system make cputest`): `XREF_IRQ/FIRQ/NMI/HALT` drive the CPU lines from tick-interval scripts (below), in `dragon.c` only. Inactive unless one of those variables is set. |
 | `0004-xref-soft-reset-cart-trace-keydown.patch` | `XREF_SOFT_RESET` scripted soft reset (the reset button), `XREF_SOFT_RESET_VDG`, and `CART` events (cartridge FIRQ line), in `dragon.c` only. Inactive unless set; CART events only go to the event trace. |
 | `0005-xref-dragondos-fdc-events.patch` | DragonDOS debugging: with `XREF_EVENTS`, the event trace also gets `FDC s=<state> CR ST TR SR DR` (every wd279x state-machine step), `FDCW`/`FDCR <reg> <data>` (register accesses), `INTRQ <l> en=<nmi enable>`, `NMI <l>` (cartridge NMI line), `LATCH <d>` ($FF48 writes) and `IDX <l> hp=<head_pos>` (vdrive index). No effect on emulation. |
-| `run.sh` | Wrapper: `--machine dragon32\|dragon64 --rom F --frames N \| --ticks N --ram-init pattern\|clear\|set --keys SPEC --cart FILE [--cart-autorun] --soft-reset T --gzip --ppm --out DIR`. Passes ROMs explicitly (`-extbas`), points `-rompath` at an empty temporary directory (so no DOS cartridge is picked up automatically) and adds `-no-machine-cart -tv-type pal -ram 32 -no-ratelimit -ui null -ao null`. `run.sh --help` lists every option. |
+| `0006-xref-tape.patch` | Tape trace, `dragon.c` only: `MOTOR` (XRoar's tape motor state: PIA1 CA2 at each control postwrite, 0 after a reset) and `TAPE` (cassette input level as PIA1 PA0 sees it) events, logged on change. Event trace only. |
+| `run.sh` | Wrapper: `--machine dragon32\|dragon64 --rom F --frames N \| --ticks N --ram-init pattern\|clear\|set --keys SPEC --cart FILE [--cart-autorun] --soft-reset T --dos ROM --disk IMAGE --tape FILE --gzip --ppm --out DIR`. Passes ROMs explicitly (`-extbas`), points `-rompath` at an empty temporary directory (so no DOS cartridge is picked up automatically) and adds `-no-machine-cart -tv-type pal -ram 32 -no-ratelimit -ui null -ao null`. `run.sh --help` lists every option. |
 | `frame2ppm.py` | Frame dump to PPM (P6). `--crop` keeps ticks 134..877, `--ydouble` doubles lines, `--frame N\|--last\|--all`. |
 
 Headless invocation without run.sh:
@@ -54,6 +55,17 @@ and `-cart-autorun` (with `--cart-autorun`) or `-no-cart-autorun`. XRoar's
 autorun model toggles CART every `EVENT_MS(100)` = 1 431 818 ticks from
 machine creation (= tick 0 of the trace), first to 0: rising edges at
 2·1 431 818·k (`CART` events).
+
+`run.sh --tape FILE` adds `-load-tape /abs/FILE -no-tape-fast
+-no-tape-pad-auto -no-tape-rewrite`.  XRoar 1.12.1's defaults are
+tape-fast **on** and tape-pad-auto **on** (xroar.c `private_cfg.tape`), both
+ROM-call breakpoint traps that skip CPU emulation (fast loading) or the motor
+delay / leader sync (padding of short-leader CAS files); tape-rewrite is off
+by default and set off explicitly.  `-load-tape` attaches the tape without
+autorun (no auto-typed `CLOAD`, no `CSRDON` "press play" trap); the
+Dragon's tape deck starts in the playing state (`default_paused = 0`), so the
+motor alone controls it.  `-tape-pan`, `-tape-hysteresis` and `-tape-ao-rate`
+only affect audio-file tapes.  Tape timing facts: see docs/ISSUES.md (TAPE).
 
 XRoar's own `-type` / `-load-text` are **not** used: they inject text by
 intercepting ROM calls with breakpoints, so the bus trace would not be
@@ -108,6 +120,9 @@ when it *ends*, at the HS fall: byte *x* of a line describes tick
 <t> FIRQ <0|1>
 <t> VF lt=<tick> vdgline=<s> k=<byte#> V=<SAM V15..0> phys=<RAM bank index> D=<byte> [HAZARD wt=<tick> old=<xx>]
 <t> CART <0|1>       (0004) cartridge FIRQ line change
+<t> MOTOR <0|1>      (0006) tape motor (tape_set_motor value, or 0 at a reset)
+<t> TAPE <0|1>       (0006) tape level changed: 1 = level >= 0.5 (PA0 pulled low;
+                     also no tape / end of tape, level 0.5), 0 = level 0.0
 <t> RESET soft sam=<reg> vdgline=<s> vdg=<0|1>   (0004) scripted soft reset
 <t> KEYS <c0> .. <c7>   keyboard column masks after a scripted change (bit r clear = key at col c,row r down)
 <t> END frames=<n> lines=<n> hazards=<n> visible=<n> in_dumped_frames=<n>
