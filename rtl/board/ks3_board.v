@@ -256,8 +256,9 @@ generate if (STANDALONE != 0) begin : g_sa
 end endgenerate
 
 // ===========================================================================
-// SRAM arbiter (after loading): the core's media port (disk / tape image,
-// pages MEDIA_PAGE..+11, byte access), then the frame buffer writer when its
+// SRAM arbiter: the core's media port (disk / tape image, byte access; in
+// every state, also while loading: the core reads disk headers at any time),
+// then the loader while loading, else the frame buffer writer when its
 // FIFO is half full or the reader is idle, then the frame buffer reader.
 // sram_ctl takes one request at a time; a read occupies it for 4 clks, a
 // write for 6, so the frame buffer needs < 50 % and a media request waits
@@ -301,8 +302,8 @@ always @(posedge clk_sys)
         if (s_ack) busy <= 1'b0;
     end else begin
         busy <= 1'b1;
-        if (loading) begin gnt <= 3'd0; busy <= !ld_bram; end
-        else if (dk_pend) gnt <= 3'd1;
+        if (dk_pend) gnt <= 3'd1;
+        else if (loading) begin gnt <= 3'd0; busy <= !ld_bram; end
         else if (ff_n >= 6'd16 || (ff_n != 6'd0 && !fr_on)) gnt <= 3'd2;
         else if (fr_on) gnt <= 3'd3;
         else if (h_req) gnt <= 3'd4;
@@ -357,6 +358,7 @@ wire [7:0] tb_dsk_wdata = 8'd0;
 `endif
 wire        c_dsk_req, c_dsk_we;
 wire [17:0] c_dsk_addr;
+wire [21:0] c_med_addr;                          // dragon_core med_addr (M5b)
 wire [7:0]  c_dsk_wdata;
 assign dsk_req   = tb_dsk_req | c_dsk_req;
 assign dsk_we    = tb_dsk_req ? tb_dsk_we    : c_dsk_we;
@@ -714,6 +716,8 @@ wire        sbs_enabled, sbs_level, mux_enabled, cas_motor;
 wire [1:0]  mux_source;
 reg         diag = 1'b0;
 wire        menu;                             // helper menu open (OSD shown, keys to the helper)
+wire        h_pause;                          // helper pause request (menu | PAUSE register)
+reg         c_pause = 1'b0;                   // dragon_core pause (below: video write side)
 
 /* verilator lint_off PINCONNECTEMPTY */
 dragon_core #(.RAM_INIT(RAM_INIT)) core (
@@ -721,16 +725,17 @@ dragon_core #(.RAM_INIT(RAM_INIT)) core (
     .rom_we(rom_we), .rom_addr(rom_addr), .rom_din(rom_din),
     .cart_we(cart_we), .cart_addr(rom_addr), .cart_din(rom_din),
     .cart_present(cfg_cart | dos_on), .cart_autorun(CART_AUTORUN != 0 && !dos_on),
-`ifdef D32_CORE_DOS
-    .cart_dos(dos_on), .dsk_present(dsk_present),
-`endif
-`ifdef D32_CORE_MEDIA
-    .dsk_req(c_dsk_req), .dsk_we(c_dsk_we), .dsk_addr(c_dsk_addr), .dsk_wdata(c_dsk_wdata),
-    .dsk_rdata(dsk_rdata), .dsk_ack(dsk_ack), .dsk_size(18'd0),
-`endif
-`ifdef D32_CORE_TAPE
-    .tape_present(tape_present),
-`endif
+    // M5b register-port tie-off (until the M5c helper wiring): today's
+    // userfile layout through the media descriptors, written in every clk:
+    // drive 0 or the tape (exclusive) at SRAM byte 0 (+MEDIA_PAGE below),
+    // size unknown; present once the config block is read (the arbiter
+    // serves media in every state, also while loading).
+    .cart_dos(dos_on), .pause(c_pause),
+    .med_req(c_dsk_req), .med_we(c_dsk_we), .med_addr(c_med_addr), .med_wdata(c_dsk_wdata),
+    .med_rdata(dsk_rdata), .med_ack(dsk_ack),
+    .mr_req(1'b1), .mr_we(1'b1), .mr_addr(10'd0),
+    .mr_wdata({27'd0, tape_present & ld != LD_CFG, 3'd0, dsk_present & ld != LD_CFG}),
+    .mr_rdata(), .mr_ack(),
     .keys(diag || menu ? 56'd0 : keys), .joy_axis(joy_axis), .joy_fire(joy_fire), .cas_in(cas_in),
     .pixel(pixel), .pix_valid(pix_valid), .line_start(line_start),
     .frame_start(frame_start), .burst(), .pix_blank(pix_blank), .in_padding(),
@@ -740,24 +745,10 @@ dragon_core #(.RAM_INIT(RAM_INIT)) core (
     .cyc_end(), .cyc_addr(), .cyc_rnw(), .cyc_data(), .irq(), .firq(),
     .sam_cr(), .vmode());
 /* verilator lint_on PINCONNECTEMPTY */
-// Without the core's ports (D32_CORE_MEDIA: dsk_*; D32_CORE_DOS: cart_dos, dsk_present;
-// D32_CORE_TAPE: tape_present) the media port serves only the testbench.
-`ifndef D32_CORE_MEDIA
-assign c_dsk_req = 1'b0; assign c_dsk_we = 1'b0; assign c_dsk_addr = 18'd0; assign c_dsk_wdata = 8'd0;
+assign c_dsk_addr = c_med_addr[17:0];
 /* verilator lint_off UNUSEDSIGNAL */
-wire media_unused = dsk_ack | (|dsk_rdata);
+wire [3:0] med_hi_unused = c_med_addr[21:18];
 /* verilator lint_on UNUSEDSIGNAL */
-`endif
-`ifndef D32_CORE_DOS
-/* verilator lint_off UNUSEDSIGNAL */
-wire dos_unused = dsk_present;
-/* verilator lint_on UNUSEDSIGNAL */
-`endif
-`ifndef D32_CORE_TAPE
-/* verilator lint_off UNUSEDSIGNAL */
-wire tape_unused = tape_present;
-/* verilator lint_on UNUSEDSIGNAL */
-`endif
 
 // Tape out: XRoar's tape output is the DAC (PIA1 PA7..2); the MIC pin is
 // one bit, so it is the DAC's top bit (level >= mid-scale).
@@ -851,12 +842,43 @@ wire [511:0] diag_hv = {320'd0, 3'b000, cfg_tape, 3'b000, cfg_hsnd, 2'b00, cfg_s
 wire [127:0] diag_bv = {40'd0, ~btn_drive_n, bmf, brst, cas_motor, mic, cas_in, ear_x, ear_s[1],
                         joy_r, joy_l, mem_ext, mem_keys};
 
+// Pause (helper menu, dragon_core `pause`): the core's ticks stop, so its
+// pixel stream stops (its outputs hold).  The write side then runs on by
+// itself at the Dragon's cadence (912 ticks x 312 lines) showing the border
+// colour of the last frame with the OSD on top (the menu is opaque and covers
+// the active area), so the picture holds steady and the output keeps its
+// lock.  The core resumes only when this stream is back at the position where
+// it paused (a whole number of frames later, <= 20 ms after the request
+// ends): the stream it then continues is seamless.  c_pause changes only at
+// ce clks, so the core sees whole ticks.  The pause starts only once the
+// write side is aligned with the core's frame (a core frame start since the
+// last cold reset); a cold reset (re-phases the Dragon's video) ends it.
 // write side position (also used by the line buffers and the frame buffer)
 reg  [9:0] wx = 10'd0;
 reg  [8:0] wl = 9'd0;
-wire [9:0] wx_n = line_start ? 10'd0 : wx + 10'd1;
-wire [8:0] wl_n = !line_start ? wl : frame_start ? 9'd0 : wl + 9'd1;
-wire       wr   = ce && pix_valid;
+reg  [9:0] pz_x = 10'd0;
+reg  [8:0] pz_l = 9'd0;
+reg  [3:0] bord = 4'd8;
+reg        fs_seen = 1'b0;                    // a core frame start since the last cold reset
+wire       v_ls = wx >= 10'd911;
+wire       e_ls = c_pause ? v_ls : line_start;
+wire       e_fs = c_pause ? v_ls && wl >= 9'd311 : frame_start;
+wire [9:0] wx_n = e_ls ? 10'd0 : wx + 10'd1;
+wire [8:0] wl_n = !e_ls ? wl : e_fs ? 9'd0 : wl + 9'd1;
+wire       wr   = ce && (c_pause || pix_valid);
+
+always @(posedge clk_sys) begin
+    if (wr && !c_pause && wx_n == H_START && wl_n == V_START + 9'd8 && !pix_blank) bord <= pixel;
+    if (wr && !c_pause && line_start && frame_start) fs_seen <= 1'b1;
+    if (ce) begin
+        if (!c_pause && h_pause && fs_seen) begin
+            c_pause <= 1'b1;
+            pz_x <= wr ? wx_n : wx; pz_l <= wr ? wl_n : wl;
+        end
+        if (c_pause && !h_pause && wx_n == pz_x && (wl_n == pz_l || pz_l > 9'd311)) c_pause <= 1'b0;
+    end
+    if (core_reset) begin c_pause <= 1'b0; fs_seen <= 1'b0; end
+end
 
 wire [9:0] dx = wx_n + 10'd1 - H_START;       // next tick's position in the window
 /* verilator lint_off UNUSEDSIGNAL */
@@ -931,7 +953,7 @@ wire       o_vis = o_on && o_pix != 4'd15;
 
 wire       h_ack = s_done && gnt == 3'd4;
 /* verilator lint_off UNUSEDSIGNAL */
-wire        h_pause, h_tape, h_cart_load, h_trap;
+wire        h_tape, h_cart_load, h_trap;
 wire [3:0]  h_drv_present, h_drv_wp;
 wire [87:0] h_drv_base, h_drv_size;
 wire [21:0] h_tape_base, h_tape_size, h_cart_base;
@@ -956,13 +978,13 @@ helper #(.MEM_KB(HELPER_KB), .FW_HEX(FW_HEX)) hlp (
 // ===========================================================================
 
 reg        fs_tog = 1'b0;
-wire [3:0] wpix = diag ? d_pix : o_vis ? o_pix : pix_blank ? 4'd8 : pixel;
+wire [3:0] wpix = diag ? d_pix : o_vis ? o_pix : c_pause ? bord : pix_blank ? 4'd8 : pixel;
 reg  [3:0] lbuf  [0:4095];
 reg  [3:0] lbuf2 [0:4095];
 always @(posedge clk_sys)
     if (wr) begin
         wx <= wx_n; wl <= wl_n;
-        if (line_start && frame_start) begin fs_tog <= ~fs_tog; in_fr <= in_fr + 16'd1; end
+        if (e_ls && e_fs) begin fs_tog <= ~fs_tog; in_fr <= in_fr + 16'd1; end
         lbuf [{wl_n[1:0], wx_n}] <= wpix;
         lbuf2[{wl_n[1:0], wx_n}] <= wpix;
     end
@@ -1011,7 +1033,7 @@ always @(posedge clk_sys) begin : fb_ctl
         fr_b <= r_n;
     end
     fb_r <= r_n;
-    if (wr && line_start && frame_start) begin    // input frame done: W -> L
+    if (wr && e_ls && e_fs) begin    // input frame done: W -> L
         if (fb_run) begin
             fb_l <= fb_w; fb_w <= 2'd3 - r_n - fb_w; fb_valid <= 1'b1;
         end

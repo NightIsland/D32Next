@@ -477,9 +477,11 @@ int main(int argc, char **argv) {
 			top->clk_sys = !top->clk_sys;
 			if (top->clk_sys) {
 				// ---- pre-edge sampling (what the board's registers see)
-				if (R->ks3_board__DOT__ce && R->ks3_board__DOT__pix_valid) {
-					if (R->ks3_board__DOT__line_start) {
-						if (R->ks3_board__DOT__frame_start) {
+				// the board's write-side stream (the core's, or during a pause the
+				// board's own continuation: ks3_board wr / e_ls / e_fs)
+				if (R->ks3_board__DOT__wr) {
+					if (R->ks3_board__DOT__e_ls) {
+						if (R->ks3_board__DOT__e_fs) {
 							frames_seen++; in_frame++; in_line = 0;
 						} else if (in_line >= 0) in_line++;
 						in_x = 0;
@@ -489,7 +491,7 @@ int main(int argc, char **argv) {
 						line[in_x] = R->ks3_board__DOT__pixel;
 						c = R->ks3_board__DOT__wpix;     // what the board shows (diagnostics included)
 						if (in_frame >= 0 && in_line >= 0 && in_line < 312) in_fr[in_frame & 7][in_line * 912 + in_x] = c;
-						if (++in_x == 912 && in_frame >= 0 && in_frame < frames) fwrite(line.data(), 1, 912, ffr);
+						if (++in_x == 912 && in_frame >= 0 && in_frame < frames && !R->ks3_board__DOT__c_pause) fwrite(line.data(), 1, 912, ffr);
 					}
 				}
 				ce_pre = R->ks3_board__DOT__ce;

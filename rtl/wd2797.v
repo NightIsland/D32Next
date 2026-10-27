@@ -1,4 +1,4 @@
-// wd2797.v - DragonDOS cartridge: WD2797 FDC, virtual drive 0, $FF48 latch
+// wd2797.v - DragonDOS cartridge: WD2797 FDC, virtual drives 0-3, $FF48 latch
 // (D32Next, GPLv3).
 //
 // Port of XRoar 1.12.1 wd279x.c (type WD2797), vdrive.c, the vdisk.c track
@@ -39,17 +39,36 @@
 // single density (no IDAM is ever found, as XRoar with a DD disk), and an
 // event falling due at the tick of the access that schedules it.
 //
-// Disk port (one requester; dragon_core passes it through):
-//   dsk_req one clk with dsk_addr/dsk_we/dsk_wdata; dsk_ack one clk later
-//   (>= 1 clk, < 64 assumed) with dsk_rdata for reads.  One request at a time.
-//   dsk_present = an image is loaded (insertion is seen at the next tick;
-//   reset with it high = inserted at tick 0, as XRoar's -load-fd0).
-//   dsk_size = image bytes (0 = unknown: a raw image is taken as 40 x 1).
+// Disk port (one requester; dragon_core arbitrates it with the tape):
+//   dsk_req one clk with dsk_drv/dsk_addr/dsk_we/dsk_wdata (dsk_addr = byte
+//   offset in drive dsk_drv's image); dsk_ack one clk later (>= 1 clk, the
+//   fetch must be back before the byte's event, >= 458 ticks) with dsk_rdata
+//   for reads.  One request at a time.
+// Drives 0-3 (D32Next M5b), XRoar vdrive.c: each drive has its own head
+//   cylinder (kept across eject/insert, cleared by a cold reset); the index
+//   pulse, rotation and head byte position are the interface's, as XRoar's.
+//   Drive select = latch D1..0, side = the WD2797 SSO (command bit 1), as
+//   dragondos.c (the latch has no side bit).
+//   dsk_present[d] = the board has an image for drive d (dsk_size[d], bytes,
+//   0 = unknown: a raw image is then taken as 40 x 1 and bytes past 256 KiB
+//   read as 0).  On a rising dsk_present[d] the sequencer reads and decodes
+//   the image header (any clk, also during reset and pause); then the drive
+//   is inserted (dsk_ins[d]) and the FDC sees it at the next tick, as XRoar's
+//   vdrive_insert_disk (update_signals: ready, rotation restart if the index
+//   event isn't running).  An image XRoar would not load (dsk_bad) is no
+//   disk.  A falling dsk_present[d] ejects at the next tick
+//   (vdrive_eject_disk).  A cold reset re-inserts every inserted drive at
+//   tick 0 (XRoar -load-fdN at start-up); the headers are not read again.
 //   Geometry as vdisk.c: VDK ("dk" header: header length, cylinders, heads,
 //   write protect), else JVC (header = size % 128: 18 sectors/256 bytes/first
-//   sector 1 only), with XRoar's headerless OS-9 check.  Bytes beyond
-//   dsk_size read as 0 and are not written.  Only drive 0 has the image.
-//   Writes go to the image in place; nothing is saved at power-off.
+//   sector 1 only), with XRoar's headerless OS-9 check, cylinders = size /
+//   bytes per cylinder (+1 for a partial one of >= 1 sector), and XRoar's
+//   ">= 88 single-sided cylinders = a double-sided 720K disk" rule.  Bytes
+//   beyond dsk_size read as 0 and are not written.  Up to 255 cylinders.
+//   Write protect (XRoar write_protect_state): dsk_wp[d] | the VDK flag of
+//   the selected drive with a disk, taken at every update_signals (insert,
+//   eject, drive select, side select, step, DOS reset); a dsk_wp change shows
+//   at the next of those, as XRoar's UI write-enable toggle.
 `default_nettype none
 
 module wd2797 (
@@ -67,12 +86,16 @@ module wd2797 (
     output reg         drq = 1'b0,     // CART (PIA1 CB1)
     output reg         dsk_req = 1'b0,
     output reg         dsk_we = 1'b0,
-    output reg  [17:0] dsk_addr = 18'd0,
+    output reg  [1:0]  dsk_drv = 2'd0,
+    output reg  [21:0] dsk_addr = 22'd0,
     output reg  [7:0]  dsk_wdata = 8'd0,
     input  wire [7:0]  dsk_rdata,
     input  wire        dsk_ack,
-    input  wire        dsk_present,
-    input  wire [17:0] dsk_size
+    input  wire [3:0]  dsk_present,
+    input  wire [3:0]  dsk_wp,
+    input  wire [87:0] dsk_size,       // {drive 3, 2, 1, 0} x 22 bits
+    output wire [3:0]  dsk_ins,        // drive has a disk (header decoded, image valid)
+    output wire [3:0]  dsk_bad         // image header decoded and not loadable
 );
 
 localparam [31:0] TPER = 32'd2872576;      // (6400-128) * 458: one revolution
@@ -90,9 +113,10 @@ localparam [1:0] K_NONE = 2'd0, K_DT = 2'd1, K_HEAD = 2'd2, K_IDX = 2'd3;
 // ---------------------------------------------------------------------------
 // Image geometry (sequencer below, every clk)
 
-reg        g_bad = 1'b0, g_wp = 1'b0, g_nh2 = 1'b0, g_nh0 = 1'b0;
-reg [7:0]  g_ncyl = 8'd0;
-reg [15:0] g_base = 16'd0;
+// D32Next M5b: per drive {3, 2, 1, 0}; g_ok = header decoded
+reg [3:0]  g_ok = 4'd0, g_bad = 4'd0, g_wp = 4'd0, g_nh2 = 4'd0, g_nh0 = 4'd0;
+reg [31:0] g_ncyl = 32'd0;
+reg [63:0] g_base = 64'd0;
 
 // ---------------------------------------------------------------------------
 // State (ce)
@@ -113,12 +137,14 @@ reg [31:0] idx_at = 32'd0, ridx_at = 32'd0, tstart = 32'd0;
 reg [4:0]  hk = 5'd0;  reg [8:0] hr = 9'd233;       // head position
 reg [4:0]  rk = 5'd0;  reg [8:0] rr = 9'd233;       // rotation at this tick
 reg [8:0]  rrem = 9'd0;
-reg [7:0]  cyl = 8'd0;
+reg [31:0] cyls = 32'd0;                  // head cylinder of drives {3, 2, 1, 0}
 reg [1:0]  sel = 2'd0;
-reg        nmi_en = 1'b0, pres = 1'b0;
+reg        nmi_en = 1'b0, wps = 1'b0;
+reg [3:0]  pres = 4'd0;                    // drives with a disk, as the FDC sees them
 // disk port, ce side: request (toggle) and its parameters
 reg        f_tog = 1'b0, f_we = 1'b0;
-reg [17:0] f_off = 18'd0;
+reg [1:0]  f_drv = 2'd0;
+reg [21:0] f_off = 22'd0;
 reg [7:0]  f_wd = 8'd0;
 // disk port, clk side
 reg        f_done = 1'b0;
@@ -158,7 +184,8 @@ reg        n_ev_q, n_dir, n_side, n_dden, n_type1, n_int_idx, n_int_imm, n_is_st
 reg [1:0]  n_sdel, n_sel;
 reg [9:0]  n_bl;
 reg [2:0]  n_holes;
-reg        n_nmi, n_drq, n_idx_st, n_idx_q, n_ridx_q, n_fdc_first, n_nmi_en, n_pres;
+reg        n_nmi, n_drq, n_idx_st, n_idx_q, n_ridx_q, n_fdc_first, n_nmi_en, n_wps;
+reg [3:0]  n_pres;
 reg        n_m_v, n_fr_go, n_fr_we;
 reg [4:0]  n_fr_k;  reg [8:0] n_fr_r;
 reg [7:0]  n_fr_wd;
@@ -209,9 +236,18 @@ endfunction
 //   request.
 
 wire [31:0] tick1 = tick + 32'd1;
-wire        rdy = pres & ~g_bad & (sel == 2'd0);                 // drive 0 has a disk
-wire        trk_ok = (cyl < g_ncyl) && !g_nh0 && !(side && !g_nh2);
-wire        tr00 = cyl == 8'd0 || sel != 2'd0;
+// the selected drive (D32Next M5b)
+wire [7:0]  cyl = cyls[{sel, 3'd0} +: 8];
+wire [7:0]  c_ncyl = g_ncyl[{sel, 3'd0} +: 8];
+wire [15:0] c_base = g_base[{sel, 4'd0} +: 16];
+wire [21:0] c_size = dsk_size[sel * 22 +: 22];
+wire        c_nh2 = g_nh2[sel], c_nh0 = g_nh0[sel];
+wire        c_wp = dsk_wp[sel] | g_wp[sel];
+assign      dsk_ins = dsk_present & g_ok & ~g_bad;
+assign      dsk_bad = dsk_present & g_ok & g_bad;
+wire        rdy = pres[sel];                                       // the selected drive has a disk
+wire        trk_ok = (cyl < c_ncyl) && !c_nh0 && !(side && !c_nh2);
+wire        tr00 = cyl == 8'd0;
 wire        ev_due = ev_dr && ev_q && !m_v;
 wire        idx_due = idx_dr && idx_q;
 wire        ridx_due = ridx_dr && ridx_q;
@@ -257,8 +293,9 @@ endtask
 
 // vdrive update_signals: restart the rotation at time x if the index event
 // isn't running and the drive is ready
-task upd(input [31:0] x, input r);
+task upd(input [31:0] x, input r, input w);
     begin
+        n_wps = r & w;                                    // set_write_protect_state
         if (r && !n_idx_q) begin
             n_hk = 5'd0; n_hr = 9'd233; e_hk = 5'd0; e_hr = 9'd233;
             n_tstart = x;
@@ -371,7 +408,7 @@ always @* begin
     n_ev_q = ev_q; n_dir = dir; n_side = side; n_dden = dden; n_type1 = type1;
     n_int_idx = int_idx; n_int_imm = int_imm; n_is_step = is_step; n_sdel = sdel; n_sel = sel;
     n_bl = bl; n_holes = holes; n_nmi = nmi_q; n_drq = drq; n_idx_st = idx_st; n_idx_q = idx_q;
-    n_ridx_q = ridx_q; n_fdc_first = fdc_first; n_nmi_en = nmi_en; n_pres = pres;
+    n_ridx_q = ridx_q; n_fdc_first = fdc_first; n_nmi_en = nmi_en; n_pres = pres; n_wps = wps;
     n_m_v = 1'b0; n_m_st = m_st; n_m_rk = m_rk; n_m_rr = m_rr;
     n_fr_go = 1'b0; n_fr_we = fr_we; n_fr_k = fr_k; n_fr_r = fr_r; n_fr_wd = fr_wd;
     rz = 1'b0; nw = m_v ? m_now : tick1;
@@ -406,9 +443,9 @@ always @* begin
                     n_m_v = 1'b1; n_m_st = 5'd0; n_m_now = tick; n_m_rk = rk; n_m_rr = rr;
                     if (!int_imm) n_nmi = 1'b0;
                     imm_set = (din[7:4] == 4'h1 && dr == tr && !din[2]) ||
-                              (din[7:6] == 2'b10 && !din[2] && din[5] && g_wp) ||
+                              (din[7:6] == 2'b10 && !din[2] && din[5] && wps) ||
                               ((din & 8'hf9) == 8'he0 && !din[2]) ||
-                              ((din & 8'hf9) == 8'hf0 && !din[2] && g_wp);
+                              ((din & 8'hf9) == 8'hf0 && !din[2] && wps);
                 end
             end
             2'd1: n_tr = din;
@@ -422,18 +459,18 @@ always @* begin
         end
     end
     nmi_cpu = n_nmi | (imm_set & nmi_en);
-    if (lw_d) upd(tick - 32'd1, rdy);                     // latch written at t-1: update_signals
+    if (lw_d) upd(tick - 32'd1, rdy, c_wp);                     // latch written at t-1: update_signals
     if (sr_d) begin                                       // dragondos_reset (at t-1)
         n_ev_q = 1'b0; n_m_v = 1'b0;
         n_st = 8'd0; n_tr = 8'd0; n_sr = 8'd0; n_dr = 8'd0; n_cr = 8'd0;
         n_dir = 1'b0; n_side = 1'b0;
         n_sel = 2'd0; n_dden = 1'b1; n_nmi_en = 1'b0;
-        upd(tick - 32'd1, pres & ~g_bad);
+        upd(tick - 32'd1, pres[0], dsk_wp[0] | g_wp[0]);
         n_nmi = 1'b0;                                     // mc6809_reset clears cpu->nmi
     end
-    if (dsk_present != pres) begin                        // insert / eject
-        n_pres = dsk_present;
-        upd(tick, dsk_present & ~g_bad & sel == 2'd0);
+    if (dsk_ins != pres) begin                            // insert / eject (any drive)
+        n_pres = dsk_ins;
+        upd(tick, dsk_ins[sel], c_wp);
     end
     if ((ev_due || idx_due || ridx_due) &&
         (a_latch || a_force || sr_d || (access && !rnw && a[3:2] == 2'b00 && a[1:0] != 2'd3)))
@@ -467,7 +504,7 @@ always @* begin
             if (cr[7:6] == 2'b10) n_st[6] = 1'b0;
             if (cr[7:6] == 2'b10 || cr[7:4] == 4'hf) begin n_st[1] = 1'b0; n_drq = 1'b0; end
             n_side = cr[1];                               // SET_SIDE -> update_signals
-            upd(m_now, rdy);
+            upd(m_now, rdy, c_wp);
             if (cr[2]) begin sk = K_DT; sk_dt = MS30; n_state = cr[6] ? S_T31 : S_T21; end
             else cont(cr[6] ? S_T31 : S_T21);
         end
@@ -488,7 +525,7 @@ always @* begin
         end else begin
             if (rdy && (dir || cyl != 8'd0))
                 n_cyl = dir ? (cyl == 8'hff ? 8'hff : cyl + 8'd1) : cyl - 8'd1;
-            upd(nw, rdy);
+            upd(nw, rdy, c_wp);
             n_state = is_step ? S_V1 : S_T11;
         end
     end
@@ -505,7 +542,7 @@ always @* begin
         else begin n_hr = 9'd18; n_st[3] = 1'b0; done; end
     end
     S_T21: begin
-        if (cr[5] && g_wp) begin n_st[6] = 1'b1; done; end
+        if (cr[5] && wps) begin n_st[6] = 1'b1; done; end
         else begin n_holes = 3'd0; ttni(S_T22); end
     end
     S_T22: begin
@@ -587,7 +624,7 @@ always @* begin
         case (cr[7:4])
         4'hc: begin n_holes = 3'd0; ttni(S_RA1); end
         4'he: set_intrq;                                  // read track: XRoar's stub
-        default: if (g_wp) begin n_st[6] = 1'b1; done; end
+        default: if (wps) begin n_st[6] = 1'b1; done; end
                  else warn_unsup = 1'b1;                  // write track
         endcase
     end
@@ -646,10 +683,10 @@ always @* begin
     endcase
 end
 
-wire [9:0]  trk_n = g_nh2 ? {1'b0, cyl, side} : {2'd0, cyl};
+wire [9:0]  trk_n = c_nh2 ? {1'b0, cyl, side} : {2'd0, cyl};
 wire [15:0] idc_n = crc_b(crc_b(crc_b(crc_b(16'hb230, cyl), {7'd0, side}), {3'd0, secno(hk)}), 8'h01);
 wire [22:0] fr_off = trk_off + {10'd0, secno(fr_k) - 5'd1, 8'd0} + {14'd0, fr_r} - 23'd56;
-wire        fr_ok = fr_off < (dsk_size == 18'd0 ? 23'h40000 : {5'd0, dsk_size});
+wire        fr_ok = fr_off < (c_size == 22'd0 ? 23'h40000 : {1'b0, c_size});
 wire [31:0] p_at = p_kind == K_DT ? p_now + p_dt : p_kind == K_IDX ? p_ix :
                    $signed(p_tmh - p_now) > 0 ? p_tmh : p_now + 32'd1;
 
@@ -668,8 +705,8 @@ always @(posedge clk)
         nmi_q <= 1'b0; drq <= 1'b0; idx_st <= 1'b0; idx_q <= 1'b0; ridx_q <= 1'b0; fdc_first <= 1'b0;
         idx_at <= 32'd0; ridx_at <= 32'd0; tstart <= 32'd0;
         hk <= 5'd0; hr <= 9'd233; rk <= 5'd0; rr <= 9'd233; rrem <= 9'd0;
-        cyl <= 8'd0; sel <= 2'd0; nmi_en <= 1'b0; pres <= 1'b0; m_v <= 1'b0;
-        f_tog <= 1'b0; f_we <= 1'b0; f_off <= 18'd0; f_wd <= 8'd0; fr_go <= 1'b0;
+        cyls <= 32'd0; sel <= 2'd0; nmi_en <= 1'b0; wps <= 1'b0; pres <= 4'd0; m_v <= 1'b0;
+        f_tog <= 1'b0; f_we <= 1'b0; f_drv <= 2'd0; f_off <= 22'd0; f_wd <= 8'd0; fr_go <= 1'b0;
     end else if (ce) begin
         tick <= tick1;
         sr_d <= soft_reset;
@@ -682,7 +719,8 @@ always @(posedge clk)
         idx_st <= n_idx_st; idx_q <= n_idx_q; ridx_q <= n_ridx_q; fdc_first <= n_fdc_first;
         idx_at <= n_idx_at; ridx_at <= n_ridx_at; tstart <= n_tstart;
         hk <= n_hk; hr <= n_hr; rk <= n_rk; rr <= n_rr; rrem <= n_rrem;
-        cyl <= n_cyl; sel <= n_sel; nmi_en <= n_nmi_en; pres <= n_pres;
+        for (di = 0; di < 4; di = di + 1) if (sel == di[1:0]) cyls[di*8 +: 8] <= n_cyl;
+        sel <= n_sel; nmi_en <= n_nmi_en; pres <= n_pres; wps <= n_wps;
         m_v <= n_m_v; m_st <= n_m_st; m_now <= n_m_now; m_rk <= n_m_rk; m_rr <= n_m_rr;
         // events due at the tick after next (their times are final by then)
         ev_dr <= ev_at == tick + 32'd2 && ev_rdy;
@@ -705,11 +743,11 @@ always @(posedge clk)
         // disk data requests: offset computed from the head position
         fr_go <= n_fr_go; fr_we <= n_fr_we; fr_k <= n_fr_k; fr_r <= n_fr_r; fr_wd <= n_fr_wd;
         if (fr_go) begin
-            if (fr_ok) begin f_tog <= ~f_tog; f_we <= fr_we; f_off <= fr_off[17:0]; f_wd <= fr_wd; end
+            if (fr_ok) begin f_tog <= ~f_tog; f_we <= fr_we; f_drv <= sel; f_off <= fr_off[21:0]; f_wd <= fr_wd; end
             f_zero <= !fr_ok; f_k <= fr_k; f_r <= fr_r;
         end
         // precomputed from the registers
-        trk_off <= {7'd0, g_base} + {1'b0, trk_n, 12'd0} + {4'd0, trk_n, 9'd0};   // trk*18*256
+        trk_off <= {7'd0, c_base} + {1'b0, trk_n, 12'd0} + {4'd0, trk_n, 9'd0};   // trk*18*256
         idc <= idc_n;
 `ifdef VERILATOR
         if (p3 && $signed(p_at - tick) < 3 && ev_q)
@@ -729,29 +767,39 @@ always @(posedge clk)
 
 // ---------------------------------------------------------------------------
 // Disk port (every clk; not ce-only): image header reads after an insertion,
-// then the FDC's requests.  Geometry as vdisk_load_vdk / do_load_jvc.
+// then the FDC's requests.  Geometry as vdisk_load_vdk / do_load_jvc, decoded
+// into h_* and then stored for drive h_d (D32Next M5b: drives 0-3, 80T/DS).
+// Not reset by a cold reset: a request in flight is completed (its answer is
+// ignored, f_done follows the reset f_tog) and a header decode runs to its
+// end, so a drive inserted before the reset is inserted at tick 0.
 
 reg  [3:0]  q_st = 4'd0;           // 0 idle, 1 wait ack, 2..: header sequencer
 reg  [3:0]  h_i = 4'd0;
 reg  [7:0]  h [0:12];              // bytes 0,1,2,3,4,5,8,9,10,11,16,17,18
-reg         h_pres = 1'b0;
-reg  [17:0] h_rem = 18'd0;
-wire [6:0]  hs = dsk_size[6:0];
+integer     h_j, di;
+reg  [3:0]  h_pres = 4'd0;         // header read started for this insertion
+reg  [1:0]  h_d = 2'd0;            // drive being decoded
+reg  [21:0] h_rem = 22'd0;
+reg  [9:0]  h_cyl = 10'd0;
+reg         h_bad = 1'b0, h_wp = 1'b0, h_nh2 = 1'b0, h_nh0 = 1'b0;
+reg  [15:0] h_base = 16'd0;
+wire [3:0]  h_new = dsk_present & ~h_pres;
+wire [1:0]  h_dn = h_new[0] ? 2'd0 : h_new[1] ? 2'd1 : h_new[2] ? 2'd2 : 2'd3;
+wire [21:0] h_size = dsk_size[h_d * 22 +: 22];
+wire [6:0]  hs = h_size[6:0];
 wire [3:0]  h_n = h_i + 4'd1;
 wire [4:0]  h_off = h_n < 4'd6 ? {1'b0, h_n} : h_n < 4'd10 ? {1'b0, h_n} + 5'd2 : {1'b0, h_n} + 5'd6;
 wire       pend = f_tog != f_done;
 
 always @(posedge clk) begin
     dsk_req <= 1'b0;
-    if (reset) begin
-        q_st <= 4'd0; h_pres <= 1'b0; f_done <= 1'b0;
-    end else case (q_st)
-    4'd0: if (dsk_present && !h_pres) begin           // new image: read the header bytes
-        h_pres <= 1'b1; h_i <= 4'd0; g_bad <= 1'b0;
-        dsk_req <= 1'b1; dsk_we <= 1'b0; dsk_addr <= 18'd0; q_st <= 4'd2;
-    end else if (!dsk_present) h_pres <= 1'b0;
-    else if (pend) begin
-        dsk_req <= 1'b1; dsk_we <= f_we; dsk_addr <= f_off; dsk_wdata <= f_wd; q_st <= 4'd1;
+    if (reset) f_done <= 1'b0;
+    case (q_st)
+    4'd0: if (h_new != 4'd0) begin                    // new image: read the header bytes
+        h_d <= h_dn; h_i <= 4'd0;
+        dsk_req <= 1'b1; dsk_we <= 1'b0; dsk_drv <= h_dn; dsk_addr <= 22'd0; q_st <= 4'd2;
+    end else if (pend) begin
+        dsk_req <= 1'b1; dsk_we <= f_we; dsk_drv <= f_drv; dsk_addr <= f_off; dsk_wdata <= f_wd; q_st <= 4'd1;
     end
     4'd1: if (dsk_ack) begin f_q <= dsk_rdata; f_done <= f_tog; q_st <= 4'd0; end
     4'd2: if (dsk_ack) begin                          // header byte h_i
@@ -759,47 +807,63 @@ always @(posedge clk) begin
         if (h_i == 4'd12) q_st <= 4'd3;
         else begin
             h_i <= h_i + 4'd1;
-            dsk_req <= 1'b1; dsk_addr <= {13'd0, h_off};
+            dsk_req <= 1'b1; dsk_addr <= {17'd0, h_off};
         end
     end
     4'd3: begin                                       // decode
-        g_wp <= 1'b0; g_nh0 <= 1'b0;
+        h_wp <= 1'b0; h_nh0 <= 1'b0; h_bad <= 1'b0;
         if (h[0] == 8'h64 && h[1] == 8'h6b) begin     // VDK
             // h[6..9] = bytes 8..11: cylinders, heads, flags, name length/compression
-            g_bad <= h[5] > 8'h10 || h[9][2:0] != 3'd0 || h[7] > 8'd2;
-            g_base <= {h[3], h[2]};
-            g_ncyl <= h[6]; g_nh2 <= h[7] == 8'd2; g_nh0 <= h[7] == 8'd0; g_wp <= h[8][0];
-            q_st <= 4'd0;
+            h_bad <= h[5] > 8'h10 || h[9][2:0] != 3'd0 || h[7] > 8'd2;
+            h_base <= {h[3], h[2]};
+            h_cyl <= {2'd0, h[6]}; h_nh2 <= h[7] == 8'd2; h_nh0 <= h[7] == 8'd0; h_wp <= h[8][0];
+            q_st <= 4'd7;
         end else begin                                // JVC (DSK)
-            g_base <= {9'd0, hs};
-            g_nh2 <= 1'b0;
+            h_base <= {9'd0, hs};
+            h_nh2 <= 1'b0;
             if (hs != 7'd0) begin
-                g_bad <= h[0] != 8'd18 || (hs >= 7'd2 && h[1] != 8'd1 && h[1] != 8'd2) ||
+                h_bad <= h[0] != 8'd18 || (hs >= 7'd2 && h[1] != 8'd1 && h[1] != 8'd2) ||
                          (hs >= 7'd3 && h[2][1:0] != 2'd1) || (hs >= 7'd4 && h[3] != 8'd1) ||
                          (hs >= 7'd5 && h[4] != 8'd0);
-                g_nh2 <= hs >= 7'd2 && h[1] == 8'd2;
-            end else if (dsk_size != 18'd0 && {h[0], h[1], h[2], 8'd0} >= {14'd0, dsk_size} &&
+                h_nh2 <= hs >= 7'd2 && h[1] == 8'd2;
+            end else if (h_size != 22'd0 && {h[0], h[1], h[2], 8'd0} >= {10'd0, h_size} &&
                          {8'd0, h[3]} == {h[11], h[12]} && h[3] != 8'd0) begin   // OS-9
-                g_bad <= h[3] != 8'd18;
-                g_nh2 <= h[10][0];
+                h_bad <= h[3] != 8'd18;
+                h_nh2 <= h[10][0];
             end
-            g_ncyl <= 8'd0;
-            h_rem <= dsk_size - {11'd0, hs};
-            q_st <= dsk_size == 18'd0 ? 4'd5 : 4'd4;
+            h_cyl <= 10'd0;
+            h_rem <= h_size - {15'd0, hs};
+            q_st <= h_size == 22'd0 ? 4'd5 : 4'd4;
         end
     end
     4'd4: begin                                       // cylinders = size / bytes per cylinder
-        if (h_rem >= (g_nh2 ? 18'd9216 : 18'd4608)) begin
-            h_rem <= h_rem - (g_nh2 ? 18'd9216 : 18'd4608);
-            g_ncyl <= g_ncyl + 8'd1;
-        end else begin
-            if (h_rem >= 18'd256) g_ncyl <= g_ncyl + 8'd1;
-            q_st <= 4'd0;
-        end
+        if (h_rem >= (h_nh2 ? 22'd9216 : 22'd4608)) begin
+            h_rem <= h_rem - (h_nh2 ? 22'd9216 : 22'd4608);
+            h_cyl <= h_cyl + 10'd1;
+        end else q_st <= 4'd6;
     end
-    4'd5: begin g_ncyl <= 8'd40; q_st <= 4'd0; end
+    4'd6: begin                                       // >= 88 single-sided: 720K; partial cylinder
+        if (!h_nh2 && h_cyl >= 10'd88) begin
+            h_nh2 <= 1'b1;
+            h_cyl <= {1'b0, h_cyl[9:1]} + {9'd0, h_cyl[0] || h_rem >= 22'd256};
+        end else if (h_rem >= 22'd256) h_cyl <= h_cyl + 10'd1;
+        q_st <= 4'd7;
+    end
+    4'd5: begin h_cyl <= 10'd40; q_st <= 4'd7; end
+    4'd7: begin                                       // store for drive h_d
+        for (h_j = 0; h_j < 4; h_j = h_j + 1)
+            if (h_d == h_j[1:0]) begin
+                g_bad[h_j] <= h_bad; g_wp[h_j] <= h_wp; g_nh2[h_j] <= h_nh2; g_nh0[h_j] <= h_nh0;
+                g_ncyl[h_j*8 +: 8] <= h_cyl > 10'd255 ? 8'd255 : h_cyl[7:0];
+                g_base[h_j*16 +: 16] <= h_base;
+            end
+        q_st <= 4'd0;
+    end
     default: q_st <= 4'd0;
     endcase
+    // eject: forget the header (a decode running for it ends without g_ok)
+    h_pres <= (q_st == 4'd0 && h_new != 4'd0 ? h_pres | (4'd1 << h_dn) : h_pres) & dsk_present;
+    g_ok <= (q_st == 4'd7 ? (g_ok & ~(4'd1 << h_d)) | ({3'd0, h_pres[h_d]} << h_d) : g_ok) & dsk_present;
 end
 
 endmodule

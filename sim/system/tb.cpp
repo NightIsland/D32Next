@@ -6,24 +6,32 @@
 //      [--hold N] [--gap N] [--events] [--no-bus] [--no-frames]
 //      [--irq SPEC] [--firq SPEC] [--nmi SPEC] [--halt SPEC]
 //      [--cart FILE [--cart-autorun]] [--warm-reset T[,T...]] [--keydown SPEC]
-//      [--dos ROM [--disk IMAGE [--disk-out FILE] [--dsk-seed N]]]
+//      [--dos ROM [--disk[N] IMAGE [--disk[N]-out FILE] [--wp N] [--dsk-seed N]]]
 //      [--tape FILE [--tape-size] [--tape-fill B] [--tape-seed N]]
+//      [--pause N[,SEED]] [--base0]
 //
+// Media (D32Next M5b): a 4 MiB SRAM model behind dragon_core's med_* port
+// that acks each request after a random 1..63 clks (seed --dsk-seed, or
+// --tape-seed with a tape); the images are placed in it and the descriptors
+// written through the mr_* register port during the reset (drive d at
+// 0xC0000*d + 0x101*(d != 0), tape at 0x300055; --base0: drive 0 and tape at
+// 0, as the KS3 firmware userfile path, then exclusive).  At the end the
+// dirty bitmap is read back through mr_* and checked against the SRAM blocks
+// the core wrote, then cleared (W1C) and checked empty.
 // --dos: DragonDOS cartridge (XRoar -cart-type dragondos -cart-rom ROM): the
 // ROM goes through the cart port (mirrored like --cart) and cart_dos = 1.
-// --disk: image behind the dsk_* port (drive 0, XRoar -load-fd0): a memory
-// model that acks each request after a random 1..63 clks (--dsk-seed),
-// dsk_size = file size.  --disk-out: the image after the run (what XRoar
-// writes back to the file).
-//
-// --tape: CAS image behind dragon_core's media port (dsk_*), tape_present=1.
-// The media model answers each dsk_req with dsk_ack after a random latency of
-// 1..63 clks (seed --tape-seed, default 1); bytes beyond the image read as
-// --tape-fill (default 0).  dsk_size = 0 (unknown, as the Next firmware) unless
-// --tape-size.  With --events, the tape motor and level are logged as XRoar's
-// patch 0006 does ("MOTOR l", "TAPE l"), at XRoar's tick: a motor change and
-// a level change made by a motor-on are logged one tick before they show.
-// --disk and --tape are exclusive (one medium on the dsk_* port).
+// --disk / --disk0..3: image in drive N (XRoar -load-fdN), SIZE = file size;
+// --diskN-out: that image after the run (what XRoar writes back to the
+// file).  --wp N: CTRL write protect for drive N.
+// --tape: CAS image, tape present; bytes beyond the image (to 192 KiB) read
+// as --tape-fill (default 0).  SIZE = 0 (unknown, as the Next firmware)
+// unless --tape-size.  With --events, the tape motor and level are logged as
+// XRoar's patch 0006 does ("MOTOR l", "TAPE l"), at XRoar's tick: a motor
+// change and a level change made by a motor-on are logged one tick before
+// they show.
+// --pause N[,SEED]: N pauses (pause = 1 for 1..20000 clks) before random
+// ticks of the run; ticks don't advance while paused, so every output must
+// equal an unpaused run (the tb checks that no cycle ends while paused).
 //
 // --keydown (or XREF_KEYDOWN): "F-G:SCAN[,SCAN][;...]" matrix keys (row*8+col)
 // held together from the FS rise starting frame F to the one starting G
@@ -53,6 +61,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <algorithm>
 #include <vector>
 
 static void die(const char *m, const char *a = "") { fprintf(stderr, "tb: %s%s\n", m, a); exit(1); }
@@ -182,7 +191,9 @@ static uint64_t kmatrix() {
 int main(int argc, char **argv) {
 	const char *rom_fn = "../../roms/d32.rom", *out = "out", *keys = getenv("XREF_KEYS");
 	const char *cart_fn = nullptr, *keydown = getenv("XREF_KEYDOWN");
-	const char *disk_fn = nullptr, *disk_out = nullptr;
+	const char *disk_fn[4] = {}, *disk_out[4] = {};
+	unsigned wp = 0, npause = 0, pause_seed = 1;
+	bool base0 = false;
 	bool dos = false;
 	unsigned dsk_seed = 1;
 	bool cart_autorun = false;
@@ -215,8 +226,17 @@ int main(int argc, char **argv) {
 		else if (a == "--cart") cart_fn = next();
 		else if (a == "--cart-autorun") cart_autorun = true;
 		else if (a == "--dos") { cart_fn = next(); dos = true; }
-		else if (a == "--disk") disk_fn = next();
-		else if (a == "--disk-out") disk_out = next();
+		else if (a == "--disk" || a == "--disk-out") (a == "--disk" ? disk_fn : disk_out)[0] = next();
+		else if (a.size() >= 7 && a.compare(0, 6, "--disk") == 0 && a[6] >= '0' && a[6] <= '3' &&
+		         (a.size() == 7 || a.substr(7) == "-out"))
+			(a.size() == 7 ? disk_fn : disk_out)[a[6] - '0'] = next();
+		else if (a == "--wp") wp |= 1u << atoi(next());
+		else if (a == "--base0") base0 = true;
+		else if (a == "--pause") {
+			const char *q = next();
+			npause = strtoul(q, nullptr, 0);
+			if (strchr(q, ',')) pause_seed = strtoul(strchr(q, ',') + 1, nullptr, 0);
+		}
 		else if (a == "--dsk-seed") dsk_seed = atoi(next());
 		else if (a == "--keydown") keydown = next();
 		else if (a == "--tape") tape_fn = next();
@@ -257,22 +277,28 @@ int main(int argc, char **argv) {
 		for (size_t i = sz; i < cart.size(); i++) cart[i] = cart[i % sz];
 	}
 
-	std::vector<uint8_t> disk(1 << 18, 0);
-	size_t disk_size = 0;
-	if (disk_fn) {
-		if (!(f = fopen(disk_fn, "rb"))) die("can't open disk image ", disk_fn);
-		disk_size = fread(disk.data(), 1, disk.size(), f);
-		if (fgetc(f) != EOF) die("disk image over 256 KiB: ", disk_fn);
+	// media: 4 MiB SRAM, images at their bases (see the header)
+	std::vector<uint8_t> sram(1 << 22, 0);
+	std::vector<uint8_t> written(1 << 14, 0);          // 256-byte blocks the core wrote
+	uint32_t base[5], size[5] = {};
+	for (int d = 0; d < 4; d++) base[d] = base0 ? 0 : 0xc0000 * d + (d ? 0x101 : 0);
+	base[4] = base0 ? 0 : 0x300055;
+	for (int d = 0; d < 4; d++) {
+		if (!disk_fn[d]) continue;
+		if (!(f = fopen(disk_fn[d], "rb"))) die("can't open disk image ", disk_fn[d]);
+		size[d] = fread(&sram[base[d]], 1, 0xc0000 - 0x101, f);
+		if (fgetc(f) != EOF) die("disk image too big: ", disk_fn[d]);
 		fclose(f);
 	}
-	std::vector<uint8_t> tape(3 << 16, tape_fill);   // 192 KiB media image
 	size_t tape_len = 0;
 	if (tape_fn) {
+		std::fill(&sram[base[4]], &sram[base[4] + (3 << 16)], (uint8_t)tape_fill);   // 192 KiB
 		if (!(f = fopen(tape_fn, "rb"))) die("can't open tape ", tape_fn);
-		tape_len = fread(tape.data(), 1, tape.size(), f);
+		tape_len = fread(&sram[base[4]], 1, 3 << 16, f);
 		fclose(f);
+		size[4] = tape_size ? tape_len : 0;
 	}
-	if (disk_fn && tape_fn) die("--disk and --tape are exclusive", "");
+	if (base0 && disk_fn[0] && tape_fn) die("--base0: --disk and --tape are exclusive", "");
 	srand(tape_fn ? tape_seed : dsk_seed);
 
 	std::string o = out;
@@ -295,40 +321,61 @@ int main(int argc, char **argv) {
 	top->cart_present = cart_fn != nullptr;
 	top->cart_autorun = cart_autorun;
 	top->cart_dos = dos;
-	top->dsk_present = disk_fn != nullptr;
-	top->tape_present = tape_fn != nullptr;
-	top->dsk_size = tape_fn ? (tape_size ? tape_len : 0) : disk_size;
-	top->dsk_ack = 0;
-	top->dsk_rdata = 0;
+	top->pause = 0;
+	top->med_ack = 0;
+	top->med_rdata = 0;
+	top->mr_req = 0;
 	int dsk_cnt = 0;                          // clks to the ack of the request in flight
 	uint32_t dsk_a = 0;
-	uint64_t dsk_nreq = 0;
-	uint64_t clk_n = 0, ack_at = 0;   // media model: clk count, pending ack
-	unsigned ack_addr = 0;
-	bool ack_pend = false;
-	// tape media model (--tape; the --disk model is in the main loop): dsk_ack
-	// (before the clk's eval) in clk ack_at for the request seen after the
-	// clk=0 eval ack_at - 1..63 clks earlier
+	uint64_t dsk_nreq = 0, dsk_nwr = 0;
+	uint64_t clk_n = 0;
+	// SRAM model: the ack for a request seen after the clk=1 eval of clk c
+	// comes (before the clk=1 eval) in clk c+L, L = 1..63
 	auto media_ack = [&]() {
-		if (!tape_fn) return;
-		top->dsk_ack = ack_pend && clk_n == ack_at;
-		if (top->dsk_ack) { top->dsk_rdata = tape[ack_addr]; ack_pend = false; }
+		top->med_ack = 0;
+		if (dsk_cnt > 0 && --dsk_cnt == 0) { top->med_ack = 1; top->med_rdata = sram[dsk_a]; }
 	};
 	auto media_req = [&]() {
-		if (!tape_fn || !top->dsk_req) return;
-		if (ack_pend || top->dsk_we || top->dsk_addr >= tape.size()) die("media: bad request");
-		ack_pend = true; ack_addr = top->dsk_addr; ack_at = clk_n + 1 + rand() % 63;
+		if (!top->med_req) return;
+		if (dsk_cnt) die("med_req while a request is in flight");
+		dsk_a = top->med_addr;
+		if (top->med_we) {
+			bool in = false;
+			for (int d = 0; d < 4; d++) in |= disk_fn[d] && dsk_a >= base[d] && dsk_a < base[d] + size[d];
+			if (!in) die("med: write outside a disk image");
+			sram[dsk_a] = top->med_wdata; written[dsk_a >> 8] = 1; dsk_nwr++;
+		}
+		dsk_cnt = 1 + rand() % 63;
+		dsk_nreq++;
 	};
 	auto clock = [&]() {
-		media_ack();
 		top->clk = 0; top->eval();
-		media_req();
+		media_ack();
 		top->clk = 1; top->eval();
+		media_req();
 		clk_n++;
 	};
+	// register port: one access, waiting for mr_ack
+	auto mreg = [&](bool we, unsigned addr, uint32_t data) -> uint32_t {
+		top->mr_req = 1; top->mr_we = we; top->mr_addr = addr; top->mr_wdata = data;
+		clock();
+		top->mr_req = 0;
+		for (int n = 0; !top->mr_ack; n++) { if (n > 8) die("mr_ack missing"); clock(); }
+		return top->mr_rdata;
+	};
 
-	// reset, loading the ROM through the loader port meanwhile
+	// reset, writing the media descriptors and loading the ROM meanwhile
 	top->reset = 1;
+	unsigned present = 0;
+	for (int d = 0; d < 5; d++) {
+		if (d < 4 ? !disk_fn[d] : !tape_fn) continue;
+		mreg(true, 0x10 + 2 * d, base[d]);
+		mreg(true, 0x11 + 2 * d, size[d]);
+		if (mreg(false, 0x10 + 2 * d, 0) != base[d] || mreg(false, 0x11 + 2 * d, 0) != size[d]) die("BASE/SIZE readback");
+		present |= 1u << d;
+	}
+	mreg(true, 0, present | wp << 8);
+	if (mreg(false, 0, 0) != (present | wp << 8)) die("CTRL readback");
 	for (unsigned i = 0; i < rom.size(); i++) {
 		top->rom_we = 1; top->rom_addr = i; top->rom_din = rom[i];
 		top->cart_we = 1; top->cart_addr = i; top->cart_din = cart[i];
@@ -337,7 +384,24 @@ int main(int argc, char **argv) {
 	top->rom_we = 0;
 	top->cart_we = 0;
 	clock();
+	// the headers are decoded during the reset: drives inserted at tick 0
+	unsigned want = dos ? present & 15 : 0, stat = 0;
+	for (int n = 0; ((stat = mreg(false, 1, 0)) & 15 | stat >> 8 & 15) != want; n++)
+		if (n > 20000) die("drives not decoded during the reset");
+	if (stat >> 8 & 15) printf("tb: STAT %03x: image not loadable\n", stat);
 	top->reset = 0;
+
+	// random pauses (--pause): sorted (tick, clks)
+	std::vector<std::pair<uint64_t, unsigned>> pauses;
+	{
+		uint64_t st = pause_seed * 6364136223846793005ull + 1442695040888963407ull;
+		auto rnd = [&]() { st = st * 6364136223846793005ull + 1442695040888963407ull; return st >> 33; };
+		for (unsigned k = 0; k < npause; k++)
+			pauses.push_back({ 1 + rnd() % ((uint64_t)frames * 284544), 1 + (unsigned)(rnd() % 20000) });
+		std::sort(pauses.begin(), pauses.end());
+	}
+	size_t pause_i = 0;
+	uint64_t paused_clks = 0;
 
 	uint64_t t = 0, ncyc = 0, nlines = 0;
 	long fs_count = 0;          // FS rises since reset
@@ -350,6 +414,16 @@ int main(int argc, char **argv) {
 	auto t0 = std::chrono::steady_clock::now();
 
 	for (;;) {
+		// Pauses before tick t: nothing may happen to the machine.
+		for (; pause_i < pauses.size() && pauses[pause_i].first <= t; pause_i++) {
+			top->pause = 1;
+			for (unsigned k = 0; k < pauses[pause_i].second; k++) {
+				clock();
+				if (top->cyc_end) die("machine ran while paused");
+			}
+			paused_clks += pauses[pause_i].second;
+			top->pause = 0;
+		}
 		// Registered outputs now describe tick t (state after its events).
 		int fs = top->fs_n, hs = top->hs_n;
 		if (fev && hs != prev_hs) fprintf(fev, "%llu HS %d pad=%d\n", (unsigned long long)t, hs, top->in_padding);
@@ -420,10 +494,8 @@ int main(int argc, char **argv) {
 
 		// Combinational outputs for tick t.
 		top->reset_warm = warm_i < warm.size() && warm[warm_i] == t;
-		media_ack();
 		top->clk = 0;
 		top->eval();
-		media_req();
 		if (top->reset_warm) {
 			if (!top->cyc_end) die("--warm-reset tick is not a cycle end");
 			if (fev) fprintf(fev, "%llu RESET soft\n", (unsigned long long)t);
@@ -442,21 +514,10 @@ int main(int argc, char **argv) {
 			if (fev && top->firq != prev_firq) fprintf(fev, "%llu FIRQ %d\n", (unsigned long long)t, top->firq);
 			prev_irq = top->irq; prev_firq = top->firq;
 		}
-		// Disk memory model: the ack for a request seen in clk c comes in clk c+L.
-		if (!tape_fn) top->dsk_ack = 0;
-		if (dsk_cnt > 0 && --dsk_cnt == 0) {
-			top->dsk_ack = 1;
-			top->dsk_rdata = disk[dsk_a];
-		}
+		media_ack();
 		top->clk = 1;
 		top->eval();
-		if (!tape_fn && top->dsk_req) {
-			if (dsk_cnt) die("dsk_req while a request is in flight");
-			dsk_a = top->dsk_addr;
-			if (top->dsk_we) disk[dsk_a] = top->dsk_wdata;
-			dsk_cnt = 1 + rand() % 63;
-			dsk_nreq++;
-		}
+		media_req();
 		clk_n++;
 		t++;
 		if (t > 400000000ull) die("runaway");
@@ -466,11 +527,26 @@ int main(int argc, char **argv) {
 	if (fbus) fclose(fbus);
 	if (ffr) fclose(ffr);
 	if (fev) fclose(fev);
-	if (disk_out) {
-		if (!(f = fopen(disk_out, "wb")) || fwrite(disk.data(), 1, disk_size, f) != disk_size) die("can't write ", disk_out);
+	for (int d = 0; d < 4; d++) {
+		if (!disk_out[d]) continue;
+		if (!(f = fopen(disk_out[d], "wb")) || fwrite(&sram[base[d]], 1, size[d], f) != size[d]) die("can't write ", disk_out[d]);
 		fclose(f);
 	}
-	if (disk_fn) printf("tb: %llu disk port requests\n", (unsigned long long)dsk_nreq);
+	// dirty bitmap: read back, compare, clear, read back empty
+	while (dsk_cnt) clock();
+	for (int k = 0; k < 8; k++) clock();
+	unsigned ndirty = 0;
+	for (unsigned w = 0; w < 512; w++) {
+		uint32_t v = mreg(false, 0x200 + w, 0), e = 0;
+		for (int b = 0; b < 32; b++) e |= (uint32_t)written[w * 32 + b] << b;
+		if (v != e) { fprintf(stderr, "tb: dirty word %u = %08x, want %08x\n", w, v, e); die("dirty bitmap"); }
+		ndirty += __builtin_popcount(v);
+		if (v) mreg(true, 0x200 + w, v);
+		if (mreg(false, 0x200 + w, 0)) die("dirty bitmap: W1C");
+	}
+	if (dsk_nreq) printf("tb: %llu media port requests (%llu writes), dirty bitmap OK (%u blocks)\n",
+	                     (unsigned long long)dsk_nreq, (unsigned long long)dsk_nwr, ndirty);
+	if (npause) printf("tb: %zu pauses, %llu clks paused\n", pauses.size(), (unsigned long long)paused_clks);
 	printf("tb: %llu ticks, %llu cycles, %llu lines, %ld frames in %.2f s (%.2f Mticks/s, %.2fx real time)\n",
 	       (unsigned long long)t, (unsigned long long)ncyc, (unsigned long long)nlines, frames_seen - 1,
 	       secs, t / secs / 1e6, t / secs / 14.218e6);
