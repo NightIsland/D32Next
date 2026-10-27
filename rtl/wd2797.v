@@ -132,10 +132,14 @@ reg [31:0] m_now = 32'd0;                           // XRoar's now for the chain
 reg [4:0]  m_rk = 5'd0;  reg [8:0] m_rr = 9'd233;    // rotation at m_now
 // registered "event due at t+1"
 reg        ev_dr = 1'b0, idx_dr = 1'b0, ridx_dr = 1'b0;
+reg        sr_d = 1'b0, lw_d = 1'b0;                 // soft_reset, latch write: one clk late
 // schedule pipeline
 reg        p1 = 1'b0, p2 = 1'b0, p3 = 1'b0, ev_rdy = 1'b0;
 reg [1:0]  p_kind = 2'd0;
 reg [4:0]  p_k = 5'd0;  reg [8:0] p_r = 9'd0, p_x = 9'd0;
+reg [1:0]  p_kind0 = 2'd0;
+reg [8:0]  p_x0 = 9'd0;
+reg [31:0] p_dt0 = 32'd0, p_now0 = 32'd0;
 reg [31:0] p_dt = 32'd0, p_now = 32'd0, p_ts = 32'd0, p_ix = 32'd0, p_tmh = 32'd0;
 reg [12:0] p_q = 13'd0;
 // disk data: request (head position) -> offset next clk
@@ -415,17 +419,17 @@ always @* begin
             if (a_dr) begin n_st[1] = 1'b0; n_drq = 1'b0; end   // RESET_DRQ
         end else if (a[3] && !rnw) begin                  // latch
             a_latch = 1'b1;
-            n_sel = din[1:0]; n_dden = !din[3]; n_nmi_en = din[5];
-            upd(tick, pres & ~g_bad & din[1:0] == 2'd0);
+            n_sel = din[1:0]; n_dden = !din[3]; n_nmi_en = din[5];   // set_drive: next clk
         end
     end
     nmi_cpu = n_nmi | (imm_set & nmi_en);
-    if (soft_reset) begin                                 // dragondos_reset
-        n_ev_q = 1'b0;
+    if (lw_d) upd(tick - 32'd1, rdy);                     // latch written at t-1: update_signals
+    if (sr_d) begin                                       // dragondos_reset (at t-1)
+        n_ev_q = 1'b0; n_m_v = 1'b0;
         n_st = 8'd0; n_tr = 8'd0; n_sr = 8'd0; n_dr = 8'd0; n_cr = 8'd0;
         n_dir = 1'b0; n_side = 1'b0;
         n_sel = 2'd0; n_dden = 1'b1; n_nmi_en = 1'b0;
-        upd(tick, pres & ~g_bad);
+        upd(tick - 32'd1, pres & ~g_bad);
         n_nmi = 1'b0;                                     // mc6809_reset clears cpu->nmi
     end
     if (dsk_present != pres) begin                        // insert / eject
@@ -433,7 +437,7 @@ always @* begin
         upd(tick, dsk_present & ~g_bad & sel == 2'd0);
     end
     if ((ev_due || idx_due || ridx_due) &&
-        (a_latch || a_force || soft_reset || (access && !rnw && a[3:2] == 2'b00 && a[1:0] != 2'd3)))
+        (a_latch || a_force || sr_d || (access && !rnw && a[3:2] == 2'b00 && a[1:0] != 2'd3)))
         warn_order = 1'b1;
     if ((ev_dr && ev_q || idx_due || ridx_due) && m_v) warn_order = 1'b1;
 
@@ -643,6 +647,7 @@ always @* begin
     endcase
 end
 
+wire [9:0]  trk_n = g_nh2 ? {1'b0, cyl, side} : {2'd0, cyl};
 wire [15:0] idc_n = crc_b(crc_b(crc_b(crc_b(16'hb230, cyl), {7'd0, side}), {3'd0, secno(hk)}), 8'h01);
 wire [22:0] fr_off = trk_off + {10'd0, secno(fr_k) - 5'd1, 8'd0} + {14'd0, fr_r} - 23'd56;
 wire        fr_ok = fr_off < (dsk_size == 18'd0 ? 23'h40000 : {5'd0, dsk_size});
@@ -668,6 +673,8 @@ always @(posedge clk)
         f_tog <= 1'b0; f_we <= 1'b0; f_off <= 18'd0; f_wd <= 8'd0; fr_go <= 1'b0;
     end else if (ce) begin
         tick <= tick1;
+        sr_d <= soft_reset;
+        lw_d <= a_latch;
         st <= n_st; tr <= n_tr; sr <= n_sr; dr <= n_dr; cr <= n_cr; tmp <= n_tmp;
         state <= n_state; ev_q <= n_ev_q;
         dir <= n_dir; side <= n_side; dden <= n_dden; type1 <= n_type1;
@@ -685,14 +692,16 @@ always @(posedge clk)
         // time pipeline: q = 338*k + r; track_start + (q-233)*458 + x; clamp
         ev_rdy <= sk != K_NONE ? 1'b0 : ev_rdy | p3;
         p1 <= sk != K_NONE;
-        if (sk != K_NONE) begin
-            p_kind <= sk; p_k <= sk_k; p_r <= sk_r; p_x <= sk_x; p_dt <= sk_dt; p_now <= nw;
-            p_ts <= n_tstart; p_ix <= n_idx_at;
-        end
+        p_kind0 <= sk; p_k <= sk_k; p_r <= sk_r; p_x0 <= sk_x; p_dt0 <= sk_dt; p_now0 <= nw;
         p2 <= p1 && sk == K_NONE;
-        p_q <= {p_k, 8'd0} + {2'd0, p_k, 6'd0} + {4'd0, p_k, 4'd0} + {7'd0, p_k, 1'b0} + {4'd0, p_r};
+        if (p1) begin
+            p_ts <= tstart; p_ix <= idx_at;
+            p_kind <= p_kind0; p_x <= p_x0; p_dt <= p_dt0; p_now <= p_now0;
+        end
+        if (p1) p_q <= {p_k, 8'd0} + {2'd0, p_k, 6'd0} + {4'd0, p_k, 4'd0} + {7'd0, p_k, 1'b0} + {4'd0, p_r};
         p3 <= p2 && sk == K_NONE;
-        p_tmh <= p_ts + {19'd0, p_q} * 32'd458 - 32'd106714 + {23'd0, p_x};
+        if (p2) p_tmh <= p_ts + {11'd0, p_q, 8'd0} + {12'd0, p_q, 7'd0} + {13'd0, p_q, 6'd0} + {16'd0, p_q, 3'd0}
+                       + {18'd0, p_q, 1'b0} - 32'd106714 + {23'd0, p_x};   // q*458, as adds
         if (p3) ev_at <= p_at;
         // disk data requests: offset computed from the head position
         fr_go <= n_fr_go; fr_we <= n_fr_we; fr_k <= n_fr_k; fr_r <= n_fr_r; fr_wd <= n_fr_wd;
@@ -701,7 +710,7 @@ always @(posedge clk)
             f_zero <= !fr_ok; f_k <= fr_k; f_r <= fr_r;
         end
         // precomputed from the registers
-        trk_off <= {7'd0, g_base} + {((g_nh2 ? {6'd0, cyl, side} : {7'd0, cyl}) * 15'd18), 8'd0};
+        trk_off <= {7'd0, g_base} + {1'b0, trk_n, 12'd0} + {4'd0, trk_n, 9'd0};   // trk*18*256
         idc <= idc_n;
 `ifdef VERILATOR
         if (p3 && $signed(p_at - tick) < 3 && ev_q)
