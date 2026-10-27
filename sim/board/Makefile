@@ -26,6 +26,8 @@
 #                   not in all)
 #   make cas        tape player end to end (slow, not in all; needs the tape core)
 #   make tape       EAR pin conditioning -> cas_in (square wave, glitch, relaxation)
+#   make dac        rtl/board/sd_dac.v (audio DAC) bit for bit vs a C model of
+#                   the XAPP154 DAC it replaced (tb_dac.cpp)
 #   make diag       NMI held at power-on: diagnostics screen vs the template
 #                   render, live values, test tone, F10 (out/diag/diag.ppm)
 #   Every run also checks that each dragon_core flip-flop of the multicycle set
@@ -57,8 +59,8 @@ VFLAGS  := -O3 --x-assign fast --x-initial fast --noassert -Wno-fatal \
            -CFLAGS "-O2 -march=native -I$(abspath $(B))" $(ROOT)/rtl/lint.vlt public.vlt $(B)/ce_check.vlt \
            -GDB_PERIOD=19\'d255 -GLONG_PRESS=7\'d10 $(CORE_DEFS)
 
-.PHONY: all video scan nocfg keys buttons sound media fb fbfast fbslow standalone sados diag dos cas tape synth depth build lint clean ce-mutant
-all: video scan nocfg keys buttons sound media fb fbfast fbslow standalone sados diag tape
+.PHONY: all video scan nocfg keys buttons sound media fb fbfast fbslow standalone sados diag dos cas tape dac synth depth build lint clean ce-mutant
+all: video scan nocfg keys buttons sound media fb fbfast fbslow standalone sados diag tape dac
 
 $(B)/ram_init.hex: $(GOLDEN)/ram_init.bin
 	mkdir -p $(B)
@@ -190,6 +192,11 @@ diag: $(B)/Vks3_board
 sound: $(B)/Vks3_board
 	mkdir -p out/sound && rm -f out/sound/*.ppm
 	$(B)/Vks3_board --rom $(ROM) --frames 230 --type 66 'PRINT 1+1|SOUND 100,5|' --out out/sound --ppm -1
+
+$(B)/dac/Vsd_dac: tb_dac.cpp $(ROOT)/rtl/board/sd_dac.v
+	verilator --cc --exe --build -j 2 -O3 -Wall -GW=12 -Mdir $(B)/dac $(ROOT)/rtl/board/sd_dac.v $(abspath tb_dac.cpp) > /dev/null
+dac: $(B)/dac/Vsd_dac
+	$(B)/dac/Vsd_dac
 
 # dragon_core logic depth per register endpoint (yosys, tools/board/logic_depth.py):
 # a proxy for the c1_sys (35.2 ns) timing paths, ~30 LUT levels max

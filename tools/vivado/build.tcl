@@ -62,11 +62,11 @@ puts "D32Next: variant fb=$fb standalone=[expr {$rom ne ""}] dos=[expr {$dos ne 
 # machine (Verilog-2005, every rtl/*.v) and board logic
 read_verilog [concat [lsort [glob $root/rtl/*.v]] [list \
     $root/rtl/board/sram_ctl.v $root/rtl/board/diag_rom.v $root/rtl/board/ks3_board.v \
-    $root/rtl/board/hdmi_tx.v $root/rtl/board/ks3_top.v]]
+    $root/rtl/board/hdmi_tx.v $root/rtl/board/sd_dac.v $root/rtl/board/ks3_top.v]]
 # official ZX Next blocks (VHDL; licence notes in docs/BOARD.md)
 read_vhdl [list \
     $root/rtl/board/next/membrane.vhd $root/rtl/board/next/md6_joystick_connector_x2.vhd \
-    $root/rtl/board/next/flashboot_256.vhd $root/rtl/board/next/dac.vhd]
+    $root/rtl/board/next/flashboot_256.vhd]
 read_xdc $root/rtl/board/ks3.xdc
 read_xdc $root/rtl/board/ks3_timing.xdc
 

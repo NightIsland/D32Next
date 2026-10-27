@@ -13,4 +13,17 @@ Updated 2026-10-27. Spec: docs/ARCHITECTURE.md ("Friday 30 Oct test build").
 6. docs/BOARD.md + README parts.
 
 ## Status
-- (starting) merge.
+- f29d911 merge committed (conflicts: board files = master; dragon_core mux;
+  tb.cpp keeps both media models; xroar-ref run.sh/README/build.sh combined).
+- XRoar reference rebuilt with 0001-0006: /home/claude/ref/xroar-build
+  (old DOS-only build kept as xroar-build-dos-only).
+- make cmp PASS (0.63 Mticks/s). make dos running (build/make_dos.log).
+- DAC: rtl/board/sd_dac.v + sim/board make dac (C model of XAPP154), PASS;
+  the same tb vs GHDL-converted dac.vhd PASS; mutant FAIL. dac.vhd removed.
+- Speed: no cheap fix (see notes below).
+
+## Speed notes (20 frames, this box, idle)
+- pre-DOS 701965a 0.73; merged 0.63; wd2797 stubbed 0.75.
+- wd2797 activity guard 0.65; ce&cart_dos 0.66; ce const 0.69; negedge
+  input-latch wrapper 0.71.  gprof: ~57% in Verilator "ico" (input-
+  dependent comb, run on every eval) - keyboard matrix, CPU, PIA.
