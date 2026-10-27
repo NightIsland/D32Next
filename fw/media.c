@@ -94,7 +94,7 @@ static void drv_blocks(int d, uint32_t *b0, uint32_t *b1)
 
 static int writable(int d) { return mslot[d].path[0] && !mslot[d].ro; }
 
-static void flush(int d)
+static void flush(int d, const char *why)  // why: shown on the console
 {
     if (!writable(d)) return;
     uint32_t b0, b1, base = SLOT_DRV(d), end = base + mslot[d].size;
@@ -128,14 +128,16 @@ static void flush(int d)
         con_dec(d + 1);
         con_puts(bad ? " FAILED " : " ");
         con_dec(n);
-        con_puts(" blocks\n");
+        con_puts(" blocks (");
+        con_puts(why);
+        con_puts(")\n");
         if (bad) media_msg = "Write-back failed";
     }
 }
 
-void media_flush_all(void)
+static void flush_all(const char *why)
 {
-    for (int d = 0; d < 4; d++) flush(d);
+    for (int d = 0; d < 4; d++) flush(d, why);
     wb_sig = 0;
 }
 
@@ -164,14 +166,14 @@ void media_poll(void)
     if ((HW_REBOOT & 1) && !rb) {               // flush, then let the board reboot
         rb = 1;
         con_puts("reboot: flushing\n");
-        media_flush_all();
+        flush_all("reboot");
         HW_REBOOT = 1;
     }
     if (now - poll_t < POLL) return;
     poll_t = now;
     uint32_t sig = dirty_sig();
     if (sig != wb_sig) { wb_sig = sig; wb_t = now; }
-    else if (sig && now - wb_t > WB_IDLE) media_flush_all();
+    else if (sig && now - wb_t > WB_IDLE) flush_all("idle");
 }
 
 // ---- mount / eject -------------------------------------------------------------
@@ -191,7 +193,7 @@ void media_eject(int s, int save)
 {
     if (!mslot[s].path[0]) return;
     if (s < 4) {
-        flush(s);
+        flush(s, "eject");
         set_ctrl(ctrl & ~(0x101u << s));
         while (MR_STAT & (0x101u << s)) ;
     } else if (s == M_TAPE) {

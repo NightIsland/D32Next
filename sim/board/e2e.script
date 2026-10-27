@@ -58,15 +58,16 @@ type RUN|
 screen LOADED OK
 sleep 300
 type SAVE"NEW"|
-wait writeback: drive 1
+wait blocks (idle)
 # SAVE"NEW2", then eject drive 1 at once: the eject writes back first; remount
+# (SAVE done = "OK" on the line after it; then eject at once, before the 2 s idle write-back)
 type SAVE"NEW2"|
-sleep 1700
+screen SAVE"NEW2"                      OK
 ps2 78 f0 78
 wait osd ready
 osd 3  Drive 1    TEST.DSK
 ps2 66 f0 66
-wait writeback: drive 1
+wait blocks (eject)
 wait eject drive1
 wait osd ready
 osd 3  Drive 1    -
@@ -81,11 +82,11 @@ ps2 76 f0 76
 wait menu closed
 # SAVE"NEW3", then F1 (reboot to Next): the firmware writes back, then reboots
 type SAVE"NEW3"|
-sleep 1700
+screen SAVE"NEW3"                      OK
 reboot 0
 ps2 05 f0 05
 wait reboot: flushing
-wait writeback: drive 1
+wait blocks (reboot)
 sleep 5
 reboot 1
 
