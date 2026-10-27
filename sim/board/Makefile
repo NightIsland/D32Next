@@ -181,7 +181,7 @@ sados: $(B)/sados/Vks3_board
 	mkdir -p out/sados
 	$(B)/sados/Vks3_board --rom $(ROM) --dos $(DOS) --standalone --frames 2 --out out/sados
 
-E2E_KEYS := 130:DIR\n;300:LOAD"HELLO"\n;450:RUN\n;550:SAVE"NEW"\n;700:SAVE"NEW2"\n;850:SAVE"NEW3"\n
+E2E_KEYS := 130:DIR\n;300:LOAD"HELLO"\n;450:RUN\n;550:SAVE"NEW"\n;800:SAVE"NEW2"\n;1050:SAVE"NEW3"\n
 E2E_MT  := MTOOLS_SKIP_CHECK=1
 dos cas: e2e
 e2e: $(B)/dos/Vks3_board
@@ -202,7 +202,7 @@ e2e: $(B)/dos/Vks3_board
 	echo "e2e: NEW, NEW2, NEW3 on the card's TEST.DSK; d32next.cfg; fsck.fat -n clean on both cards"
 	# XRoar with the same disk and commands: the same image, the same WD2797 accesses
 	python3 $(ROOT)/tools/dos/mkdisk.py out/e2e/xtest.dsk --test
-	$(ROOT)/tools/xroar-ref/run.sh --frames 1000 --dos $(DOS) --disk out/e2e/xtest.dsk --keys '$(E2E_KEYS)' --out out/e2e/x > /dev/null 2>&1
+	$(ROOT)/tools/xroar-ref/run.sh --frames 1300 --dos $(DOS) --disk out/e2e/xtest.dsk --keys '$(E2E_KEYS)' --out out/e2e/x > /dev/null 2>&1
 	cmp out/e2e/x/disk.dsk out/e2e/TEST.DSK && echo "e2e: card image equals XRoar's after the same commands"
 	awk '$$2 ~ /^ff4[0-3]$$/ && !($$2 == "ff40" && $$3 == "R") { print $$2, $$3, $$4 }' out/e2e/x/bus.txt > out/e2e/x/fdc.txt
 	rm -f out/e2e/x/bus.txt out/e2e/x/frames.bin
