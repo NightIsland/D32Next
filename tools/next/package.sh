@@ -27,10 +27,12 @@ d=$out/machines/$dir
 
 [ -f "$bit" ] || { echo "no bitstream: $bit" >&2; exit 1; }
 size() { wc -c < "$1" | tr -d ' '; }
-for r in d32.rom:16384 ddos10.rom:8192; do
-    f=$roms/${r%%:*}
+crc() { python3 -c 'import sys, zlib; print("%08X" % zlib.crc32(open(sys.argv[1], "rb").read()))' "$1"; }
+for r in d32.rom:16384:E3879310 ddos10.rom:8192:B44536F6; do
+    n=${r%%:*}; c=${r##*:}; l=${r#*:}; l=${l%:*}; f=$roms/$n
     [ -f "$f" ] || { echo "missing $f" >&2; exit 1; }
-    [ "$(size "$f")" = "${r##*:}" ] || { echo "$f: $(size "$f") bytes, want ${r##*:}" >&2; exit 1; }
+    [ "$(size "$f")" = "$l" ] || { echo "$f: $(size "$f") bytes, want $l" >&2; exit 1; }
+    [ "$(crc "$f")" = "$c" ] || { echo "$f: CRC-32 $(crc "$f"), want $c (the build is tested with that ROM)" >&2; exit 1; }
 done
 
 mkdir -p "$d/carts" "$d/disks" "$d/tapes"
@@ -56,7 +58,11 @@ disks/  180 KiB DragonDOS images (40 track single sided), 8.3 names
         TEST.DSK: DIR, LOAD"HELLO", RUN -> LOADED OK 42
 tapes/  .CAS cassette images up to 192 KiB, 8.3 names
         TEST.CAS: CLOAD"HELLO", RUN -> TAPE OK 42; CLOADM"BYTES"
-Choose a disk OR a tape at launch, not both.
+Choose a disk OR a tape at launch, not both.  Without a cartridge,
+DragonDOS 1.0 is in the cartridge slot (disk or not).  Disk writes stay in
+the Next's memory (lost when the core restarts).  The tape plays while the
+Dragon's motor is on; a Dragon reset keeps its position, restarting the
+core rewinds it.
 
 Keys: F1 / NMI+1 / RESET held 1 s = back to the Next.  F4, F12, NMI+4,
 RESET short = Dragon reset.  F2 / NMI+2 = VGA 15/31 kHz.  F7 / NMI+7 =

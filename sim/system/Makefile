@@ -216,9 +216,10 @@ dos: $(B)/Vdragon_core
 # Tapes: name, frames, keys, tb args (the media model's seed; dsk_size given
 # or not), XA = extra run.sh args.  XRoar and the RTL run the same key script
 # (and soft reset); bus trace, frames and the TAPE/MOTOR event lines must be
-# identical.
+# identical.  dos: the same with the DragonDOS cartridge (roms/ddos10.rom) in
+# and no disk, as the board's default build runs a tape.
 TA := out_tape
-TAPES ?= basic mc two gap warm
+TAPES ?= basic mc two gap warm dos
 tape: $(B)/Vdragon_core
 	@mkdir -p $(TA); fail=0; \
 	for k in basic mc two gap; do python3 $(ROOT)/tools/tape/mkcas.py $$k $(TA)/$$k.cas > /dev/null || exit 1; done; \
@@ -242,6 +243,7 @@ tape: $(B)/Vdragon_core
 	  two)   one two 370 '66:CLOAD"SECOND"\n;335:RUN\n' two --tape-seed 3 --tape-size ;; \
 	  gap)   one gap 380 '66:CLOAD\n;345:RUN\n' gap --tape-seed 4 ;; \
 	  warm)  XA='--soft-reset 32000000'; one warm 320 '66:CLOAD\n;140:CLOAD\n' basic --tape-seed 5 ;; \
+	  dos)   XA='--dos $(ROOT)/roms/ddos10.rom'; one dos 330 '130:CLOAD\n;290:RUN\n' basic --tape-seed 6 --dos $(ROOT)/roms/ddos10.rom ;; \
 	  *) echo "tape: unknown scenario $$t"; false ;; \
 	  esac || fail=1; done; \
 	exit $$fail

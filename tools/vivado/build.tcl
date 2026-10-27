@@ -3,7 +3,14 @@
 #   cd <repo> && vivado -mode batch -source tools/vivado/build.tcl
 #   (optional: -tclargs <outdir>, default build/ks3[-fb][-sa])
 #
-# Variants (environment variables, docs/BOARD.md "Build variants"):
+# Vivado GUI (no project open): Tools > Run Tcl Script... > this file.  The GUI
+# can't set environment variables: edit the "GUI settings" lines below, or set
+# Tcl variables of the same names in the Tcl console first, e.g.
+#   set D32_FB 1          (stays set for the session; set D32_FB "" to undo)
+# Use absolute paths for ROM files.
+#
+# Variants (Tcl variable, else environment variable; docs/BOARD.md "Build
+# variants"):
 #   D32_FB=1            HDMI fallback: standard 625-line 576p50 at 27.000 MHz
 #                       through the SRAM frame buffer (default: 624-line genlock)
 #   D32_ROM=<file>      STANDALONE: bake this 16 KiB Dragon 32 ROM into BRAM
@@ -13,18 +20,35 @@
 #   D32_DOS_LOAD=0|1    firmware build: copy DragonDOS (page 13) into the
 #                       cartridge port when no cartridge is selected (default
 #                       1 when dragon_core has the cart_dos port, else 0)
+#   D32_OUT=<dir>       output directory (as -tclargs <outdir>)
 #
 # Needs Vivado 2023.1 or later (free/ML Standard edition covers xc7a35t).
 # Output: <outdir>/ks3_top.bit (rename to core.bit for the Next SD card,
 # docs/BOARD.md), plus timing / utilisation reports and checkpoints.
 
+# ---- GUI settings: edit these for Tools > Run Tcl Script ("" = not set) ----
+set gui(D32_FB)       ""   ;# 1 = HDMI frame-buffer fallback
+set gui(D32_ROM)      ""   ;# /abs/path/d32.rom   = standalone build
+set gui(D32_DOS)      ""   ;# /abs/path/ddos10.rom (with D32_ROM)
+set gui(D32_DOS_LOAD) ""   ;# 0 / 1
+set gui(D32_OUT)      ""   ;# output directory
+# ----
+# precedence: gui() above > Tcl variable D32_* (console) > environment > default
+proc env {name def} {
+    if {$::gui($name) ne ""} { return $::gui($name) }
+    if {[info exists ::$name] && [set ::$name] ne ""} { return [set ::$name] }
+    expr {[info exists ::env($name)] && $::env($name) ne "" ? $::env($name) : $def}
+}
+if {[llength [info commands get_projects]] && [llength [get_projects -quiet]]} {
+    error "D32Next: close the open project first (File > Close Project); this is a non-project build"
+}
 set root [file normalize [file join [file dirname [info script]] .. ..]]
-proc env {name def} { expr {[info exists ::env($name)] && $::env($name) ne "" ? $::env($name) : $def} }
 set fb  [env D32_FB 0]
 set rom [env D32_ROM ""]
 set dos [env D32_DOS ""]
 set sfx [expr {$fb ? "-fb" : ""}][expr {$rom ne "" ? "-sa" : ""}]
-set out  [expr {[llength $argv] > 0 ? [file normalize [lindex $argv 0]] : [file join $root build ks3$sfx]}]
+set out  [env D32_OUT [expr {[info exists argv] && [llength $argv] > 0 ? [lindex $argv 0] : [file join $root build ks3$sfx]}]]
+set out  [file normalize $out]
 file mkdir $out
 set_part xc7a35tcsg324-2
 
