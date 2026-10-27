@@ -28,11 +28,12 @@ Spec: docs/ARCHITECTURE.md; board details: docs/BOARD.md; tester checklist: docs
   against HEAD and the tape branch.
 - `make B=build_tape CORE_REV=worktree-agent-a7461640f31763c4f cas`: PASS (TEST.CAS via
   SRAM, 318 core media reads equal the image, "TAPE OK 42" on screen).
-- `make CORE_REV=HEAD dos` (slow, ~2 h under load, not in all): running.
+- `make CORE_REV=HEAD dos` (slow, ~1.5 h under load, not in all): PASS (1293 WD2797 reads
+  via SRAM equal the image; DIR, LOAD"HELLO", RUN -> "LOADED OK").
 
 ## Next steps
 1. (done) gates green, committed.
-2. Run `make CORE_REV=HEAD dos` once (DragonDOS end-to-end via SRAM), record result.
+2. (done) dos end-to-end PASS.
 3. Tape branch (worktree-agent-a7461640f31763c4f): board side pre-integrated (defines
    D32_CORE_MEDIA/DOS/TAPE, ce_excl tape/*); cas PASS. After the Architect's merge:
    rerun all + dos + cas on HEAD.
