@@ -589,7 +589,8 @@ diagnostics screen shows them, and MIC = DAC bit 5.
   checked against a model of the image; latency 1..63 clks (max 6); at the end
   the SRAM equals the model in pages 0-11 and is unchanged everywhere else.
   A second run with disk and tape both chosen: `tape_present` = 1,
-  `dsk_present` = 0.
+  `dsk_present` = 0, and the core's tape player reads the image through
+  SRAM (no tb traffic then: the port has one requester at a time).
 * `fb`, `fbfast`, `fbslow` (VIDEO_FB build, DragonDOS loaded from page 13,
   diagnostics screen on so that every input frame differs, 3 000 media
   accesses meanwhile): 625-line timing; **every output frame equals one whole
@@ -610,7 +611,9 @@ diagnostics screen shows them, and MIC = DAC bit 5.
   `out/diag/diag.ppm` is the picture.
 * `tape`: EAR → `cas_in` (square wave followed, glitch ignored, both levels
   relax to the idle `cas_in` = 1 after 1.15 ms).
-* `cas` (slow, not in `all`; needs the tape player): `tools/next/mkcas.py`'s
+* `dac`: `sd_dac.v` bit for bit against a C model of the XAPP154 DAC it
+  replaced (every level, square, sine, random input, resets; 24M clks).
+* `cas` (slow, not in `all`): `tools/next/mkcas.py`'s
   TEST.CAS chosen as the tape (config +18) in pages 0-11; `CLOAD"HELLO"` and
   `RUN` typed over PS/2; `TAPE OK` must appear in screen RAM and every core
   media read must return the image byte.
