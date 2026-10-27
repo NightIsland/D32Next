@@ -29,8 +29,9 @@ Spec: docs/ARCHITECTURE.md; board details: docs/BOARD.md; tester checklist: docs
 ## Next steps
 1. (done) gates green, committed.
 2. Run `make CORE_REV=HEAD dos` once (DragonDOS end-to-end via SRAM), record result.
-3. After the tape-player merge: check D32_CORE_TAPE connects; add its every-clk flops to
-   ce_excl in rtl/board/ks3_timing.xdc; add a CAS end-to-end test (tapes/TEST.CAS).
+3. Tape branch (worktree-agent-a7461640f31763c4f): board side pre-integrated (defines
+   D32_CORE_MEDIA/DOS/TAPE, ce_excl tape/*). `make B=build_tape CORE_REV=<that branch> cas`
+   running (CAS end-to-end). After the Architect's merge: rerun all + dos + cas on HEAD.
 4. Final report to the Architect (variants, evidence, resources, hardware-only items).
 
 ## How to test

@@ -12,7 +12,7 @@
 #   D32_DOS=<file>      with D32_ROM: also bake this 8 KiB DragonDOS ROM
 #   D32_DOS_LOAD=0|1    firmware build: copy DragonDOS (page 13) into the
 #                       cartridge port when no cartridge is selected (default
-#                       1 when dragon_core has the DragonDOS ports, else 0)
+#                       1 when dragon_core has the cart_dos port, else 0)
 #
 # Needs Vivado 2023.1 or later (free/ML Standard edition covers xc7a35t).
 # Output: <outdir>/ks3_top.bit (rename to core.bit for the Next SD card,
@@ -33,7 +33,8 @@ set f [open $root/rtl/dragon_core.v]; set core_src [read $f]; close $f
 set defs {D32_BUILD_VH}
 if {[string first "dsk_req" $core_src] >= 0}      { lappend defs D32_CORE_MEDIA }
 if {[string first "tape_present" $core_src] >= 0} { lappend defs D32_CORE_TAPE }
-set dos_load [env D32_DOS_LOAD [expr {[lsearch $defs D32_CORE_MEDIA] >= 0}]]
+if {[string first "cart_dos" $core_src] >= 0}     { lappend defs D32_CORE_DOS }
+set dos_load [env D32_DOS_LOAD [expr {[lsearch $defs D32_CORE_DOS] >= 0}]]
 
 # ROM image (binary) -> $readmemh file, one byte per line
 proc bin2hex {src dst size} {

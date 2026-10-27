@@ -482,3 +482,12 @@ edited.
    SRAM time. Line-locked alternatives rejected (BOARD.md "HDMI fallback").
 8. **Yosys estimate** (whole design, incl. wd2797): see BOARD.md; wd2797 alone is ~2 650 LUTs, 2 DSP48, 300 CARRY4
    (the tick arithmetic), the largest single block after the CPU. Fits, but worth a look if timing gets tight.
+9. **Merging the tape branch (worktree-agent-a7461640f31763c4f) with the board work.** Its edits to board files are
+   already covered on master: take master's `rtl/board/ks3_board.v` (connects `tape_present` under `D32_CORE_TAPE`,
+   `dsk_*` under `D32_CORE_MEDIA`, `cart_dos`/`dsk_present` under `D32_CORE_DOS`, all auto-defined from
+   dragon_core.v), `rtl/board/ks3_timing.xdc` (already has `tape/{rbyte,rvalid,rbusy,rdrop}`; ce_flops.py skips
+   patterns for an instance the core doesn't have yet), and master's `sim/board/{Makefile,depth.ys,synth.ys}` (they
+   read every `rtl/*.v`, so cas_player.v is included). The merged dragon_core must multiplex wd2797 and cas_player
+   onto one `dsk_*` and keep both `dsk_present` and `tape_present` inputs. `make cas` (sim/board) is the board-level
+   CAS end-to-end test (TEST.CAS from tools/next/mkcas.py, checked in XRoar). Two `mkcas.py` now exist
+   (tools/tape/ and tools/next/); the board one only makes the packaged test tape.

@@ -701,10 +701,12 @@ dragon_core #(.RAM_INIT(RAM_INIT)) core (
     .rom_we(rom_we), .rom_addr(rom_addr), .rom_din(rom_din),
     .cart_we(cart_we), .cart_addr(rom_addr), .cart_din(rom_din),
     .cart_present(cfg_cart | dos_on), .cart_autorun(CART_AUTORUN != 0 && !dos_on),
+`ifdef D32_CORE_DOS
+    .cart_dos(dos_on), .dsk_present(dsk_present),
+`endif
 `ifdef D32_CORE_MEDIA
-    .cart_dos(dos_on),
     .dsk_req(c_dsk_req), .dsk_we(c_dsk_we), .dsk_addr(c_dsk_addr), .dsk_wdata(c_dsk_wdata),
-    .dsk_rdata(dsk_rdata), .dsk_ack(dsk_ack), .dsk_present(dsk_present), .dsk_size(18'd0),
+    .dsk_rdata(dsk_rdata), .dsk_ack(dsk_ack), .dsk_size(18'd0),
 `endif
 `ifdef D32_CORE_TAPE
     .tape_present(tape_present),
@@ -718,12 +720,17 @@ dragon_core #(.RAM_INIT(RAM_INIT)) core (
     .cyc_end(), .cyc_addr(), .cyc_rnw(), .cyc_data(), .irq(), .firq(),
     .sam_cr(), .vmode());
 /* verilator lint_on PINCONNECTEMPTY */
-// Without the core's ports (D32_CORE_MEDIA: dsk_*, cart_dos; D32_CORE_TAPE:
-// tape_present) the media port serves only the testbench.
+// Without the core's ports (D32_CORE_MEDIA: dsk_*; D32_CORE_DOS: cart_dos, dsk_present;
+// D32_CORE_TAPE: tape_present) the media port serves only the testbench.
 `ifndef D32_CORE_MEDIA
 assign c_dsk_req = 1'b0; assign c_dsk_we = 1'b0; assign c_dsk_addr = 18'd0; assign c_dsk_wdata = 8'd0;
 /* verilator lint_off UNUSEDSIGNAL */
-wire media_unused = dsk_ack | (|dsk_rdata) | dsk_present;
+wire media_unused = dsk_ack | (|dsk_rdata);
+/* verilator lint_on UNUSEDSIGNAL */
+`endif
+`ifndef D32_CORE_DOS
+/* verilator lint_off UNUSEDSIGNAL */
+wire dos_unused = dsk_present;
 /* verilator lint_on UNUSEDSIGNAL */
 `endif
 `ifndef D32_CORE_TAPE

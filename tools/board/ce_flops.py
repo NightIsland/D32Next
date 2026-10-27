@@ -53,7 +53,10 @@ def main():
                 regs.add(mid)
     blk = re.search(r'set ce_excl \{(.*?)\}', open(xdc).read(), re.S).group(1)
     pats = [p.replace('/', '.') for p in re.findall(r'board/core/(\S+?)_reg\*', blk)]
-    unknown = [p for p in pats if not fnmatch.filter(regs, p)]
+    # a pattern for an instance this core doesn't have (e.g. tape.* before the
+    # tape player is merged) is skipped; one inside a present instance must match
+    unknown = [p for p in pats if not fnmatch.filter(regs, p)
+               and ('.' not in p or any(r.startswith(p.rsplit('.', 1)[0] + '.') for r in regs))]
     if unknown:
         sys.exit(f'ce_excl patterns match no flop: {unknown}')
     excl = {r for r in regs if any(fnmatch.fnmatchcase(r, p) for p in pats)}
