@@ -6,7 +6,11 @@ cd "$(dirname "$0")/.."
 snap() {  # $1 = worktree dir, $2 = ref name
   local T; T=$(mktemp -d)
   GIT_INDEX_FILE=$T/idx git -C "$1" read-tree HEAD
-  GIT_INDEX_FILE=$T/idx git -C "$1" add -A rtl sim tools docs 2>/dev/null || true
+  GIT_INDEX_FILE=$T/idx git -C "$1" add -u 2>/dev/null || true
+  # untracked sources only: skip build/obj/out directories and logs
+  git -C "$1" ls-files -o --exclude-standard -- rtl sim tools docs fw \
+    | grep -v -E '(^|/)(build|obj|out)[^/]*/|\.log$|\.bin$|\.ppm$' \
+    | (cd "$1" && GIT_INDEX_FILE=$T/idx xargs -r git add -- 2>/dev/null) || true
   local TREE; TREE=$(GIT_INDEX_FILE=$T/idx git -C "$1" write-tree)
   git update-ref "refs/wip/$2" "$(git -C "$1" commit-tree "$TREE" -p HEAD -m "auto snapshot $(date -u +%FT%TZ)")"
   rm -rf "$T"
