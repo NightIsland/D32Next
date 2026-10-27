@@ -277,7 +277,9 @@ int main(int argc, char **argv) {
 		for (size_t i = sz; i < cart.size(); i++) cart[i] = cart[i % sz];
 	}
 
-	// media: 4 MiB SRAM, images at their bases (see the header)
+	// media: 4 MiB SRAM, images at their bases (see the header); a drive's
+	// image may grow (format) to DRV_MAX bytes (wd2797.v)
+	const uint32_t DRV_MAX = 753664;
 	std::vector<uint8_t> sram(1 << 22, 0);
 	std::vector<uint8_t> written(1 << 14, 0);          // 256-byte blocks the core wrote
 	uint32_t base[5], size[5] = {};
@@ -341,7 +343,7 @@ int main(int argc, char **argv) {
 		dsk_a = top->med_addr;
 		if (top->med_we) {
 			bool in = false;
-			for (int d = 0; d < 4; d++) in |= disk_fn[d] && dsk_a >= base[d] && dsk_a < base[d] + size[d];
+			for (int d = 0; d < 4; d++) in |= disk_fn[d] && dsk_a >= base[d] && dsk_a < base[d] + DRV_MAX;
 			if (!in) die("med: write outside a disk image");
 			sram[dsk_a] = top->med_wdata; written[dsk_a >> 8] = 1; dsk_nwr++;
 		}
@@ -520,7 +522,7 @@ int main(int argc, char **argv) {
 		media_req();
 		clk_n++;
 		t++;
-		if (t > 400000000ull) die("runaway");
+		if (t > (frames + 20) * 284544ull + 100000000ull) die("runaway");
 	}
 	double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
 	if (fev) fprintf(fev, "%llu END frames=%ld\n", (unsigned long long)t, frames_seen - 1);
@@ -529,7 +531,33 @@ int main(int argc, char **argv) {
 	if (fev) fclose(fev);
 	for (int d = 0; d < 4; d++) {
 		if (!disk_out[d]) continue;
-		if (!(f = fopen(disk_out[d], "wb")) || fwrite(&sram[base[d]], 1, size[d], f) != size[d]) die("can't write ", disk_out[d]);
+		uint32_t g = mreg(false, 4 + d, 0);
+		if (!(f = fopen(disk_out[d], "wb"))) die("can't write ", disk_out[d]);
+		if (!(g >> 11 & 1)) {                     // as loaded: the image bytes
+			if (fwrite(&sram[base[d]], 1, size[d], f) != size[d]) die("can't write ", disk_out[d]);
+		} else {                                  // grown by a format: as XRoar's vdisk_save_vdk/_jvc
+			const uint8_t *im = &sram[base[d]];
+			unsigned nc = g & 0xff, nh = g >> 8 & 3, split = g >> 10 & 1, hs, std;
+			bool vdk = size[d] >= 12 && im[0] == 'd' && im[1] == 'k';
+			std::vector<uint8_t> o;
+			if (vdk) {
+				hs = im[2] | im[3] << 8;
+				o = {'d', 'k', (uint8_t)hs, (uint8_t)(hs >> 8), 0x10, 0x10, 'X', 0, (uint8_t)nc, (uint8_t)nh, 0,
+				     (uint8_t)(im[11] & 0xf8)};
+				o.insert(o.end(), im + 12, im + hs);
+			} else {
+				hs = size[d] % 128;
+				if (nh != 1) o = {18, (uint8_t)nh};
+			}
+			std = nc <= 35 ? 35 : nc <= 36 ? 36 : nc <= 40 ? 40 : nc <= 43 ? 43 : nc <= 80 ? 80 : nc <= 83 ? 83 : nc;
+			for (unsigned c = 0; c < std; c++)
+				for (unsigned h = 0; h < nh; h++) {
+					size_t a = hs + (split && h ? 368640 + c * 4608 : (c * (split ? 1 : nh) + h) * 4608);
+					for (unsigned i = 0; i < 4608; i++) o.push_back(c < nc ? im[a + i] : 0);
+				}
+			if (fwrite(o.data(), 1, o.size(), f) != o.size()) die("can't write ", disk_out[d]);
+			printf("tb: drive %d grew to %u cylinders x %u sides%s\n", d, nc, nh, split ? " (split)" : "");
+		}
 		fclose(f);
 	}
 	// dirty bitmap: read back, compare, clear, read back empty
