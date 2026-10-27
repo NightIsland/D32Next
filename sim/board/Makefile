@@ -63,9 +63,11 @@ CORE_DEFS := $(if $(shell grep -l dsk_req $(filter %dragon_core.v,$(CORE))),-DD3
              $(if $(shell grep -l cart_dos $(filter %dragon_core.v,$(CORE))),-DD32_CORE_DOS)
 HELPER  := $(ROOT)/rtl/board/helper/helper.v $(ROOT)/rtl/board/helper/picorv32.v $(ROOT)/rtl/board/helper/osd_font.v
 RTL     := $(ROOT)/rtl/board/ks3_board.v $(ROOT)/rtl/board/sram_ctl.v $(ROOT)/rtl/board/diag_rom.v $(HELPER) $(CORE)
+# sim timing: short debounce / long press, and a 100 ms NMI-at-start diagnostics
+# window (hardware: 2 s) so that the helper test's NMI+M is not taken for it
 VFLAGS  := -O3 --x-assign fast --x-initial fast --noassert -Wno-fatal \
            -CFLAGS "-O2 -march=native -I$(abspath $(B))" $(ROOT)/rtl/lint.vlt public.vlt $(B)/ce_check.vlt \
-           -GDB_PERIOD=19\'d255 -GLONG_PRESS=7\'d10 $(CORE_DEFS)
+           -GDB_PERIOD=19\'d255 -GLONG_PRESS=7\'d10 -GDIAG_WIN=26\'d2843750 $(CORE_DEFS)
 
 .PHONY: helper all video scan nocfg keys buttons sound media fb fbfast fbslow standalone sados diag dos cas tape dac synth depth build lint clean ce-mutant
 all: video scan nocfg keys buttons sound media fb fbfast fbslow standalone sados diag tape dac helper

@@ -1,7 +1,8 @@
-# D32Next helper firmware (rtl/board/helper): RV32IC, picolibc, FatFs R0.15.
+# D32Next helper firmware (rtl/board/helper): RV32IC, picolibc, FatFs R0.16.
 #   make          build/fw.elf and helper_fw.hex ($readmemh image, 32-bit words,
 #                 read by ks3_board FW_HEX; committed so Vivado needs no compiler)
-# FatFs source (ff.c, ff.h, diskio.h, ffunicode.c) goes in fatfs/; without it
+# FatFs R0.16 (ChaN, BSD-style 1-clause licence: fatfs/LICENSE.txt) is vendored in
+# fatfs/ unmodified except ffconf.h (our settings, see its head); without ff.c
 # the build uses blockdev_stub.c instead of FatFs.
 # Needs: gcc-riscv64-unknown-elf picolibc-riscv64-unknown-elf.  There is no
 # rv32ic multilib: our code is rv32ic, libgcc/picolibc come from rv32i.
