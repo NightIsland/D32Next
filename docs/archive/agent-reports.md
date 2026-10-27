@@ -1952,7 +1952,81 @@ Constraints:
 
 Final report, concise: merge result with a gate table, wiring, SRAM region map, firmware behaviour, end-to-end evidence, resources/depth, and open points for a hardware build.
 
-_(no final report: agent stopped or superseded)_
+### Report (2026-10-27T23:25:26.460Z)
+
+M5c is finished and on master (last commit 36958c2). Every gate passes, including the end-to-end board simulation. Its disk image matches XRoar's byte for byte.
+
+**1. Merge of m5b** (02dc2d8). Only `rtl/board/ks3_board.v` conflicted, in the core instance. Both sides are kept: the M5a helper/OSD and the M5b `med_*`/`mr_*`/`pause` ports. Fixes for M5b's open points:
+- **(2) Arbiter:** `med_*` is served first in every state, including while loading.
+- **(3) Pause:** qualifying the pixel stream alone would have frozen the line buffers and hidden the menu. So while paused, the board's write side keeps running at the Dragon's 912×312 cadence, using the last border colour with the OSD on top. The core resumes only once that stream is back at the position where it paused (≤ 1 frame later). The picture stays steady and genlock is never lost.
+- The pause starts only after a core frame start since the last cold reset, and a cold reset ends it. An e2e run lost lock when F11 came during the RAM test, before the first frame start; this rule fixes that.
+
+| Gates on the merge tree | Result |
+|---|---|
+| sim/system: cmp, m2, cart, warm, ghost, cputest, tape, dos, media | PASS |
+| sim/vdg test, sim/hdmi | PASS |
+| sim/board: helper, video, scan, nocfg, keys, buttons, sound, media, fb, fbfast, fbslow, standalone, sados, diag, tape, dac, dos, cas, ce-mutant, synth, depth | PASS |
+
+The system gates other than cmp needed `D32_REF=/home/claude/ref` when run outside the main checkout. The media gate result was the full XRoar suite, all IDENTICAL, with 60 random pauses.
+
+| Gates on the M5c tree (CORE_REV=HEAD) | Result |
+|---|---|
+| sim/board: helper, video, scan, nocfg, keys, buttons, sound, media, fb, fbfast, fbslow, standalone, sados, diag, tape, dac, ce-mutant, synth, depth | PASS |
+| `make e2e` (`dos` and `cas` now run it) | PASS |
+
+**2. Wiring.**
+- **Register bridge:** the helper's window at `0x3000_0000` maps to the core's `mr_*` port, waits for `mr_ack`, and reads 0 after 15 clks if nothing answers. The firmware follows M5b's rules: eject, wait for STAT to clear, set BASE/SIZE only while the medium is absent, insert, wait for STAT inserted or bad. Dirty bitmap bits are cleared (W1C) before the copy.
+- **New helper registers:** PAUSE bit 1 reads back whether the core is paused. CART/CARTBASE make the loader rerun its cartridge step from SRAM, or load "none" (DragonDOS), with a cold reset. REBOOT is a handshake: F1/RESET-held requests it, the firmware writes back, then reboots; there is a 9.4 s fallback.
+- **Userfiles dropped:** `core.cfg` now has only the ROMs and config. The `CART_PAGE`/`MEDIA_PAGE`/`*_UF` parameters are gone, and the standalone build is unchanged.
+- **HELPER_KB is 48:** the firmware is 21.0 KiB code + 17.1 KiB data/bss, leaving ~9.4 KiB of stack.
+
+**3. SRAM region map** (16 KiB pages; in `fw/media.c` and docs/BOARD.md):
+
+| Pages | Use |
+|---|---|
+| 0–11, 15 | unused now |
+| 12–14 | firmware ROMs and config |
+| 16–21 | left alone (firmware pages) |
+| 22–46 | tape, ≤ 400 KiB |
+| 47 | cartridge |
+| 48–71 | frame buffer |
+| 72–255 | drives 1–4, 46 pages (736 KiB) each, from page 72 + 46·d |
+
+**4. Firmware behaviour.**
+- **Menu:** the main screen lists Drive 1–4, Tape and Cart with their file names (`RO` marks read-only), plus "Rewind tape". Enter opens the browser on both cards, starting on the external card; Backspace ejects.
+- **Disks:** VDK (its write-protect flag is honoured) or raw 180/360/720 KiB. Anything else, or anything too large, is refused with a message.
+- **Cartridges:** 8 KiB images are mirrored to 16 KiB, then the Dragon resets.
+- **Tape:** a re-insert after an eject during a pause (swap or rewind) waits until the core has run again, because the core only sees a present change at a tick.
+- **Write-back:** happens after 2 s with no new dirty bits, on eject or swap, and before reboot to Next. Read-only files and write-protected VDKs are never written.
+- **Settings:** `0:/machines/dragon/d32next.cfg` holds the last mounts and is remounted at start-up.
+
+**5. End-to-end evidence** (`sim/board make e2e`, about 55 min with 2 cores):
+- F11 → mount `TEST.DSK` on drive 1 → DIR, LOAD"HELLO", RUN (`LOADED OK`), SAVE"NEW" → write-back of 6 blocks after 2 s idle.
+- SAVE"NEW2" then an immediate eject: 6 blocks written back before the eject, then a remount.
+- SAVE"NEW3" then F1: 6 blocks written back before the board's `reboot`.
+- Tape CLOAD via the menu (`TAPE OK`); cartridge `TESTAUTO.ROM` autostarts after the reset; a power cycle remounts drive 1, the tape and the cart from `d32next.cfg`.
+- Every frame is compared, including while paused. The 9 frames after the 3 cold resets are skipped and the lock is retaken after each.
+- Host checks:
+  - mtools: the card's TEST.DSK lists NEW, NEW2 and NEW3, and is byte-identical to XRoar's image after the same commands.
+  - Bus-trace spot check: the 14 920 WD2797 accesses (status reads excluded) are identical to XRoar's.
+  - `d32next.cfg` holds the three mounts, and `fsck.fat -n` is clean on both cards.
+
+**6. Resources and depth** (yosys estimate): about 12.7k LUT (M5b was ~11.1k), 36 RAMB36 + 6 RAMB18. Core depth is unchanged (sam.b15 79.75); helper max 11.0 LUT levels.
+
+**7. Other changes.**
+- **sim/board testbench:** samples the board's write-side stream (`wr`/`e_ls`/`e_fs`), and adds `--no-ce`, `--fdc` and new script commands (type, screen, ram, text, diskidle, reboot, restart).
+- **Docs:** BOARD.md, TESTPLAN.md (media steps now go through the menu), an M5c section in ISSUES.md, `core.cfg`, `package.sh`, and the diagnostics screen's `DRIVES` field. In MEDIA.md I changed only the M5c status line.
+- **Verified core modules:** not changed.
+
+**Open points for a hardware build:**
+- The KS3 SD chip-select to slot mapping is still unconfirmed (`fw/board_cfg.h`).
+- No Vivado run yet, and the yosys numbers are only an estimate.
+- The tape position is not saved in `d32next.cfg`; the core doesn't expose it.
+- Loading a 720 KiB image takes about 1 s at 7.1 MHz SPI with single-block reads. I didn't do the optional CMD18 or SPI-to-SRAM DMA.
+- The menu must stay opaque: while paused, only the border colour is shown around it.
+- A reboot request (`key_reboot`) stays latched across a board power-on reset. That doesn't matter on hardware, but in sim the restarted firmware sees it again and flushes once more.
+
+All my work is committed (36958c2); the only untracked path left is `.claude/`. Disk has 24 GB free, and the large scratch copies (`gt/`, `head/`) and `sim/board/out` are deleted.
 
 ---
 
@@ -1968,5 +2042,90 @@ Important: another agent is in the middle of a git merge in /home/claude/d32next
 
 Final report: the new last turn number and the file sizes.
 
+### Report (2026-10-27T19:10:05.889Z)
+
+The chat archive now runs to turn 107, so `last_turn_archived=107`. I added turns 94–107. Following your instruction, I ran no git commands (no add, no commit), so none of these changes are committed.
+
+**Files** (in `/home/claude/d32next/docs/archive/`):
+| File | Size |
+|---|---|
+| `chat-2026-10-25_27.md` | 126,956 bytes (about 127 KB, up from 112 KB) |
+| `agent-reports.md` | 179,550 bytes (about 180 KB, up from 158 KB); regenerated from 18 agents, 15 of which have final reports |
+| `STATE` | 268 bytes |
+
+Both `.md` files are copied to `/mnt/user-data/outputs/`.
+
+- **Checks:** the section numbers run from 93 to 107 with no gaps, and no HTML entities are left. Re-reading turn 93 showed nothing new since the last update, so it stayed as it was.
+- **Cut-off turns:** none of the added turns came back cut short, and every turn could be read.
+- **Turn 107:** this is the 19:07 watchdog turn that started this update. The chat lists 108 turns, but the API only returns up to 107, so 108 is probably the turn still in progress.
+- **Ownerless turns:** the turns that start with no user message are marked at the top as agent finished (94, 97, 99), scheduled watchdog check-in (98, 100, 107) or task notification (103, 106).
+- **`STATE`:** `next_page_token=t108`, `source_updated_at=2026-10-27T19:08:20Z`, `archived_at=2026-10-27`.
+
+**Still to do:** once the merge is committed, the archive files need committing, and they still need copying to the Mac's `D32Next/archive/` folder.
+
+---
+
+## 19. You are the M5e feature thread of D32Next: a cycle-exact Dragon 32 FPGA core for the ZX Spectrum Next KS3 (Art
+
+_started 2026-10-27T23:26:05.971Z_
+
+### Brief
+
+You are the M5e feature thread of D32Next: a cycle-exact Dragon 32 FPGA core for the ZX Spectrum Next KS3 (Artix-7), verified tick for tick against XRoar 1.12.1. The Architect (me) owns the spec; you implement and verify.
+
+Work in the worktree /home/claude/m5e (branch m5e, from master 36958c2). Don't touch /home/claude/d32next (master), which is used for hardware builds. Reference sources are in /home/claude/ref: the XRoar 1.12.1 source, the instrumented build at ref/xroar-build, and the ROMs. Set D32_REF=/home/claude/ref when running gates from the worktree.
+
+Read first: docs/ARCHITECTURE.md (spec, rules, interruption guards), docs/MEDIA.md, docs/ROADMAP.md (the M5e row), docs/progress/m5b.md and m5c.md (latest media design and pitfalls), docs/BOARD.md (helper/menu/SRAM region map), the rtl/wd2797.v header, the rtl/dragon_core.v header and fw/media.c.
+
+GOAL (M5e, disk formatting): software that formats disks must work exactly as on XRoar. The tests are DragonDOS DSKINIT (1.0 and 1.2a), plus a 40/80-track and single/double-sided variant where DragonDOS allows it. Today rtl/wd2797.v flags write track as unsupported (around line 626-628); read track follows XRoar's stub.
+1. Port XRoar's WD279x Write Track (wd279x.c) together with the vdisk.c/vdrive.c behaviour it relies on: IDAM tracking, writing sector data by ID field, and how XRoar maps a formatted track back into image sectors. Keep the result XRoar-exact at the bus level: the DRQ/INTRQ timing, status bits and index pulses seen by the CPU. Our images are linear sector arrays in SRAM, as XRoar's vdisk is with fixed 18x256 geometry. Work out from XRoar how a written track lands in the image and do the same. Where the image would differ from XRoar (non-standard sector sizes or interleave, for example), follow XRoar if feasible. Otherwise document the deviation in docs/ISSUES.md.
+2. Geometry growth: formatting more tracks or sides than the current image has (XRoar grows its vdisk). Each drive's SRAM region is 736 KiB (fw/media.c). The core must tell the helper when the image size or geometry changes, so that write-back extends the file on SD. Choose a minimal mechanism, for example SIZE readable back via mr_*, plus a STAT bit or the dirty bitmap. VDK headers must stay correct if the geometry changes: check how XRoar writes them back.
+3. Firmware/menu: add "New blank disk" (choose a name, then 40 or 80 tracks and 1 or 2 sides, created on the external card, then mounted). Write-back of grown images must work.
+4. Tests: a new sim/system gate `fmt`, with the DSKINIT variants against XRoar (bus trace identical, plus the final image byte-identical to XRoar's saved image). Then a sim/board check of a new-blank-disk → DSKINIT → write-back flow, either an e2e extension or a shorter dedicated script. Before reporting, re-run all existing gates: sim/system cmp, m2, cart, warm, ghost, cputest, tape, dos, media; sim/vdg; sim/hdmi; sim/board all dos cas ce-mutant synth depth; and e2e if the firmware changed. Give the LUT/depth delta.
+
+RULES:
+- XRoar wins unless there is hardware evidence.
+- The verified core modules change only where M5e needs them.
+- Minimalist code style: no single-use helper functions or modules.
+- GPLv3 and compatible licences only. Never commit ROMs or any file that embeds ROM bytes.
+- Commit at least every ~40 minutes.
+- Keep docs/progress/m5e.md up to date (state, next step, how to test, pitfalls) before every long run, so a restart costs little.
+- Delete frame dumps when you're done with them; disk has ~24 GB free.
+- At most 2 parallel heavy sims.
+- Never pkill by a broad pattern.
+
+If XRoar's behaviour leaves a genuine design choice without a clear winner, decide, note it in ISSUES.md and carry on; I'll review.
+
+Final report: what changed, the gate table, deviations, and open points. Keep it concise.
+
 _(no final report: agent stopped or superseded)_
+
+---
+
+## 20. Update the D32Next chat archive. Follow /home/claude/d32next/docs/archive/HOWTO.md exactly. It is self-contain
+
+_started 2026-10-27T23:41:31.397Z_
+
+### Brief
+
+Update the D32Next chat archive. Follow /home/claude/d32next/docs/archive/HOWTO.md exactly. It is self-contained: read STATE, page the chat from next_page_token, append the turns, check the result, update STATE, and commit only docs/archive in /home/claude/d32next on branch master.
+
+Do not touch the worktree /home/claude/m5e, where another agent is working. Report the turns you added, the new file size, and any turns that were cut off.
+
+### Report (2026-10-27T23:43:53.390Z)
+
+I added turns 108–125 to the chat archive and committed them on master as 2b7b53c, "Chat archive: turns 108-125". Only docs/archive/STATE and docs/archive/chat-2026-10-25_27.md are in the commit. I didn't touch /home/claude/m5e.
+
+- **Turns added:** 108–125. That covers the roadmap discussion (M5e disk formatting, M5f tape recording, M9 OS-9 work and the 8-bit MMU pages), the container restart, the watchdog check-ins, M5c finishing and M5e starting, and Tim's hardware-test answers with the reply.
+- **Turn 107:** I re-read it and it matches what was already archived, so it is unchanged.
+- **New file size:** 144,775 bytes (up from 126,956), still well under the 300 KB limit for starting a new file.
+- **Cut-off turns:** none. Every page ended with a `<truncated/>` marker, but when I re-read each last turn at the start of the next page it was complete.
+- **Turn 119** is empty in the source, so it has the italic empty-turn note.
+- **Notes I added that the chat doesn't state:** the source doesn't say why turn 119 is empty or confirm that the restart came then. My note calls it "apparently a container restart", and turn 120 is marked as "container restarted; agents stopped", based on what Claude says there. Turns 121 and 122 are marked as watchdog check-ins without a time, because the chat gives none. Turn 123 is marked "M5c agent finished", because only Claude's summary of that agent's report is in the chat.
+- **Checks:** section numbers continue unbroken to 125, with no leftover HTML entities and no system-reminder text.
+- **STATE:** now reads `last_turn_archived=125`, `next_page_token=t126`, `source_updated_at=2026-10-27T23:41:15Z`, `archived_at=2026-10-27`.
+
+The last turn, 125, ends with Claude asking whether Tim runs his Next at 50 Hz or 60 Hz on the VGA monitor. The next update re-reads it anyway, in case it was still in progress.
+
+I didn't regenerate agent-reports.md, because this HOWTO procedure doesn't include it.
 
