@@ -76,9 +76,10 @@ void media_init(void)
         *bar++ = 0;
         for (int s = 0; s < M_SLOTS; s++)
             if (!strcmp(l, slot_key[s])) {
+                int r = media_mount(s, v, bar, 0);
                 con_puts("cfg: remount ");
                 con_puts(l);
-                con_puts(media_mount(s, v, bar, 0) ? " failed\n" : " ok\n");
+                con_puts(r ? " failed\n" : " ok\n");
             }
     }
 }
