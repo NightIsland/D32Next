@@ -6,7 +6,7 @@
 # the firmware remounts all three from d32next.cfg.  The Makefile then checks
 # the card images on the host (mtools, fsck.fat, DragonDOS directory, XRoar).
 # Commands: see menu.script; type <keys> (PS/2, '|' = Enter, '~' = 30 frames),
-# screen <text> (Dragon text screen), ram <text> (ASCII anywhere in RAM), reboot <0/1>, restart (power cycle).
+# screen <text> (Dragon text screen), ram <text> (ASCII anywhere in RAM), reboot <0/1>, restart (power cycle), diskidle <ms>.
 wait vol 1 (External, CS1): mounted
 wait ready
 menu 0
@@ -60,9 +60,11 @@ sleep 300
 type SAVE"NEW"|
 wait blocks (idle)
 # SAVE"NEW2", then eject drive 1 at once: the eject writes back first; remount
-# (SAVE done = "OK" on the line after it; then eject at once, before the 2 s idle write-back)
+# (SAVE done: "OK" after it and no disk write for 0.6 s; then eject at once, before the
+# 2 s idle write-back)
 type SAVE"NEW2"|
 screen SAVE"NEW2"                      OK
+diskidle 600
 ps2 78 f0 78
 wait osd ready
 osd 3  Drive 1    TEST.DSK
@@ -83,6 +85,7 @@ wait menu closed
 # SAVE"NEW3", then F1 (reboot to Next): the firmware writes back, then reboots
 type SAVE"NEW3"|
 screen SAVE"NEW3"                      OK
+diskidle 600
 reboot 0
 ps2 05 f0 05
 wait reboot: flushing
