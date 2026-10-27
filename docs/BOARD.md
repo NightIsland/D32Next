@@ -8,9 +8,10 @@ and `rtl/dragon_core.v`. Owner: board agent. Spec: ARCHITECTURE.md.
 | `rtl/board/ks3_top.v` | Top level. Port names are those of the official `zxnext_top_issue5.vhd`. It holds clocking, the I/O primitives (ODDR, OSERDESE2 TMDS serialisers, OBUFDS, ICAPE2 via flashboot), the HDMI encoder instance, the official VHDL blocks and the pin tie-offs. |
 | `rtl/board/hdmi_tx.v` | Our HDMI transmitter (GPLv3): TMDS 8b/10b, control/preamble/guard-band periods, data islands (TERC4, BCH) with audio sample, ACR, AVI and Audio InfoFrame packets. Tested in `sim/hdmi`. |
 | `rtl/board/ks3_board.v` | All board logic in plain Verilog, simulated in `sim/board`: SRAM loader, video (scan-doubler, genlock, palette, HDMI/VGA streams), keyboard map, PS/2 receiver, joysticks, audio mixer, buttons, and the `dragon_core` instance. |
+| `rtl/board/sd_dac.v` | Our first-order sigma-delta audio DAC (GPLv3), one per jack channel; replaced the official `dac.vhd` bit for bit (`sim/board make dac`). |
 | `rtl/board/sram_ctl.v` | Byte or 16-bit word port onto the 2M×16 SRAM, one request at a time. |
 | `rtl/board/diag_rom.v` | Diagnostics screen template and 8×8 font, **generated** by `tools/board/diag_gen.py` (edit that). |
-| `rtl/board/next/*` | Official ZX Next files, unmodified: `membrane.vhd`, `md6_joystick_connector_x2.vhd`, `flashboot_256.vhd` (GPLv3 headers kept) and `dac.vhd` (no licence notice, see Licences). |
+| `rtl/board/next/*` | Official ZX Next files, unmodified: `membrane.vhd`, `md6_joystick_connector_x2.vhd`, `flashboot_256.vhd` (GPLv3 headers kept). |
 | `rtl/board/ks3.xdc` | Official `zxnext_pins_issue5.xdc` with the pins, I/O standards and bitstream/SPI configuration unchanged. It drops the Next core's `CLK_i0/1` route lines and its 16.9 ns clock. |
 | `rtl/board/ks3_timing.xdc` | Clock and asynchronous-group constraints, false paths for the asynchronous pins, and the multicycle-2 constraint between dragon_core's ce-only flip-flops (see Timing). |
 | `tools/vivado/build.tcl` | Non-project Vivado build that produces the bitstream. |
@@ -31,7 +32,7 @@ and `rtl/dragon_core.v`. Owner: board agent. Spec: ARCHITECTURE.md.
                  │                    ├─ membrane.vhd ─┐
                  │                    ├─ PS/2 rx ──────┼─ key map ─ keys[55:0]
                  │                    ├─ md6 joystick ─┴─ joy_axis/joy_fire
-                 │                    ├─ sound.c mixer ─ dac.vhd ─ audio pins
+                 │                    ├─ sound.c mixer ─ sd_dac.v ─ audio pins
                  │                    ├─ EAR conditioning ─ cas_in; DAC bit ─ MIC
                  │                    ├─ diagnostics screen (replaces the pixel stream)
                  │                    └─ line buffers (write: 4 lines x 1024 x 4 bit, x2)
@@ -71,9 +72,13 @@ exactly (below).
 
 ## Build variants
 
-One source tree, four bitstreams, chosen by environment variables of
-`tools/vivado/build.tcl` (it writes `d32_build.vh` into the build directory;
-`ks3_top` passes the values to `ks3_board` as parameters):
+One source tree, four bitstreams, chosen by variables of
+`tools/vivado/build.tcl`: environment variables in batch mode, or Tcl
+variables of the same names for the Vivado GUI (below). It writes
+`d32_build.vh` into the build directory; `ks3_top` passes the values to
+`ks3_board` as parameters. Every variant has the same machine: Dragon 32,
+DragonDOS cartridge with one drive (disk image from the SD card), CAS tape
+player, ROM cartridges, EAR/MIC.
 
 | variant | how | output | use |
 |---|---|---|---|
@@ -99,6 +104,15 @@ One source tree, four bitstreams, chosen by environment variables of
   `dragon_core.v` has those ports, so `ks3_board` connects exactly what the
   core has; it reads every `rtl/*.v`. sim/board's Makefile does the same.
 * The diagnostics screen's second line names the variant.
+* **Vivado GUI** (Tools > Run Tcl Script..., with no project open): the GUI
+  can't set environment variables. Either edit the `gui(...)` lines at the
+  top of build.tcl (e.g. `set gui(D32_FB) 1`), or type the variables in the
+  Tcl console before running the script: `set D32_FB 1`; `set D32_ROM
+  /abs/path/d32.rom; set D32_DOS /abs/path/ddos10.rom`. Console variables
+  stay set for the session (`set D32_FB ""` clears one). Precedence:
+  `gui()` > Tcl variable > environment > default. `D32_OUT` sets the output
+  directory. The same works in the Tcl console with
+  `source <repo>/tools/vivado/build.tcl`.
 
 ## Timing: multicycle paths in the core
 
@@ -118,6 +132,7 @@ every FD* cell under `board/core` (CPU, SAM, PIAs, VDG and glue) except the
 | `vdg/fv`, `vdg/vram` | VDG fetch capture, written in the clk after `vdg_fetch` |
 | `pia*/side_*/{data,control}_postwrite` | one-clk hook strobes (unused, removed by synthesis) |
 | `fdc/{dsk_*, q_st, h, h_i, h_pres, h_rem, f_q, f_done, g_*}` | wd2797's disk-port sequencer, which runs every clk against the board's media port |
+| `tape/{rbyte, rvalid, rbusy, rdrop}` | the CAS player's media-port side (loads on `dsk_ack` / `dsk_req` in any clk) |
 
 Memories (BRAM, LUTRAM, SRL) are not FD* cells, so they keep single-cycle
 timing, e.g. the CPU -> SAM -> RAM port A/B address paths (7 ns slack in
@@ -338,7 +353,9 @@ XRoar `sound.c` levels (measured on a Dragon, scaled so 4095 = 4.70 V):
   disabled, the bus keeps its last level.
 
 The tape mux source is XRoar's idle 0.5 level. Cartridge and AY give 0.
-The 12-bit result drives the official first-order sigma-delta `dac.vhd`, one
+The 12-bit result drives our first-order sigma-delta `sd_dac.v` (12 bits,
+one output bit per clk_sys clk, reset to mid-scale; the same bit stream as
+the XAPP154-style `dac.vhd` it replaced, checked by `sim/board make dac`), one
 per jack channel (left also feeds the internal speaker). It also reaches HDMI
 as `{0, level, 000}` (a non-negative signed sample, as the Next core does),
 through a snapshot and toggle handshake at 55.5 kHz. HDMI audio follows
@@ -359,8 +376,10 @@ which plays a square-wave test tone: **500 Hz left, 1000 Hz right**.
   pin is one bit, so it carries DAC >= 32 (mid-scale), a square wave of the
   CSAVE sine.
 * The motor relay (PIA1 CA2), EAR pin, conditioned EAR, `cas_in` and MIC are
-  on the diagnostics screen. CAS files from the SD card are a separate core
-  feature (the tape player, `tape_present`, see SRAM loading).
+  on the diagnostics screen. CAS files from the SD card are played by the
+  core's tape player (`rtl/cas_player.v`, `tape_present`, see SRAM loading);
+  its level is ANDed with `cas_in`, so EAR and a CAS tape can't both drive
+  PA0 at once in practice (EAR idles at 1).
 
 ## Diagnostics screen
 
@@ -516,10 +535,12 @@ bitstream file name it expects are all unconfirmed. Every page number is a
    * the bitstream as `core.bit`, and again as `core2.bit` (the QL core ships
      `core2.bit` for KS2 with forked firmware 1.44db);
    * `tools/next/core.cfg`, a `README.txt` (build, keys);
-   * `d32.rom` (16 KiB) and `ddos10.rom` (8 KiB) from `<romdir>` (`roms/` is
-     not in git; sizes are checked);
-   * empty `carts/` (16 KiB cartridge ROMs; double 8 KiB ones), `disks/`
-     (180 KiB DragonDOS images) and `tapes/` (.CAS ≤ 192 KiB). 8.3 file names.
+   * `d32.rom` (16 KiB, CRC-32 E3879310) and `ddos10.rom` (8 KiB, B44536F6)
+     from `<romdir>` (`roms/` is not in git; sizes and CRCs are checked);
+   * `carts/` (16 KiB cartridge ROMs; double 8 KiB ones), `disks/` (180 KiB
+     DragonDOS images) and `tapes/` (.CAS ≤ 192 KiB), 8.3 file names, with our
+     test media: `TESTAUTO.ROM`, `TESTEXEC.ROM`, `TEST.DSK`, `TEST.CAS`
+     (docs/TESTPLAN.md).
    Copy `<outdir>/machines` to the card's root.
 3. **Flash and run:** hold **C** during a hard reset (F1) to enter the
    firmware's extra-cores menu. Pick a slot 8–31, press SPACE to choose
@@ -660,6 +681,6 @@ in `ks3_top.v`) replaced the official ZX Next HDMI files (`hdmi.vhd`,
 `encoder.vhd`, `hdmidelay.vhd`, `hdmidataencoder.v`: "non-commercial use"
 notice; `hdmi_out_xilinx_a7.vhd`: BSD 2-clause), which are no longer in the
 tree. Remaining official files: `membrane.vhd`, `md6_joystick_connector_x2.vhd`
-and `flashboot_256.vhd` are GPLv3 (header notices). **`dac.vhd` carries no
-licence or copyright notice** (a sigma-delta DAC after Xilinx XAPP154); its
-status should be settled or the ~20-line DAC rewritten.
+and `flashboot_256.vhd` are GPLv3 (header notices). The official `dac.vhd`
+(no licence or copyright notice, after Xilinx XAPP154) was replaced by our
+own `sd_dac.v` (GPLv3) with the same output, and removed.
