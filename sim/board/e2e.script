@@ -49,12 +49,14 @@ menu 0
 screen DRAGONDOS 1.0
 sleep 300
 type DIR|
-screen HELLO
+screen FREE BYTES
+sleep 500
 type LOAD"HELLO"|
 ram LOADED OK
 sleep 500
 type RUN|
 screen LOADED OK
+sleep 300
 type SAVE"NEW"|
 wait writeback: drive 1
 # SAVE"NEW2", then eject drive 1 at once: the eject writes back first; remount

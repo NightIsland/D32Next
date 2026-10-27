@@ -748,6 +748,7 @@ int main(int argc, char **argv) {
 				} else if (c == "screen" || c == "ram") {   // screen <text>: wait until it is on the text screen
 					// ($0400-$05FF, VDG codes); ram <text>: until it is anywhere in RAM (ASCII)
 					if (!s_deadline) s_deadline = sys_clks + 8000 * MS;
+					if (sys_clks % 4096 && sys_clks <= s_deadline) break;   // RAM search: every 4096 clks
 					std::string sc;
 					for (char ch : arg) sc += c == "ram" ? ch : (char)(ch == ' ' ? 0x60 : (ch & 0x3f) | 0x40);
 					const uint8_t *ram = &R->ks3_board__DOT__core__DOT__ram[0];
