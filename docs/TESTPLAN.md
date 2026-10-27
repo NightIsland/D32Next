@@ -232,8 +232,9 @@ DIR
 
 ## 12. Cassette from the SD card
 
-Only if this build has the tape player (the release notes will say). Restart
-the core, no cartridge, no disk, choose `tapes/TEST.CAS` as the tape.
+All builds have the tape player. Restart the core, no cartridge, no disk,
+choose `tapes/TEST.CAS` as the tape (DragonDOS stays in the cartridge slot;
+that is fine, it sees no disk).
 
 ```
 CLOAD "HELLO"
@@ -246,6 +247,10 @@ CLOADM "BYTES"
 * Choose **one** of disk and tape: they share the same memory, and with both
   the tape wins. Tapes larger than 192 KiB don't fit (the diagnostics ROM CRC
   or `CONFIG` would then be wrong).
+* The tape plays only while the Dragon's motor relay is on, from the start
+  of the file each time the core starts. A Dragon reset keeps the tape
+  position (as a real recorder); to rewind, restart the core (F1, start
+  Dragon 32 again).
 * **Note:** where it stops (no `F HELLO` = file not found; `?IO ERROR`).
 
 ## 13. Cassette through EAR / MIC (optional)
