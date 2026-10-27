@@ -650,3 +650,8 @@ Progress note: docs/progress/m5b.md.
    read/W1C by the helper; not cleared by reset.  An unaligned image (VDK 12-byte header) marks 2 blocks/sector.
 8. **pause** gates ce for the whole machine (`cep = ce & ~pause`).  Outputs that are levels (pix_valid, pixel...)
    hold during a pause: the board must qualify the pixel stream with `ce & ~pause` (M5a).
+9. **Header reads may come at any time, also during the core's reset** (that is how a disk present before the
+   reset is inserted at tick 0).  ks3_board's arbiter serves media only after loading, and sim/board's tb fails a
+   core request older than 63 clks, so the tie-off sets the present bits only after loading (the disk is then
+   inserted a few hundred ticks after tick 0; harmless on hardware).  The M5a arbiter should serve med_* in any
+   state (latency is free for the core; < 64 clks keeps margins).

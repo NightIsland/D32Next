@@ -705,10 +705,12 @@ dragon_core #(.RAM_INIT(RAM_INIT)) core (
     // D32Next M5b tie-off (until the media helper, M5a): today's userfile
     // layout through the media descriptors, written in every clk: drive 0 or
     // the tape (exclusive) at SRAM byte 0 (+MEDIA_PAGE below), size unknown.
+    // Present only after loading (the arbiter serves media only then; the
+    // core reads the disk header at insertion, also while in reset).
     .cart_dos(dos_on), .pause(1'b0),
     .med_req(c_dsk_req), .med_we(c_dsk_we), .med_addr(c_med_addr), .med_wdata(c_dsk_wdata),
     .med_rdata(dsk_rdata), .med_ack(dsk_ack),
-    .mr_req(1'b1), .mr_we(1'b1), .mr_addr(10'd0), .mr_wdata({27'd0, tape_present, 3'd0, dsk_present}),
+    .mr_req(1'b1), .mr_we(1'b1), .mr_addr(10'd0), .mr_wdata({27'd0, tape_present & !loading, 3'd0, dsk_present & !loading}),
     .mr_rdata(), .mr_ack(),
     .keys(diag ? 56'd0 : keys), .joy_axis(joy_axis), .joy_fire(joy_fire), .cas_in(cas_in),
     .pixel(pixel), .pix_valid(pix_valid), .line_start(line_start),
