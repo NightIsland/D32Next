@@ -10,16 +10,13 @@ Updated 2026-10-27.
 4. End-to-end sim/board (menu mount, DIR/LOAD/RUN/SAVE, write-back, mtools/fsck, tape, cart, remount).
 5. Docs, core.cfg, package.sh; resources/depth.
 
-## Status (27 Oct, 22:30)
-- 1 DONE: merge 02dc2d8; all merge gates PASS (board list, sim/system 9 incl. media, vdg, hdmi).
-- 2+3 DONE (commits 7a45ab7..): helper mr_* bridge, CART/REBOOT, fw media.c + menu, HELPER_KB 48.
-- sim/board on M5c tree (CORE_REV=HEAD): helper video scan nocfg keys buttons sound media fb
-  fbfast fbslow standalone sados diag tape dac ce-mutant synth depth PASS.  Synth ~12.7k LUT,
-  36 RAMB36 + 6 RAMB18; depth: core unchanged (sam.b15 79.75), helper 11.0.
-- 4: e2e run 4 (all stages reached before; final clean run in progress): idle/eject/reboot
-  write-back, tape, cart, restart; host: NEW/NEW2/NEW3 listed, image == XRoar's, 14920 WD2797
-  accesses == XRoar's, d32next.cfg, fsck clean.
-- 5: docs mostly done; MEDIA.md M5c status line after the final e2e.
+## Status (27 Oct, 23:30): M5c DONE
+- Merge 02dc2d8; merge gates all PASS (board list, sim/system 9, vdg, hdmi).
+- M5c tree: sim/board helper video scan nocfg keys buttons sound media fb fbfast fbslow
+  standalone sados diag tape dac ce-mutant synth depth PASS; e2e PASS (write-back idle/eject/
+  reboot, tape, cart, restart remount; card image == XRoar's; 14920 WD2797 accesses == XRoar's;
+  d32next.cfg; fsck clean).  Synth ~12.7k LUT, 36 RAMB36 + 6 RAMB18; depth core unchanged
+  (sam.b15 79.75), helper 11.0 levels.  HELPER_KB 48 (fw 21.0K text + 17.1K bss).
 
 ## How to test
 - sim/system: cmp m2 cart warm ghost cputest tape dos media; sim/vdg test; sim/hdmi
