@@ -30,7 +30,8 @@ Updated 2026-10-27. Spec: docs/ARCHITECTURE.md ("Friday 30 Oct test build").
   core reads = image, TAPE OK); dac PASS; depth OK (sam.b15 79.00, pre-merge
   701965a 79.50; ABC abort is pre-existing); synth OK (10.1k LUT, 24 RAMB36
   + 4 RAMB18, 1 DSP). depth/synth: json/stat paths now under $(B).
-  Pending: sim/board dos (slow, ~1.5 h).
+  sim/board dos PASS (DIR, LOAD"HELLO", RUN -> LOADED OK via SRAM).
+- ALL GATES GREEN. Remaining: Vivado builds by the user (BOARD.md).
 - Pitfall: disk filled up (frames.bin ~100-256 MB per run); delete
   out_*/*/frames.bin, bus.txt after each gate.
 - f7f853c build.tcl gui()/Tcl vars, package.sh CRC check, TESTPLAN tape.
