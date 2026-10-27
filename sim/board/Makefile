@@ -212,6 +212,6 @@ depth:
 # synthesis-only errors).  Needs: apt-get install yosys yosys-plugin-ghdl ghdl-gcc
 synth:
 	mkdir -p $(B)
-	sed 's|^read_verilog \.\./\.\./rtl/mc6809i.v.*|read_verilog $(CORE)|; s|\.\./\.\./|$(ROOT)/|g; s|read_verilog synth_stubs.v|read_verilog $(abspath synth_stubs.v)|; s|-DGHDL_GENERICS|-DGHDL_GENERICS $(CORE_DEFS)|' synth.ys > $(B)/synth.ys
+	sed 's|^read_verilog \.\./\.\./rtl/mc6809i.v.*|read_verilog $(CORE)|; s|\.\./\.\./|$(ROOT)/|g; s|read_verilog synth_stubs.v|read_verilog $(abspath synth_stubs.v)|; s|-DGHDL_GENERICS|-DGHDL_GENERICS $(CORE_DEFS)|; s|build/synth_stat.txt|$(B)/synth_stat.txt|' synth.ys > $(B)/synth.ys
 	yosys -m ghdl -q -l $(B)/synth.log $(B)/synth.ys
 	cat $(B)/synth_stat.txt
