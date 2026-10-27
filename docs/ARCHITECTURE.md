@@ -271,6 +271,13 @@ DAC PA2-7; single-bit sound PB1; cassette PA0/CA2; cartridge on S=3/S=6 + CB1.
   features. Both remove the SRAM sharing: all 4 MB SRAM usable at run time,
   4 drives, DS/80-track images, write-back to SD, tape+disk+cart together.
 
+## M5 media service (specified 27 Oct)
+
+See `docs/MEDIA.md`: PicoRV32 helper SoC + FatFs firmware in the board layer,
+both KS3 SD slots (internal = OS files, external = user content; CS mapping
+kept configurable until confirmed), images resident in SRAM with dirty-sector
+write-back, 4 drives, run-time OSD menu with core pause, Pi back end later.
+
 ## Interruption guards (from 26 Oct)
 
 * `tools/backup.sh` snapshots every branch, worktree and uncommitted change into
