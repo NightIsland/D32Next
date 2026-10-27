@@ -87,3 +87,14 @@ before appending.
    seconds and retry.
 6. Report: the turns added, the new file size, and any turns that were cut off
    or couldn't be read.
+
+## Agent briefs and reports
+
+The chat does not store sub-agent reports. Regenerate them (whole file, any
+time) from the agent transcripts:
+
+    python3 tools/archive_agents.py /tmp/claude-0/-home-claude/3329d2a9-4c5e-5b8c-b009-5d86c763870f/tasks docs/archive/agent-reports.md
+
+Transcripts live in the session's task directory; if a new session uses a
+different directory, run the script on that one and merge by hand (keep the
+existing file's earlier sections).
