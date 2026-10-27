@@ -244,6 +244,7 @@ helper: $(B)/Vks3_board
 	python3 -c 'import sys; sys.stdout.buffer.write(b"".join(b"D32Next FatFs write test, #%03d\r\n" % i for i in range(100)))' > out/helper/wrtest.want
 	MTOOLS_SKIP_CHECK=1 mtype -i out/helper/external.img@@1M "::/A long-named directory with spaces/Written by D32Next.txt" > out/helper/wrtest.got
 	cmp out/helper/wrtest.want out/helper/wrtest.got && echo "helper: written file equals the expected 3200 bytes (mtools)"
+	python3 -c 'd = open("out/helper/external.img", "rb").read()[80000 * 512:][:512]; assert d == bytes((i ^ 0x5a) & 255 for i in range(512)); print("helper: raw block 80000 written as expected")'
 	dd if=out/helper/external.img of=out/helper/ext_part.img bs=1M skip=1 status=none
 	fsck.fat -n out/helper/ext_part.img > out/helper/fsck_ext.txt && fsck.fat -n out/helper/internal.img > out/helper/fsck_int.txt
 	echo "helper: fsck.fat -n clean on both images"

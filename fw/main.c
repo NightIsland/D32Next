@@ -6,6 +6,7 @@
 #include "blockdev.h"
 #include "menu.h"
 #include "con.h"
+#include "sd.h"
 #include <string.h>
 
 const struct board_vol board_vols[BOARD_VOLUMES] = BOARD_VOL_TABLE;
@@ -115,6 +116,20 @@ static void sram_test(void)
     con_putc('\n');
 }
 
+// raw block write/read on the external card (CS1), LBA 80000 (free space of
+// the test image): the SD driver's CMD24/CMD17 path without FatFs
+static void raw_test(void)
+{
+    static uint8_t b[512];
+    int bad = 0;
+    for (int i = 0; i < 512; i++) b[i] = (uint8_t)(i ^ 0x5a);
+    if (sd_write(board_vols[1].cs, 80000, b, 1)) bad = -1;
+    for (int i = 0; i < 512; i++) b[i] = 0;
+    if (sd_read(board_vols[1].cs, 80000, b, 1)) bad = -1;
+    for (int i = 0; i < 512 && bad >= 0; i++) bad += b[i] != (uint8_t)(i ^ 0x5a);
+    con_puts(bad ? "rawtest: FAIL\n" : "rawtest: ok\n");
+}
+
 int main(void)
 {
     con_puts("D32Next helper firmware\n");
@@ -132,6 +147,7 @@ int main(void)
     uint32_t t = HW_TEST;
     if (t & 1) write_test();
     if (t & 2) sram_test();
+    if (t & 4) raw_test();
     con_puts("ready\n");
     int was = 0;
     for (;;) {

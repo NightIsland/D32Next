@@ -1,19 +1,130 @@
-# sim/board helper test (make helper): the firmware boots, mounts both cards,
-# runs the FatFs write test and the SRAM window test (test bits 1, 2), then
-# the menu is driven with PS/2 and membrane keys and the OSD checked.
+# sim/board helper test (make helper): the firmware boots, mounts both cards
+# (internal: SDSC, no partition table; external: SDHC, MBR), runs the FatFs
+# write test, the SRAM window test and a raw block write (test bits 1, 2, 4), then the menu is
+# driven with PS/2 and membrane keys and the OSD is checked.
 # Commands: wait <console text> | ps2 <hex bytes> | mem <key index> |
 # nmi 0/1 | sleep <ms> | test <bits> | osd <row> <text> | attr <row> <col>
 # <hex> | menu 0/1 | dump <name> | frame | sram <addr> <byte> | end
-test 3
+test 7
 wait vol 0 (Internal, CS0): mounted
 wait vol 1 (External, CS1): mounted
 wait wrtest: ok 3200
 wait sramtest: ok 0
+wait rawtest: ok
+sram 200000 03
+sram 200001 0a
+sram 200101 24
 wait ready
 menu 0
+
+# F11: the menu opens on the external card's root (dirs first, sorted)
 ps2 78 f0 78
 wait osd ready
 menu 1
+osd 0  D32Next media                F11 close
+osd 1  External:/
+osd 3  A long-named directory with sp~/
+osd 4  carts/
+osd 5  disks/
+osd 6  tapes/
+osd 7  README.TXT                        18B
+osd 8
+osd 23  Up/Down  Enter open  Bksp back  Esc
+attr 3 1 58
+attr 4 1 21
+attr 7 1 24
 dump ext_root
 frame
+
+# PS/2 Down, Down, Enter: into disks
+ps2 e0 72 e0 f0 72
+wait osd ready
+attr 4 1 58
+ps2 e0 72 e0 f0 72
+wait osd ready
+osd 5  disks/
+attr 5 1 58
+ps2 5a f0 5a
+wait osd ready
+osd 1  External:/disks
+osd 3  ..
+osd 4  Long Named Disk Image.vdk        181K
+osd 5  TEST.DSK                         180K
+dump ext_disks
+# membrane DOWN (extended key 15 = index 55), membrane ENTER (index 30) on a file
+mem 55
+wait osd ready
+attr 4 1 58
+mem 30
+wait select 1:/DISKS/LONGNA~1.VDK
+wait osd ready
+osd 22  Selected: Long Named Disk Image.vdk
+# Backspace: back to the root, cursor back on disks
+ps2 66 f0 66
+wait osd ready
+osd 1  External:/
+attr 5 1 58
+# Up Up Enter: the long-named directory (with the file the write test made)
+ps2 e0 75 e0 f0 75
+wait osd ready
+ps2 e0 75 e0 f0 75
+wait osd ready
+ps2 e0 5a e0 f0 5a
+wait osd ready
+osd 1  External:/A long-named directory with spaces
+osd 3  ..
+osd 4  inner file.txt                     7B
+osd 5  Written by D32Next.txt          3200B
+dump ext_long
+frame
+# membrane LEFT (index 54) = back; Backspace again: the card list
+mem 54
+wait osd ready
+osd 1  External:/
+ps2 66 f0 66
+wait osd ready
+osd 1  Cards
+osd 3  Internal
+osd 4  External
+attr 4 1 58
+# Up, Enter: internal card; Enter, Enter: /machines/dragon
+ps2 e0 75 e0 f0 75
+wait osd ready
+ps2 5a f0 5a
+wait osd ready
+osd 1  Internal:/
+osd 3  machines/
+ps2 5a f0 5a
+wait osd ready
+osd 3  ..
+osd 4  dragon/
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 5a f0 5a
+wait osd ready
+osd 1  Internal:/machines/dragon
+osd 3  ..
+osd 4  core.bit                         3000B
+osd 5  d32.rom                           16K
+osd 6  d32next.cfg                        19B
+osd 7  ddos10.rom                       8192B
+dump int_dragon
+frame
+# Esc closes the menu
+ps2 76 f0 76
+wait menu closed
+menu 0
+# NMI + M opens it again where it was; F11 closes it
+nmi 1
+sleep 30
+mem 37
+sleep 5
+nmi 0
+wait osd ready
+menu 1
+osd 1  Internal:/machines/dragon
+frame
+ps2 78 f0 78
+wait menu closed
+menu 0
 end
