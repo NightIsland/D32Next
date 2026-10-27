@@ -287,6 +287,9 @@ write-back, 4 drives, run-time OSD menu with core pause, Pi back end later.
   backup and resumes agents stopped by limits/restarts.
 * Every agent keeps `docs/progress/<name>.md` (≤60 lines: done/in progress/next
   steps/how to test/pitfalls) and commits at least every ~40 min, WIP allowed.
+* Chat archive: `docs/archive/` (procedure in `docs/archive/HOWTO.md`,
+  position in `STATE`). Append new turns at each milestone and at least daily,
+  via a short-lived agent; copy the archive to the Mac with the backup.
 * Concurrency capped at 2 agents; agents keep tool output small.
 * Tape branch merged into master (f29d911); integration complete at ff62f01:
   all sim/system, sim/vdg, sim/hdmi and sim/board gates green; own GPLv3 DAC
