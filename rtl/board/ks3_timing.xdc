@@ -28,6 +28,11 @@ set_false_path -from [get_ports {joyp1_i joyp2_i joyp3_i joyp4_i joyp6_i joyp9_i
 set_false_path -from [get_ports {keyb_col_i[*] ear_port_i}]
 # Slow or static outputs
 set_false_path -to [get_ports {keyb_row_o[*] joyp7_o joysel_o audioext_l_o audioext_r_o audioint_o mic_port_o}]
+# SD SPI (helper): SCLK, MOSI and CS come from clk_sys flip-flops and MISO is
+# sampled one or more clks after the SCLK edge that launched it (half period
+# >= 1 clk, set by firmware), so the pins are not timed against clk_sys.
+set_false_path -to [get_ports {sd_sclk_o sd_mosi_o sd_cs0_n_o sd_cs1_n_o}]
+set_false_path -from [get_ports sd_miso_i]
 
 # SRAM, VGA and HDMI pins have no input/output delays, as in the official
 # issue 5 project: the SRAM is accessed from IOB registers with a full

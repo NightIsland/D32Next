@@ -1,0 +1,301 @@
+// helper.v - D32Next media helper SoC (GPLv3): PicoRV32 (RV32IC) + BRAM +
+// peripherals for the media service (docs/MEDIA.md).  Runs at clk_sys; lives
+// entirely in the board layer, never in the core's timing path.
+//
+// Memory map (PicoRV32 native bus, 32-bit words):
+//   0x0000_0000  BRAM, MEM_KB KiB, code + data ($readmemh FW_HEX, one 32-bit
+//                word per line), reset vector 0
+//   0x1000_0000  registers (below)
+//   0x2000_0000  OSD text buffer: 1024 cells x 16 bits at word addresses
+//                (cell = addr[11:2], 40 x 24 used, row-major): [6:0] char,
+//                [7] inverse, [11:8] fg, [15:12] bg (palette index; 15 =
+//                transparent).  Byte writes honoured on [7:0] / [15:8].
+//   0x4000_0000  SRAM window, 4 MiB (byte address = addr[21:0]) through the
+//                board arbiter (lowest priority).  A word read is two 16-bit
+//                SRAM reads; writes follow mem_wstrb (byte / halfword / word).
+//                The CPU waits for the arbiter (typically 3-20 clks a half).
+// Registers (offset from 0x1000_0000; media registers are write-only):
+//   0x00 CON     W: console byte (sim/board prints it)
+//   0x04 TIMER   R: clk_sys counter (28.4375 MHz)
+//   0x08 SPI     W: send a byte (waits if busy); R: waits for the transfer to
+//                end, returns the byte received
+//   0x0C SPICTL  [0] CS0 asserted, [1] CS1 asserted, [15:8] divider:
+//                SCLK half period = div + 1 clks (0: 14.2 MHz, 35: 395 kHz)
+//   0x10 KBD     R: pop one key event: [31] valid, [9:8] type (0 PS/2 byte,
+//                1 membrane key pressed, 2 released), [7:0] byte / key index
+//                (ks3_board mem_eff index: 0..39 matrix, 40..55 extended).
+//                Events are queued only while the menu is open (16 deep;
+//                dropped when full).
+//   0x14 MENU    [0] menu open: OSD shown, keys go to the helper, not the
+//                Dragon, pause requested.  The hotkey (F11 / NMI+M) toggles
+//                it; W sets it.
+//   0x18 PAUSE   [0] extra pause request (pause = menu | this)
+//   0x1C TEST    R: testbench request bits (sim/board sets them; 0 in hardware)
+//   0x40+16*i    drive i (0..3): +0 [0] present [1] write protect, +4 base
+//                (SRAM byte address), +8 size (bytes)
+//   0x80         tape: +0 [0] present, +4 base, +8 size
+//   0x90         cartridge: +0 W [0] = 1: load strobe, +4 base
+// Unmapped addresses read 0 and ignore writes.
+`default_nettype none
+
+module helper #(
+    parameter MEM_KB = 32,
+    parameter FW_HEX = ""
+) (
+    input  wire        clk,
+    input  wire        reset,           // synchronous, active high
+    // SD cards, SPI mode 0: shared SCLK / MOSI / MISO, one CS per slot
+    output reg         sd_sclk,
+    output wire        sd_mosi,
+    input  wire        sd_miso,
+    output wire        sd_cs0_n,
+    output wire        sd_cs1_n,
+    // SRAM client (hold s_req until s_ack; sram_ctl semantics)
+    output reg         s_req,
+    output reg         s_we,
+    output reg         s_wide,
+    output reg  [21:0] s_addr,
+    output reg  [15:0] s_wdata,
+    input  wire        s_ack,
+    input  wire [15:0] s_rdata,
+    // keyboard
+    input  wire        ps2_stb,         // ps2_byte received (1 clk)
+    input  wire [7:0]  ps2_byte,
+    input  wire [55:0] mem_keys,        // membrane + extended keys, 1 = pressed
+    input  wire        hotkey,          // F11 | NMI+M (level)
+    // OSD video read port
+    input  wire        osd_re,
+    input  wire [9:0]  osd_ra,
+    output reg  [15:0] osd_rq,
+    output reg         menu,
+    // machine control (dragon_core ports, M5b/M5c)
+    output wire        pause,
+    output reg  [3:0]  drv_present,
+    output reg  [3:0]  drv_wp,
+    output wire [87:0] drv_base,        // drive i at [22*i +: 22]
+    output wire [87:0] drv_size,
+    output reg         tape_present,
+    output reg  [21:0] tape_base,
+    output reg  [21:0] tape_size,
+    output reg  [21:0] cart_base,
+    output reg         cart_load,       // 1 clk
+    output wire        trap             // CPU halted (illegal / misaligned)
+);
+
+localparam WORDS = MEM_KB * 256;
+localparam AW = $clog2(WORDS);
+
+wire        mem_valid;
+/* verilator lint_off UNUSEDSIGNAL */
+wire        mem_instr;
+wire [31:0] mem_addr;
+/* verilator lint_on UNUSEDSIGNAL */
+wire [31:0] mem_wdata;
+wire [3:0]  mem_wstrb;
+reg         mem_ready = 1'b0;
+reg  [31:0] mem_rdata;
+
+/* verilator lint_off PINCONNECTEMPTY */
+picorv32 #(
+    .ENABLE_COUNTERS(0), .ENABLE_COUNTERS64(0), .COMPRESSED_ISA(1),
+    .PROGADDR_RESET(32'h0), .STACKADDR(MEM_KB * 1024)
+) cpu (
+    .clk(clk), .resetn(!reset), .trap(trap),
+    .mem_valid(mem_valid), .mem_instr(mem_instr), .mem_ready(mem_ready),
+    .mem_addr(mem_addr), .mem_wdata(mem_wdata), .mem_wstrb(mem_wstrb), .mem_rdata(mem_rdata),
+    .mem_la_read(), .mem_la_write(), .mem_la_addr(), .mem_la_wdata(), .mem_la_wstrb(),
+    .pcpi_valid(), .pcpi_insn(), .pcpi_rs1(), .pcpi_rs2(), .pcpi_wr(1'b0), .pcpi_rd(32'd0),
+    .pcpi_wait(1'b0), .pcpi_ready(1'b0), .irq(32'd0), .eoi(), .trace_valid(), .trace_data());
+/* verilator lint_on PINCONNECTEMPTY */
+
+wire       req  = mem_valid && !mem_ready;
+wire [3:0] rgn  = mem_addr[31:28];
+wire       wr   = |mem_wstrb;
+
+// --- BRAM (byte-write enables) and OSD buffer -------------------------------
+reg [31:0] ram [0:WORDS-1];
+initial if (FW_HEX != "") $readmemh(FW_HEX, ram);
+reg [31:0] ram_q = 32'd0;
+wire [AW-1:0] ra = mem_addr[AW+1:2];
+always @(posedge clk)
+    if (req && rgn == 4'h0) begin
+        if (mem_wstrb[0]) ram[ra][7:0]   <= mem_wdata[7:0];
+        if (mem_wstrb[1]) ram[ra][15:8]  <= mem_wdata[15:8];
+        if (mem_wstrb[2]) ram[ra][23:16] <= mem_wdata[23:16];
+        if (mem_wstrb[3]) ram[ra][31:24] <= mem_wdata[31:24];
+        ram_q <= ram[ra];
+    end
+
+reg [15:0] osd [0:1023];
+integer i;
+initial for (i = 0; i < 1024; i = i + 1) osd[i] = 16'hf420;   // transparent spaces
+reg [15:0] osd_q = 16'd0;
+always @(posedge clk)
+    if (req && rgn == 4'h2) begin
+        if (mem_wstrb[0]) osd[mem_addr[11:2]][7:0]  <= mem_wdata[7:0];
+        if (mem_wstrb[1]) osd[mem_addr[11:2]][15:8] <= mem_wdata[15:8];
+        osd_q <= osd[mem_addr[11:2]];
+    end
+always @(posedge clk) if (osd_re) osd_rq <= osd[osd_ra];
+
+// --- keyboard event FIFO ----------------------------------------------------
+reg [9:0]  kq [0:15];
+reg [3:0]  kw = 4'd0, kr = 4'd0;
+reg [4:0]  kn = 5'd0;
+reg [5:0]  ki = 6'd0;
+reg [55:0] kprev = 56'd0;
+reg        hk_q = 1'b0;
+wire       kchg = mem_keys[ki] != kprev[ki];
+wire       kpush = menu && kn != 5'd16 && (ps2_stb || kchg);
+wire [9:0] kev = ps2_stb ? {2'd0, ps2_byte} : {kprev[ki] ? 2'd2 : 2'd1, 2'd0, ki};
+wire       kpop = req && rgn == 4'h1 && mem_addr[7:2] == 6'h04 && kn != 5'd0;
+
+// --- registers, SPI, SRAM window --------------------------------------------
+reg [31:0] timer = 32'd0;
+/* verilator lint_off UNUSEDSIGNAL */
+reg        con_stb = 1'b0;              // console byte written (sim/board prints it)
+reg [7:0]  con_byte = 8'd0;
+/* verilator lint_on UNUSEDSIGNAL */
+`ifdef VERILATOR
+reg [31:0] tb_test /*verilator public_flat_rw*/ = 32'd0;
+`else
+wire [31:0] tb_test = 32'd0;
+`endif
+reg [31:0] io_q = 32'd0;
+reg [1:0]  rsel = 2'd0;                 // read data: 0 BRAM, 1 io_q, 2 OSD
+reg [1:0]  spi_cs = 2'b00;
+reg [7:0]  spi_div = 8'd35;
+reg [7:0]  sp_cnt = 8'd0, sp_o = 8'hff, sp_i = 8'hff;
+reg [2:0]  sp_n = 3'd0;
+reg        sp_busy = 1'b0;
+reg        fw_pause = 1'b0;
+reg        s_run = 1'b0, s_h = 1'b0;    // SRAM transfer running, current half
+reg [15:0] s_lo = 16'd0;
+reg [21:0] dbase [0:3];
+reg [21:0] dsize [0:3];
+assign sd_mosi  = sp_o[7];
+assign sd_cs0_n = !spi_cs[0];
+assign sd_cs1_n = !spi_cs[1];
+assign pause    = menu | fw_pause;
+assign drv_base = {dbase[3], dbase[2], dbase[1], dbase[0]};
+assign drv_size = {dsize[3], dsize[2], dsize[1], dsize[0]};
+
+// SRAM half h of the current word: wide unless a single byte is written
+wire [1:0]  hs  = s_h ? mem_wstrb[3:2] : mem_wstrb[1:0];
+wire [15:0] hw  = s_h ? mem_wdata[31:16] : mem_wdata[15:0];
+wire        hb  = wr && hs != 2'b11;    // byte write
+wire        h1  = !wr || mem_wstrb[3:2] != 2'b00;   // second half needed
+
+always @* case (rsel)
+    2'd0:    mem_rdata = ram_q;
+    2'd1:    mem_rdata = io_q;
+    default: mem_rdata = {16'd0, osd_q};
+endcase
+
+always @(posedge clk) begin
+    mem_ready <= 1'b0;
+    cart_load <= 1'b0;
+    con_stb <= 1'b0;
+    timer <= timer + 32'd1;
+
+    // SPI shifter (mode 0, MSB first; MISO sampled at the rising edge)
+    if (sp_busy) begin
+        if (sp_cnt != spi_div) sp_cnt <= sp_cnt + 8'd1;
+        else begin
+            sp_cnt <= 8'd0;
+            sd_sclk <= !sd_sclk;
+            if (!sd_sclk) sp_i <= {sp_i[6:0], sd_miso};
+            else begin
+                sp_o <= {sp_o[6:0], 1'b1};
+                sp_n <= sp_n + 3'd1;
+                if (sp_n == 3'd7) sp_busy <= 1'b0;
+            end
+        end
+    end
+
+    // key events: PS/2 bytes first, membrane changes found by a scan
+    ki <= ki == 6'd55 ? 6'd0 : ki + 6'd1;
+    if (!ps2_stb && (kchg && (kn != 5'd16 || !menu))) kprev[ki] <= mem_keys[ki];
+    if (kpush) begin kq[kw] <= kev; kw <= kw + 4'd1; end
+    if (kpop) kr <= kr + 4'd1;
+    kn <= kn + {4'd0, kpush} - {4'd0, kpop};
+    hk_q <= hotkey;
+    if (hotkey && !hk_q) menu <= !menu;
+
+    if (req) case (rgn)
+    4'h0: begin rsel <= 2'd0; mem_ready <= 1'b1; end
+    4'h2: begin rsel <= 2'd2; mem_ready <= 1'b1; end
+    4'h1: begin
+        rsel <= 2'd1; io_q <= 32'd0;
+        mem_ready <= !(mem_addr[7:2] == 6'h02 && sp_busy);
+        case (mem_addr[7:2])
+        6'h00: if (wr) begin con_stb <= 1'b1; con_byte <= mem_wdata[7:0]; end
+        6'h01: io_q <= timer;
+        6'h02: if (!sp_busy) begin
+                   io_q <= {24'd0, sp_i};
+                   if (wr) begin sp_o <= mem_wdata[7:0]; sp_busy <= 1'b1; sp_n <= 3'd0; sp_cnt <= 8'd0; end
+               end
+        6'h03: begin
+                   io_q <= {16'd0, spi_div, 6'd0, spi_cs};
+                   if (wr) begin spi_cs <= mem_wdata[1:0]; spi_div <= mem_wdata[15:8]; end
+               end
+        6'h04: io_q <= {kn != 5'd0, 21'd0, kq[kr]};
+        6'h05: begin io_q <= {31'd0, menu}; if (wr) menu <= mem_wdata[0]; end
+        6'h06: begin io_q <= {31'd0, fw_pause}; if (wr) fw_pause <= mem_wdata[0]; end
+        6'h07: io_q <= tb_test;
+        default: if (wr) begin
+            if (mem_addr[7:6] == 2'b01) case (mem_addr[3:2])     // drives 0x40..0x7f
+                2'd0: begin drv_present[mem_addr[5:4]] <= mem_wdata[0]; drv_wp[mem_addr[5:4]] <= mem_wdata[1]; end
+                2'd1: dbase[mem_addr[5:4]] <= mem_wdata[21:0];
+                2'd2: dsize[mem_addr[5:4]] <= mem_wdata[21:0];
+                default: ;
+            endcase
+            case (mem_addr[7:2])
+            6'h20: tape_present <= mem_wdata[0];
+            6'h21: tape_base <= mem_wdata[21:0];
+            6'h22: tape_size <= mem_wdata[21:0];
+            6'h24: cart_load <= mem_wdata[0];
+            6'h25: cart_base <= mem_wdata[21:0];
+            default: ;
+            endcase
+        end
+        endcase
+    end
+    4'h4: begin                                         // SRAM window
+        rsel <= 2'd1;
+        if (!s_run) begin
+            s_run <= 1'b1; s_req <= 1'b1;
+            s_h <= wr && mem_wstrb[1:0] == 2'b00;
+        end
+        if (s_ack) begin
+            s_req <= 1'b0;
+            if (!s_h) s_lo <= s_rdata;
+            if (!s_h && h1) begin s_h <= 1'b1; s_req <= 1'b1; end
+            else begin
+                s_run <= 1'b0; mem_ready <= 1'b1;
+                io_q <= s_h ? {s_rdata, s_lo} : {16'd0, s_rdata};
+            end
+        end
+    end
+    default: begin rsel <= 2'd1; io_q <= 32'd0; mem_ready <= 1'b1; end
+    endcase
+
+    if (reset) begin
+        menu <= 1'b0; fw_pause <= 1'b0; spi_cs <= 2'b00; spi_div <= 8'd35;
+        sp_busy <= 1'b0; sd_sclk <= 1'b0; sp_o <= 8'hff;
+        s_run <= 1'b0; s_req <= 1'b0; kn <= 5'd0; kw <= 4'd0; kr <= 4'd0;
+        drv_present <= 4'd0; drv_wp <= 4'd0; tape_present <= 1'b0;
+    end
+end
+
+// SRAM request fields for the current half (stable while s_req is up)
+always @* begin
+    s_we    = wr;
+    s_wide  = !hb;
+    s_addr  = {mem_addr[21:2], s_h, hb && hs[1]};
+    s_wdata = hb && hs[1] ? {8'd0, hw[15:8]} : hw;
+end
+
+endmodule
+
+`default_nettype wire

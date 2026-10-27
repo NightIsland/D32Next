@@ -52,6 +52,7 @@
 #include <algorithm>
 #include "ce_check.h"
 #include "diag_ref.h"
+#include "sdcard.h"
 
 static Vks3_board *top;
 static std::vector<uint16_t> sram(1 << 21, 0xa5a5);
@@ -146,6 +147,11 @@ int main(int argc, char **argv) {
 	long frames = 8;
 	int cfg = 1, cfg_sd = 1, cfg_scan = 0, cfg_hsnd = 1, phase = 7;
 	std::vector<long> ppm_frames;
+	SdCard sdc[2];
+	int osd_frame_req = 0;                        // render checks wanted
+	long osd_frames_checked = 0;
+	std::vector<uint16_t> osd_snap(1024);
+	const char *script_fn = nullptr;
 	std::string type_str; long type_frame = 66;
 	for (int i = 1; i < argc; i++) {
 		std::string a = argv[i];
@@ -171,6 +177,12 @@ int main(int argc, char **argv) {
 		else if (a == "--image") imgfn = argv[++i];
 		else if (a == "--expect") expect = argv[++i];
 		else if (a == "--halfs") { sh = atol(argv[++i]); ph = atol(argv[++i]); }
+		else if (a == "--sd0" || a == "--sd1") {         // SD card image [":sdsc"]
+			std::string f = argv[++i]; bool hc = true;
+			if (f.size() > 5 && f.substr(f.size() - 5) == ":sdsc") { f.resize(f.size() - 5); hc = false; }
+			if (!sdc[a[4] - '0'].load(f, hc)) return 2;
+		}
+		else if (a == "--script") script_fn = argv[++i];
 	}
 	if (!romfn) { fprintf(stderr, "--rom required\n"); return 2; }
 	std::vector<uint8_t> rom = readfile(romfn);
@@ -323,6 +335,38 @@ int main(int argc, char **argv) {
 			}
 		}
 		if (diag_chk && R->ks3_board__DOT__diag) diag_render_check(scan);
+		// helper OSD: the frame must show the OSD buffer rendered with the OSD
+		// font over the Dragon picture (buffer unchanged during the frame)
+		bool osd_same = true;
+		for (int i = 0; i < 1024; i++) {
+			uint16_t v = R->ks3_board__DOT__hlp__DOT__osd[i];
+			if (v != osd_snap[i]) osd_same = false;
+			osd_snap[i] = v;
+		}
+		if (osd_frame_req && osd_same && R->ks3_board__DOT__hlp__DOT__menu) {
+			long bad = 0, px = 0;
+			for (int y = 0; y < 576; y++)
+				for (int x = 0; x < 720; x++) {
+					int ox = x - 40, oy = y / 2 - 48;
+					if (ox < 0 || ox >= 640 || oy < 0 || oy >= 192) continue;
+					uint16_t v = osd_snap[(oy / 8) * 40 + ox / 16];
+					int bit = ((OSD_FONT[v & 0x7f][oy % 8] >> (7 - (ox % 16) / 2)) & 1) ^ ((v >> 7) & 1);
+					int c = bit ? (v >> 8) & 15 : v >> 12;
+					if (c == 15) continue;
+					px++;
+					for (int k = 0; k < 3; k++) {
+						uint8_t e = (y & 1) ? dim(PAL[c][k], scan) : PAL[c][k];
+						if (o_rgb[(y * 720 + x) * 3 + k] != e) bad++;
+					}
+				}
+			if (bad) FAIL("OSD frame %ld: %ld components differ from the buffer render", out_frame, bad);
+			char fn[256]; snprintf(fn, sizeof fn, "%s/osd_%ld.ppm", out.c_str(), osd_frames_checked);
+			FILE *pp = fopen(fn, "wb");
+			fprintf(pp, "P6\n720 576\n255\n"); fwrite(o_rgb.data(), 1, o_rgb.size(), pp); fclose(pp);
+			printf("osd: frame %ld equals the OSD buffer render (%ld OSD pixels) -> %s\n", out_frame, px, fn);
+			osd_frames_checked++;
+			osd_frame_req--;
+		}
 		frames_checked++;
 		for (long pf : ppm_frames)
 			if (pf == out_frame || (pf < 0 && in_frame >= frames)) {
@@ -386,6 +430,32 @@ int main(int argc, char **argv) {
 		{"PS/2 A + membrane M", {0x1c}, {0xf0, 0x1c}, 1ull << 37, 0, {0x11, 0x1d}},
 	};
 	(void)D;
+
+	// helper: console, SD cards, script (--script; commands in sim/board/menu.script)
+	std::string con, con_line;
+	size_t con_pos = 0;
+	std::vector<std::string> scr;
+	if (script_fn) {
+		FILE *sf = fopen(script_fn, "r");
+		if (!sf) { perror(script_fn); return 2; }
+		char lb[512];
+		while (fgets(lb, sizeof lb, sf)) {
+			std::string l = lb;
+			while (!l.empty() && (l.back() == '\n' || l.back() == '\r')) l.pop_back();
+			if (!l.empty() && l[0] != '#') scr.push_back(l);
+		}
+		fclose(sf);
+	}
+	size_t sp = 0;
+	uint64_t s_until = 0, s_deadline = 0;
+	bool s_end = false, h_trap = false;
+	uint64_t mem_hold = 0, mem_rel_t = 0;
+	auto osd_row = [&](int r) {
+		std::string t;
+		for (int c = 0; c < 40; c++) { int ch = R->ks3_board__DOT__hlp__DOT__osd[r * 40 + c] & 0x7f; t += ch >= 0x20 && ch < 0x7f ? (char)ch : '?'; }
+		while (!t.empty() && t.back() == ' ') t.pop_back();
+		return t;
+	};
 
 	// media port engine and diagnostics sequence state
 	bool m_busy = false; long m_done = 0, m_nw = 0; uint64_t m_t0 = 0, m_next = 0, m_maxlat = 0, m_rng = 99;
@@ -457,6 +527,20 @@ int main(int argc, char **argv) {
 			top->eval();
 			if (!top->clk_sys) continue;
 			ce_check(ce_pre, rst_pre);
+			// ---- helper: SD cards on the SPI pins, console, trap
+			top->sd_miso = sdc[0].pins(top->sd_cs0_n, top->sd_sclk, top->sd_mosi) &
+			               sdc[1].pins(top->sd_cs1_n, top->sd_sclk, top->sd_mosi);
+			if (R->ks3_board__DOT__hlp__DOT__con_stb) {
+				char ch = R->ks3_board__DOT__hlp__DOT__con_byte;
+				con += ch;
+				if (ch != '\n') con_line += ch;
+				else {
+					printf("fw: %s\n", con_line.c_str());
+					if (con_line.find("FAIL") != std::string::npos) FAIL("firmware reported a failure");
+					con_line.clear();
+				}
+			}
+			if (R->ks3_board__DOT__hlp__DOT__trap && !h_trap) { h_trap = true; FAIL("helper CPU trapped"); }
 			if (R->ks3_board__DOT__tb_dsk_req) R->ks3_board__DOT__tb_dsk_req = 0;
 			else if (m_busy && R->ks3_board__DOT__dsk_ack) {
 				uint64_t lat = sys_clks - m_t0;
@@ -549,6 +633,66 @@ int main(int argc, char **argv) {
 				else { top->ps2_clk = 1; ps2.ph = 0; ps2.t = now + PS2_HALF / 2; ps2.i++; }
 			}
 			bool ps2_idle = ps2.i >= ps2.bits.size();
+
+			// ---- helper script (one command at a time; see menu.script)
+			if (mem_hold && sys_clks >= mem_rel_t) { top->mem_keys = 0; top->mem_ext = 0; mem_hold = 0; }
+			while (sp < scr.size() && !s_end && ps2_idle && !mem_hold && sys_clks >= s_until) {
+				const std::string &l = scr[sp];
+				size_t k = l.find(' ');
+				std::string c = l.substr(0, k), arg = k == std::string::npos ? "" : l.substr(k + 1);
+				const uint64_t MS = 28438;
+				if (c == "wait") {                     // console text after the last match
+					if (!s_deadline) s_deadline = sys_clks + 400 * MS;
+					size_t f = con.find(arg, con_pos);
+					if (f == std::string::npos) {
+						if (sys_clks > s_deadline) { FAIL("script line %zu: timeout waiting for \"%s\"", sp + 1, arg.c_str()); s_end = true; }
+						break;
+					}
+					con_pos = f + arg.size(); s_deadline = 0;
+				} else if (c == "ps2") {
+					std::vector<uint8_t> b; unsigned v; const char *q = arg.c_str(); int n;
+					while (sscanf(q, "%x%n", &v, &n) == 1) { b.push_back(v); q += n; }
+					ps2_send(b);
+				} else if (c == "mem") {               // membrane key index, held 3 ms
+					int i = atoi(arg.c_str());
+					if (i < 40) top->mem_keys = 1ull << i; else top->mem_ext = 1u << (i - 40);
+					mem_hold = 1; mem_rel_t = sys_clks + 3 * MS;
+				} else if (c == "nmi") top->btn_mf_n = !atoi(arg.c_str());
+				else if (c == "sleep") s_until = sys_clks + atol(arg.c_str()) * MS;
+				else if (c == "test") R->ks3_board__DOT__hlp__DOT__tb_test = atoi(arg.c_str());
+				else if (c == "osd") {                 // osd <row> <text>: row text, trailing spaces trimmed
+					int r = atoi(arg.c_str());
+					size_t t = arg.find(' ');
+					std::string want = t == std::string::npos ? "" : arg.substr(t + 1), got = osd_row(r);
+					if (got != want) FAIL("script line %zu: OSD row %d \"%s\" want \"%s\"", sp + 1, r, got.c_str(), want.c_str());
+				} else if (c == "attr") {              // attr <row> <col> <hex>: cell attribute
+					int r, cl; unsigned a;
+					sscanf(arg.c_str(), "%d %d %x", &r, &cl, &a);
+					unsigned got = R->ks3_board__DOT__hlp__DOT__osd[r * 40 + cl] >> 8;
+					if (got != a) FAIL("script line %zu: OSD attr (%d,%d) %02x want %02x", sp + 1, r, cl, got, a);
+				} else if (c == "menu") {
+					if ((int)R->ks3_board__DOT__hlp__DOT__menu != atoi(arg.c_str())) FAIL("script line %zu: menu %d", sp + 1, R->ks3_board__DOT__hlp__DOT__menu);
+				} else if (c == "dump") {
+					FILE *df = fopen((out + "/" + arg + ".txt").c_str(), "w");
+					for (int r = 0; r < 24; r++) fprintf(df, "%s\n", osd_row(r).c_str());
+					fclose(df);
+				} else if (c == "sram") {              // sram <byte address hex> <byte hex>
+					unsigned ad, v;
+					sscanf(arg.c_str(), "%x %x", &ad, &v);
+					unsigned got = (sram[ad >> 1] >> (8 * (ad & 1))) & 0xff;
+					if (got != v) FAIL("script line %zu: SRAM %06x = %02x want %02x", sp + 1, ad, got, v);
+				} else if (c == "frame") {             // render-check the next frame with a stable OSD
+					if (!s_deadline) { s_deadline = sys_clks + 200 * MS; osd_frame_req = 1; }
+					if (osd_frame_req) {
+						if (sys_clks > s_deadline) { FAIL("script line %zu: no stable OSD frame", sp + 1); s_end = true; }
+						break;
+					}
+					s_deadline = 0;
+				} else if (c == "end") { s_end = true; frames = in_frame + 2; }
+				else { FAIL("script line %zu: unknown command %s", sp + 1, c.c_str()); s_end = true; }
+				if (!s_end || c == "end") printf("script: %s\n", l.c_str());
+				sp++;
+			}
 
 			// ---- typing (video test): one key per 2 frames' worth of clks
 			// (press, hold, release, gap: the ROM debounces)
@@ -859,6 +1003,17 @@ done:
 		       " changed on edges without ce:%s\n", (unsigned long long)ce_edges, nmc,
 		       (int)ce_vars.size() - nmc, ex.empty() ? " none" : ex.c_str());
 	}
+	if (script_fn) {
+		printf("helper: %zu of %zu script lines done, %ld OSD frames render-checked\n", sp, scr.size(), osd_frames_checked);
+		if (sp != scr.size() || !s_end) FAIL("script did not finish");
+		if (osd_frame_req) FAIL("%d OSD frame checks not done", osd_frame_req);
+	}
+	for (int i = 0; i < 2; i++)
+		if (sdc[i].present) {
+			printf("sd%d: %ld block reads, %ld block writes%s\n", i, sdc[i].reads, sdc[i].writes, sdc[i].writes ? " (image saved)" : "");
+			if (sdc[i].bad_crc) FAIL("sd%d: %ld commands with a bad CRC7", i, sdc[i].bad_crc);
+			sdc[i].save();
+		}
 	printf(fails ? "RESULT: FAIL (%d)\n" : "RESULT: PASS\n", fails);
 	delete top;
 	return fails ? 1 : 0;
