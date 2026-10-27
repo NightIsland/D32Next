@@ -141,7 +141,9 @@ clean:
 media: $(B)/Vks3_board
 	mkdir -p out/media
 	$(B)/Vks3_board --rom $(ROM) --frames 8 --disk --media 4000 --out out/media
-	$(B)/Vks3_board --rom $(ROM) --frames 3 --disk --tape --media 300 --out out/media
+	# disk and tape chosen: tape wins.  No tb traffic here: the core's tape
+	# player uses the port itself (one requester at a time).
+	$(B)/Vks3_board --rom $(ROM) --frames 3 --disk --tape --out out/media
 
 # clk_sys 28.4375 MHz, clk_pix 27.000 MHz (half periods in ps), then +-8 %
 FB_RUN = $(B)/fb/Vks3_board --rom $(ROM) --dos $(DOS) --fb --nmi --media 3000
