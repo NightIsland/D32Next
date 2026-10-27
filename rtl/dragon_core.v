@@ -322,6 +322,7 @@ reg  [3:0]   mp_dp = 4'd0, mp_wp = 4'd0;   // CTRL: drive present, write protect
 reg          mp_tp = 1'b0;                 // CTRL: tape present
 reg  [109:0] mp_base = 110'd0, mp_size = 110'd0;   // {tape, drive 3..0} x 22 bits
 wire [3:0]   dsk_ins, dsk_bad;
+integer      mp_j;
 wire         mr_reg = mr_addr[9:5] == 5'd0;
 wire [2:0]   mr_m = mr_addr[3:1];          // medium of BASE/SIZE (0x10-0x19)
 wire         mr_bs = mr_addr[9:4] == 6'd1 && mr_m <= 3'd4;
@@ -332,8 +333,11 @@ always @(posedge clk) begin
         if (mr_addr == 10'd0) begin
             mp_dp <= mr_wdata[3:0]; mp_tp <= mr_wdata[4]; mp_wp <= mr_wdata[11:8];
         end
-        if (mr_bs && !mr_addr[0]) mp_base[mr_m * 22 +: 22] <= mr_wdata[21:0];
-        if (mr_bs && mr_addr[0])  mp_size[mr_m * 22 +: 22] <= mr_wdata[21:0];
+        for (mp_j = 0; mp_j < 5; mp_j = mp_j + 1)
+            if (mr_bs && mr_m == mp_j[2:0]) begin
+                if (!mr_addr[0]) mp_base[mp_j*22 +: 22] <= mr_wdata[21:0];
+                else             mp_size[mp_j*22 +: 22] <= mr_wdata[21:0];
+            end
     end
     if (mr_req && mr_reg) begin
         mr_ack <= 1'b1;

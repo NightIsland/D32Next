@@ -719,7 +719,8 @@ always @(posedge clk)
         idx_st <= n_idx_st; idx_q <= n_idx_q; ridx_q <= n_ridx_q; fdc_first <= n_fdc_first;
         idx_at <= n_idx_at; ridx_at <= n_ridx_at; tstart <= n_tstart;
         hk <= n_hk; hr <= n_hr; rk <= n_rk; rr <= n_rr; rrem <= n_rrem;
-        cyls[{sel, 3'd0} +: 8] <= n_cyl; sel <= n_sel; nmi_en <= n_nmi_en; pres <= n_pres; wps <= n_wps;
+        for (di = 0; di < 4; di = di + 1) if (sel == di[1:0]) cyls[di*8 +: 8] <= n_cyl;
+        sel <= n_sel; nmi_en <= n_nmi_en; pres <= n_pres; wps <= n_wps;
         m_v <= n_m_v; m_st <= n_m_st; m_now <= n_m_now; m_rk <= n_m_rk; m_rr <= n_m_rr;
         // events due at the tick after next (their times are final by then)
         ev_dr <= ev_at == tick + 32'd2 && ev_rdy;
@@ -775,6 +776,7 @@ always @(posedge clk)
 reg  [3:0]  q_st = 4'd0;           // 0 idle, 1 wait ack, 2..: header sequencer
 reg  [3:0]  h_i = 4'd0;
 reg  [7:0]  h [0:12];              // bytes 0,1,2,3,4,5,8,9,10,11,16,17,18
+integer     h_j, di;
 reg  [3:0]  h_pres = 4'd0;         // header read started for this insertion
 reg  [1:0]  h_d = 2'd0;            // drive being decoded
 reg  [21:0] h_rem = 22'd0;
@@ -849,9 +851,12 @@ always @(posedge clk) begin
     end
     4'd5: begin h_cyl <= 10'd40; q_st <= 4'd7; end
     4'd7: begin                                       // store for drive h_d
-        g_bad[h_d] <= h_bad; g_wp[h_d] <= h_wp; g_nh2[h_d] <= h_nh2; g_nh0[h_d] <= h_nh0;
-        g_ncyl[{h_d, 3'd0} +: 8] <= h_cyl > 10'd255 ? 8'd255 : h_cyl[7:0];
-        g_base[{h_d, 4'd0} +: 16] <= h_base;
+        for (h_j = 0; h_j < 4; h_j = h_j + 1)
+            if (h_d == h_j[1:0]) begin
+                g_bad[h_j] <= h_bad; g_wp[h_j] <= h_wp; g_nh2[h_j] <= h_nh2; g_nh0[h_j] <= h_nh0;
+                g_ncyl[h_j*8 +: 8] <= h_cyl > 10'd255 ? 8'd255 : h_cyl[7:0];
+                g_base[h_j*16 +: 16] <= h_base;
+            end
         q_st <= 4'd0;
     end
     default: q_st <= 4'd0;

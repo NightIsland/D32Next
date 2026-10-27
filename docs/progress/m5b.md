@@ -13,7 +13,12 @@ Worktree /home/claude/m5b, branch m5b (from master 3c87175).  The main tree
 6. Gates + new tests (two drives, 720K, write protect, disk+tape, pause).
 
 ## Status
-- started 27 Oct.
+- c24aff0 + next: RTL done (dragon_core med_*/mr_*/pause, wd2797 4 drives,
+  cas_player base/size), tb SRAM model, board tie-off, ce_excl, make media,
+  mkdisk --test-ds/--empty/--wp (80T DS layout = XRoar DSKINIT 2,2,80).
+- PASS: sim/system cmp, cmp + 40 pauses, dos (ddos10 a/d/v), media wp.
+- Running: make media (two*, ds*, wpv, dt, dtp).  Todo: dos ddos12a, m2
+  cart warm ghost cputest tape, sim/vdg, sim/board all/synth/depth.
 
 ## How to test
 - see sim/system Makefile (targets added at the end).
