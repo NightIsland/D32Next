@@ -25,12 +25,12 @@ Pi Zero   |  (later) pi_spi --+  same block protocol as SD back end       |
 ```
 
 * **Helper SoC** (`rtl/board/helper/`): PicoRV32 (ISC licence; from the PyPI
-  package `pythondata-cpu-picorv32`), RV32IMC at clk_sys (28.4 MHz) or a
-  derived clock, 32-64 KiB BRAM for code+data, memory-mapped peripherals:
+  package `pythondata-cpu-picorv32`), RV32IC (no M: saves ~1k LUT; helper time is SPI-bound) at clk_sys (28.4 MHz) or a
+  derived clock, 32 KiB BRAM for code+data (48 KiB planned for M5c), memory-mapped peripherals:
   SD SPI controller (both slots), SRAM window (DMA-style byte/word access
   through the board arbiter), OSD text buffer, keyboard event FIFO, media
   control registers, timer. Lives entirely in the board layer.
-* **Firmware** (`fw/`, C, gcc-riscv64-unknown-elf + picolibc): FatFs (R0.15,
+* **Firmware** (`fw/`, C, gcc-riscv64-unknown-elf + picolibc): FatFs (R0.16,
   BSD-style licence; source supplied by the user into `Resources/`), SD-SPI
   disk I/O layer, media manager, OSD menu.
 * **Core changes** (`dragon_core`, `wd2797.v`, `cas_player.v`):
@@ -91,6 +91,10 @@ tape position, menu preferences. Plain text.
 * **M5a** helper SoC + SD SPI + FatFs + OSD/keyboard plumbing, in sim with a
   behavioural SD-card model backed by FAT32 images built with mtools; firmware
   lists directories of both cards on the OSD.
+* **M5a — DONE (66a5a5b)**: helper SoC (PicoRV32 RV32IC, 32 KiB), SD SPI on
+  both CS lines, FatFs R0.16 (FAT12/16/32, LFN, CP437, r/w, no exFAT), OSD
+  40x24 overlay on all video paths, F11 / NMI+M menu, card/dir browser; memory
+  map in docs/BOARD.md "Helper SoC and OSD menu". ~1.7k LUT, 9 BRAM36.
 * **M5b** core: 4 drives with base/size/wp, independent tape, `pause`, dirty
   bitmap; all existing XRoar comparisons still identical; new multi-drive and
   80-track/double-sided DragonDOS tests vs XRoar.
