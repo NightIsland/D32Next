@@ -60,6 +60,8 @@
 //                 only) onto it; both may be active together.  Runs on every
 //                 clk (not ce-only) and is not reset by `reset` (a request in
 //                 flight completes; the requester ignores the answer).
+//                 M5f: the tape recorder writes its record ring through it
+//                 too (lowest priority, after the FDC and the CAS player).
 //   mr_*          media register port, written/read by the board (helper):
 //                 mr_req (one clk) with mr_we, mr_addr, mr_wdata; mr_ack (one
 //                 clk) with mr_rdata for reads, 1 clk after mr_req for the
@@ -70,11 +72,17 @@
 //                 reset by `reset`; power-on values 0.  32-bit words:
 //     mr_addr     reg        bits
 //     0x000       CTRL  rw   [3:0] drive d present, [4] tape present,
+//                            [5] tape recording (M5f: 0 -> 1 arm = XRoar
+//                            tape_open_writing, 1 -> 0 = tape_close_writing),
 //                            [11:8] drive d write protect
 //     0x001       STAT  r    [3:0] drive d inserted (header decoded, image
 //                            valid: the FDC sees a disk), [11:8] drive d
 //                            image not loadable (seen as no disk), [15:12]
-//                            drive d's image grew (= GEOM d [11])
+//                            drive d's image grew (= GEOM d [11]),
+//                            recorder (M5f): [16] busy (records not yet in
+//                            SRAM), [17] overflow (records dropped since the
+//                            arm), [18] tape motor, [19] armed (disarm: wait
+//                            for [19] and [16] to clear)
 //     0x004+d     GEOM  r    drive d's geometry (M5e; valid while inserted):
 //                            [7:0] cylinders, [9:8] sides (0-2), [10] split
 //                            layout (side 1 at header + 368640), [11] grown:
@@ -86,6 +94,19 @@
 //     0x010+2m    BASE  rw   [21:0] SRAM byte address of medium m's image
 //     0x011+2m    SIZE  rw   [21:0] image size in bytes (0 = unknown)
 //                            m = 0..3: drives 0-3, m = 4: tape
+//     0x01A       RBASE rw   [21:0] SRAM byte address of the record ring (4-aligned)
+//     0x01B       RSIZE rw   [21:0] its size in bytes (multiple of 4)
+//     0x01C       RWP   r    [21:0] ring offset of the next record (bytes;
+//                            0 at the arm; a record is in SRAM once RWP has
+//                            passed it)
+//     0x01D       RRP   rw   [21:0] the helper's read offset (records up to
+//                            it are free; 0 before the arm)
+//                 Records (32-bit, little-endian; see "TAPE RECORDER" and
+//                 fw/caswr.h): [31:30] 0 pulse_out(t), 1 silence (commit_data
+//                 + add_silence(t)), 2 cas_motor_off ([29] after a final
+//                 pulse_out(t), [28] a close: the file is opened again);
+//                 [23:0] t in ticks.  Change RBASE/RSIZE/RRP only while
+//                 disarmed.
 //     0x200+w     DIRTY r    bit b = 256-byte SRAM block 32*w+b (SRAM bytes
 //                            [256*i, 256*i+255], i = 32*w+b) was written
 //                            by the core since the bit was last cleared;
@@ -122,6 +143,12 @@
 //   pixel..hs_n   VDG outputs (see vdg6847.v)
 //   dac, sbs_*, mux_*, cas_motor  audio/cassette state as XRoar's sound and
 //                 tape hooks see it (cas_motor = XRoar's tape motor state)
+// Tape output (M5f): what XRoar's .CAS writer sees (PIA1 PA7 while the
+// motor runs) is recorded as pulse records into an SRAM ring (CTRL [5],
+// RBASE..RRP above); the helper turns them into the .CAS file
+// (fw/caswr.c).  Playback (cas_player) is independent: a tape can be played
+// and another recorded at the same time, as XRoar's separate input and
+// output tapes.
 `default_nettype none
 
 module dragon_core #(

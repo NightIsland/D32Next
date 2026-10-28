@@ -59,7 +59,9 @@ ps2 76 f0 76
 wait menu closed
 
 # the program, CSAVE; write-back 2 s after the motor stops
+sleep 300
 type 10 PRINT"HI"|
+screen 10 PRINT"HI"
 sleep 300
 type CSAVE"A"|
 screen CSAVE"A"                        OK
