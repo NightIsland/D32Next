@@ -12,6 +12,7 @@ struct mslot {
     char path[128];         // "<vol>:/SFN/SFN" (opens the file), "" = empty
     char name[32];          // long name, shown in the menu
     uint32_t size;
+    uint16_t hsize;         // JVC header bytes (size % 128, as the core takes it)
     uint8_t ro;             // never written back (read-only file / VDK flag)
 };
 extern struct mslot mslot[M_SLOTS];
@@ -22,3 +23,5 @@ int  media_mount(int s, const char *path, const char *name, int save);   // 0 = 
 void media_eject(int s, int save);
 void media_rewind(void);
 void media_poll(void);                 // write-back, deferred tape insertion, reboot
+// create a blank disk (VDK, all data 0) "<BOARD_START_VOL>:/<name>.VDK" and mount it on drive d
+int  media_new(int d, const char *name, int tracks, int sides);   // 0 = ok
