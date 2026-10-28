@@ -18,16 +18,20 @@ Gates from here need `D32_REF=/home/claude/ref`.
 6. Re-run all gates (see brief), LUT/depth delta, report.
 
 ## Status
-- RTL done (99e3696): wd2797 write track, per-track layout shift table (lay),
+- RTL done (b18af3e): wd2797 write track, per-track layout shift table (lay),
   image by ID field, zero fill, growth (split side 1 at hdr+368640), GEOM/STAT
   in dragon_core.  tb: grown disk-out as XRoar's vdisk_save.  First 600 frames
   of DSKINIT bus-identical.  `make fmt` added (5 scenarios), first run going.
-- fw done (bdf5474): slot zeroing, grown write-back (full rewrite as XRoar),
+- fw done (bc74b2d): slot zeroing, grown write-back (full rewrite as XRoar),
   New blank disk form; sim/board `make fmt` + fmt.script; docs (ISSUES M5e).
 - sim/system fmt: all 5 PASS (bus + image identical): f10 58.7M cycles, f12v
   58.7M, t12 80.0M (40x2 split, JVC hdr), s12 115.6M (80x1), g10 151.2M (80x2 VDK).
-- Running: sim/board fmt (detached, ~3 h), then sequential sim/system gates.
-- Next: dos/media, sim/board all/dos/cas/ce-mutant/synth/depth, e2e; report.
+- sim/system cmp m2 cart warm ghost cputest tape, sim/vdg, sim/hdmi: PASS.
+- yosys (vs 36958c2): LUT 12692 -> 13867 (+1175) + 48 RAM64M (lay), FF +378,
+  CARRY4 +82, BRAM same.  depth: sam.b15 78 (worst, unchanged), fdc ce paths
+  23.7 -> 31.
+- Running: sim/board fmt (detached), sim/board all + ce-mutant.
+- Next: sim/system dos, media; sim/board e2e; report.
 
 ## How to test
 - sim/system: `D32_REF=/home/claude/ref make fmt [FMT='f10 ...']` (~1.5-2 h).
