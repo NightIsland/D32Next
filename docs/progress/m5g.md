@@ -16,14 +16,16 @@ Gates need `D32_REF=/home/claude/ref`. roms/ is a symlink to /home/claude/d32nex
   level 1).  Plain mode (cue = 0) is the old logic (cw = 203/109 constants).
 - sim/system tb `--tape-cue`: mounts as the firmware does.
 
-## Status (28 Oct 18:00)
-- PASS: sim/system cue (5), cart incl. midrow (TASK 2, no RTL change), cmp m2
-  warm ghost cputest tape; sim/board rec (card == XRoar, CLOAD events == XRoar).
-- yosys vs 010ae42: LUT 14230 -> 14621 (+391), FF +228, CARRY4 +28, BRAM same.
-  depth: sam.b15 79.75 same; tape <= 26.25; fdc.hr 31 -> 32, mp_rbw 30.75 ->
-  31.75 (not tape paths: ABC noise?) -> check in Vivado.
-- fw: text 29012 -> 29684, bss 16560 -> 16072, stack 3536 -> 3352 B.
-- Running (chain.sh): sys dos media rec, vdg, hdmi, board all + e2e, ce-mutant.
+## Status (28 Oct ~21:00): M5g + TASK 2 DONE, all gates PASS (merge-ready)
+- sim/system: cue (csave app warm synth plain), cart (+midrow), cmp m2 warm
+  ghost cputest tape dos media rec; sim/vdg; sim/hdmi.
+- sim/board: all (15), e2e (= dos = cas), rec (card == XRoar, CLOAD events
+  == XRoar), ce-mutant (caught), synth, depth.
+- yosys vs 010ae42: LUT 14230 -> 14621 (+391), FF 6570 -> 6798 (+228),
+  CARRY4 +28, BRAM 36 RAMB36 + 6 RAMB18 unchanged.  depth: sam.b15 79.75
+  same; tape <= 26.25; fdc.hr 31 -> 32, mp_rbw 30.75 -> 31.75 (not tape
+  paths; ABC variation?) -> watch in Vivado.
+- fw: text 29012 -> 29684, data 44, bss 16560 -> 16072, stack 3536 -> 3352 B.
 
 ## How to test
 - sim/system `D32_REF=/home/claude/ref make cue [CUES=...]` (~25 min on 2 cores), `make cart`
