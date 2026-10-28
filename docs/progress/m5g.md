@@ -16,12 +16,14 @@ Gates need `D32_REF=/home/claude/ref`. roms/ is a symlink to /home/claude/d32nex
   level 1).  Plain mode (cue = 0) is the old logic (cw = 203/109 constants).
 - sim/system tb `--tape-cue`: mounts as the firmware does.
 
-## Status (28 Oct 16:50)
-- sim/system make cue: csave app warm synth plain PASS (bus, frames, TAPE/MOTOR).
-- sim/system make cart incl. midrow (TASK 2): PASS, 0 hazards after boot; no RTL change.
-- fw rebuilt (stack guard: main.c test buffers shared).
-- Running: sim/board rec (F4 + CLOAD events vs XRoar), synth.
-- Next: board all/dos(cas=e2e)/ce-mutant/depth; sim/system full re-run; vdg/hdmi.
+## Status (28 Oct 18:00)
+- PASS: sim/system cue (5), cart incl. midrow (TASK 2, no RTL change), cmp m2
+  warm ghost cputest tape; sim/board rec (card == XRoar, CLOAD events == XRoar).
+- yosys vs 010ae42: LUT 14230 -> 14621 (+391), FF +228, CARRY4 +28, BRAM same.
+  depth: sam.b15 79.75 same; tape <= 26.25; fdc.hr 31 -> 32, mp_rbw 30.75 ->
+  31.75 (not tape paths: ABC noise?) -> check in Vivado.
+- fw: text 29012 -> 29684, bss 16560 -> 16072, stack 3536 -> 3352 B.
+- Running (chain.sh): sys dos media rec, vdg, hdmi, board all + e2e, ce-mutant.
 
 ## How to test
 - sim/system `D32_REF=/home/claude/ref make cue [CUES=...]` (~25 min on 2 cores), `make cart`
