@@ -783,3 +783,51 @@ fw/media.c, docs/BOARD.md.  Progress note: docs/progress/m5e.md.
 6. **Read track** stays XRoar's stub (INTRQ at once, BUSY stays set until a force interrupt).
 7. **Test cost**: DSKINIT takes 60-170 s of machine time (sim/system ~2.3 frames/s, sim/board ~0.4):
    `make fmt` (sim/system) ~1.5-2 h on 2 cores; sim/board `make fmt` ~3 h; neither is in `all`.
+
+## 2026-10-28 — M5f tape recording (dragon_core recorder, fw/caswr.c, record slot)
+
+1. **Split of XRoar's writer between RTL and C** (deviation from "port the decoder as RTL"): XRoar's
+   .CAS writer (tape_cas.c) buffers 400 pulses, sorts them and takes 5 %-trimmed float means
+   (`int_split`) to find the bit widths, keeps a CUE list (silences, timing, data offsets) and rewrites
+   a CUE trailer at every motor-off, and on open parses an existing trailer to decide between appending
+   and zeroing the file.  That is a sort, float arithmetic and file-level state: in the core it would
+   need a sorter, a divider and BRAM.  Decided: the tick-exact part (everything that depends on the
+   machine's timing: XRoar's `tape_update_output` calls at PIA1 PA/DDRA writes, CRA writes, the 500 ms
+   flush event, the PIA reset; the output sense, `pulse_ticks` and the silence loop of
+   `cas_sample_out`; `cas_motor_off`'s last pulse) is RTL and hands `pulse_out` / silence / motor-off
+   records to the helper through an SRAM ring; the rest is `fw/caswr.c`, a line-by-line port shared
+   with sim/system's tb.  Turbo or custom savers behave as in XRoar because nothing assumes the ROM
+   routine (sim/system `make rec` poke: a BASIC POKE saver).  No BRAM; the ring is drained every 50 ms
+   (48 KiB = ~4 s of ROM-speed records); a full ring or FIFO drops records and sets STAT [17] (the menu
+   says "Recording: data lost").
+2. **XRoar's float arithmetic**: `int_mean` sums in float; three double expressions round silences to
+   ms.  All are exact integer forms in caswr.c (the helper has no FPU and soft-float would not fit 48
+   KiB): the double forms checked on the host against XRoar's for every argument, int_mean's float
+   emulation against real IEEE single precision on 3 M random pulse sets plus all-equal sets.
+3. **Options** (our reference = XRoar defaults): tape-rewrite off (XRoar's default, set off
+   explicitly by run.sh), so the CAS writer path is `cas_sample_out`; tape-fast / tape-pad-auto only act
+   on reading (ROM traps) and are off in the reference; no `-tape-rewrite-leader/-gap-ms` effect
+   (rewrite only).  XRoar's -tape-write is opened after its start-up reset; ours is armed from the menu
+   (or the settings file at power-up).
+4. **Opening an existing file is XRoar's**: a .CAS with a CUE trailer is appended to (new data at the
+   end of the data, trailer rewritten); a .CAS without one (any ordinary CAS) gets a CUE trailer at the
+   first motor-off and is **zeroed at the first sample** (XRoar sizes the old data with unknown bit
+   widths, 0 samples, and treats the tape as rewound).  So "append" works only for files XRoar or
+   D32Next wrote.  sim/system `make rec` app / plain cover both.
+5. **Reset while recording** (decided): XRoar's `dragon_reset` (warm or cold) calls `tape_reset`,
+   which closes the output tape (flush, CUE trailer); XRoar then writes nothing until the user attaches
+   a file again.  D32Next does the same close and then opens the same file again at once (the motor-off
+   record carries a close flag; caswr re-runs the open on the file image), so recording continues after
+   a reset without a trip to the menu.  The file is identical to XRoar's up to the reset (make rec warm).
+6. **Arming while the motor runs** (rare; the menu pauses the core): XRoar's reopened tape counts its
+   first chunk from tick 0 and has no flush event until the next CRA write; ours counts from the arm.
+   Not XRoar-exact; documented only.  CA2 strobe modes (PIA CRA 0x28/0x20 with strobes) are not followed
+   for the motor, as in cas_player (BASIC never uses them).
+7. **Playback of a recorded file**: cas_player plays a .CAS as one raw section (no CUE support,
+   unchanged): a file with a CUE trailer plays its data as recorded (silences were already written as
+   dummy leader bytes), the trailer bytes after the last block are played as data.  CLOAD works
+   (sim/board `make rec`); XRoar would play CUE silences as silence and use the CUE bit widths, so
+   playback of CUE files is not bus-exact.  Open point if needed later: CUE-aware cas_player.
+8. **Slots**: a separate "Record" slot (the tape player is independent: one tape can play while
+   another records, as XRoar's input/output tapes).  The same file in both slots is refused.
+   Read-only files are refused.  Cap: 128 KiB file (SRAM pages 4-11), 512 CUE entries.

@@ -442,6 +442,9 @@ regions below while the Dragon runs ("Helper SoC and OSD menu").
 
 | page | content | core.cfg / owner | used by |
 |---|---|---|---|
+| 0–2 | tape recorder ring (48 KiB, 4-byte records) | helper (`fw/media.c`) | written by the core's recorder (`med_*`), drained by the helper (M5f) |
+| 3 | recorder work area: CUE list (512 entries), pulse buffers | helper | `fw/caswr.c` |
+| 4–11 | the .CAS file being recorded (≤ 128 KiB) | helper | `fw/caswr.c`, written back to the SD card |
 | 12 | Dragon 32 ROM `d32.rom` (16 KiB, BASIC at $8000) | `resource=d32.rom,12` | loader → dragon_core ROM BRAM |
 | 13 | DragonDOS ROM `ddos10.rom` (8 KiB) | `resource=ddos10.rom,13` | loader → cartridge BRAM (mirrored) when no cartridge is loaded (`DOS_LOAD`) |
 | 14 | config block (256 B at offset 0) | `config=14,0` | loader |
@@ -450,7 +453,7 @@ regions below while the Dragon runs ("Helper SoC and OSD menu").
 | 48–71 | frame buffer (VIDEO_FB builds) | ks3_board | video |
 | 72–255 | drives 1–4: 46 pages (736 KiB) each from page 72 + 46 d | helper | the core's WD2797 (`med_*`), written back by the helper |
 
-Pages 0–11 and 15 are unused now; 16–21 are left alone (firmware pages).
+Page 15 is unused now; 16–21 are left alone (firmware pages).
 
 Config block (`cores.c`): +0 timing mode, **+1 scandoubler** (VGA 31/15 kHz),
 +2 50/60 Hz (ignored: this is a PAL Dragon), +3 PS/2 mode (ignored: keyboard
@@ -579,7 +582,8 @@ is committed and read by `$readmemh`; build.tcl passes it as `D32_FW_HEX`).
   manager, below), `main.c` (mount, remount, key decoding, test hooks, main
   loop: write-back poll, menu).
 * **Menu** (`fw/menu.c`): the main screen lists `Drive 1`..`Drive 4`,
-  `Tape`, `Cart` with their files (`RO` = never written back) and `Rewind
+  `Tape`, `Cart` with their files (`RO` = never written back), `Rewind
+  tape`, `New disk`, `Record` (M5f: the .CAS being recorded to) and `New
   tape`; Enter on a slot opens the browser (card list -> directories/files,
   dirs first, sorted; up/down/page, enter, back; starts on the external card,
   then where it was), Enter on a file mounts it on the slot; Back on a slot
@@ -587,7 +591,11 @@ is committed and read by `$readmemh`; build.tcl passes it as `D32_FW_HEX`).
   (M5e): a form (name typed A-Z/0-9 on PS/2 or the membrane, Back deletes;
   Enter cycles tracks 40/80, sides 1/2, drive 1-4; Create) writes
   `<NAME>.VDK` (XRoar's VDK header, all data 0) to the external card's root
-  and mounts it.
+  and mounts it.  **New tape** (M5f): the same form with the name only;
+  creates an empty `<NAME>.CAS` in the external card's root and records to
+  it.  Enter on `Record` picks an existing .CAS instead (XRoar's rules: a
+  file with a CUE trailer is appended to, a plain CAS is zeroed at the first
+  sample); Back stops recording and writes the file back.
 * **Media manager** (`fw/media.c`): images are loaded whole into SRAM
   (regions in "SRAM loading"). Disks: VDK (`dk` header; its write-protect
   flag is honoured) or JVC/raw (header = size % 128 <= 4 bytes, whole
@@ -613,9 +621,20 @@ is committed and read by `$readmemh`; build.tcl passes it as `D32_FW_HEX`).
   VDKs are never written. An image a format grew (GEOM grown) is written
   back whole instead, as XRoar saves it (new header and geometry, side 1
   from the split layout; docs/ISSUES.md M5e).
+* **Tape recording** (M5f): the file is loaded whole into pages 4–11 and
+  opened for writing as XRoar does (`fw/caswr.c`, a port of XRoar's
+  tape_cas.c writer); the core's recorder is armed (CTRL [5], ring
+  RBASE/RSIZE/RWP/RRP, dragon_core.v header) and writes pulse records into
+  the ring, which the firmware drains every 50 ms into caswr.c.  Write-back
+  of the changed part (the whole file, re-created, after a zeroing) 2 s
+  after the last record with the motor off, before an eject (which first
+  disarms with the core paused: XRoar's tape_close_writing) and before a
+  reboot to the Next.  Read-only files and a file mounted on the Tape slot
+  are refused; data beyond 128 KiB or a ring overrun is reported ("Recording:
+  data lost").
 * **Persistence**: `0:/machines/dragon/d32next.cfg` (`BOARD_CFG_PATH`, the
   internal card) holds one line per slot, `drive1=<path>|<name>` ...
-  `tape=`, `cart=` (empty = none), rewritten after each mount / eject; at
+  `tape=`, `cart=`, `record=` (empty = none), rewritten after each mount / eject; at
   start-up every listed medium is mounted again (a cartridge resets the
   Dragon once more). The tape position is not kept (the core does not
   report it).
@@ -625,7 +644,10 @@ is committed and read by `$readmemh`; build.tcl passes it as `D32_FW_HEX`).
   it adds 4.8 KiB code + 0.6 KiB data and then no longer fits 32 KiB (the
   Next's cards are FAT anyway). Firmware (M5c): 21.0 KiB code, 16.7 KiB
   data/bss (FatFs, 4 KiB transfer buffer, slot table), ~9.4 KiB left for the
-  stack, so `HELPER_KB = 48` (12 RAMB36; fw/Makefile `MEM_KB`).
+  stack, so `HELPER_KB = 48` (12 RAMB36; fw/Makefile `MEM_KB`).  M5f: 29.0 KiB
+  code + data, 16.2 KiB bss, 3.5 KiB stack (link.ld asserts >= 3 KiB; the
+  deepest call chains use < 1 KiB); the recorder's large buffers live in
+  SRAM page 3, its float arithmetic is integer code (no soft-float).
 
 ## Build and install
 

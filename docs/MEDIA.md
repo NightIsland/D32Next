@@ -124,3 +124,12 @@ tape position, menu preferences. Plain text.
   from the CPU's register outputs when its entry is fetched; no skipping, so
   timing is unaffected) — not primary, because custom/turbo savers bypass the
   ROM.
+* **M5f — DONE (28 Oct)**: dragon_core tape recorder (XRoar tape.c output
+  path + the front of cas_sample_out, tick-exact, records into an SRAM ring
+  through med_*), fw/caswr.c (the rest of XRoar's tape_cas.c writer incl.
+  CUE data, shared with the sim tb), menu Record / New tape, write-back (2 s
+  after the motor stops, eject, reboot).  sim/system `make rec` (CSAVE,
+  CSAVEM, a POKE saver, append to CUE / plain files, reset during a save,
+  pauses: bus + .CAS identical to XRoar's -tape-write), sim/board `make rec`
+  (menu -> CSAVE -> card file == XRoar's -> CLOAD).  The passive ROM tap
+  was not needed.  Decisions in docs/ISSUES.md M5f.
