@@ -17,25 +17,16 @@ Gates from here need `D32_REF=/home/claude/ref`.
    trace + final image); sim/board new-disk -> DSKINIT -> write-back check.
 6. Re-run all gates (see brief), LUT/depth delta, report.
 
-## Status
-- RTL done (b18af3e): wd2797 write track, per-track layout shift table (lay),
-  image by ID field, zero fill, growth (split side 1 at hdr+368640), GEOM/STAT
-  in dragon_core.  tb: grown disk-out as XRoar's vdisk_save.  First 600 frames
-  of DSKINIT bus-identical.  `make fmt` added (5 scenarios), first run going.
-- fw done (bc74b2d): slot zeroing, grown write-back (full rewrite as XRoar),
-  New blank disk form; sim/board `make fmt` + fmt.script; docs (ISSUES M5e).
-- sim/system fmt: all 5 PASS (bus + image identical): f10 58.7M cycles, f12v
-  58.7M, t12 80.0M (40x2 split, JVC hdr), s12 115.6M (80x1), g10 151.2M (80x2 VDK).
-- sim/system cmp m2 cart warm ghost cputest tape, sim/vdg, sim/hdmi: PASS.
-- yosys (vs 36958c2): LUT 12692 -> 13867 (+1175) + 48 RAM64M (lay), FF +378,
-  CARRY4 +82, BRAM same.  depth: sam.b15 78 (worst, unchanged), fdc ce paths
-  23.7 -> 31.
-- sim/board all (15) + ce-mutant + e2e: PASS.
-- sim/board fmt run 1: DSKINIT1,2 OK on the board, grown write-back seen
-  (also once mid-format, idle during verify), but fmt.script lacked `end`
-  (fixed: sleep 6000 + end).  Rerun started 07:30 (~3.3 h), media running.
-- sim/system media (8): PASS.
-- Next: dos (2 cores) after the board run; report.
+## Status (DONE, 28 Oct)
+- RTL: wd2797 write track, per-track layout shift table (lay, LUTRAM), image
+  by ID field, zero fill, growth (split side 1 at hdr+368640), dragon_core
+  STAT[15:12] + GEOM regs.  fw: slot zeroing, grown write-back (whole file as
+  XRoar), New blank disk form.  Docs: ISSUES M5e, BOARD, MEDIA, ROADMAP.
+- PASS: sim/system fmt (f10 f12v t12 s12 g10: bus + image identical), cmp m2
+  cart warm ghost cputest tape dos media; sim/vdg; sim/hdmi; sim/board all
+  (15) ce-mutant e2e(=dos=cas) fmt; synth; depth.
+- yosys vs 36958c2: LUT 12692 -> 13867 (+1175) + 48 RAM64M, FF +378, CARRY4
+  +82, BRAM same.  depth: worst sam.b15 78 (same), fdc ce paths 23.7 -> 31.
 
 ## How to test
 - sim/system: `D32_REF=/home/claude/ref make fmt [FMT='f10 ...']` (~2.5 h).
