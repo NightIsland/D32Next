@@ -30,8 +30,11 @@ Gates from here need `D32_REF=/home/claude/ref`.
 - yosys (vs 36958c2): LUT 12692 -> 13867 (+1175) + 48 RAM64M (lay), FF +378,
   CARRY4 +82, BRAM same.  depth: sam.b15 78 (worst, unchanged), fdc ce paths
   23.7 -> 31.
-- Running: sim/board fmt (detached), sim/board all + ce-mutant.
-- Next: sim/system dos, media; sim/board e2e; report.
+- sim/board all (15) + ce-mutant + e2e: PASS.
+- sim/board fmt run 1: DSKINIT1,2 OK on the board, grown write-back seen
+  (also once mid-format, idle during verify), but fmt.script lacked `end`
+  (fixed: sleep 6000 + end).  Rerun started 07:30 (~3.3 h), media running.
+- Next: dos (2 cores) after the board run; report.
 
 ## How to test
 - sim/system: `D32_REF=/home/claude/ref make fmt [FMT='f10 ...']` (~1.5-2 h).
