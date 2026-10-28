@@ -8,7 +8,7 @@
 //   pages   4-11   the .CAS being recorded, <= 128 KiB 0x010000-0x02FFFF
 //   pages  12-15   Next firmware resources (ROMs, config) - not used here
 //   pages  16-21   Next firmware pages - not used
-//   pages  22-46   tape image, <= 400 KiB             0x058000-0x0BBFFF
+//   pages  22-46   tape image + its CUE table, <= 400 KiB  0x058000-0x0BBFFF
 //   page   47      cartridge image, 16 KiB             0x0BC000-0x0BFFFF
 //   pages  48-71   frame buffer (VIDEO_FB builds)      0x0C0000-0x11FFFF
 //   pages  72-255  drives 1-4, 46 pages (736 KiB) each 0x120000 + d * 0xB8000
@@ -405,7 +405,11 @@ int media_mount(int s, const char *path, const char *name, int save)
             return -1;
         }
         media_msg = MR_STAT & 1u << s ? "Disk inserted" : "Disk set (no DragonDOS)";
-    } else if (s == M_TAPE) {
+    } else if (s == M_TAPE) {                  // a CUE trailer: its table after the image (M5g, cas_player.v)
+        uint32_t t = (n + 3) & ~3u;
+        int c = cw_table((uint8_t *)(SRAM + base), n, (uint8_t *)(SRAM + base + t), TAPE_MAX - t);
+        if (c < 0) { media_msg = "Tape: CUE data too large"; return -1; }
+        MR(0x01e) = c ? t : 0;
         MR_BASE(4) = base;
         MR_SIZE(4) = n;
         if (tape_unseen) tape_pend = 1; else set_ctrl(ctrl | 0x10);

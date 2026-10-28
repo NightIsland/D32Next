@@ -101,6 +101,10 @@
 //                            passed it)
 //     0x01D       RRP   rw   [21:0] the helper's read offset (records up to
 //                            it are free; 0 before the arm)
+//     0x01E       CUE   rw   [21:0] M5g: offset of the tape's CUE table from
+//                            the tape BASE, 0 = none (plain .CAS); taken at
+//                            the tape's insert and at a cold reset (see
+//                            cas_player.v)
 //                 Records (32-bit, little-endian; see "TAPE RECORDER" and
 //                 fw/caswr.h): [31:30] 0 pulse_out(t), 1 silence (commit_data
 //                 + add_silence(t)), 2 cas_motor_off ([29] after a final
@@ -358,6 +362,7 @@ reg  [3:0]   mp_dp = 4'd0, mp_wp = 4'd0;   // CTRL: drive present, write protect
 reg          mp_tp = 1'b0;                 // CTRL: tape present
 reg          mp_ra = 1'b0;                 // CTRL: tape recording wanted (M5f)
 reg  [21:0]  mp_rbase = 22'd0, mp_rsize = 22'd0, mp_rwp = 22'd0, mp_rrp = 22'd0;   // record ring
+reg  [21:0]  mp_cue = 22'd0;               // CUE: tape CUE table offset (M5g)
 // tape recorder state (see TAPE RECORDER below)
 localparam [23:0] RC_THR   = 24'd143181;    // TICKS_PER_SECOND / 100
 localparam [22:0] RC_FLUSH = 23'd7159090;   // EVENT_MS(500)
@@ -398,6 +403,7 @@ always @(posedge clk) begin
         if (mr_addr == 10'h01a) mp_rbase <= mr_wdata[21:0];
         if (mr_addr == 10'h01b) mp_rsize <= mr_wdata[21:0];
         if (mr_addr == 10'h01d) mp_rrp <= mr_wdata[21:0];
+        if (mr_addr == 10'h01e) mp_cue <= mr_wdata[21:0];
         for (mp_j = 0; mp_j < 5; mp_j = mp_j + 1)
             if (mr_bs && mr_m == mp_j[2:0]) begin
                 if (!mr_addr[0]) mp_base[mp_j*22 +: 22] <= mr_wdata[21:0];
@@ -412,6 +418,7 @@ always @(posedge clk) begin
                                         dsk_bad, 4'd0, dsk_ins} :
                     mr_addr[9:1] == 9'h00d ? {10'd0, mr_addr[0] ? mp_rsize : mp_rbase} :
                     mr_addr[9:1] == 9'h00e ? {10'd0, mr_addr[0] ? mp_rrp : mp_rwp} :
+                    mr_addr == 10'h01e ? {10'd0, mp_cue} :
                     mr_addr[9:2] == 8'd1 ? {20'd0, dsk_geom[mr_addr[1:0] * 12 +: 12]} :
                     !mr_bs ? 32'd0 : {10'd0, mr_addr[0] ? mp_size[mr_m * 22 +: 22] : mp_base[mr_m * 22 +: 22]};
     end
@@ -671,7 +678,7 @@ assign mux_source  = {p0_cb2_v, p0_ca2_v};
 // CA2 = 0 only for CRA[5:3] = 110 (output, reset).
 cas_player tape (
     .clk(clk), .ce(cep), .reset(reset), .warm(warm),
-    .present(mp_tp), .size(mp_size[88 +: 22]),
+    .present(mp_tp), .size(mp_size[88 +: 22]), .cue(mp_cue),
     .cra_wr(e_fall && s_cyc == 3'd5 && a_cyc[1:0] == 2'd1 && !rnw_cyc),
     .ca2_new(!(dout_cyc[5] & dout_cyc[4] & !dout_cyc[3])),
     .level(tape_level), .motor(cas_motor),

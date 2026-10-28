@@ -9,6 +9,13 @@ KIND
   two     two BASIC programs "FIRST" and "SECOND" (CLOAD"SECOND", RUN)
   gap     gapped ASCII BASIC program "GAPPED" in 48-byte blocks (gap flag
           set: BASIC stops and restarts the motor between blocks; CLOAD, RUN)
+  cue     the "MC" file with a CUE trailer (XRoar tape_cas.c read_cue_data,
+          M5g): silences (0 ms, coalesced, a remainder chunk), the file in
+          three sections at 1200/2400, 1100/2200 and 1300/2600 Hz (bit
+          timing changes inside blocks; CLOADM, EXEC), an unknown entry type,
+          an empty section; then, played by MOTORON: a section again from
+          offset 0, sections at 65535 Hz and 50/100 Hz, and a section that
+          starts in the trailer and runs past the end of the file (EOF)
 
 Format (Dragon/CoCo BASIC cassette, XRoar tape_cas.c): a file is
   leader (LEADER x $55), filename block, leader, data blocks, EOF block,
@@ -101,6 +108,21 @@ def main():
     elif kind == 'gap':
         text = ''.join(f'{n} PRINT "GAPPED LINE {n}"\r' for n in range(10, 60, 10)) + '60 END\r'
         img = cas_file('GAPPED', 0, text.encode(), ascii_=True, gap=True, bsize=48)
+    elif kind == 'cue':
+        img = mc()
+        n = len(img)
+        ent = lambda t, p: bytes([t, len(p)]) + p
+        sil = lambda ms: ent(0x00, ms.to_bytes(2, 'big'))
+        tim = lambda h0, h1: ent(0xf0, h0.to_bytes(2, 'big') + h1.to_bytes(2, 'big'))
+        dat = lambda a, b: ent(0x0d, a.to_bytes(4, 'big') + b.to_bytes(4, 'big'))
+        cue = (b'[CUE' + sil(0) + sil(300) + tim(1200, 2400) + dat(0, 200) + sil(1) + sil(2) +
+               tim(1100, 2200) + dat(200, 400) + ent(0x42, b'xyz') + tim(1300, 2600) + dat(400, n) +
+               dat(30, 30) + sil(110) + dat(0, 20) + tim(65535, 65535) + dat(20, 22) + tim(1200, 2400) +
+               dat(22, 23) + tim(50, 100) + dat(23, 24))
+        end = n + len(cue) + 10 + 8
+        cue += dat(n + 4, end + 40)
+        img += cue + n.to_bytes(4, 'big') + b'CUE]'
+        assert len(img) == end
     else:
         sys.exit(f'mkcas.py: unknown kind {kind}')
     open(out, 'wb').write(img)
