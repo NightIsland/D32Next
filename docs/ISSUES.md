@@ -722,3 +722,17 @@ No hardware measurements; no RTL change. Points checked against vdg6847.v / XRoa
   active lines 38-229 only, VDG paused through padding. Our DA0 is deterministic
   (XRoar's tick model); hardware jitter within the window is invisible at the
   bus level because the SAM samples DA0 within its own cycle.
+
+## 2026-10-28 — MAME mc6847.cpp (suggested by Rebecca Bryan)
+
+Read for comparison; nothing to change. MAME renders whole or partial scanlines
+on bus activity (coarser than XRoar's per-tick model we follow). Agrees with us:
+228 VDG clocks per line (= our 912 ticks; datasheet's 227.5 is wrong, per
+SockMaster and drgnfire); 13 vblank + 25 top border + 192 + 26 + 6 = 262 lines;
+PAL padding 25 + 25; "some Dragon 64s turn off HS during padding" (our M6 item).
+Two leads: (1) MAME's MC6847 character ROM is "extracted from decap imagery"
+(mc6847_charset.bin, 0x118 bytes, CRC 3b22d071) — compare it with XRoar's
+font-6847.c (needs the file; not shipped). (2) Stewart Orchard's tmgtest_v1_3
+Dragon timing test suite (MAME still fails many tests; XRoar's SAM glitch model is
+from Orchard) — run it on the core vs XRoar as a validation step (needs the test
+image).
