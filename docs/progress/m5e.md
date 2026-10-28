@@ -24,14 +24,17 @@ Gates from here need `D32_REF=/home/claude/ref`.
   of DSKINIT bus-identical.  `make fmt` added (5 scenarios), first run going.
 - fw done (bdf5474): slot zeroing, grown write-back (full rewrite as XRoar),
   New blank disk form; sim/board `make fmt` + fmt.script; docs (ISSUES M5e).
-- fmt gate run 1: s12 PASS, g10 PASS (bus + image identical); t12/f10/f12v running.
-- Next: sim/board fmt (~3 h), then all regression gates, synth/depth, report.
+- sim/system fmt: all 5 PASS (bus + image identical): f10 58.7M cycles, f12v
+  58.7M, t12 80.0M (40x2 split, JVC hdr), s12 115.6M (80x1), g10 151.2M (80x2 VDK).
+- Running: sim/board fmt (detached, ~3 h), then sequential sim/system gates.
+- Next: dos/media, sim/board all/dos/cas/ce-mutant/synth/depth, e2e; report.
 
 ## How to test
 - sim/system: `D32_REF=/home/claude/ref make fmt [FMT='f10 ...']` (~1.5-2 h).
 - XRoar DSKINIT done by: SS40 3300 fr, DS40 4500, SS80 6500, DS80 8500.
 
 ## Pitfalls
+- run_in_background dies at 2 h: long runs via `setsid nohup sh -c '...' &`.
 - roms/ is a symlink to /home/claude/d32next/roms (ignored).
 - RTL sim ~2.3 frames/s; bus.txt ~350 KB/frame (gate deletes them).
 - delete out_*/*/frames.bin after gates; max 2 heavy sims; no broad pkill.
