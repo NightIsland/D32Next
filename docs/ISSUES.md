@@ -694,3 +694,50 @@ Progress note: docs/progress/m5c.md.
    core doesn't expose it); write-back is detected from changes of the dirty bitmap (a rewrite of an
    already dirty block doesn't restart the 2 s timer, harmless: bits are cleared before the copy); loading
    a 720 KiB image takes ~1 s at 7.1 MHz SPI with single-block reads (no CMD18 / DMA yet).
+
+## 2026-10-28 — M5e disk formatting (wd2797 write track, image growth, New blank disk)
+
+Spec: docs/ROADMAP.md M5e.  Design: rtl/wd2797.v header ("Write track"), dragon_core.v header (STAT, GEOM),
+fw/media.c, docs/BOARD.md.  Progress note: docs/progress/m5e.md.
+
+1. **No raw tracks.**  XRoar keeps every track raw (6400 bytes with an IDAM table); our images stay linear
+   18 x 256 sector arrays in SRAM.  A written track is reduced to (a) its sector data, placed in the image by
+   ID field exactly as XRoar's `vdisk_read_sector` finds them when it saves (first IDAM of a sector number,
+   first FB within IDAM+7..+49, 256 bytes; a missing sector is zeroed, a 128-byte one is zero-padded), and
+   (b) one layout value per track (`lay`: IDAM shift against the standard layout, or "no IDAM"), which keeps
+   later reads/writes/read-address of that track bus-exact.  DragonDOS DSKINIT (1.0 and 1.2a) writes regular
+   tracks with shift -6, so `make fmt` is bus-identical and image-identical.  **Deviation (decided):** a track
+   that is not regular (not 18 IDAMs 338 bytes apart with ID = (cylinder, side, interleave-2 sector, size 1),
+   F7 CRCs and FB at IDAM+44 — e.g. other interleaves, sector sizes or counts, deleted marks, IDs with another
+   cylinder/side) is reported in simulation; its data still lands in the image as XRoar would save it, but
+   accesses to it until the disk is re-inserted use the standard slot timing with its first IDAM's shift.
+   Also: F7 (CRC) bytes inside a sector's data are not stored (XRoar would store the CRC value); an FE inside
+   data starts a new IDAM in the parser; the WD2797 CRC of written ID/data fields is assumed valid.  A
+   track whose write is aborted (force interrupt) gets the layout of what was written so far.  Single
+   density write track: unsupported (as all single density).
+2. **Layout table**: 1024 x 8 LUTRAM (drives x cylinders 0-127 x sides), cleared at each insertion
+   (sweep, 256 clks, before STAT shows the drive) and kept across a cold reset (XRoar keeps its in-memory
+   disk).  Cylinders >= 128 always use the standard layout.
+3. **Growth** (`vdisk_extend_disk`): the first byte of a write track to a missing track grows the image to
+   cylinder+1 / side+1; new tracks are "no IDAM" and their bytes 0 (the firmware zeroes the drive's SRAM
+   slot beyond the file at mount; the sim tb's SRAM starts 0).  A single-sided image that gets side 1 keeps
+   side 0 in place and puts side 1 at header + 368640 ("split"; <= 80 cylinders) instead of re-laying the
+   image out (the core can't move 360 KiB in time).  Growth that doesn't fit the 736 KiB slot (`DRV_MAX`
+   parameter = fw/media.c DRV_MAX) or 128 cylinders is refused (reported): the track stays missing, as if
+   XRoar's allocation failed.  Readback: STAT [15:12] grown, GEOM d (0x004+d) cylinders/sides/split/grown.
+   XRoar's `MAX_CYLINDERS`-style limits beyond that are not modelled.
+4. **Write-back of a grown image** (decided): the firmware rewrites the whole file as XRoar's
+   `vdisk_save_vdk/_jvc` does (VDK: XRoar's header template, cylinders, sides, name length, extra header
+   bytes kept, flags 0; JVC/raw: header {18, 2} when double-sided, none when single-sided; cylinders rounded
+   up by `standard_disk_size`), at every flush until the disk is re-mounted (no incremental mapping from the
+   split SRAM layout).  ~0.7 MiB per flush on the SD card for a grown 720K disk.  Non-grown images keep the
+   M5c incremental write-back (header bytes as loaded: XRoar would rewrite a foreign VDK header).
+   A JVC file of 2 header bytes (what XRoar and we write for DS) now mounts (any size % 128 <= 4).
+5. **New blank disk** (menu): `<NAME>.VDK` (A-Z 0-9, <= 8 characters) in the root of the external card,
+   XRoar's VDK header with the chosen 40/80 cylinders and 1/2 sides, all data 0 (XRoar loads that as a
+   formatted disk with zero sectors; XRoar's own "new disk" is unformatted, 0 cylinders, which our linear
+   images can't express).  Then it is mounted on the chosen drive.  DSKINIT formats it; more tracks or
+   sides than chosen make it grow.
+6. **Read track** stays XRoar's stub (INTRQ at once, BUSY stays set until a force interrupt).
+7. **Test cost**: DSKINIT takes 60-170 s of machine time (sim/system ~2.3 frames/s, sim/board ~0.4):
+   `make fmt` (sim/system) ~1.5-2 h on 2 cores; sim/board `make fmt` ~3 h; neither is in `all`.
