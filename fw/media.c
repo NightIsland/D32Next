@@ -6,7 +6,8 @@
 //   pages    0-2   tape recorder ring (dragon_core)    0x000000-0x00BFFF
 //   page     3     recorder work: CUE list, pulses     0x00C000-0x00FFFF
 //   pages   4-11   the .CAS being recorded, <= 128 KiB 0x010000-0x02FFFF
-//   pages  12-15   Next firmware resources (ROMs, config) - not used here
+//   pages  12-13   machine ROMs: the firmware's resources, or loaded here (M5d)
+//   pages  14-15   Next firmware config page - not used here
 //   pages  16-21   Next firmware pages - not used
 //   pages  22-46   tape image + its CUE table, <= 400 KiB  0x058000-0x0BBFFF
 //   page   47      cartridge image, 16 KiB             0x0BC000-0x0BFFFF
@@ -71,6 +72,7 @@ static int paused(void) { return (HW_PAUSE >> 1) & 1; }
 static void cfg_save(void)
 {
     char *t = (char *)buf, *p = t;           // (the transfer buffer is free here)
+    p = cpy(cpy(cpy(cpy(cpy(p, "rom="), rom_name), "\ndos="), dos_name), "\n");
     for (int s = 0; s < M_SLOTS; s++) {
         p = cpy(p, slot_key[s]);
         *p++ = '=';
@@ -86,28 +88,36 @@ static void cfg_save(void)
 
 void media_init(void)
 {
-    static char t[M_SLOTS * 170 + 1];
-    int h = bd_open(BOARD_CFG_PATH, BD_READ), n;
-    if (h < 0) return;
-    n = bd_read(h, 0, t, sizeof t - 1);
-    bd_close(h);
-    if (n <= 0) return;
-    t[n] = 0;
-    for (char *l = t, *e; *l; l = e) {
-        e = strchr(l, '\n');
-        if (e) *e++ = 0; else e = l + strlen(l);
-        char *v = strchr(l, '='), *bar;
-        if (!v) continue;
-        *v++ = 0;
-        if (!(bar = strchr(v, '|'))) continue;
-        *bar++ = 0;
-        for (int s = 0; s < M_SLOTS; s++)
-            if (!strcmp(l, slot_key[s])) {
-                int r = media_mount(s, v, bar, 0);
-                con_puts("cfg: remount ");
-                con_puts(l);
-                con_puts(r ? " failed\n" : " ok\n");
-            }
+    static char l[176];                        // one settings line (<= 167 bytes)
+    for (int pass = 0; pass < 2; pass++) {     // rom=, dos= first: the ROMs before the media
+        for (uint32_t o = 0;;) {
+            int h = bd_open(BOARD_CFG_PATH, BD_READ), n = h < 0 ? 0 : bd_read(h, o, l, sizeof l - 1);
+            if (h >= 0) bd_close(h);
+            if (n <= 0) break;
+            l[n] = 0;
+            char *e = strchr(l, '\n'), *v = strchr(l, '='), *bar;
+            if (e) *e = 0;
+            o += e ? (uint32_t)(e - l) + 1 : (uint32_t)n;
+            if (!v) continue;
+            *v++ = 0;
+            for (int k = 0; k < 2 && !pass; k++)
+                if (!strcmp(l, k ? "dos" : "rom")) {
+                    char *d = k ? dos_name : rom_name;
+                    int i = 0;
+                    for (; i < 12 && v[i] > ' '; i++) d[i] = v[i];
+                    d[i] = 0;
+                }
+            if (!pass || !(bar = strchr(v, '|'))) continue;
+            *bar++ = 0;
+            for (int s = 0; s < M_SLOTS; s++)
+                if (!strcmp(l, slot_key[s])) {
+                    int r = media_mount(s, v, bar, 0);
+                    con_puts("cfg: remount ");
+                    con_puts(l);
+                    con_puts(r ? " failed\n" : " ok\n");
+                }
+        }
+        if (!pass) media_roms(0);
     }
 }
 
@@ -442,6 +452,97 @@ int media_mount(int s, const char *path, const char *name, int save)
     con_puts(path);
     con_puts(ro ? " ro\n" : "\n");
     if (save) cfg_save();
+    return 0;
+}
+
+// ---- machine ROMs (M5d) -----------------------------------------------------------
+//
+// The Next firmware may have loaded d32.rom / ddos10.rom into the ROM pages
+// already (core.cfg resource=).  The board copies the pages into the core at
+// power-on and then holds it until main() has looked at the BASIC ROM's CRC:
+// a known one starts the Dragon at once, as fast as before.  media_init then
+// loads the chosen files (settings rom=, dos=) from ROM_DIR into the pages;
+// when they differ from what the core runs, the board copies them in and
+// cold-resets the core (a hard reset with the RAM cleared, as XRoar's after
+// a ROM change: one more reset ~0.2 s after boot).  Without firmware ROMs
+// the core is still held, so that is its first start.  A file that is
+// missing or has the wrong size: the loaded ROM is kept if it is a known
+// one, else BASIC -> error message on the OSD (the core runs whatever is in
+// its ROM), DOS -> none.  Unknown CRCs are used, with a warning.
+
+#define PG_ROM 0x030000u                       // page 12 (ks3_board ROM_PAGE)
+#define PG_DOS 0x034000u                       // page 13 (DOS_PAGE), 8 KiB
+char rom_name[13] = "d32.rom", dos_name[13] = "ddos10.rom";
+char rom_msg[48];
+uint8_t rom_err;
+
+int rom_known(uint32_t crc, int kb)
+{
+    static const uint32_t k[] = {              // XRoar 1.12.1: crclist d32 (xroar.c); its DragonDOS cartridge ROMs (rom.c)
+        0xe3879310, 0xff7bf41e, 0x9c7eed69, 0,                                                  // 16 KiB BASIC
+        0xb44536f6, 0xd4041f0a /* DragonDOS 1.2a */, 0x67bd6e27, 0x0d1b492c, 0x14f4c54a, 0x16d25658,
+        0x6bb0b4bb, 0xd4d954a0, 0x7c6dfca8, 0x8023c1c8, 0x460b703a, 0x8c1d6c45, 0 };          // 8 KiB DOS
+    for (const uint32_t *p = kb == 16 ? k : k + 4; *p; p++) if (*p == crc) return 1;
+    return 0;
+}
+
+int media_roms(int force)                      // force: the menu changed the choice (saved here)
+{
+    static const uint32_t nt[16] = { 0x00000000, 0x1db71064, 0x3b6e20c8, 0x26d930ac, 0x76dc4190, 0x6b6b51f4,
+        0x4db26158, 0x5005713c, 0xedb88320, 0xf00f9344, 0xd6d6a3e8, 0xcb61b38c, 0x9b64c2b0, 0x86d3d2d4,
+        0xa00ae278, 0xbdbdf21c };             // CRC-32 (zlib), a nibble at a time
+    static char path[32];
+    uint32_t st = HW_ROM, lcrc[2] = { HW_ROMCRC, HW_CARTCRC };
+    if (st & ROM_SA) return 0;                 // standalone: the ROMs are in the bitstream
+    if (force) cfg_save();
+    int fw = rom_known(lcrc[0], 16), dos = (st & ROM_DOS) && strcmp(dos_name, "none"), reload = force;
+    rom_msg[0] = 0;
+    rom_err = 0;
+    for (int k = 0; k < 1 + dos; k++) {
+        const char *nm = k ? dos_name : rom_name, *why = 0;
+        uint32_t n = k ? 8192 : 16384, base = k ? PG_DOS : PG_ROM, c = ~0u, fc = 0;
+        cpy(cpy(path, ROM_DIR), nm);
+        int h = bd_open(path, BD_READ);
+        if (h < 0) why = "missing";
+        else if (bd_size(h) != n) why = "wrong size";
+        for (int ps = 0; ps <= k && !why; ps++)        // a DOS twice: its CRC as loaded (mirrored)
+            for (uint32_t o = 0; o < n; o += sizeof buf) {
+                if (bd_read(h, o, buf, sizeof buf) != sizeof buf) { why = "read error"; break; }
+                for (int i = 0; i < 1024; i++) SRAMW[(base + o) / 4 + i] = buf[i];
+                for (int i = 0; i < 4096; i++) { c ^= ((uint8_t *)buf)[i]; c = c >> 4 ^ nt[c & 15]; c = c >> 4 ^ nt[c & 15]; }
+                if (!ps) fc = ~c;
+            }
+        if (h >= 0) bd_close(h);
+        con_puts("rom: ");
+        con_puts(path);
+        con_putc(' ');
+        if (why) con_puts(why); else con_hex(fc, 8);
+        con_putc('\n');
+        char *p = rom_msg[0] ? 0 : cpy(cpy(rom_msg, nm), ": ");
+        if (why) {
+            if (p) cpy(cpy(p, why), fw ? ", firmware's kept" : k ? ", no DOS" : "");
+            if (!fw) { if (k) dos = 0; else rom_err = 1; }
+            else if (why[0] == 'r') reload = -1;       // a page is half written: no reload now
+            continue;
+        }
+        if (p && !rom_known(fc, n >> 10)) {
+            p = cpy(p, "unknown CRC ");
+            for (int i = 7; i >= 0; i--) *p++ = "0123456789ABCDEF"[fc >> 4 * i & 15];
+            *p = 0;
+        }
+        if (~c != lcrc[k] || (k && (st & ROM_NODOS))) reload |= 1;
+    }
+    if (rom_err) {                             // no BASIC ROM: say so on the OSD (the core runs whatever it has)
+        HW_ROM = 1;
+        HW_MENU = 1;
+        return -1;
+    }
+    if ((st & ROM_DOS) && !dos && !(st & ROM_NODOS)) reload |= 1;
+    if (reload > 0) {
+        HW_ROM = 2 | !dos << 2;                // pages -> core, cold reset (RAM cleared); releases the core
+        while (HW_ROM & ROM_BUSY) ;
+        con_puts("rom: loaded, reset\n");
+    } else HW_ROM = 1;                         // release (if still held)
     return 0;
 }
 

@@ -149,7 +149,13 @@ wire por = !(&por_cnt);
 // mirrored to 16 KiB.  Later the helper changes the cartridge (cart_go):
 // a ROM cartridge (16 KiB from SRAM at cart_base) or none (DragonDOS again
 // where built in); the core is cold-reset (the loader holds it in reset).
-// STANDALONE: the ROMs come from BRAM (one byte every other clk), not SRAM.
+// M5d: the helper may load the ROM pages itself (ROMs from the SD card) and
+// rerun the ROM step (rom_go): BASIC from the ROM page, then the DragonDOS
+// page (unless rom_nodos: no DOS) or the ROM cartridge; cold reset.  After
+// the power-on load the core waits (hold) until the helper has checked the
+// loaded ROM (rom_rel, or rom_go), it traps, or 2^27 clks (4.7 s) pass.
+// STANDALONE: the ROMs come from BRAM (one byte every other clk), not SRAM,
+// and nothing waits for the helper.
 // ===========================================================================
 
 localparam LD_CFG = 2'd0, LD_ROM = 2'd1, LD_CART = 2'd2, LD_DONE = 2'd3;
@@ -161,6 +167,11 @@ reg         cart_on = 1'b0, dos_on = 1'b0;    // ROM cartridge / DragonDOS in th
 reg  [21:0] cart_src = 22'd0;                 // SRAM byte address of the ROM cartridge
 wire        h_cart_go, h_cart_rom;            // helper: change the cartridge
 wire [21:0] h_cart_base;
+wire        h_rom_go, h_rom_nodos, h_rom_rel; // helper: reload the ROMs / release the core (M5d)
+wire        h_trap;                           // helper CPU halted (sim/board watches it too)
+reg         hold = 1'b0, no_dos = 1'b0;       // core waits for the helper; DOS not wanted
+reg  [26:0] hold_t = 27'd0;
+wire        dos_go = DOS_GO && !no_dos;
 reg  [1:0]  cfg_scan = 2'd0;
 wire        ld_ack;
 wire [7:0]  ld_data;
@@ -200,11 +211,14 @@ always @(posedge clk_sys) begin
     if (rom_we)  rom_crc  <= crc8(rom_crc, rom_din);
     if (cart_we) cart_crc <= crc8(cart_crc, rom_din);
     if (por) begin
-        ld <= LD_CFG; lc <= 14'd0; cfg_ok <= 1'b1; dos_on <= 1'b0; cart_on <= 1'b0;
+        ld <= LD_CFG; lc <= 14'd0; cfg_ok <= 1'b1; dos_on <= 1'b0; cart_on <= 1'b0; no_dos <= 1'b0;
+        rom_crc <= 32'hffffffff; cart_crc <= 32'hffffffff;
+    end else if (h_rom_go && ld == LD_DONE) begin
+        ld <= LD_ROM; lc <= 14'd0; dos_on <= 1'b0; no_dos <= h_rom_nodos;
         rom_crc <= 32'hffffffff; cart_crc <= 32'hffffffff;
     end else if (h_cart_go && ld == LD_DONE) begin
-        ld <= h_cart_rom || DOS_GO ? LD_CART : LD_DONE; lc <= 14'd0;
-        cart_on <= h_cart_rom; dos_on <= !h_cart_rom && DOS_GO; cart_src <= h_cart_base;
+        ld <= h_cart_rom || dos_go ? LD_CART : LD_DONE; lc <= 14'd0;
+        cart_on <= h_cart_rom; dos_on <= !h_cart_rom && dos_go; cart_src <= h_cart_base;
         cart_crc <= 32'hffffffff;
     end else if (ld_ack) begin
         lc <= lc + 14'd1;
@@ -227,8 +241,8 @@ always @(posedge clk_sys) begin
         LD_ROM: begin
             rom_we <= 1'b1; rom_addr <= lc; rom_din <= ld_data;
             if (&lc) begin
-                ld <= DOS_GO ? LD_CART : LD_DONE;
-                dos_on <= DOS_GO;
+                ld <= cart_on || dos_go ? LD_CART : LD_DONE;
+                dos_on <= !cart_on && dos_go;
             end
         end
         default: begin                                     // LD_CART: cartridge or DOS
@@ -239,6 +253,13 @@ always @(posedge clk_sys) begin
     end
 end
 wire loading = ld != LD_DONE;
+
+always @(posedge clk_sys)
+    if (por) begin hold <= STANDALONE == 0; hold_t <= 27'd0; end
+    else if (hold) begin
+        hold_t <= hold_t + 27'd1;
+        if (h_rom_rel || h_rom_go || h_trap || &hold_t) hold <= 1'b0;
+    end
 
 // STANDALONE ROM images (BRAM, initialised at build time)
 reg       bt = 1'b0;
@@ -665,14 +686,17 @@ wire [1:0] scan_w = cfg_scan + scan_t;
 // Core reset and the machine
 // ===========================================================================
 
-// Cold reset: power-on and loading.  The Dragon reset (RESET button short
+// Cold reset: power-on, loading and the helper's hold; >= 33791 clks from
+// the request (the core clears its RAM meanwhile: RAM_CLEAR, XRoar's hard
+// reset) and 1023 after the loader.  The Dragon reset (RESET button short
 // press, F4/F12, NMI+4) is the core's warm reset (XRoar soft reset: RAM kept,
 // BASIC warm-starts); held keys keep the CPU in its reset sequence.
-reg  [9:0] rst_cnt = 10'd0;
+reg  [15:0] rst_cnt = 16'd0;
 always @(posedge clk_sys)
-    if (por || loading || h_cart_go) rst_cnt <= 10'd1023;
-    else if (rst_cnt != 10'd0) rst_cnt <= rst_cnt - 10'd1;
-wire core_reset = rst_cnt != 10'd0;           // >= 1023 clks, released synchronously
+    if (por || h_cart_go || h_rom_go) rst_cnt <= 16'd33791;
+    else if (loading) rst_cnt <= rst_cnt > 16'd1023 ? rst_cnt - 16'd1 : 16'd1023;
+    else if (rst_cnt != 16'd0) rst_cnt <= rst_cnt - 16'd1;
+wire core_reset = rst_cnt != 16'd0 || hold;   // released synchronously
 wire warm_reset = btn_reset_rq | fk[2];
 
 // Joysticks: Next left connector -> Dragon right joystick (port 0, fire PA0),
@@ -724,7 +748,7 @@ wire [31:0] h_mr_wdata, h_mr_rdata;
 reg         c_pause = 1'b0;                   // dragon_core pause (below: video write side)
 
 /* verilator lint_off PINCONNECTEMPTY */
-dragon_core #(.RAM_INIT(RAM_INIT)) core (
+dragon_core #(.RAM_INIT(RAM_INIT), .RAM_CLEAR(1)) core (
     .clk(clk_sys), .ce(ce), .reset(core_reset), .reset_warm(warm_reset),
     .rom_we(rom_we), .rom_addr(rom_addr), .rom_din(rom_din),
     .cart_we(cart_we), .cart_addr(rom_addr), .cart_din(rom_din),
@@ -950,9 +974,6 @@ wire [3:0] o_pix = o_bit ? o_at[4:1] : o_at[8:5];
 wire       o_vis = o_on && o_pix != 4'd15;
 
 wire       h_ack = s_done && gnt == 3'd4;
-/* verilator lint_off UNUSEDSIGNAL */
-wire        h_trap;                           // sim/board watches it
-/* verilator lint_on UNUSEDSIGNAL */
 helper #(.MEM_KB(HELPER_KB), .FW_HEX(FW_HEX)) hlp (
     .clk(clk_sys), .reset(por),
     .sd_sclk(sd_sclk), .sd_mosi(sd_mosi), .sd_miso(sd_miso), .sd_cs0_n(sd_cs0_n), .sd_cs1_n(sd_cs1_n),
@@ -965,6 +986,8 @@ helper #(.MEM_KB(HELPER_KB), .FW_HEX(FW_HEX)) hlp (
     .mr_req(h_mr_req), .mr_we(h_mr_we), .mr_addr(h_mr_addr), .mr_wdata(h_mr_wdata),
     .mr_ack(h_mr_ack), .mr_rdata(h_mr_rdata),
     .cart_base(h_cart_base), .cart_go(h_cart_go), .cart_rom(h_cart_rom), .loading(loading),
+    .rom_st({no_dos, DOS_GO != 0, STANDALONE != 0, hold}), .rom_crc(~rom_crc), .cart_crc(~cart_crc),
+    .rom_go(h_rom_go), .rom_nodos(h_rom_nodos), .rom_rel(h_rom_rel),
     .reboot_rq(key_reboot | btn_reboot), .reboot(h_reboot), .trap(h_trap));
 
 // ===========================================================================

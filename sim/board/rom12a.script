@@ -1,0 +1,81 @@
+# sim/board make rom12a (M5d): d32next.cfg chooses dos=ddos12a.rom while the
+# firmware loaded ddos10 (pages 12/13): the core starts at once with
+# DragonDOS 1.0, then the helper loads DragonDOS 1.2a from the card and
+# cold-resets it (RAM cleared, XRoar's hard reset); the Makefile compares the
+# bus trace from that reset (bus.1) with XRoar's d32 + DragonDOS 1.2a boot.
+# Then the menu: the ROMs row, the DOS chooser (none + the 8 KiB files),
+# RANDOM.ROM (unknown CRC: warning, used), then none (bus.3 = the golden
+# plain Dragon 32 boot); the choice is saved in d32next.cfg.
+wait rom: 0:/machines/dragon/d32.rom e3879310
+wait rom: 0:/machines/dragon/ddos12a.rom d4041f0a
+wait rom: loaded, reset
+wait ready
+sleep 2500
+crc e3879310 12805b73
+ps2 78 f0 78
+wait osd ready
+osd 13  ROMs       d32.rom + ddos12a.rom
+osd 21
+# ten times Down: the ROMs row; Enter: the chooser
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+attr 13 1 58
+ps2 5a f0 5a
+wait osd ready
+dump chooser
+osd 1  Internal:/machines/dragon/
+osd 3  none
+osd 4  ddos10.rom                       8192B
+osd 5  ddos12a.rom                      8192B
+osd 6  RANDOM.ROM                       8192B
+osd 7
+frame
+# Down x3, Enter: RANDOM.ROM (unknown CRC: used, with a warning), cold reset
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 5a f0 5a
+wait rom: 0:/machines/dragon/RANDOM.ROM aa0b10c2
+wait rom: loaded, reset
+wait osd ready
+osd 13  ROMs       d32.rom + RANDOM.ROM
+osd 21  RANDOM.ROM: unknown CRC AA0B10C2
+osd 22  RANDOM.ROM: unknown CRC AA0B10C2
+crc e3879310 9c8359a0
+# Enter: the chooser again (cursor on none), Enter: no DOS, cold reset
+ps2 5a f0 5a
+wait osd ready
+osd 3  none
+ps2 5a f0 5a
+wait rom: loaded, reset
+wait osd ready
+osd 13  ROMs       d32.rom + none
+osd 21
+osd 22  DOS changed, reset
+crc e3879310 00000000
+ps2 76 f0 76
+wait menu closed
+sleep 2500
+screen OK
+end

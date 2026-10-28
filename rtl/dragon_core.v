@@ -29,7 +29,9 @@
 // every clk with the SAM's held Zrow/Zcol (data ready by e_fall, cycles are
 // >= 8 ticks) and writes at e_fall; port B is addressed by Vrow/Vcol in the
 // vdg_fetch clk, data in the next clk.  16 KiB BASIC ROM and 16 KiB
-// cartridge ROM, each with a load port.
+// cartridge ROM, each with a load port.  RAM_CLEAR = 1 (the KS3 board): a
+// cold reset held >= 32768 clks also fills the 32K bank with XRoar's
+// power-on pattern, so every cold reset is XRoar's hard reset (M5d).
 //
 // Ports
 //   rom_we/rom_addr/rom_din  ROM loader (any time; BASIC at $8000-$BFFF)
@@ -156,7 +158,8 @@
 `default_nettype none
 
 module dragon_core #(
-    parameter RAM_INIT = ""            // sim: $readmemh image of the 32K bank
+    parameter RAM_INIT = "",           // sim: $readmemh image of the 32K bank
+    parameter RAM_CLEAR = 0            // 1: reset clears the RAM as XRoar's hard reset (below)
 ) (
     input  wire        clk,
     input  wire        ce,
@@ -325,10 +328,21 @@ initial if (RAM_INIT != "") $readmemh(RAM_INIT, ram, 0, 32767);
 wire       cart_s = s_cyc == 3'd3 && cart_present;
 wire [7:0] xfer = (s_cyc == 3'd1 || s_cyc == 3'd2) ? rom_q : cart_s ? cart_q : dout_cyc;   // write cycle bus value
 
+// RAM_CLEAR (D32Next M5d): a cold reset is XRoar's hard reset, which clears
+// the RAM (dragon_reset -> ram_clear, ram_init "pattern": 4-byte groups of
+// 00/FF, the value inverted after every group except those at a multiple of
+// 256).  Port A writes one byte per clk while reset is high (the board holds
+// it >= 32768 clks); the counter wraps, so the pattern holds at any length.
+reg  [14:0] rclr_a = 15'd0;
+wire        rclr = RAM_CLEAR != 0 && reset;
+always @(posedge clk) if (rclr) rclr_a <= rclr_a + 15'd1;
+wire [15:0] ra = rclr ? {1'b0, rclr_a} : {1'b0, zcol[6:0], zrow};
+
 always @(posedge clk) begin
-    ram_q <= ram[{1'b0, zcol[6:0], zrow}];
+    ram_q <= ram[ra];
     vdata <= ram[{1'b0, vcol[6:0], vrow}];
-    if (e_fall && !ram_we_n && ras0) ram[{1'b0, zcol[6:0], zrow}] <= xfer;
+    if (rclr) ram[ra] <= {8{rclr_a[8] ^ (|rclr_a[7:2] & ~rclr_a[2])}};
+    else if (e_fall && !ram_we_n && ras0) ram[ra] <= xfer;
     rom_q <= rom[a[13:0]];
     if (rom_we) rom[rom_addr] <= rom_din;
     cart_q <= cart[a[13:0]];
