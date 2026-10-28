@@ -104,7 +104,7 @@ cart: $(B)/Vdragon_core
 	one midrow 160 '66:EXEC 49152\n' --cart $(CA)/midrow.rom || fail=1; \
 	h=$$(awk '/HAZARD/ && $$1 > 20000000' $(CA)/xmidrow/events.txt | wc -l); \
 	echo "    midrow: $$(grep -c ' 04b[fa] W' $(CA)/xmidrow/bus.txt) row-5 writes, $$h HAZARD fetches after the boot"; [ $$h = 0 ] || fail=1; \
-	exit $$fail
+	rm -f $(CA)/[xr]*/bus.txt $(CA)/[xr]*/events.txt $(CA)/[xr]*/frames.bin; exit $$fail
 
 # 6809 instruction coverage vs XRoar (tools/cputest/gen.py): PARTS ROMs, each
 # run on XRoar (tools/xroar-ref) and the RTL twice, bus traces compared:
@@ -454,7 +454,7 @@ cue: $(B)/Vdragon_core
 	  csave) one csave 1100 '66:CLOAD\n;250:RUN\n;300:CLOADM\n' --tape-seed 21 ;; \
 	  app)   one app 1180 '66:CLOAD"C"\n;1150:RUN\n' --tape-seed 22 ;; \
 	  warm)  one warm 260 '66:CLOADM\n' --tape-seed 23 ;; \
-	  synth) one synth 600 '66:CLOADM\n;360:EXEC\n;390:MOTORON\n' --tape-seed 24 ;; \
+	  synth) one synth 540 '66:CLOADM\n;360:EXEC\n;390:MOTORON\n' --tape-seed 24 ;; \
 	  plain) one plain 300 '66:CLOAD\n;220:RUN\n;250:CLOAD\n' --tape-seed 25 ;; \
 	  *) echo "cue: unknown scenario $$1"; false ;; esac; }; \
 	fail=0; set -- $(CUES); \

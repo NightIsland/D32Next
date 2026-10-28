@@ -134,3 +134,9 @@ tape position, menu preferences. Plain text.
   (menu -> CSAVE -> card file == XRoar's -> CLOAD).  The passive ROM tap
   was not needed.  Decisions in docs/ISSUES.md M5f.  yosys: +363 LUT,
   +240 FF, +5 RAM32M, BRAM unchanged.
+* **M5g — DONE (28 Oct)**: CUE-aware playback: the helper parses a .CAS's CUE
+  trailer at mount (`fw/caswr.c cw_table`, XRoar's read_cue_data) into a
+  table after the image (CUE register 0x01E); cas_player follows it
+  (silences, per-section bit timing, file offsets; the trailer is not
+  played), XRoar-exact; plain .CAS unchanged.  sim/system `make cue`, sim/board
+  `make rec` (CLOAD vs XRoar).  Decisions in docs/ISSUES.md M5g.
