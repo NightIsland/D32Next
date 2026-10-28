@@ -9,8 +9,11 @@
 // external card and mounts it.  M5f: "Record" (a .CAS that tape output is
 // recorded to: Enter picks a file to append to, Back stops and writes it
 // back) and "New tape" (the same form with the name only: <name>.CAS on the
-// external card, recorded to).  Main screen rows: the six media slots,
-// Rewind tape, New disk, Record, New tape.
+// external card, recorded to).  M5d: "ROMs" shows the BASIC and DOS ROMs
+// (media.c "Machine ROMs"); Enter lists "none" and the 8 KiB files in
+// ROM_DIR, Enter on one makes it the DOS (saved, cold reset); the ROM
+// status (warnings, a missing BASIC ROM) is on rows 20-21.  Main screen
+// rows: the six media slots, Rewind tape, New disk, Record, New tape, ROMs.
 #include "menu.h"
 #include "media.h"
 #include "blockdev.h"
@@ -37,9 +40,10 @@ static uint8_t mounted[BOARD_VOLUMES];
 static const char *status = "";
 static int slot = -1;                        // browsing for this slot; -1: main screen
 static int msel;                             // main screen row
-#define MROWS (M_SLOTS + 3)
+#define MROWS (M_SLOTS + 4)
+#define S_DOS M_SLOTS                        // browsing for the DOS ROM
 static const char *mlabel[MROWS] = { "Drive 1", "Drive 2", "Drive 3", "Drive 4", "Tape", "Cart", "Rewind tape",
-                                     "New disk", "Record", "New tape" };
+                                     "New disk", "Record", "New tape", "ROMs" };
 #define ROW_SLOT(r) ((r) < M_REC ? (r) : (r) == M_REC + 2 ? M_REC : -1)   // main row -> media slot
 // new blank disk / tape form: open (1 disk, 2 tape), row, name, tracks 40/80, sides 1/2, drive 0-3
 static int nf, nrow, ntr = 40, nsd = 1, ndrv;
@@ -61,6 +65,7 @@ static int before(const struct ent *a, const struct ent *b)   // dirs first, the
 static int add(void *ctx, const char *name, const char *sfn, uint32_t size, int isdir)
 {
     (void)ctx;
+    if (slot == S_DOS && (isdir || size != 8192)) return 0;
     if (n_ent == MAX_ENT) { more = 1; return 1; }
     struct ent e;
     strncpy(e.name, name, NAME_W);
@@ -71,7 +76,7 @@ static int add(void *ctx, const char *name, const char *sfn, uint32_t size, int 
     e.dir = isdir;
     e.size = size;
     int i = n_ent++;                         // insertion sort
-    while (i > (depth ? 1 : 0) && before(&e, &ents[i - 1])) { ents[i] = ents[i - 1]; i--; }
+    while (i > (depth || slot == S_DOS ? 1 : 0) && before(&e, &ents[i - 1])) { ents[i] = ents[i - 1]; i--; }
     ents[i] = e;
     return 0;
 }
@@ -89,9 +94,11 @@ static void load(void)
             }
         return;
     }
-    if (depth) {                             // parent entry, kept first
-        strcpy(ents[0].name, "..");
-        ents[0].dir = 1;
+    if (depth || slot == S_DOS) {            // parent entry / no DOS, kept first
+        strcpy(ents[0].name, depth ? ".." : "none");
+        ents[0].dir = depth != 0;
+        ents[0].sfn[0] = 0;
+        ents[0].size = 0;
         n_ent = 1;
     }
     if (bd_list(path, add, 0) < 0) status = "Cannot read directory";
@@ -144,8 +151,16 @@ static void main_draw(void)
             const struct mslot *m = &mslot[ROW_SLOT(r)];
             osd_text(12, 3 + r, 27, m->path[0] ? m->name : "-", r == msel ? A_CUR : A_DIR);
             if (m->path[0] && m->ro && r < 4) osd_text(36, 3 + r, 3, "RO", r == msel ? A_CUR : A_INFO);
+        } else if (r == MROWS - 1) {
+            char b[28];
+            strcpy(b, rom_name);
+            strcat(b, " + ");
+            strcat(b, dos_name);
+            osd_text(12, 3 + r, 27, b, r == msel ? A_CUR : A_DIR);
         } else osd_text(12, 3 + r, 27, "", a);
     }
+    if (rom_err) osd_text(1, 20, 38, "No BASIC ROM in " ROM_DIR, A_BAR);
+    osd_text(1, 21, 38, rom_msg, A_INFO);
     if (status[0]) osd_text(1, 22, 38, status, A_INFO);
     osd_text(1, 23, 38, "Enter choose  Bksp eject  Esc close", A_INFO);
     con_puts("osd ready\n");
@@ -180,7 +195,7 @@ void menu_draw(void)
         strcpy(b, e->name);
         if (e->dir && vol >= 0 && strcmp(e->name, "..")) strcat(b, "/");
         osd_text(1, 3 + r, 32, b, a);
-        if (!e->dir && vol >= 0) { size_str(b, e->size); osd_rtext(33, 3 + r, 6, b, a); }
+        if (!e->dir && vol >= 0 && e->sfn[0]) { size_str(b, e->size); osd_rtext(33, 3 + r, 6, b, a); }
         else osd_text(33, 3 + r, 6, "", a);
     }
     if (!n_ent) osd_text(2, 3, 30, "(empty)", A_INFO);
@@ -215,6 +230,15 @@ static void enter(void)
         strcat(path, e->sfn);
         strcat(disp, "/");
         strcat(disp, e->name);
+    } else if (slot == S_DOS) {              // a DOS ROM (or none): saved, ROMs reloaded, cold reset
+        strcpy(dos_name, e->sfn[0] ? e->sfn : "none");
+        osd_text(1, 22, 38, "Loading...", A_INFO);
+        media_roms(1);
+        status = rom_msg[0] ? rom_msg : "DOS changed, reset";
+        slot = vol = -1;
+        path[0] = 0;                         // the media browser starts afresh
+        menu_draw();
+        return;
     } else {                                 // a file: mount it on the slot
         static char f[MAX_PATH + 14];
         strcpy(f, path);
@@ -244,7 +268,7 @@ static void main_key(int k)
         status = "";
         if (msel == M_REC) { media_rewind(); status = media_msg; break; }
         if (msel == M_REC + 1 || msel == M_REC + 3) { nf = msel == M_REC + 1 ? 1 : 2; nrow = 0; new_draw(); return; }
-        slot = ROW_SLOT(msel);
+        slot = msel == MROWS - 1 ? S_DOS : ROW_SLOT(msel);
         menu_open();
         return;
     default: return;
@@ -288,6 +312,7 @@ void menu_key(int k)
     case K_ENTER: enter(); return;
     case K_BACK:
         status = "";
+        if (slot == S_DOS) { path[0] = 0; vol = -1; }
         if (vol < 0) { slot = -1; break; }
         if (depth == 0) { vol = -1; sel = stack[0].sel; top = stack[0].top; }
         else {
@@ -313,6 +338,16 @@ void menu_open(void)
     if (slot < 0) { main_draw(); return; }
     for (int v = 0; v < BOARD_VOLUMES; v++)
         if (!mounted[v]) mounted[v] = bd_mount(v) == 0;
+    if (slot == S_DOS) {                     // ROM_DIR on the internal card
+        vol = 0;
+        depth = 0;
+        strcpy(path, ROM_DIR);
+        strcpy(disp, ROM_DIR + 2);
+        sel = top = 0;
+        load();
+        menu_draw();
+        return;
+    }
     if (vol >= 0 && !mounted[vol]) vol = -1;
     if (vol < 0 && mounted[BOARD_START_VOL] && !path[0]) {     // first open: the external card
         sel = 0;

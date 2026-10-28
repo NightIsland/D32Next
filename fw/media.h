@@ -28,3 +28,12 @@ void media_poll(void);                 // write-back, deferred tape insertion, r
 int  media_new(int d, const char *name, int tracks, int sides);   // 0 = ok
 // create an empty "<BOARD_START_VOL>:/<name>.CAS" and record to it (M_REC)
 int  media_new_tape(const char *name);
+
+// machine ROMs (M5d): files in ROM_DIR on the internal card, chosen in the
+// settings file (rom=, dos=; dos=none: no DOS); see media.c "Machine ROMs"
+#define ROM_DIR "0:/machines/dragon/"
+extern char rom_name[13], dos_name[13];
+extern char rom_msg[48];               // ROM status for the menu ("" = all well)
+extern uint8_t rom_err;                // no usable BASIC ROM (rom_msg says which file)
+int  rom_known(uint32_t crc, int kb);  // a known-good image (CRC-32, size in KiB)
+int  media_roms(int force);            // load the chosen ROMs; restart the Dragon if they changed (or force)

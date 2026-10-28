@@ -6,8 +6,9 @@
 // nextreg 0x04 window: byte S = page*16384 + offset -> word S>>1, lane S&1).
 //
 // Checks (any failure -> exit 1):
-//   loader : every ROM byte written into the core equals the file; config
-//            fields parsed (or defaults when no block)
+//   loader : every ROM byte written into the core equals the ROM page (SRAM,
+//            as the firmware or later the helper filled it; standalone: the
+//            file); config fields parsed (or defaults when no block)
 //   timing : 864 px/line, 624 lines/frame, 720x576 active, sync widths,
 //            genlock acquired once and never lost
 //   frames : every output frame equals the input frame it shows (no tearing,
@@ -41,7 +42,12 @@
 //            rtl/board/ks3_timing.xdc (build/ce_check.h, tools/board/ce_flops.py)
 //            changes only on the edge ending a ce clk (cold reset aside, if the
 //            edge after it is still in reset)
-// Outputs: frames.bin (core pixel stream, tracediff format), hdmi_fNNN.ppm.
+//   roms   : (--no-fwrom) the firmware loaded no ROMs (pages 12/13 keep the
+//            SRAM fill), so the helper must load them from the SD card (M5d)
+// Outputs: frames.bin (core pixel stream, tracediff format), hdmi_fNNN.ppm;
+// --bus P: the core's bus cycles (tick A R|W D, ticks from the reset as
+// tools/xroar-ref), one file per cold reset: P.0.txt from the first start,
+// P.1.txt from the next cold reset, ...
 #include "Vks3_board.h"
 #include "Vks3_board___024root.h"
 #include "verilated.h"
@@ -155,7 +161,8 @@ int main(int argc, char **argv) {
 	const char *script_fn = nullptr;
 	const char *fdc_fn = nullptr;                // --fdc: DragonDOS controller accesses (see below)
 	const char *tape_fn = nullptr;               // --tapelog: tape player MOTOR/TAPE events (see below)
-	bool no_ce = false;
+	const char *bus_fn = nullptr;                // --bus: bus trace since the last cold reset
+	bool no_ce = false, fwrom = true;
 	std::string type_str; long type_frame = 66;
 	for (int i = 1; i < argc; i++) {
 		std::string a = argv[i];
@@ -186,13 +193,21 @@ int main(int argc, char **argv) {
 		else if (a == "--fdc") fdc_fn = argv[++i];
 		else if (a == "--tapelog") tape_fn = argv[++i];
 		else if (a == "--no-ce") no_ce = true;           // skip the ce check (speed: long runs)
+		else if (a == "--bus") bus_fn = argv[++i];
+		else if (a == "--no-fwrom") fwrom = false;       // no resource= ROMs in pages 12/13
 	}
 	if (!romfn) { fprintf(stderr, "--rom required\n"); return 2; }
 	std::vector<uint8_t> rom = readfile(romfn);
 	rom.resize(16384, 0xff);
-	if (!standalone) fw_load(12, rom);             // resource=d32.rom,12 (standalone: BRAM)
+	if (!standalone && fwrom) fw_load(12, rom);    // resource=d32.rom,12 (standalone: BRAM)
 	std::vector<uint8_t> dos;
-	if (dosfn) { dos = readfile(dosfn); dos.resize(8192, 0xff); if (!standalone) fw_load(13, dos); }  // resource=ddos10.rom,13
+	if (dosfn) { dos = readfile(dosfn); dos.resize(8192, 0xff); if (!standalone && fwrom) fw_load(13, dos); }  // resource=ddos10.rom,13
+	// a byte of the ROM / DragonDOS page as the loader reads it (standalone: the BRAM image)
+	auto page_byte = [&](int page, unsigned a) -> int {
+		if (standalone) return page == 12 ? rom[a] : dos.empty() ? -1 : dos[a & 8191];
+		unsigned s = page * 16384 + (page == 12 ? a : a & 8191);
+		return (sram[s >> 1] >> (8 * (s & 1))) & 0xff;
+	};
 	const unsigned MPAGE = 72;                     // --media: model at the drive 0 slot
 	std::vector<uint8_t> img(12 * 16384);
 	{ uint32_t r = 12345; for (auto &b : img) { r = r * 1103515245 + 12345; b = r >> 16; } }
@@ -210,9 +225,11 @@ int main(int argc, char **argv) {
 	const int VLINES = fb ? 625 : 624;
 	// expected cartridge-port content at start-up: DragonDOS (mirrored); later
 	// loads (the helper's CART register): the SRAM image at cart_src, or DOS
-	std::vector<uint8_t> cexp;
-	if (dosfn) for (int a = 0; a < 16384; a++) cexp.push_back(dos[a & 8191]);
-	long cart_loads = 0, cart_bytes = 0;
+	std::vector<uint8_t> cexp, rexp;
+	if (dosfn) for (int a = 0; a < 16384; a++) cexp.push_back(page_byte(13, a));
+	for (int a = 0; a < 16384; a++) rexp.push_back(page_byte(12, a));
+	long cart_loads = 0, cart_bytes = 0, rom_loads = 0;
+	uint64_t started_clk = 0;
 	std::vector<uint16_t> sram0 = sram;
 
 	top = new Vks3_board;
@@ -239,6 +256,9 @@ int main(int argc, char **argv) {
 	FILE *ftape = tape_fn ? fopen(tape_fn, "w") : nullptr;
 	uint64_t tp_t = 0;
 	int tp_tick = 0, tp_m = 0, tp_l = 1;
+	FILE *fbus = bus_fn ? fopen((std::string(bus_fn) + ".0.txt").c_str(), "w") : nullptr;
+	uint64_t b_tick = 0;
+	int b_rst = 1, b_seg = 0;
 	FILE *ffr = fopen((out + "/frames.bin").c_str(), "wb");
 	if (!ffr) { perror("frames.bin"); return 2; }
 
@@ -541,6 +561,18 @@ int main(int argc, char **argv) {
 						}
 					}
 				}
+				if (fbus) {                               // the bus trace restarts at each cold reset
+					int rst = R->ks3_board__DOT__core_reset;
+					if (rst && !b_rst && ftell(fbus) > 0) fbus = freopen((std::string(bus_fn) + "." + std::to_string(++b_seg) + ".txt").c_str(), "w", fbus);
+					if (rst) b_tick = 0;
+					else if (R->ks3_board__DOT__ce && !R->ks3_board__DOT__c_pause) {
+						if (R->ks3_board__DOT__core__DOT__cyc_end)
+							fprintf(fbus, "%llu %04x %c %02x\n", (unsigned long long)b_tick, R->ks3_board__DOT__core__DOT__cyc_addr,
+							        R->ks3_board__DOT__core__DOT__cyc_rnw ? 'R' : 'W', R->ks3_board__DOT__core__DOT__cyc_data);
+						b_tick++;
+					}
+					b_rst = rst;
+				}
 				if (ftape) {
 					if (tp_tick) tp_t++;
 					tp_tick = R->ks3_board__DOT__ce && !R->ks3_board__DOT__c_pause;
@@ -552,9 +584,10 @@ int main(int argc, char **argv) {
 				ce_pre = R->ks3_board__DOT__ce;
 				rst_pre = R->ks3_board__DOT__core_reset;
 				if (R->ks3_board__DOT__rom_we) {
-					int a = R->ks3_board__DOT__rom_addr;
-					if (R->ks3_board__DOT__rom_din != rom[a]) FAIL("ROM byte %04x: loaded %02x want %02x", a, R->ks3_board__DOT__rom_din, rom[a]);
+					int a = R->ks3_board__DOT__rom_addr, e = page_byte(12, a);
+					if (R->ks3_board__DOT__rom_din != e) FAIL("ROM byte %04x: loaded %02x want %02x", a, R->ks3_board__DOT__rom_din, e);
 					rom_seen[a]++;
+					if (load_done_seen && a == 0) rom_loads++;
 				}
 				if (R->ks3_board__DOT__cart_we) {
 					int a = R->ks3_board__DOT__rom_addr;
@@ -563,7 +596,7 @@ int main(int argc, char **argv) {
 						cart_seen[a]++;
 					} else {                               // run-time change (helper)
 						unsigned sa = R->ks3_board__DOT__cart_src + a;
-						int e = R->ks3_board__DOT__cart_on ? (sram[sa >> 1] >> (8 * (sa & 1))) & 0xff : dos.empty() ? -1 : dos[a & 8191];
+						int e = R->ks3_board__DOT__cart_on ? (sram[sa >> 1] >> (8 * (sa & 1))) & 0xff : page_byte(13, a);
 						if (R->ks3_board__DOT__rom_din != e) FAIL("run-time cartridge byte %04x: loaded %02x want %02x", a, R->ks3_board__DOT__rom_din, e);
 						if (a == 0) cart_loads++;
 						cart_bytes++;
@@ -651,7 +684,7 @@ int main(int argc, char **argv) {
 				if (R->ks3_board__DOT__cfg_hsnd != want_snd) FAIL("config hdmi sound %d want %d", R->ks3_board__DOT__cfg_hsnd, want_snd);
 				if (R->ks3_board__DOT__vga_15k != want_15k) FAIL("config vga 15k %d want %d", R->ks3_board__DOT__vga_15k, want_15k);
 				if (R->ks3_board__DOT__cart_on) FAIL("cartridge flag at start-up");
-				uint32_t want_crc = crc32(rom), got_crc = hvval(HV_rom_crc, 8);
+				uint32_t want_crc = crc32(rexp), got_crc = hvval(HV_rom_crc, 8);
 				if (got_crc != want_crc) FAIL("diagnostics ROM CRC %08x want %08x", got_crc, want_crc);
 				{
 					int dk = 0, tp = 0, ok = cfg, ct = 0, ds = dosfn != nullptr;
@@ -693,6 +726,16 @@ int main(int argc, char **argv) {
 				static int pr = 1;
 				int r = R->ks3_board__DOT__core_reset;
 				if (r && !pr && load_done_seen) { cold_resets++; relock_ok++; skip_frames = 3; }
+				// the first start: with the firmware's ROM (a known one) the helper releases
+				// the core within the loader's 1023-clk reset tail, so it starts as before M5d
+				static uint64_t ld_clk = 0;
+				if (load_done_seen && !ld_clk) ld_clk = sys_clks;
+				if (!r && pr && load_done_seen && !started_clk) {
+					started_clk = sys_clks;
+					printf("core: started %llu clks after the loader\n", (unsigned long long)(started_clk - ld_clk));
+					if (fwrom && !standalone && started_clk - ld_clk > 1024)
+						FAIL("the helper held the core %llu clks", (unsigned long long)(started_clk - ld_clk - 1024));
+				}
 				pr = r;
 			}
 			int cr = R->ks3_board__DOT__core__DOT__warm;   // Dragon reset = core warm reset at a cycle end
@@ -789,6 +832,12 @@ int main(int argc, char **argv) {
 					s_deadline = 0;
 				} else if (c == "diskidle") {         // diskidle <ms>: no core disk write for that long
 					if (sys_clks - last_dwrite < (uint64_t)atol(arg.c_str()) * MS) break;
+				} else if (c == "crc") {              // crc <rom> <cart>: CRC-32 of the ROMs as loaded (diagnostics values)
+					unsigned long rc, cc;
+					sscanf(arg.c_str(), "%lx %lx", &rc, &cc);
+					if (hvval(HV_rom_crc, 8) != rc || hvval(HV_cart_crc, 8) != cc)
+						FAIL("script line %zu: ROM CRC %08llx cart %08llx", sp + 1, (unsigned long long)hvval(HV_rom_crc, 8),
+						     (unsigned long long)hvval(HV_cart_crc, 8));
 				} else if (c == "text") show_screen();   // text: print the Dragon's text screen
 				else if (c == "reboot") {           // reboot <0/1>: the board's reboot output
 					if ((int)top->reboot != atoi(arg.c_str())) FAIL("script line %zu: reboot %d", sp + 1, top->reboot);
@@ -1070,6 +1119,7 @@ int main(int argc, char **argv) {
 done:
 	fclose(ffr);
 	if (ffdc) fclose(ffdc);
+	if (fbus) fclose(fbus);
 	if (ftape) fclose(ftape);
 	printf("clk_sys %llu, clk_pix %llu (ratio %.6f, want %.6f)\n", (unsigned long long)sys_clks,
 	       (unsigned long long)pix_clks, (double)pix_clks / sys_clks, (double)sh / ph);
@@ -1092,6 +1142,7 @@ done:
 	}
 	if (core_media) printf("media: %ld requests from the core, each equal to the SRAM model\n", core_media);
 	if (cart_loads) printf("cartridge: %ld run-time loads (%ld bytes) equal to their source\n", cart_loads, cart_bytes);
+	if (rom_loads) printf("rom: %ld run-time ROM loads (helper) equal to the ROM page\n", rom_loads);
 	if (!expect.empty()) {
 		std::string sc;
 		for (char ch : expect) sc += (char)(ch == ' ' ? 0x60 : (ch & 0x3f) | 0x40);  // VDG screen codes

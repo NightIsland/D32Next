@@ -1,0 +1,22 @@
+# sim/board make romnone (M5d): no ROMs from the firmware and none on the
+# internal card: the helper starts the core anyway (it runs whatever is in its
+# ROM) and opens the menu with a message naming the missing file; the menu
+# still works (Esc closes it, F11 opens it again with the same message).
+wait rom: 0:/machines/dragon/d32.rom missing
+wait ready
+wait osd ready
+menu 1
+osd 20  No BASIC ROM in 0:/machines/dragon/
+osd 21  d32.rom: missing
+osd 13  ROMs       d32.rom + ddos10.rom
+frame
+ps2 76 f0 76
+wait menu closed
+menu 0
+ps2 78 f0 78
+wait osd ready
+menu 1
+osd 21  d32.rom: missing
+ps2 78 f0 78
+wait menu closed
+end

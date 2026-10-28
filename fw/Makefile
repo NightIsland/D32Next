@@ -22,7 +22,7 @@ LIBS   := $(PICO)/lib/rv32i/ilp32/libc.a $(shell $(CC) -march=rv32i -mabi=ilp32 
 
 all: helper_fw.hex
 
-$(B)/%.o: %.c $(wildcard *.h) | $(B)/fatfs
+$(B)/%.o: %.c $(wildcard *.h fatfs/*.h) | $(B)/fatfs
 	$(CC) $(CFLAGS) -c $< -o $@
 $(B)/crt0.o: crt0.S | $(B)/fatfs
 	$(CC) $(ARCH) -c $< -o $@
