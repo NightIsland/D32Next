@@ -583,11 +583,17 @@ is committed and read by `$readmemh`; build.tcl passes it as `D32_FW_HEX`).
   tape`; Enter on a slot opens the browser (card list -> directories/files,
   dirs first, sorted; up/down/page, enter, back; starts on the external card,
   then where it was), Enter on a file mounts it on the slot; Back on a slot
-  ejects it; Esc / F11 closes. Results show on row 22.
+  ejects it; Esc / F11 closes. Results show on row 22. **New blank disk**
+  (M5e): a form (name typed A-Z/0-9 on PS/2 or the membrane, Back deletes;
+  Enter cycles tracks 40/80, sides 1/2, drive 1-4; Create) writes
+  `<NAME>.VDK` (XRoar's VDK header, all data 0) to the external card's root
+  and mounts it.
 * **Media manager** (`fw/media.c`): images are loaded whole into SRAM
   (regions in "SRAM loading"). Disks: VDK (`dk` header; its write-protect
-  flag is honoured) or raw 184 320 / 368 640 / 737 280 bytes; anything else,
-  or larger than the 736 KiB slot, is refused with a message. Insert: eject
+  flag is honoured) or JVC/raw (header = size % 128 <= 4 bytes, whole
+  256-byte sectors after it); anything else, or larger than the 736 KiB
+  slot, is refused with a message. The rest of the slot is zeroed (a format
+  may grow the image into it: dragon_core GEOM, M5e). Insert: eject
   the old image (write-back first; CTRL present 0, STAT clears), copy the
   file, clear the slot's dirty bits, BASE/SIZE, CTRL present (+ write protect
   for a read-only file or VDK flag), wait for STAT inserted or not loadable
@@ -604,7 +610,9 @@ is committed and read by `$readmemh`; build.tcl passes it as `D32_FW_HEX`).
   writes those 256-byte blocks (runs of up to 16, clipped to the image) to
   the image file at offset (address - base). Clearing first means a write
   during the flush is caught next time. Read-only files and write-protected
-  VDKs are never written.
+  VDKs are never written. An image a format grew (GEOM grown) is written
+  back whole instead, as XRoar saves it (new header and geometry, side 1
+  from the split layout; docs/ISSUES.md M5e).
 * **Persistence**: `0:/machines/dragon/d32next.cfg` (`BOARD_CFG_PATH`, the
   internal card) holds one line per slot, `drive1=<path>|<name>` ...
   `tape=`, `cart=` (empty = none), rewritten after each mount / eject; at
@@ -730,6 +738,13 @@ diagnostics screen shows them, and MIC = DAC bit 5.
   WD2797 accesses (bus trace at $FF40-$FF43, status reads aside) equal
   XRoar's; `d32next.cfg` holds the three mounts; `fsck.fat -n` is clean on
   both cards.
+
+* `fmt` (slow, ~3 h, not in `all`; DOS_LOAD build, `--no-ce`): `fmt.script`:
+  menu "New blank disk" `FMT` (40 x 1) on drive 1, `DSKINIT1,2` (the core
+  grows the image to 40 x 2), the firmware writes the grown image back
+  after 2 s idle. On the host: the card's `FMT.VDK` equals XRoar's image
+  after DSKINIT1,2 on the same blank VDK, the WD2797 accesses equal XRoar's,
+  fsck.fat is clean.
 
 * `helper`: two SD cards on the SPI pins (`sdcard.h`: SPI-mode model,
   internal = SDSC v1 superfloppy, external = SDHC with MBR; FAT32 images from

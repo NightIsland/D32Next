@@ -8,7 +8,11 @@
 //   page   47      cartridge image, 16 KiB             0x0BC000-0x0BFFFF
 //   pages  48-71   frame buffer (VIDEO_FB builds)      0x0C0000-0x11FFFF
 //   pages  72-255  drives 1-4, 46 pages (736 KiB) each 0x120000 + d * 0xB8000
-// A drive slot holds a 720 KiB image plus up to 16 KiB of header (VDK).
+// A drive slot holds a 720 KiB image plus up to 16 KiB of header (VDK).  The
+// slot beyond the file is kept 0: a format may grow the image there (M5e,
+// dragon_core GEOM), and XRoar saves unwritten new tracks as 0.  A grown
+// image is written back whole, as XRoar's vdisk_save_vdk/_jvc writes it
+// (header with the new geometry, cylinders rounded up to 40/80/...).
 #include "media.h"
 #include "blockdev.h"
 #include "board_cfg.h"
@@ -31,6 +35,7 @@ static uint8_t tape_unseen;                // tape ejected, the core hasn't run 
 static uint8_t tape_pend;                  // insert the tape once it has
 static uint32_t wb_sig, wb_t, poll_t;
 static uint32_t buf[1024];                 // 4 KiB transfer buffer
+static uint32_t nz_end[4] = { DRV_MAX, DRV_MAX, DRV_MAX, DRV_MAX };   // slot bytes >= this are 0
 static const char *slot_key[M_SLOTS] = { "drive1", "drive2", "drive3", "drive4", "tape", "cart" };
 
 #define SRAMW ((volatile uint32_t *)SRAM)
@@ -86,11 +91,13 @@ void media_init(void)
 
 // ---- write-back --------------------------------------------------------------
 
+static int grown(int d) { return MR_GEOM(d) >> 11 & 1; }
+
 // dirty bitmap words of drive d's image: blocks [base >> 8, (base + size - 1) >> 8]
 static void drv_blocks(int d, uint32_t *b0, uint32_t *b1)
 {
     *b0 = SLOT_DRV(d) >> 8;
-    *b1 = (SLOT_DRV(d) + mslot[d].size - 1) >> 8;
+    *b1 = (SLOT_DRV(d) + (grown(d) ? DRV_MAX : mslot[d].size) - 1) >> 8;
 }
 
 static int writable(int d) { return mslot[d].path[0] && !mslot[d].ro; }
@@ -101,6 +108,45 @@ static void flush(int d, const char *why)  // why: shown on the console
     uint32_t b0, b1, base = SLOT_DRV(d), end = base + mslot[d].size;
     int h = -1, n = 0, bad = 0;
     drv_blocks(d, &b0, &b1);
+    if (grown(d)) {                             // clear the dirty bits, then the whole file
+        for (uint32_t w = b0 >> 5, v; w <= b1 >> 5; w++) if ((v = MR_DIRTY(w))) { MR_DIRTY(w) = v; n = 1; }
+        if (!n) return;
+        // the whole file, as XRoar's vdisk_save_vdk / vdisk_save_jvc
+        const volatile uint8_t *im = SRAM + base;
+        uint32_t g = MR_GEOM(d), nc = g & 0xff, nh = g >> 8 & 3, split = g >> 10 & 1, hs, k = 0, o = 0;
+        uint8_t *b = (uint8_t *)buf;
+        if ((h = bd_open(mslot[d].path, BD_WRITE)) < 0) bad = 1;
+        else if (im[0] == 'd' && im[1] == 'k') {
+            static const uint8_t t[12] = { 'd', 'k', 0, 0, 0x10, 0x10, 'X', 0 };
+            hs = im[2] | im[3] << 8;
+            for (k = 0; k < hs && k < sizeof buf; k++) b[k] = k < 12 ? t[k] : im[k];
+            b[2] = hs; b[3] = hs >> 8; b[8] = nc; b[9] = nh; b[11] = im[11] & 0xf8;
+        } else {
+            hs = mslot[d].hsize;
+            if (nh != 1) { b[0] = 18; b[1] = nh; k = 2; }
+        }
+        uint32_t std = nc <= 35 ? 35 : nc <= 36 ? 36 : nc <= 40 ? 40 : nc <= 43 ? 43 : nc <= 80 ? 80 : nc <= 83 ? 83 : nc;
+        for (uint32_t c = 0; c < std && !bad; c++)
+            for (uint32_t s = 0; s < nh && !bad; s++) {
+                uint32_t a = hs + (split && s ? 368640 + c * 4608 : (c * (split ? 1 : nh) + s) * 4608);
+                for (uint32_t i = 0; i < 4608 && !bad; i++) {
+                    b[k++] = c < nc ? im[a + i] : 0;
+                    if (k == sizeof buf) { bad = bd_write(h, o, b, k) != (int)k; o += k; k = 0; }
+                }
+            }
+        if (!bad && k) { bad = bd_write(h, o, b, k) != (int)k; o += k; }
+        if (h >= 0 && bd_close(h)) bad = 1;
+        if (!bad) mslot[d].size = o;
+        n = bad ? -1 : (int)o;
+        con_puts("writeback: drive ");
+        con_dec(d + 1);
+        if (n < 0) { con_puts(" FAILED"); media_msg = "Write-back failed"; }
+        else { con_puts(" grown image, "); con_dec(n); con_puts(" bytes"); }
+        con_puts(" (");
+        con_puts(why);
+        con_puts(")\n");
+        return;
+    }
     for (uint32_t w = b0 >> 5; w <= b1 >> 5; w++) {
         uint32_t bits = MR_DIRTY(w);
         if (!bits) continue;
@@ -195,6 +241,7 @@ void media_eject(int s, int save)
     if (!mslot[s].path[0]) return;
     if (s < 4) {
         flush(s, "eject");
+        if (grown(s)) nz_end[s] = DRV_MAX;      // (a format may have written anywhere in the slot)
         set_ctrl(ctrl & ~(0x101u << s));
         while (MR_STAT & (0x101u << s)) ;
     } else if (s == M_TAPE) {
@@ -233,7 +280,7 @@ int media_mount(int s, const char *path, const char *name, int save)
     if (s < 4) {
         if (n >= 12 && bd_read(h, 0, hd, 12) == 12 && hd[0] == 'd' && hd[1] == 'k') {
             if (hd[10] & 1) ro = 1;             // VDK write protect flag
-        } else if (n != 184320 && n != 368640 && n != 737280) err = "Unknown disk image size";
+        } else if (n % 128 > 4 || (n - n % 128) % 256) err = "Unknown disk image size";   // JVC: header = size % 128
         if (n > DRV_MAX) err = "Disk image too large";
     } else if (s == M_TAPE) {
         if (n > TAPE_MAX) err = "Tape image too large";
@@ -246,6 +293,13 @@ int media_mount(int s, const char *path, const char *name, int save)
     if (load(h, base, n) || (s == M_CART && n == 8192 && load(h, base + 8192, n))) err = "Read error";
     bd_close(h);
     if (err) { media_msg = err; return -1; }
+    if (s < 4) {                                // the rest of the slot 0 (room to grow)
+        for (uint32_t a = base + n; a < base + nz_end[s]; a++) {
+            if (!(a & 3) && a + 4 <= base + nz_end[s]) { SRAMW[a / 4] = 0; a += 3; }
+            else SRAM[a] = 0;
+        }
+        nz_end[s] = n;
+    }
 
     if (s < 4) {
         uint32_t b0 = base >> 8, b1 = (base + n - 1) >> 8;
@@ -275,6 +329,7 @@ int media_mount(int s, const char *path, const char *name, int save)
     strncpy(mslot[s].path, path, sizeof mslot[s].path - 1);
     strncpy(mslot[s].name, name, sizeof mslot[s].name - 1);
     mslot[s].size = n;
+    mslot[s].hsize = n % 128;
     mslot[s].ro = ro;
     con_puts("mount ");
     con_puts(slot_key[s]);
@@ -283,4 +338,34 @@ int media_mount(int s, const char *path, const char *name, int save)
     con_puts(ro ? " ro\n" : "\n");
     if (save) cfg_save();
     return 0;
+}
+
+// ---- new blank disk ------------------------------------------------------------
+
+int media_new(int d, const char *name, int tracks, int sides)
+{
+    static char path[16];
+    char *p = path;
+    *p++ = '0' + BOARD_START_VOL; *p++ = ':'; *p++ = '/';
+    p = cpy(p, name);
+    cpy(p, ".VDK");
+    int h = bd_open(path, BD_READ);
+    if (h >= 0) { bd_close(h); media_msg = "File exists"; return -1; }
+    if ((h = bd_open(path, BD_WRITE | BD_CREATE)) < 0) { media_msg = "Cannot create file"; return -1; }
+    uint8_t *b = (uint8_t *)buf;                // XRoar's VDK header, data all 0
+    static const uint8_t hd[12] = { 'd', 'k', 12, 0, 0x10, 0x10, 'X', 0 };
+    memset(buf, 0, sizeof buf);
+    memcpy(b, hd, 12);
+    b[8] = tracks; b[9] = sides;
+    uint32_t n = 12 + (uint32_t)tracks * sides * 4608, bad = 0;
+    for (uint32_t o = 0; o < n && !bad; o += sizeof buf) {
+        uint32_t k = n - o < sizeof buf ? n - o : sizeof buf;
+        bad = bd_write(h, o, b, k) != (int)k;
+        if (!o) memset(b, 0, 12);
+    }
+    if (bd_close(h) || bad) { media_msg = "Write error"; return -1; }
+    con_puts("new disk ");
+    con_puts(path);
+    con_putc('\n');
+    return media_mount(d, path, path + 3, 1);
 }

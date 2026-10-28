@@ -4,6 +4,9 @@
 // volumes, labels from board_cfg.h), then directories and files on a card;
 // up/down, page up/down, enter (open; a file is mounted on the slot), back
 // (parent; from the card list to the main screen).  Escape closes the menu.
+// "New blank disk" (M5e): a form (name typed A-Z 0-9, Back deletes; tracks
+// 40/80, sides 1/2, drive 1-4: Enter cycles; Create) makes <name>.VDK on the
+// external card and mounts it.
 #include "menu.h"
 #include "media.h"
 #include "blockdev.h"
@@ -30,8 +33,12 @@ static uint8_t mounted[BOARD_VOLUMES];
 static const char *status = "";
 static int slot = -1;                        // browsing for this slot; -1: main screen
 static int msel;                             // main screen row
-#define MROWS (M_SLOTS + 1)
-static const char *mlabel[MROWS] = { "Drive 1", "Drive 2", "Drive 3", "Drive 4", "Tape", "Cart", "Rewind tape" };
+#define MROWS (M_SLOTS + 2)
+static const char *mlabel[MROWS] = { "Drive 1", "Drive 2", "Drive 3", "Drive 4", "Tape", "Cart", "Rewind tape",
+                                     "New disk" };
+// new blank disk form: open, row, name, tracks 40/80, sides 1/2, drive 0-3
+static int nf, nrow, ntr = 40, nsd = 1, ndrv;
+static char nname[9];
 
 static const uint8_t A_BG = ATTR(C_WHITE, C_BLUE), A_DIR = ATTR(C_YELLOW, C_BLUE),
                      A_CUR = ATTR(C_BLACK, C_CYAN), A_BAR = ATTR(C_BLACK, C_YELLOW),
@@ -97,6 +104,28 @@ static void size_str(char *b, uint32_t s)
     strcpy(b, p);
 }
 
+static void new_draw(void)
+{
+    static const char *lab[5] = { "Name", "Tracks", "Sides", "Drive", "Create" };
+    char v[4][13];
+    strcpy(v[0], nname); strcat(v[0], nrow == 0 ? "_" : "");
+    v[1][0] = '0' + ntr / 10; v[1][1] = '0'; v[1][2] = 0;
+    v[2][0] = '0' + nsd; v[2][1] = 0;
+    v[3][0] = '1' + ndrv; v[3][1] = 0;
+    osd_clear(A_BG);
+    osd_text(0, 0, OSD_W, " D32Next media", A_BAR);
+    osd_rtext(30, 0, 10, "F11 close ", A_BAR);
+    osd_text(1, 1, 38, "New blank disk (External card, .VDK)", A_BG);
+    for (int r = 0; r < 5; r++) {
+        uint8_t a = r == nrow ? A_CUR : A_BG;
+        osd_text(1, 3 + r, 11, lab[r], a);
+        osd_text(12, 3 + r, 27, r < 4 ? v[r] : "", r == nrow ? A_CUR : A_DIR);
+    }
+    if (status[0]) osd_text(1, 22, 38, status, A_INFO);
+    osd_text(1, 23, 38, "A-Z 0-9 name  Enter change  Bksp back", A_INFO);
+    con_puts("osd ready\n");
+}
+
 static void main_draw(void)
 {
     osd_clear(A_BG);
@@ -118,6 +147,7 @@ static void main_draw(void)
 
 void menu_draw(void)
 {
+    if (nf) { new_draw(); return; }
     if (slot < 0) { main_draw(); return; }
     osd_clear(A_BG);
     osd_text(0, 0, OSD_W, " D32Next media", A_BAR);
@@ -207,6 +237,7 @@ static void main_key(int k)
     case K_ENTER:
         status = "";
         if (msel == M_SLOTS) { media_rewind(); status = media_msg; break; }
+        if (msel == M_SLOTS + 1) { nf = 1; nrow = 0; new_draw(); return; }
         slot = msel;
         menu_open();
         return;
@@ -217,6 +248,31 @@ static void main_key(int k)
 
 void menu_key(int k)
 {
+    if (nf) {                                // new blank disk form
+        int l = strlen(nname);
+        status = "";
+        if (k & K_CHR) { if (l < 8) { nname[l] = k & 0xff; nname[l + 1] = 0; } }
+        else if (k == K_UP) { if (nrow > 0) nrow--; }
+        else if (k == K_DOWN) { if (nrow < 4) nrow++; }
+        else if (k == K_BACK) {
+            if (nrow == 0 && l) nname[l - 1] = 0;
+            else { nf = 0; main_draw(); return; }
+        } else if (k == K_ENTER) {
+            if (nrow == 0) nrow = 1;
+            else if (nrow == 1) ntr = ntr == 40 ? 80 : 40;
+            else if (nrow == 2) nsd = 3 - nsd;
+            else if (nrow == 3) ndrv = (ndrv + 1) & 3;
+            else if (!l) status = "Type a name";
+            else {
+                osd_text(1, 22, 38, "Creating...", A_INFO);
+                int r = media_new(ndrv, nname, ntr, nsd);
+                status = media_msg;
+                if (!r) { nf = 0; msel = ndrv; main_draw(); return; }
+            }
+        } else return;
+        new_draw();
+        return;
+    }
     if (slot < 0) { main_key(k); return; }
     switch (k) {
     case K_UP:    if (sel > 0) sel--; break;
@@ -270,6 +326,7 @@ void menu_set_mounted(int v, int m) { mounted[v] = m; }
 void menu_show(void)
 {
     slot = -1;
+    nf = 0;
     status = "";
     main_draw();
 }
