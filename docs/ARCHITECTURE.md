@@ -309,6 +309,19 @@ machines/dragonfb + TESTPLAN.md) and `D32Next-KS3-standalone-PRIVATE.zip`
 (machines/dragonsa; contains ROMs — tester only). Build D (standalone + FB)
 not built.
 
+## M5c test package (built 27 Oct 23:59, user's Vivado, from d31dc64)
+
+| build | dir | WNS | WHS | LUT | BRAM |
+|---|---|---|---|---|---|
+| A main + helper/SD menu | build/ks3 | +1.767 | +0.016 | 11118 | 43.5 (87 %) |
+
+No unconstrained endpoints. Packaged on the Mac: `D32Next/D32Next-KS3-M5c-test.zip`
+(= `SDcard-M5c/`: machines/dragon with core.bit, core.cfg, ROMs, test media, and
+TESTPLAN.md). Supersedes the Friday package for the tester. No FB/standalone
+rebuilds of M5c yet. A first run at 23:45 used stale source on the Mac (kept as
+build/ks3-old-src-2345); the Mac source is now copied from git (`git archive`)
+before each build.
+
 ## Resume point (2026-10-26, paused by weekly usage limit until 2026-10-30 20:00)
 
 * `main` = 9dfb103 (all gates green). Unfinished M4b-prep work (multicycle-2
