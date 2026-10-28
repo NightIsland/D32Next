@@ -736,6 +736,7 @@ font-6847.c (needs the file; not shipped). (2) Stewart Orchard's tmgtest_v1_3
 Dragon timing test suite (MAME still fails many tests; XRoar's SAM glitch model is
 from Orchard) — run it on the core vs XRoar as a validation step (needs the test
 image).
+
 ## 2026-10-28 — M5e disk formatting (wd2797 write track, image growth, New blank disk)
 
 Spec: docs/ROADMAP.md M5e.  Design: rtl/wd2797.v header ("Write track"), dragon_core.v header (STAT, GEOM),
