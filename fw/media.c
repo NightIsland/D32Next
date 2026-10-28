@@ -518,15 +518,15 @@ int media_roms(int force)                      // force: the menu changed the ch
         con_putc(' ');
         if (why) con_puts(why); else con_hex(fc, 8);
         con_putc('\n');
-        char *p = rom_msg[0] ? 0 : cpy(cpy(rom_msg, nm), ": ");
+        char *p = rom_msg[0] ? 0 : rom_msg;    // the first issue is shown
         if (why) {
-            if (p) cpy(cpy(p, why), fw ? ", firmware's kept" : k ? ", no DOS" : "");
+            if (p) cpy(cpy(cpy(cpy(p, nm), ": "), why), fw ? ", firmware's kept" : k ? ", no DOS" : "");
             if (!fw) { if (k) dos = 0; else rom_err = 1; }
             else if (why[0] == 'r') reload = -1;       // a page is half written: no reload now
             continue;
         }
         if (p && !rom_known(fc, n >> 10)) {
-            p = cpy(p, "unknown CRC ");
+            p = cpy(cpy(p, nm), ": unknown CRC ");
             for (int i = 7; i >= 0; i--) *p++ = "0123456789ABCDEF"[fc >> 4 * i & 15];
             *p = 0;
         }

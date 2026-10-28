@@ -82,7 +82,7 @@ player, ROM cartridges, EAR/MIC.
 
 | variant | how | output | use |
 |---|---|---|---|
-| **default** (firmware, genlock) | `vivado -mode batch -source tools/vivado/build.tcl` | `build/ks3/` | First choice. Needs the Next firmware to load `d32.rom` (and `ddos10.rom`, disk/tape/cartridge) into SRAM. 576p with 624 lines. |
+| **default** (firmware, genlock) | `vivado -mode batch -source tools/vivado/build.tcl` | `build/ks3/` | First choice. The helper loads `d32.rom` and the DOS from the internal SD card (M5d); core.cfg's `resource=` lines are optional (with them the Next firmware loads the ROMs too and the core starts at once). 576p with 624 lines. |
 | **HDMI fallback** | `D32_FB=1 vivado ...` | `build/ks3-fb/` | If the screen shows nothing or "unsupported" with the default on HDMI. Standard 625-line 576p50 at 27.000 MHz. |
 | **standalone** | `D32_ROM=/path/d32.rom [D32_DOS=/path/ddos10.rom] vivado ...` | `build/ks3-sa/` | If the firmware can't start third-party cores, or loads it without the ROM (JTAG, other firmware). BASIC (and DragonDOS) are in the bitstream. |
 | **standalone + fallback** | `D32_FB=1 D32_ROM=... vivado ...` | `build/ks3-fb-sa/` | Both problems at once. |
@@ -411,8 +411,17 @@ green (0) / yellow (1). Contents:
 ## Reset and reboot
 
 * Power-on: clk_sys waits for both MMCMs to lock, then 255 clks. The core is
-  held in reset while the loader runs and for 1023 clks after it. Release is
+  held in reset while the loader runs and for 1023 clks after it, and (M5d)
+  until the helper has looked at the loaded ROM (`hold`, below: with the
+  firmware's ROM the helper answers inside those 1023 clks, so nothing
+  changes; with none it loads the ROMs from the SD card first). Release is
   synchronous; the first ce clk after release is tick 0 (core reset contract).
+* Every cold reset (power-on, ROM reload, cartridge change) lasts >= 33 791
+  clks and clears the Dragon's RAM to XRoar's power-on pattern
+  (`dragon_core` `RAM_CLEAR`), as XRoar's hard reset (`ram_clear`): BASIC
+  then cold-starts (the program is gone, a new DOS or cartridge initialises
+  itself) and the bus trace from the reset equals XRoar's cold boot. In
+  hardware this also replaces the BRAM's power-up zeros by that pattern.
 * Dragon reset (RESET short press, F4, F12, NMI+4): the core's **warm reset**
   (`reset_warm`), i.e. XRoar's soft reset: CPU, both PIAs, the SAM and the
   VDG (`mc6847_reset`: the line restarts, so the picture loses sync for a
@@ -436,7 +445,8 @@ swap is in the wiring, and both cores drive the same pins, so it is invisible.
 
 The firmware loads only the ROMs and the config block, into pages 12–14 of
 the first 256 KiB block (the only one guaranteed to survive a core reboot,
-see below). Disks, tapes and cartridges are **not** firmware userfiles any
+see below). The ROM `resource=` lines are optional since M5d: the helper
+loads the ROMs from the internal SD card into the same pages (below). Disks, tapes and cartridges are **not** firmware userfiles any
 more (M5c): the helper SoC loads them from either SD card into the SRAM
 regions below while the Dragon runs ("Helper SoC and OSD menu").
 
@@ -445,8 +455,8 @@ regions below while the Dragon runs ("Helper SoC and OSD menu").
 | 0–2 | tape recorder ring (48 KiB, 4-byte records) | helper (`fw/media.c`) | written by the core's recorder (`med_*`), drained by the helper (M5f) |
 | 3 | recorder work area: CUE list (512 entries), pulse buffers | helper | `fw/caswr.c` |
 | 4–11 | the .CAS file being recorded (≤ 128 KiB) | helper | `fw/caswr.c`, written back to the SD card |
-| 12 | Dragon 32 ROM `d32.rom` (16 KiB, BASIC at $8000) | `resource=d32.rom,12` | loader → dragon_core ROM BRAM |
-| 13 | DragonDOS ROM `ddos10.rom` (8 KiB) | `resource=ddos10.rom,13` | loader → cartridge BRAM (mirrored) when no cartridge is loaded (`DOS_LOAD`) |
+| 12 | Dragon 32 ROM `d32.rom` (16 KiB, BASIC at $8000) | `resource=d32.rom,12` (optional), or the helper (`rom=`) | loader → dragon_core ROM BRAM |
+| 13 | DragonDOS ROM `ddos10.rom` (8 KiB) | `resource=ddos10.rom,13` (optional), or the helper (`dos=`) | loader → cartridge BRAM (mirrored) when no cartridge is loaded (`DOS_LOAD`) |
 | 14 | config block (256 B at offset 0) | `config=14,0` | loader |
 | 22–46 | tape image (.CAS) + its CUE table (M5g), ≤ 400 KiB | helper (`fw/media.c`) | the core's tape player (`med_*`) |
 | 47 | cartridge image (16 KiB; 8 KiB images written twice) | helper | loader → cartridge BRAM (CART register) |
@@ -462,8 +472,8 @@ on the PS/2 port), **+4 scanline weight**, +5 internal speaker (ignored),
 `"/MACHINES/<DIR>/"`. The loader takes the block as valid only if
 +32..+41 reads `/MACHINES/`. Otherwise (e.g. the bitstream was loaded by
 JTAG) it uses the defaults: scandoubler on, no scanlines, HDMI sound on. The
-ROM is copied regardless, so a JTAG-loaded core needs the ROM put in SRAM
-some other way.
+ROM page is copied regardless; if it holds no known ROM (e.g. a JTAG-loaded
+core) the helper loads the ROMs from the SD card before the core starts.
 
 **Page choices (M3 review decision).** The changelog (3.01.06) says only
 *even multiples of 256 KiB* survive a core reboot (the HSWAPEN pin sits on an
@@ -486,7 +496,21 @@ DragonDOS ports), when no cartridge is loaded the loader copies page 13
 (8 KiB, read twice so it mirrors at $E000 as on the real cartridge) into the
 core's cartridge BRAM and sets `cart_present`, `cart_dos` and no autorun. A
 cartridge loaded from the menu replaces the DOS (the drives then look empty
-to the core, as in XRoar); removing it brings the DOS back.
+to the core, as in XRoar); removing it brings the DOS back. "No DOS" (M5d,
+`dos=none`): the loader leaves the cartridge port empty instead.
+
+**Machine ROMs from the SD card (M5d).** The helper keeps the BASIC and DOS
+ROM in pages 12/13 itself (`fw/media.c` "Machine ROMs"): files in
+`0:/machines/dragon/`, chosen by `rom=` / `dos=` in d32next.cfg or the
+menu. Board side (`ks3_board` loader, helper register ROM): after the
+power-on load the core waits (`hold`) until the helper releases it, reloads
+the ROMs (`rom_go`: BASIC from page 12, then DOS from page 13 unless
+`rom_nodos`, or the ROM cartridge, with a cold reset), traps, or 2^27 clks
+(4.7 s) pass, so a dead helper never stops a core that used to boot. The
+loader's CRC-32s of what it copied (the diagnostics values) are readable
+(ROMCRC, CARTCRC), so the helper can tell a known firmware ROM (release at
+once) from none, and whether the files on the card differ from it. The
+STANDALONE build has no hold and ignores the ROM choice.
 
 **Cartridge.** `dragon_core` holds the cartridge in its own 16 KiB BRAM
 (S=3, $C000–$FEFF, A13..0). The helper writes the image to page 47 and
@@ -562,6 +586,12 @@ is committed and read by `$readmemh`; build.tcl passes it as `D32_FW_HEX`).
   ROM cartridge, 16 KiB from SRAM at CARTBASE, 0 = none (DragonDOS where
   built in); the loader copies it and cold-resets the core; R [0] = loader
   busy.
+* **ROMs** (M5d; ROM, ROMCRC, CARTCRC): R ROM [0] the core waits for the
+  helper (power-on hold), [1] loader busy, [2] STANDALONE, [3] DragonDOS
+  built in, [4] no DOS; W [0] = 1 release, [1] = 1 reload the ROM pages
+  (then the DOS page unless [2] = 1, or the ROM cartridge) and cold-reset the
+  core (also releases it). ROMCRC / CARTCRC: CRC-32 of the BASIC ROM / the
+  16 KiB cartridge port image as last loaded (the diagnostics values).
 * **Reboot to the Next** (F1, NMI+1, RESET held): the board raises REBOOT
   [0]; the firmware writes back dirty disk sectors, then writes REBOOT = 1
   and the board reboots. Without an answer the board reboots after 2^28
@@ -587,7 +617,12 @@ is committed and read by `$readmemh`; build.tcl passes it as `D32_FW_HEX`).
   tape`; Enter on a slot opens the browser (card list -> directories/files,
   dirs first, sorted; up/down/page, enter, back; starts on the external card,
   then where it was), Enter on a file mounts it on the slot; Back on a slot
-  ejects it; Esc / F11 closes. Results show on row 22. **New blank disk**
+  ejects it; Esc / F11 closes. Results show on row 22. **ROMs** (M5d, last
+  row): the BASIC and DOS ROM in use; Enter lists `none` and the 8 KiB files
+  in `0:/machines/dragon/`, Enter on one makes it the DOS (saved in
+  d32next.cfg, ROMs reloaded, cold reset); row 21 shows the ROM status (a
+  file missing / of the wrong size / with an unknown CRC), row 20 "No BASIC
+  ROM" when the Dragon has none (the menu then opens by itself). **New blank disk**
   (M5e): a form (name typed A-Z/0-9 on PS/2 or the membrane, Back deletes;
   Enter cycles tracks 40/80, sides 1/2, drive 1-4; Create) writes
   `<NAME>.VDK` (XRoar's VDK header, all data 0) to the external card's root
@@ -636,7 +671,8 @@ is committed and read by `$readmemh`; build.tcl passes it as `D32_FW_HEX`).
   are refused; data beyond 128 KiB or a ring overrun is reported ("Recording:
   data lost").
 * **Persistence**: `0:/machines/dragon/d32next.cfg` (`BOARD_CFG_PATH`, the
-  internal card) holds one line per slot, `drive1=<path>|<name>` ...
+  internal card) holds `rom=<file>` and `dos=<file>|none` (M5d, read first:
+  the ROMs before the media) and one line per slot, `drive1=<path>|<name>` ...
   `tape=`, `cart=`, `record=` (empty = none), rewritten after each mount / eject; at
   start-up every listed medium is mounted again (a cartridge resets the
   Dragon once more). The tape position is not kept (the core does not
@@ -651,6 +687,9 @@ is committed and read by `$readmemh`; build.tcl passes it as `D32_FW_HEX`).
   code + data, 16.2 KiB bss, 3.5 KiB stack (link.ld asserts >= 3 KiB; the
   deepest call chains use < 1 KiB); the recorder's large buffers live in
   SRAM page 3, its float arithmetic is integer code (no soft-float).
+  M5d: 31.0 KiB code + data, 13.1 KiB bss, 4.0 KiB stack: FatFs
+  `FF_FS_TINY` (the files share the volume's sector buffer: -1 KiB) and
+  d32next.cfg read a line at a time (-1 KiB) pay for the ROM code.
 
 ## Build and install
 
@@ -673,7 +712,9 @@ is committed and read by `$readmemh`; build.tcl passes it as `D32_FW_HEX`).
      `core2.bit` for KS2 with forked firmware 1.44db);
    * `tools/next/core.cfg`, a `README.txt` (build, keys);
    * `d32.rom` (16 KiB, CRC-32 E3879310) and `ddos10.rom` (8 KiB, B44536F6)
-     from `<romdir>` (`roms/` is not in git; sizes and CRCs are checked);
+     from `<romdir>` (`roms/` is not in git; sizes and CRCs are checked), and
+     `ddos12a.rom` (D4041F0A) if it is there; `RESOURCES=0` writes core.cfg
+     without the `resource=` lines (the helper loads the ROMs, M5d);
    * `carts/`, `disks/`, `tapes/` with our test media: `TESTAUTO.ROM`,
      `TESTEXEC.ROM`, `TEST.DSK`, `TEST.CAS` (docs/TESTPLAN.md). Any
      directory on either card works: the media menu browses both.
@@ -681,16 +722,17 @@ is committed and read by `$readmemh`; build.tcl passes it as `D32_FW_HEX`).
 3. **Flash and run:** hold **C** during a hard reset (F1) to enter the
    firmware's extra-cores menu. Pick a slot 8–31, press SPACE to choose
    "Dragon 32" and flash it, then ENTER to run. The firmware loads `d32.rom`
-   and `ddos10.rom`, writes the config page and reboots into the core
+   and `ddos10.rom` (if core.cfg has the `resource=` lines; else the core's
+   helper reads them from the card), writes the config page and reboots into the core
    (core.cfg has no userfiles: media come from the core's menu, F11). From
    NextBASIC, `.CORE DRAGON` starts it.
 4. **Back to the Next:** F1, NMI+1, or hold RESET for a second (pending disk
    writes are saved to the card first).
 
 For bench testing without the firmware, load `ks3_top.bit` over JTAG.
-The ROM then has to be in SRAM page 12 already, e.g. left there by an earlier
-firmware launch of this core (pages 0–15 survive a core reboot), or use a
-standalone build.
+The helper then loads the ROMs from the internal SD card (M5d), or the ROM
+left in SRAM page 12 by an earlier launch is used (pages 0–15 survive a
+core reboot); or use a standalone build.
 
 ## Verification
 
@@ -708,7 +750,9 @@ diagnostics screen shows them, and MIC = DAC bit 5.
   never lost. **Every output frame equals, pixel for pixel, the input frame
   it shows** (69 frames, so no tearing and no dropped or repeated frames).
   The core's pixel stream, with `ce` = every other clk, **matches the
-  XRoar golden boot** (tracediff, 70 frames).
+  XRoar golden boot** (tracediff, 70 frames), and so does its bus trace
+  (1.26 M cycles). Every run with the firmware's ROM checks that the core
+  starts within the loader's 1023-clk tail (the helper's hold costs nothing).
 * `scan`: scanline weight 2 from the config, and the 15 kHz VGA stream
   (1440×288, csync shape, content) checked frame by frame.
 * `nocfg`: no config block, so defaults are used. The pixel clock starts at a
@@ -763,6 +807,18 @@ diagnostics screen shows them, and MIC = DAC bit 5.
   WD2797 accesses (bus trace at $FF40-$FF43, status reads aside) equal
   XRoar's; `d32next.cfg` holds the three mounts; `fsck.fat -n` is clean on
   both cards.
+
+* `roms` (M5d, slow, not in `all`; DOS_LOAD build, `--no-ce`; cards from
+  `mkcards.py --roms`): `romfw` firmware ROMs in pages 12/13 and the same
+  files on the card: no reload, bus trace from the cold reset = XRoar's
+  d32 + DragonDOS 1.0 boot (110 frames, past the DOS start at frame ~63);
+  `romsd` no firmware ROMs: the core waits, the helper loads both, the same
+  bus trace; `rom12a` d32next.cfg `dos=ddos12a.rom`: reload with a cold reset
+  (RAM cleared), bus trace from it = XRoar's d32 + DragonDOS 1.2a boot; then
+  the menu: ROMs row, DOS chooser (none + 8 KiB files), an unknown 8 KiB
+  file (warning, its mirrored CRC as loaded), `none` (bus trace = the golden
+  plain boot), d32next.cfg saved; `romnone` no ROMs anywhere: the menu opens
+  with "No BASIC ROM ... d32.rom: missing" and still works.
 
 * `fmt` (slow, ~3 h, not in `all`; DOS_LOAD build, `--no-ce`): `fmt.script`:
   menu "New blank disk" `FMT` (40 x 1) on drive 1, `DSKINIT1,2` (the core
