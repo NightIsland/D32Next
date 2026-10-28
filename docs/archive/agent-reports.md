@@ -2098,7 +2098,66 @@ If XRoar's behaviour leaves a genuine design choice without a clear winner, deci
 
 Final report: what changed, the gate table, deviations, and open points. Keep it concise.
 
-_(no final report: agent stopped or superseded)_
+### Report (2026-10-28T11:01:45.336Z)
+
+M5e (disk formatting) is done on branch m5e in /home/claude/m5e, HEAD 7af1f0b. All 14 commits sit on top of 36958c2, and every gate passes.
+
+**What changed**
+- **rtl/wd2797.v: Write Track.** Ported from XRoar's write_track_1/2/2b/3, vdrive_write / write_idam and vdisk_extend_disk. DRQ/INTRQ timing, lost data, F5/F6/F7/FE handling, writing from the index (head_pos 128), and the end at the next index all follow XRoar.
+  - Tracks are not stored raw. Sector data goes into the linear image by ID field, the same way XRoar's vdisk_read_sector extracts it when saving. Sectors a format doesn't write are zeroed afterwards in the background.
+  - Each track keeps one layout value: its IDAM shift against the standard layout, or "no IDAM". This lives in a 1024×8 LUTRAM table (`lay`) covering drives × cylinders 0–127 × sides. The FDC works in shifted head coordinates and the time pipeline adds the shift back, so reads after a format stay bus-exact. DSKINIT writes shift −6.
+  - Read Track stays XRoar's stub.
+- **Growth.** The first byte written to a missing track extends the image to cylinder+1 / side+1; the new tracks are "no IDAM" and their bytes are 0.
+  - A single-sided image that gains side 1 keeps side 0 where it is and puts side 1 at header + 368640 (the "split" layout, up to 80 cylinders).
+  - Growth that doesn't fit the 736 KiB slot (`DRV_MAX` parameter) or 128 cylinders is refused, and the simulation reports it.
+- **dragon_core.** STAT [15:12] are the "grown" bits. New GEOM registers at 0x004+d return {grown, split, sides, cylinders}. I added the new every-clock flops and `lay` to `ce_excl` in ks3_timing.xdc.
+- **Firmware** (fw/media.c, fw/menu.c, fw/main.c):
+  - At mount, the slot beyond the file is zeroed.
+  - A grown image is written back as a whole file, the way XRoar's vdisk_save_vdk/_jvc writes it: VDK header template with the new geometry, or JVC {18,2} for double-sided, cylinders rounded up to the next standard size.
+  - JVC files with a header up to 4 bytes now mount.
+  - Main menu has a new "New disk" row. Its form takes a name (A–Z, 0–9 from PS/2 or the membrane), 40/80 tracks, 1/2 sides and drive 1–4. It creates `<NAME>.VDK` (XRoar's header, all data 0) on the external card and mounts it.
+- **Tests**
+  - sim/system `make fmt` has five DSKINIT scenarios.
+  - sim/system/tb.cpp writes a grown image out the way XRoar saves it.
+  - sim/board `make fmt` with fmt.script, plus a new `timeout <ms>` script command.
+  - sim/board/out is now gitignored. Test outputs had been committed by mistake; I removed them from this branch's history, which was not pushed.
+- **Docs:** ISSUES.md (new M5e section), BOARD.md, MEDIA.md, ROADMAP.md, progress/m5e.md.
+
+**Gates**
+
+| gate | result |
+|---|---|
+| sim/system fmt: f10 (1.0, 40×1 raw) | PASS: bus identical over 58.7M cycles, image identical |
+| f12v (1.2a, 40×1 VDK) | PASS: 58.7M cycles, image identical |
+| t12 (1.2a DSKINIT1,2: grows to 40×2 split, JVC header) | PASS: 80.0M cycles, image identical |
+| s12 (1.2a DSKINIT1,1,80: grows to 80×1) | PASS: 115.6M cycles, image identical |
+| g10 (1.0 DSKINIT1,2,80 on VDK: grows to 80×2) | PASS: 151.2M cycles, image identical |
+| sim/system cmp, m2, cart, warm, ghost, cputest, tape (6), dos (5), media (8) | PASS |
+| sim/vdg, sim/hdmi | PASS |
+| sim/board all (15, including helper with the new menu row), ce-mutant | PASS |
+| sim/board e2e (= dos = cas; firmware changed) | PASS: card image equals XRoar's, 14,920 WD2797 accesses equal |
+| sim/board fmt: New blank disk FMT 40×1 → DSKINIT1,2 → grown write-back | PASS: card FMT.VDK (368,652 bytes) equals XRoar's image, 895,329 WD2797 accesses equal, fsck clean |
+
+**LUT and depth delta** (yosys, against 36958c2)
+- LUT goes from 12,692 to 13,867 (+1,175), plus 48 RAM64M for the layout table.
+- FF +378, CARRY4 +82, BRAM unchanged.
+- Depth: the worst path is still sam.b15 (78). wd2797's clock-enable paths go from 23.7 to 31 levels; they are in the multicycle-2 set.
+
+**Deviations** (all in ISSUES.md, M5e section)
+- A track that isn't "regular" keeps standard slot timing with its first IDAM's shift until the disk is re-inserted. Regular means 18 IDAMs 338 bytes apart, ID = (cylinder, side, interleave-2 sector, size 1), F7 CRCs, and FB at IDAM+44. Other interleaves, sector sizes, deleted marks and so on are reported in simulation; their data still lands in the image as XRoar would save it.
+- F7 inside sector data is not stored, and the CRCs of written fields are assumed valid.
+- Single-density write track is unsupported.
+- Split layout instead of re-laying out the image when it gains a second side.
+- A grown image is rewritten as a whole file at every flush until it is remounted. That is about 0.7 MiB per flush for 720K.
+- "New disk" creates a formatted, all-zero VDK of the chosen geometry. XRoar's own "new disk" is unformatted with 0 cylinders, which a linear image can't represent.
+
+**Open points and decisions for you**
+- The new formatting gates are slow and not part of `all`. sim/system fmt takes about 2.5 h on 2 cores, sim/board fmt about 3.3 h.
+- Background tasks are killed at 2 hours. I ran long jobs with `setsid nohup`; that is noted in progress/m5e.md.
+- In the board run the firmware's 2-second idle write-back fired once in the middle of DSKINIT, while it was only reading to verify. That is harmless: the final write-back is correct. It does mean a full rewrite can happen during a format.
+- The cost is about +1.2k LUT. If you want the table cut down (for example one shift per drive plus a 1-bit "formatted" map per track), that would trade away the per-track generality.
+- No hardware or Vivado run has been done for M5e.
+
 
 ---
 
@@ -2128,4 +2187,62 @@ I added turns 108–125 to the chat archive and committed them on master as 2b7b
 The last turn, 125, ends with Claude asking whether Tim runs his Next at 50 Hz or 60 Hz on the VGA monitor. The next update re-reads it anyway, in case it was still in progress.
 
 I didn't regenerate agent-reports.md, because this HOWTO procedure doesn't include it.
+
+---
+
+## 21. You are the M5f feature thread of D32Next: a cycle-exact Dragon 32 FPGA core for the ZX Spectrum Next KS3 (Art
+
+_started 2026-10-28T11:03:20.142Z_
+
+### Brief
+
+You are the M5f feature thread of D32Next: a cycle-exact Dragon 32 FPGA core for the ZX Spectrum Next KS3 (Artix-7), verified tick for tick against XRoar 1.12.1. The Architect (me) owns the spec; you implement and verify.
+
+Work in the worktree /home/claude/m5f (branch m5f, from master 7c27e36). Don't touch /home/claude/d32next (master), which is used for hardware builds. Reference: /home/claude/ref (XRoar 1.12.1 source, the instrumented build at ref/xroar-build with patches in tools/xroar-ref, and the ROMs). Set D32_REF=/home/claude/ref when running gates from the worktree.
+
+Read first:
+- docs/ARCHITECTURE.md: rules and the interruption guards.
+- docs/ROADMAP.md and docs/MEDIA.md: the M5f rows and the M5f bullet.
+- docs/progress/m5c.md and m5e.md: the latest media and firmware design. Pitfalls include long runs needing `setsid nohup`, because background tasks are killed at 2 h.
+- docs/BOARD.md: the helper and SRAM region map.
+- The headers of rtl/dragon_core.v, rtl/cas_player.v and rtl/wd2797.v.
+- fw/media.c and fw/menu.c.
+
+DEADLINE: the user sends the tester a package on Friday 30 Oct, built from master on Friday. Anything merged by Thursday 29 Oct evening (UK) goes in. Plan so that a working, fully gated subset is committed early, then extend. If the full feature can't make Thursday, say so early and in your report, and I'll decide.
+
+GOAL (M5f): CSAVE / CSAVEM / any program writing to the cassette produces a .CAS file on the SD card, byte-identical to the .CAS XRoar 1.12.1 writes for the same session.
+1. **Core.** Decode the cassette output (the 6-bit DAC driven by PIA1 PA7-2 while the motor is on, and whatever XRoar's tape writer samples) into bytes exactly as XRoar's tape writer does for a .CAS output file. Study tape.c (tape_update_output and the motor/output paths) and tape_cas.c (or wherever the bit decoding lives). Port the decoder as RTL, so that turbo or custom savers behave as in XRoar, not just the ROM routine. Note XRoar's options that affect writing: tape rewrite, padding, leader handling. Use the defaults that match our existing reference configuration, and document them.
+   Write the decoded bytes into a tape-record SRAM area through the existing med_* port. Expose a byte count and a "recording/dirty" status on mr_* with a minimal register addition, documented in the dragon_core.v header. Playback (cas_player) must stay unchanged and XRoar-exact. Decide, as XRoar does, what happens when a tape is both being read and written. Keep it simple: a separate record slot is fine.
+2. **Firmware and menu.** Add a "Record tape" slot in the menu: pick or create a .CAS file name on the external card, choosing the name the same way as the "New disk" form. Write-back uses the same flush points as disks: idle about 2 s after the motor stops, eject, and reboot to the Next. It appends or creates the file, never touches read-only files, and has a size cap that fits the SRAM region map. Pick the region from the unused pages in fw/media.c and update docs/BOARD.md.
+3. **Tests.**
+   - A sim/system gate `rec`: CSAVE of a BASIC program and CSAVEM of a block. Compare the bus trace with XRoar, and the .CAS byte for byte with XRoar's output, with XRoar writing a .CAS through its normal tape-output option. Extend tools/xroar-ref (a new patch) only if needed.
+   - A sim/board check: menu → record → CSAVE → write-back → the file on the SD image equals XRoar's. Ideally it also plays the recorded file back with CLOAD.
+   - Re-run all existing gates before reporting: sim/system cmp, m2, cart, warm, ghost, cputest, tape, dos, media, and fmt if you touched wd2797 (you shouldn't need to); sim/vdg; sim/hdmi; sim/board all, dos, cas, ce-mutant, synth, depth; plus e2e, because the firmware changes. Give the LUT/BRAM/depth delta. BRAM is at 87% on the last Vivado build, so avoid new BRAM if at all possible. The helper firmware must still fit HELPER_KB 48; report the code/data/stack split.
+
+RULES:
+- XRoar wins unless there is hardware evidence.
+- Verified core modules change only where M5f needs them.
+- Minimalist code style: no single-use helper functions or modules.
+- GPLv3 and compatible licences only. Never commit ROMs, or files that embed ROM bytes.
+- Commit at least every ~40 minutes.
+- Keep docs/progress/m5f.md current (state, next step, how to test, pitfalls) before every long run.
+- Delete frame dumps when done; disk has about 24 GB free.
+- At most 2 parallel heavy sims, and never pkill by a broad pattern.
+- If XRoar leaves a genuine design choice with no clear winner, decide, note it in docs/ISSUES.md and carry on.
+
+Final report, concise: what changed, the gate table, deviations, open points.
+
+_(no final report: agent stopped or superseded)_
+
+---
+
+## 22. Update the D32Next chat archive. Follow /home/claude/d32next/docs/archive/HOWTO.md exactly; it is self-contain
+
+_started 2026-10-28T12:05:34.106Z_
+
+### Brief
+
+Update the D32Next chat archive. Follow /home/claude/d32next/docs/archive/HOWTO.md exactly; it is self-contained. Read STATE, page the chat from next_page_token, append the new turns, check the result, update STATE, and commit only docs/archive in /home/claude/d32next on branch master. Don't touch the worktree /home/claude/m5f. When you're done, run `python3 tools/archive_agents.py /tmp/claude-0/-home-claude/3329d2a9-4c5e-5b8c-b009-5d86c763870f/tasks docs/archive/agent-reports.md` from /home/claude/d32next. Check that the file only grew, then commit it too. Report the turns added, the file sizes, and any turns that were cut off.
+
+_(no final report: agent stopped or superseded)_
 
