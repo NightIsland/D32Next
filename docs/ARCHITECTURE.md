@@ -322,6 +322,14 @@ rebuilds of M5c yet. A first run at 23:45 used stale source on the Mac (kept as
 build/ks3-old-src-2345); the Mac source is now copied from git (`git archive`)
 before each build.
 
+## friday-cp2 Vivado build (28 Oct 20:23, user's Vivado)
+
+Build A: WNS +3.252 ns, WHS +0.079, 0 unconstrained; 13 001 LUT (62.5 %), 6 610 FF,
+BRAM 43.5/50 (87 %). The deep yosys paths (fdc.hr, mp_rbw) are not among the
+worst Vivado paths. Packaged: Mac `D32Next/D32Next-KS3-cp2.zip` = `SDcard-cp2/`
+(+ TESTPLAN 13a New disk/DSKINIT, 13b New tape/CSAVE). Output kept in
+`core/build/ks3-cp2`. This is the package for Tim unless something newer is gated.
+
 ## Resume point (2026-10-28 21:00) — checkpoint friday-cp2
 
 Master = tag `friday-cp2`: M5c + M5e + M5f + M5g, all gates pass; this is the
