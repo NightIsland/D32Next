@@ -870,10 +870,11 @@ font (the page's screenshots are emulator/monitor captures, not silicon).
    latency contract (< 64 clks) is enough for every legal trailer.  Pulse counter widened to 23 bits
    (C up to 2^18 - 1 samples, 1 Hz).
 5. **sim/board rec**: the CLOAD stage is now compared with XRoar playing the same file (MOTOR/TAPE events
-   relative to the CLOAD's motor-on).  The script presses F4 (Dragon reset) after mounting the tape,
+   relative to the CLOAD's motor-on).  The script gives the tape one short motor pulse (A=65313:B=52:POKEA,60:POKEA,B, 37 824 ticks) after mounting it,
    because XRoar's start-up motor pulse (ticks 1024-1424) consumes the tape's first pulse (a 10 ms
-   silence chunk) when the tape is in from power-on; the board mounts it later, so the reset gives the
-   same tape position.  Not a core deviation (the same happens in XRoar after a reset).
+   silence chunk) when the tape is in from power-on; the board mounts it later, so the pulse gives the
+   same tape position.  Not a core deviation.  (F4 was tried first: a Dragon reset re-phases the VDG and the
+   board test fails on the genlock; MOTORON:MOTOROFF lasts 0.5 s.)
 6. **Helper size**: +672 B text; the 3 KiB stack guard was hit, so main.c's start-up tests share one
    700-byte buffer (raw_test's 512 B static gone).  48 KiB unchanged.
 7. **VDG mid-row write (validation, TASK 2)**: sim/system `make cart` midrow: a cartridge program (EXEC)

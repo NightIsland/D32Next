@@ -272,7 +272,7 @@ int main(int argc, char **argv) {
 		const char *Dg = "\x45\x16\x1e\x26\x25\x2e\x36\x3d\x3e\x46";
 		if (c >= 'A' && c <= 'Z') return (uint8_t)L[c - 'A'];
 		if (c >= '0' && c <= '9') return (uint8_t)Dg[c - '0'];
-		if (c == ' ') return 0x29; if (c == ',') return 0x41; if (c == '\n' || c == '|') return 0x5a;
+		if (c == ' ') return 0x29; if (c == ',') return 0x41; if (c == '=') return 0x55; if (c == '\n' || c == '|') return 0x5a;
 		return -1;
 	};
 	long audio_checked = 0;
@@ -817,6 +817,8 @@ int main(int argc, char **argv) {
 					if (type_pos & 1) ps2_send({0xf0, 0x55, 0xf0, 0x12}); else ps2_send({0x12, 0x55});
 				} else if (ch == '"') {            // UK Shift+2
 					if (type_pos & 1) ps2_send({0xf0, 0x1e, 0xf0, 0x12}); else ps2_send({0x12, 0x1e});
+				} else if (ch == ':') {            // PC Shift+;
+					if (type_pos & 1) ps2_send({0xf0, 0x4c, 0xf0, 0x12}); else ps2_send({0x12, 0x4c});
 				} else if (c >= 0) {
 					if (type_pos & 1) ps2_send({0xf0, (uint8_t)c}); else ps2_send({(uint8_t)c});
 				}

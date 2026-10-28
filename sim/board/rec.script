@@ -2,7 +2,7 @@
 # tape" REC -> REC.CAS (empty) on the external card, recorded to -> type
 # 10 PRINT"HI", CSAVE"A" -> the firmware writes the file back 2 s after the
 # motor stops -> eject the record slot, mount REC.CAS on the tape slot ->
-# F4 (Dragon reset), CLS, CLOAD"A", RUN prints HI.  The Makefile compares
+# a short motor pulse, CLS, CLOAD"A", RUN prints HI.  The Makefile compares
 # the card's REC.CAS with the file XRoar writes (-tape-write) for the same
 # commands, and the playback (M5g: CUE silences and timing) with XRoar's.
 wait vol 1 (External, CS1): mounted
@@ -109,11 +109,14 @@ osd 7  Tape       REC.CAS
 ps2 76 f0 76
 wait menu closed
 
-# play it back.  F4: a Dragon reset gives the tape the motor pulse XRoar's
-# start-up gives it (its first pulse, 10 ms of the CUE silence, is used up
-# there), so that the CLOAD plays the same pulses.  NEW, CLS, CLOAD"A"
-# (~3 s), RUN
-ps2 0c f0 0c
+# play it back.  A motor pulse shorter than 10 ms (PIA1 CRA: CA2 high, low;
+# 37 824 ticks) gives the tape what XRoar's start-up pulse (ticks 1024-1424)
+# takes from a tape that is in from power-on: its first pulse (10 ms of the
+# CUE silence), so that CLOAD plays the same pulses.  (MOTORON/MOTOROFF take
+# 0.5 s; POKE65313,.. with constants 143 360 ticks, just over one pulse.)
+# NEW, CLS, CLOAD"A" (~3 s), RUN
+type A=65313:B=52:POKEA,60:POKEA,B|
+screen A=65313:B=52:POKEA,60:POKEA,B
 sleep 300
 type NEW|
 sleep 300
