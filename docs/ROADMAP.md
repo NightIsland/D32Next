@@ -1,13 +1,13 @@
 # D32Next roadmap (agreed with the user 27 Oct 2026)
 
 Order of work. Done milestones: M1-M4 (Dragon 32, cart, DragonDOS, tape,
-KS3 board), M5a (helper SoC/SD/OSD), M5b (core multi-drive/pause/dirty), M5c (media manager), M5e (disk formatting).
+KS3 board), M5a (helper SoC/SD/OSD), M5b (core multi-drive/pause/dirty), M5c (media manager), M5e (disk formatting), M5f (tape recording).
 
 | # | milestone | content |
 |---|---|---|
 | M5c | media manager (done 27 Oct) | menu mount/swap disks, tapes, carts; disk write-back; remembered mounts |
 | M5e | **disk formatting** (done 28 Oct, merged) | WD2797 Write Track (and Read Track) as XRoar wd279x.c/vdisk.c, so DSKINIT/FORMAT and software that formats work; image growth/creation from the menu ("new blank disk") |
-| M5f | **tape recording** | decode cassette output to .CAS (as XRoar tape-write), record slot in the menu, write-back to SD; passive ROM-routine tap as optional cross-check (MEDIA.md "Later") |
+| M5f | **tape recording** (done 28 Oct) | decode cassette output to .CAS (as XRoar tape-write), record slot in the menu, write-back to SD; passive ROM-routine tap as optional cross-check (MEDIA.md "Later") |
 | M5d | ROMs from SD | helper loads ROMs; firmware `resource` optional |
 | HW | KS3 test feedback | fixes from the tester's session |
 | M6 | Dragon 64 | 64K mode, ROM banking (PIA1 PB2), MOS6551 ACIA (XRoar mos6551.c), HS inhibit in padding, machine select |

@@ -6,7 +6,11 @@
 // (parent; from the card list to the main screen).  Escape closes the menu.
 // "New blank disk" (M5e): a form (name typed A-Z 0-9, Back deletes; tracks
 // 40/80, sides 1/2, drive 1-4: Enter cycles; Create) makes <name>.VDK on the
-// external card and mounts it.
+// external card and mounts it.  M5f: "Record" (a .CAS that tape output is
+// recorded to: Enter picks a file to append to, Back stops and writes it
+// back) and "New tape" (the same form with the name only: <name>.CAS on the
+// external card, recorded to).  Main screen rows: the six media slots,
+// Rewind tape, New disk, Record, New tape.
 #include "menu.h"
 #include "media.h"
 #include "blockdev.h"
@@ -33,10 +37,11 @@ static uint8_t mounted[BOARD_VOLUMES];
 static const char *status = "";
 static int slot = -1;                        // browsing for this slot; -1: main screen
 static int msel;                             // main screen row
-#define MROWS (M_SLOTS + 2)
+#define MROWS (M_SLOTS + 3)
 static const char *mlabel[MROWS] = { "Drive 1", "Drive 2", "Drive 3", "Drive 4", "Tape", "Cart", "Rewind tape",
-                                     "New disk" };
-// new blank disk form: open, row, name, tracks 40/80, sides 1/2, drive 0-3
+                                     "New disk", "Record", "New tape" };
+#define ROW_SLOT(r) ((r) < M_REC ? (r) : (r) == M_REC + 2 ? M_REC : -1)   // main row -> media slot
+// new blank disk / tape form: open (1 disk, 2 tape), row, name, tracks 40/80, sides 1/2, drive 0-3
 static int nf, nrow, ntr = 40, nsd = 1, ndrv;
 static char nname[9];
 
@@ -115,8 +120,9 @@ static void new_draw(void)
     osd_clear(A_BG);
     osd_text(0, 0, OSD_W, " D32Next media", A_BAR);
     osd_rtext(30, 0, 10, "F11 close ", A_BAR);
-    osd_text(1, 1, 38, "New blank disk (External card, .VDK)", A_BG);
+    osd_text(1, 1, 38, nf == 1 ? "New blank disk (External card, .VDK)" : "New tape to record (External, .CAS)", A_BG);
     for (int r = 0; r < 5; r++) {
+        if (nf == 2 && r && r < 4) continue;
         uint8_t a = r == nrow ? A_CUR : A_BG;
         osd_text(1, 3 + r, 11, lab[r], a);
         osd_text(12, 3 + r, 27, r < 4 ? v[r] : "", r == nrow ? A_CUR : A_DIR);
@@ -134,8 +140,8 @@ static void main_draw(void)
     for (int r = 0; r < MROWS; r++) {
         uint8_t a = r == msel ? A_CUR : A_BG;
         osd_text(1, 3 + r, 11, mlabel[r], a);
-        if (r < M_SLOTS) {
-            const struct mslot *m = &mslot[r];
+        if (ROW_SLOT(r) >= 0) {
+            const struct mslot *m = &mslot[ROW_SLOT(r)];
             osd_text(12, 3 + r, 27, m->path[0] ? m->name : "-", r == msel ? A_CUR : A_DIR);
             if (m->path[0] && m->ro && r < 4) osd_text(36, 3 + r, 3, "RO", r == msel ? A_CUR : A_INFO);
         } else osd_text(12, 3 + r, 27, "", a);
@@ -233,12 +239,12 @@ static void main_key(int k)
     switch (k) {
     case K_UP:    if (msel > 0) msel--; break;
     case K_DOWN:  if (msel + 1 < MROWS) msel++; break;
-    case K_BACK:  if (msel < M_SLOTS) { media_eject(msel, 1); status = media_msg; } break;
+    case K_BACK:  if (ROW_SLOT(msel) >= 0) { media_eject(ROW_SLOT(msel), 1); status = media_msg; } break;
     case K_ENTER:
         status = "";
-        if (msel == M_SLOTS) { media_rewind(); status = media_msg; break; }
-        if (msel == M_SLOTS + 1) { nf = 1; nrow = 0; new_draw(); return; }
-        slot = msel;
+        if (msel == M_REC) { media_rewind(); status = media_msg; break; }
+        if (msel == M_REC + 1 || msel == M_REC + 3) { nf = msel == M_REC + 1 ? 1 : 2; nrow = 0; new_draw(); return; }
+        slot = ROW_SLOT(msel);
         menu_open();
         return;
     default: return;
@@ -252,22 +258,22 @@ void menu_key(int k)
         int l = strlen(nname);
         status = "";
         if (k & K_CHR) { if (l < 8) { nname[l] = k & 0xff; nname[l + 1] = 0; } }
-        else if (k == K_UP) { if (nrow > 0) nrow--; }
-        else if (k == K_DOWN) { if (nrow < 4) nrow++; }
+        else if (k == K_UP) { if (nrow > 0) nrow--; if (nf == 2 && nrow < 4) nrow = 0; }
+        else if (k == K_DOWN) { if (nrow < 4) nrow++; if (nf == 2) nrow = 4; }
         else if (k == K_BACK) {
             if (nrow == 0 && l) nname[l - 1] = 0;
             else { nf = 0; main_draw(); return; }
         } else if (k == K_ENTER) {
-            if (nrow == 0) nrow = 1;
+            if (nrow == 0) nrow = nf == 2 ? 4 : 1;
             else if (nrow == 1) ntr = ntr == 40 ? 80 : 40;
             else if (nrow == 2) nsd = 3 - nsd;
             else if (nrow == 3) ndrv = (ndrv + 1) & 3;
             else if (!l) status = "Type a name";
             else {
                 osd_text(1, 22, 38, "Creating...", A_INFO);
-                int r = media_new(ndrv, nname, ntr, nsd);
+                int r = nf == 2 ? media_new_tape(nname) : media_new(ndrv, nname, ntr, nsd);
                 status = media_msg;
-                if (!r) { nf = 0; msel = ndrv; main_draw(); return; }
+                if (!r) { msel = nf == 2 ? M_REC + 2 : ndrv; nf = 0; main_draw(); return; }
             }
         } else return;
         new_draw();

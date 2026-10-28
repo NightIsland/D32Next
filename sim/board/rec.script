@@ -1,0 +1,120 @@
+# sim/board tape recording test (make rec; mkcards.py cards): menu "New
+# tape" REC -> REC.CAS (empty) on the external card, recorded to -> type
+# 10 PRINT"HI", CSAVE"A" -> the firmware writes the file back 2 s after the
+# motor stops -> eject the record slot, mount REC.CAS on the tape slot ->
+# CLS, CLOAD"A", RUN prints HI.  The Makefile compares the card's REC.CAS
+# with the file XRoar writes (-tape-write) for the same commands.
+wait vol 1 (External, CS1): mounted
+wait ready
+menu 0
+screen OK
+
+# F11, Down x9: New tape; Enter: the form (name only)
+ps2 78 f0 78
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+osd 9  Rewind tape
+osd 10  New disk
+osd 11  Record     -
+osd 12  New tape
+ps2 5a f0 5a
+wait osd ready
+osd 1  New tape to record (External, .CAS)
+osd 4
+# name REC (PS/2 R E C), Enter: Create; Enter: REC.CAS made and armed
+ps2 2d f0 2d
+wait osd ready
+ps2 24 f0 24
+wait osd ready
+ps2 21 f0 21
+wait osd ready
+osd 3  Name       REC_
+ps2 5a f0 5a
+wait osd ready
+osd 7  Create
+ps2 5a f0 5a
+wait new tape 1:/REC.CAS
+wait mount record 1:/REC.CAS
+wait osd ready
+osd 11  Record     REC.CAS
+osd 22  Recording armed
+ps2 76 f0 76
+wait menu closed
+
+# the program, CSAVE; write-back 2 s after the motor stops
+sleep 300
+type 10 PRINT"HI"|
+screen 10 PRINT"HI"
+sleep 300
+type CSAVE"A"|
+screen CSAVE"A"                        OK
+wait writeback: record 525 bytes (idle)
+
+# F11: the cursor is still on Record; Back: stop recording (nothing new to
+# write); Up x4 to Tape, Enter: the browser (external card's root), Down x5:
+# REC.CAS, Enter: mounted on the tape slot
+ps2 78 f0 78
+wait osd ready
+osd 11  Record     REC.CAS
+attr 11 1 58
+ps2 66 f0 66
+wait eject record
+wait osd ready
+osd 11  Record     -
+ps2 e0 75 e0 f0 75
+wait osd ready
+ps2 e0 75 e0 f0 75
+wait osd ready
+ps2 e0 75 e0 f0 75
+wait osd ready
+ps2 e0 75 e0 f0 75
+wait osd ready
+attr 7 1 58
+ps2 5a f0 5a
+wait osd ready
+osd 1  External:/
+osd 8  REC.CAS                           525B
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 5a f0 5a
+wait mount tape 1:/REC.CAS
+wait osd ready
+osd 7  Tape       REC.CAS
+ps2 76 f0 76
+wait menu closed
+
+# play it back: NEW, CLS, CLOAD"A" (~3 s), RUN
+type NEW|
+sleep 300
+type CLS|
+sleep 300
+type CLOAD"A"|
+sleep 6000
+type RUN|
+screen HI
+end

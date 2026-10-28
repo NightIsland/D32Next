@@ -1,4 +1,5 @@
-// media.h - media manager: disk images on drives 1-4, a tape, a cartridge;
+// media.h - media manager: disk images on drives 1-4, a tape, a cartridge,
+// a tape being recorded (M5f);
 // images live whole in SRAM (region map in media.c and docs/BOARD.md), the
 // core reads/writes them there (dragon_core mr_* registers); disk writes go
 // back to the image file on the SD card (write-back), the last mounts are
@@ -6,7 +7,7 @@
 #pragma once
 #include <stdint.h>
 
-enum { M_DRV1, M_DRV2, M_DRV3, M_DRV4, M_TAPE, M_CART, M_SLOTS };
+enum { M_DRV1, M_DRV2, M_DRV3, M_DRV4, M_TAPE, M_CART, M_REC, M_SLOTS };
 
 struct mslot {
     char path[128];         // "<vol>:/SFN/SFN" (opens the file), "" = empty
@@ -25,3 +26,5 @@ void media_rewind(void);
 void media_poll(void);                 // write-back, deferred tape insertion, reboot
 // create a blank disk (VDK, all data 0) "<BOARD_START_VOL>:/<name>.VDK" and mount it on drive d
 int  media_new(int d, const char *name, int tracks, int sides);   // 0 = ok
+// create an empty "<BOARD_START_VOL>:/<name>.CAS" and record to it (M_REC)
+int  media_new_tape(const char *name);
