@@ -7,7 +7,7 @@
 //      [--irq SPEC] [--firq SPEC] [--nmi SPEC] [--halt SPEC]
 //      [--cart FILE [--cart-autorun]] [--warm-reset T[,T...]] [--keydown SPEC]
 //      [--dos ROM [--disk[N] IMAGE [--disk[N]-out FILE] [--wp N] [--dsk-seed N]]]
-//      [--tape FILE [--tape-size] [--tape-fill B] [--tape-seed N]]
+//      [--tape FILE [--tape-size] [--tape-cue] [--tape-fill B] [--tape-seed N]]
 //      [--pause N[,SEED]] [--base0] [--rec FILE [--rec-in FILE]]
 //
 // Media (D32Next M5b): a 4 MiB SRAM model behind dragon_core's med_* port
@@ -25,7 +25,9 @@
 // file).  --wp N: CTRL write protect for drive N.
 // --tape: CAS image, tape present; bytes beyond the image (to 192 KiB) read
 // as --tape-fill (default 0).  SIZE = 0 (unknown, as the Next firmware)
-// unless --tape-size.  With --events, the tape motor and level are logged as
+// unless --tape-size.  --tape-cue (M5g): mounted as the helper firmware does
+// (fw/media.c): SIZE = file size, the CUE table (fw/caswr.c cw_table) after
+// the image, 4-aligned, CUE register set if the file has CUE data.  With --events, the tape motor and level are logged as
 // XRoar's patch 0006 does ("MOTOR l", "TAPE l"), at XRoar's tick: a motor
 // change and a level change made by a motor-on are logged one tick before
 // they show.
@@ -206,7 +208,7 @@ int main(int argc, char **argv) {
 	unsigned dsk_seed = 1;
 	bool cart_autorun = false;
 	const char *tape_fn = nullptr, *rec_fn = nullptr, *rec_in = nullptr;
-	bool tape_size = false;
+	bool tape_size = false, tape_cue = false;
 	unsigned tape_fill = 0, tape_seed = 1;
 	std::vector<uint64_t> warm;
 	const char *v;
@@ -251,6 +253,7 @@ int main(int argc, char **argv) {
 		else if (a == "--rec") rec_fn = next();
 		else if (a == "--rec-in") rec_in = next();
 		else if (a == "--tape-size") tape_size = true;
+		else if (a == "--tape-cue") tape_cue = tape_size = true;
 		else if (a == "--tape-fill") tape_fill = strtoul(next(), nullptr, 0);
 		else if (a == "--tape-seed") tape_seed = strtoul(next(), nullptr, 0);
 		else if (a == "--warm-reset") {
@@ -309,6 +312,14 @@ int main(int argc, char **argv) {
 		tape_len = fread(&sram[base[4]], 1, 3 << 16, f);
 		fclose(f);
 		size[4] = tape_size ? tape_len : 0;
+	}
+	uint32_t cue_off = 0;
+	if (tape_cue) {
+		uint32_t t = (tape_len + 3) & ~3u;
+		int c = cw_table(&sram[base[4]], tape_len, &sram[base[4] + t], 0x380000 - base[4] - t);   // (below the ring)
+		if (c < 0) die("CUE table too large", "");
+		if (c > 0) cue_off = t;
+		fprintf(stderr, "tape: %s (%d table bytes)\n", c ? "CUE data" : "no CUE data", c);
 	}
 	if (base0 && disk_fn[0] && tape_fn) die("--base0: --disk and --tape are exclusive", "");
 	srand(tape_fn ? tape_seed : dsk_seed);
@@ -385,6 +396,7 @@ int main(int argc, char **argv) {
 		mreg(true, 0x10 + 2 * d, base[d]);
 		mreg(true, 0x11 + 2 * d, size[d]);
 		if (mreg(false, 0x10 + 2 * d, 0) != base[d] || mreg(false, 0x11 + 2 * d, 0) != size[d]) die("BASE/SIZE readback");
+		if (d == 4 && tape_cue && (mreg(true, 0x1e, cue_off), mreg(false, 0x1e, 0) != cue_off)) die("CUE readback");
 		present |= 1u << d;
 	}
 	// tape recording: the writer's file image and work areas, then arm

@@ -1,16 +1,41 @@
 // cas_player.v - .CAS tape player (D32Next, GPLv3), port of XRoar 1.12.1
 // tape.c (waggle_bit, update_motor, tape_set_motor, tape_reset) and
-// tape_cas.c (cas_pulse_in for a CAS file without CUE data)
-// (c) Ciaran Anscomb.
+// tape_cas.c (cas_pulse_in, with and without CUE data) (c) Ciaran Anscomb.
 //
-// The image is one raw section (tape_cas.c with no CUE trailer): every byte,
+// Plain image (cue = 0): one raw section (tape_cas.c with no CUE trailer): every byte,
 // LSB first; every bit is two pulses, level 0 then level 1, each half of the
 // bit's cycle: bit 0 cycle 203 samples, bit 1 109 samples (IDIV_ROUND(813*16,
 // 64), IDIV_ROUND(435*16,64)), 64 ticks per sample, so pulses of 6496 ticks
 // (bit 0) and 3488 ticks (bit 1).  No gaps, no silence.  End of tape: the
 // pulse after the last byte's last pulse is XRoar's -1: level 0.5 (= 1 here)
-// and the player stops (motor still on).  CUE data and XRoar's ASCII/K7
-// conversions are not supported.
+// and the player stops (motor still on).  XRoar's ASCII/K7 conversions are
+// not supported.
+//
+// CUE data (D32Next M5g): XRoar plays a .CAS with a CUE trailer (written by
+// its writer, or by ours: fw/caswr.c) as its CUE list: silences, data
+// sections (file offsets) and their bit timing; the trailer is not played.
+// The helper parses the trailer at mount (fw/caswr.c cw_table, the same
+// read_cue_data) into a table in the image's SRAM area, at byte offset `cue`
+// (!= 0) from the image base; entries, little-endian 24-bit fields:
+//   0x00                end of tape
+//   0x01 N              silence of N samples (N > 0)
+//   0x02 S E            data section: bytes S .. E-1 of the image (E > S)
+//   0x03 C0 C1          bit timing for the sections that follow: cycle
+//                       widths C0 (bit 0), C1 (bit 1) in samples (< 2^18)
+// (initial timing 203 / 109, XRoar's defaults for reading; the helper drops
+// what XRoar's reader skips: empty entries; a section past the file's end is
+// cut there and ends the tape, where XRoar's read hits EOF).  cas_pulse_in:
+// a bit is two pulses of C*32 ticks each ((cw * 64) >> 1); a silence is
+// played as pulses of level 1, min(remaining, 2237) samples each (CAS_RATE /
+// 100), 64 ticks per sample; entries end exactly (XRoar's sample offset
+// advances by bit_av_pw per pulse and a section is size * 16 * bit_av_pw
+// samples long).  The engine (c_*) walks the table and the sections in any
+// clk, one unit ahead: the next byte (with its section's timing in c_w0/1),
+// or a whole silence (c_a samples), or the end; the player takes it at the
+// next byte start and keeps its own copy (pw0/1, s_rem).  The next unit
+// needs at most 15 reads (timing + section entries + a byte), and a unit
+// lasts >= 16 * 96 ticks (byte, C >= 3) or >= 223 * 64 (silence >= 1 ms).
+// The `cue` offset is taken at each rewind (cold reset, tape change).
 //
 // Motor (XRoar tip->motor): set to CA2 at every PIA1 CRA write (cra_wr, with
 // the CA2 value the write gives, ca2_new); cleared by a warm or cold reset
@@ -54,6 +79,7 @@ module cas_player (
     input  wire        warm,          // warm reset at this ce clk: motor off
     input  wire        present,       // a CAS image is loaded
     input  wire [21:0] size,          // image size in bytes, 0 = unknown
+    input  wire [21:0] cue,           // CUE table offset in the image, 0 = none (M5g)
     input  wire        cra_wr,        // PIA1 CRA written at this ce clk
     input  wire        ca2_new,       // PIA_VALUE_CA2 after that write
     output reg         level /*verilator public_flat_rd*/ = 1'b1,  // tape level >= 0.5
@@ -69,50 +95,67 @@ reg         pres_q = 1'b0;            // present at the last tick
 reg  [7:0]  cur = 8'd0;               // byte being played
 reg  [2:0]  nb = 3'd0;                // next bit within cur
 reg         np = 1'b0;                // next pulse within the bit
-reg  [12:0] cnt = 13'd0;              // ticks to the end of the running pulse
+reg  [22:0] cnt = 23'd0;              // ticks to the end of the running pulse
 reg         active = 1'b0;            // a pulse is running (waggle queued)
 reg  [1:0]  ph = 2'd0;                // content parse: 0 between blocks, 1 type, 2 length, 3 data
 reg  [7:0]  bcnt = 8'd0;              // data bytes left before the checksum
+reg  [17:0] pw0 = 18'd203, pw1 = 18'd109;   // cycle widths of cur's section
+reg  [23:0] s_rem = 24'd0;            // samples left of the silence being played
 reg  [7:0]  rbyte = 8'd0;             // prefetched byte at pos
 reg         rvalid = 1'b0, rbusy = 1'b0, rdrop = 1'b0;
+// CUE engine (any clk): table pointer, entry byte, kind, fields, section
+reg         c_on = 1'b0;              // CUE table in use (cue != 0 at the rewind)
+reg  [21:0] c_tp = 22'd0, c_pos = 22'd0;
+reg  [2:0]  c_k = 3'd0;
+reg  [1:0]  c_kind = 2'd0;
+reg  [23:0] c_a = 24'd0, c_end = 24'd0;     // field A (silence: the unit's samples), field B / section end
+reg  [17:0] c_w0 = 18'd203, c_w1 = 18'd109;
+reg         c_sil = 1'b0, c_eot = 1'b0;     // the unit ahead is a silence / the end
 
 wire start = nb == 3'd0 && !np;            // the next pulse starts a byte
 wire chg   = present != pres_q;       // insert / eject at this tick
 wire pmax  = size == 22'd0 && pos[17] & pos[16];   // 192 KiB
-wire eot   = !present || pmax || (size != 22'd0 ? pos == size :
-             ph == 2'd0 && rbyte != 8'h55 && rbyte != 8'haa && rbyte != 8'h3c);
-wire [7:0] byte_ = start ? rbyte : cur;
-wire [12:0] w = byte_[nb] ? 13'd3488 : 13'd6496;
+wire eot   = !present || (c_on ? c_eot : pmax || (size != 22'd0 ? pos == size :
+             ph == 2'd0 && rbyte != 8'h55 && rbyte != 8'haa && rbyte != 8'h3c));
+wire        srun = s_rem != 24'd0;          // a silence continues
+wire        sil  = start && (srun || c_sil);
+wire [23:0] ssrc = srun ? s_rem : c_a;
+wire [11:0] chunk = ssrc < 24'd2237 ? ssrc[11:0] : 12'd2237;
+wire [17:0] cw = start ? (rbyte[0] ? c_w1 : c_w0) : (cur[nb] ? pw1 : pw0);
+wire [22:0] w = sil ? {5'd0, chunk, 6'd0} : {cw, 5'd0};
 
 // read the next pulse now: motor switched on (or rewritten on) with no pulse
 // running, or the running pulse ends at the next tick
 wire run_on = cra_wr ? ca2_new : motor;
 wire mtake  = cra_wr && ca2_new && !active;
-wire take   = !warm && run_on && (mtake || (active && cnt == 13'd1));
-wire eof    = take && start && eot;
-wire consume = take && start && !eot;
+wire take   = !warm && run_on && (mtake || (active && cnt == 23'd1));
+wire eof    = take && start && !srun && eot;
+wire consume = take && start && !srun && !eot;
 
 always @(posedge clk)
     if (reset) begin
         level <= 1'b1; motor <= 1'b0; pos <= 22'd0; cur <= 8'd0; nb <= 3'd0; np <= 1'b0;
-        cnt <= 13'd0; active <= 1'b0; ph <= 2'd0; bcnt <= 8'd0; pres_q <= present;
+        cnt <= 23'd0; active <= 1'b0; ph <= 2'd0; bcnt <= 8'd0; pres_q <= present; s_rem <= 24'd0;
     end else if (ce) begin
         pres_q <= present;
         motor <= run_on & !warm;
         if (warm || !run_on) active <= 1'b0;
-        else if (active) cnt <= cnt - 13'd1;
+        else if (active) cnt <= cnt - 23'd1;
         if (eof) begin
             level <= 1'b1; active <= 1'b0;
         end else if (take) begin
-            level <= np; active <= 1'b1;
-            cnt <= mtake ? w - 13'd1 : w;
-            np <= !np;
-            if (np) nb <= nb + 3'd1;
+            level <= np | sil; active <= 1'b1;
+            cnt <= mtake ? w - 23'd1 : w;
+            if (sil) s_rem <= ssrc - {12'd0, chunk};
+            else begin
+                np <= !np;
+                if (np) nb <= nb + 3'd1;
+            end
         end
         if (chg) begin
-            pos <= 22'd0; nb <= 3'd0; np <= 1'b0; ph <= 2'd0;
+            pos <= 22'd0; nb <= 3'd0; np <= 1'b0; ph <= 2'd0; s_rem <= 24'd0;
         end else if (consume) begin
-            cur <= rbyte; pos <= pos + 22'd1;
+            cur <= rbyte; pos <= pos + 22'd1; pw0 <= c_w0; pw1 <= c_w1;
             case (ph)
             2'd0: if (rbyte == 8'h3c) ph <= 2'd1;
             2'd1: ph <= 2'd2;
@@ -123,17 +166,47 @@ always @(posedge clk)
     end
 
 // Prefetch (loads in any clk: ce_excl).  An answer to a request made before a
-// cold reset or a tape change is dropped.
-assign rd_req  = ce && present && !chg && !reset && !rvalid && !rbusy && !pmax;
-assign rd_addr = pos;
+// cold reset or a tape change is dropped.  Plain: the byte at pos.  CUE: the
+// next table byte (an entry being read, or the section is done) or the next
+// section byte.
+wire c_tbl = c_k != 3'd0 || c_pos == c_end[21:0];
+assign rd_req  = ce && present && !chg && !reset && !rbusy &&
+                 (c_on ? c_k != 3'd0 || (!rvalid && !c_eot) : !rvalid && !pmax);
+assign rd_addr = !c_on ? pos : c_tbl ? c_tp : c_pos;
+wire [23:0] c_na = {rd_data, c_a[23:8]}, c_nb = {rd_data, c_end[23:8]};
 always @(posedge clk) begin
     if (rd_req) rbusy <= 1'b1;
     if (rd_ack) begin
         rbusy <= 1'b0; rdrop <= 1'b0;
-        if (!rdrop) begin rbyte <= rd_data; rvalid <= 1'b1; end
+        if (!rdrop) begin
+            if (!c_on || !c_tbl) begin
+                rbyte <= rd_data; rvalid <= 1'b1; c_sil <= 1'b0; c_pos <= c_pos + 22'd1;
+            end else begin
+                c_tp <= c_tp + 22'd1; c_k <= c_k + 3'd1;
+                case (c_k)
+                3'd0: begin
+                    c_kind <= rd_data[1:0];
+                    if (rd_data[1:0] == 2'd0) begin c_eot <= 1'b1; rvalid <= 1'b1; c_k <= 3'd0; end
+                end
+                3'd1, 3'd2: c_a <= c_na;
+                3'd3: begin
+                    c_a <= c_na;
+                    if (c_kind == 2'd1) begin c_sil <= 1'b1; rvalid <= 1'b1; c_k <= 3'd0; end
+                end
+                3'd4, 3'd5: c_end <= c_nb;
+                default: begin
+                    c_k <= 3'd0;
+                    if (c_kind == 2'd2) begin c_pos <= c_a[21:0]; c_end <= c_nb; end
+                    else begin c_w0 <= c_a[17:0]; c_w1 <= c_nb[17:0]; c_end <= {2'd0, c_pos}; end
+                end
+                endcase
+            end
+        end
     end
     if (reset || (ce && chg)) begin
         rvalid <= 1'b0; rdrop <= rbusy & !rd_ack;
+        c_on <= cue != 22'd0; c_tp <= cue; c_pos <= 22'd0; c_end <= 24'd0; c_k <= 3'd0;
+        c_w0 <= 18'd203; c_w1 <= 18'd109; c_sil <= 1'b0; c_eot <= 1'b0;
     end else if (ce && consume) rvalid <= 1'b0;
 end
 

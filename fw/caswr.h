@@ -36,3 +36,10 @@ extern int32_t *cw_pcopy;       // 400 ints: sort copy (int_split)
 // or a new one (new = 1, cw_len 0): do_tape_cas_open for writing.
 void cw_open(int new_file);
 void cw_rec(uint32_t r);        // one recorder record
+
+// M5g playback: tape_cas.c read_cue_data on a .CAS image (img, len bytes) for
+// reading, as the CUE table cas_player.v follows, written to tab (cap bytes).
+// Returns its length, 0 if the file has no (valid) CUE data (XRoar plays it
+// as one raw section: no table), -1 if the table does not fit.  The
+// recorder's state is kept.
+int cw_table(uint8_t *img, uint32_t len, uint8_t *tab, uint32_t cap);

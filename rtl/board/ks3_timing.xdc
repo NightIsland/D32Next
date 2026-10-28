@@ -75,9 +75,10 @@ set_false_path -from [get_ports sd_miso_i]
 #   pia*/side_*/data_postwrite, control_postwrite
 #                 one-clk hook strobes (unused by dragon_core, normally
 #                 removed by synthesis)
-#   tape/rbyte, rvalid, rbusy, rdrop
-#                 CAS player media-port prefetch: loads on dsk_ack / dsk_req,
-#                 which may come in any clk (rtl/cas_player.v)
+#   tape/rbyte, rvalid, rbusy, rdrop, c_*
+#                 CAS player media-port prefetch and CUE table engine (M5g):
+#                 load on dsk_ack / dsk_req, which may come in any clk
+#                 (rtl/cas_player.v)
 #   fdc/dsk_*, q_st, h, h_i, h_pres, h_rem, f_q, f_done, g_*
 #                 wd2797 disk-port sequencer (DragonDOS): runs every clk
 #                 against ks3_board's media port (wd2797.v "Disk port")
@@ -109,6 +110,7 @@ set ce_excl {
     board/core/tape/rvalid_reg*
     board/core/tape/rbusy_reg*
     board/core/tape/rdrop_reg*
+    board/core/tape/c_*_reg*
     board/core/fdc/dsk_req_reg*
     board/core/fdc/dsk_we_reg*
     board/core/fdc/dsk_addr_reg*
