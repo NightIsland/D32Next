@@ -132,4 +132,5 @@ tape position, menu preferences. Plain text.
   CSAVEM, a POKE saver, append to CUE / plain files, reset during a save,
   pauses: bus + .CAS identical to XRoar's -tape-write), sim/board `make rec`
   (menu -> CSAVE -> card file == XRoar's -> CLOAD).  The passive ROM tap
-  was not needed.  Decisions in docs/ISSUES.md M5f.
+  was not needed.  Decisions in docs/ISSUES.md M5f.  yosys: +363 LUT,
+  +240 FF, +5 RAM32M, BRAM unchanged.

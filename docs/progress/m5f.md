@@ -20,14 +20,15 @@ Gates need `D32_REF=/home/claude/ref`. roms/ is a symlink to /home/claude/d32nex
   with motor off, eject (closes), reboot.  RO files refused.
 - Reset (warm/cold) = XRoar close; we re-open at once (M record close flag).
 
-## Status (28 Oct 13:00)
-- sim/system `make rec`: csave poke app plain warm pause PASS (bus + .CAS identical).
-- sim/board `make rec` PASS (card REC.CAS == XRoar, CLOAD plays it). Full regression chain running (scratchpad gates.sh -> sim/gates3.log).
-- fw: 29.0K text + 16.6K bss, 3.5K stack (HELPER_KB 48).  Soft-float avoided.
-
-## Next
-1. rec gates green -> commit; docs (BOARD, MEDIA, ROADMAP, ISSUES, header).
-2. All regression gates; synth/depth deltas; report.
+## Status (28 Oct 15:20): M5f DONE, all gates PASS
+- sim/system: rec (csave poke app plain warm pause: bus + .CAS identical),
+  cmp m2 cart warm ghost cputest tape dos media; sim/vdg; sim/hdmi.
+- sim/board: rec (card REC.CAS == XRoar, CLOAD plays it), all (15),
+  e2e (=dos=cas), ce-mutant, synth, depth.
+- yosys vs 7c27e36: LUT 13867 -> 14230 (+363), FF +240, CARRY4 +34,
+  RAM32M +5 (FIFO), BRAM unchanged (36 RAMB36 + 6 RAMB18).  depth: worst
+  sam.b15 79.75 (unchanged); recorder every-clk endpoints <= 30.75 levels
+  (mp_rbw), below fdc.hr 31 (M5e).  fw 29.0K text/data + 16.2K bss, 3.5K stack.
 
 ## How to test
 - sim/system: `D32_REF=/home/claude/ref make rec [RECS='csave poke app plain warm pause']` (~20 min)
