@@ -8,6 +8,7 @@ KS3 board), M5a (helper SoC/SD/OSD), M5b (core multi-drive/pause/dirty), M5c (me
 | M5c | media manager (done 27 Oct) | menu mount/swap disks, tapes, carts; disk write-back; remembered mounts |
 | M5e | **disk formatting** (done 28 Oct, merged) | WD2797 Write Track (and Read Track) as XRoar wd279x.c/vdisk.c, so DSKINIT/FORMAT and software that formats work; image growth/creation from the menu ("new blank disk") |
 | M5f | **tape recording** (done 28 Oct) | decode cassette output to .CAS (as XRoar tape-write), record slot in the menu, write-back to SD; passive ROM-routine tap as optional cross-check (MEDIA.md "Later") |
+| M5g | CUE playback (small) | cas_player reads XRoar's CUE trailer (silences, bit timing) so recorded tapes play back bus-exact as in XRoar; today the trailer plays as data (CLOAD still works) |
 | M5d | ROMs from SD | helper loads ROMs; firmware `resource` optional |
 | HW | KS3 test feedback | fixes from the tester's session |
 | M6 | Dragon 64 | 64K mode, ROM banking (PIA1 PB2), MOS6551 ACIA (XRoar mos6551.c), HS inhibit in padding, machine select |
@@ -45,6 +46,12 @@ KS3 board), M5a (helper SoC/SD/OSD), M5b (core multi-drive/pause/dirty), M5c (me
    Questions: extend Greg Miller's core vs a separate 6309 core; LUT/timing
    cost; verification plan (cputest-style vs XRoar HD6309); NitrOS-9 6309
    builds. Deliverable: recommendation + effort estimate.
+
+## Validation extras (any time; need material from the user)
+
+* Stewart Orchard's tmgtest_v1_3 Dragon timing suite: core vs XRoar.
+* VDG: a write into a text row between its scanlines (Julian's point) vs XRoar.
+* MC6847T1 font against silicon, if a decap turns up (MC6847 font: verified 28 Oct).
 
 ## Later pile
 
