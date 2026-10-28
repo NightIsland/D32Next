@@ -22,15 +22,19 @@ Gates need `D32_REF=/home/claude/ref`. roms/ is a symlink to /home/claude/d32nex
 - fw: FF_FS_TINY 1 (-1 KiB bss), cfg read line by line (-1 KiB), main.c test
   buffers on the stack.
 
-## Status (28 Oct)
-- RTL + fw + tb written; video gate: bus trace = golden (1.26M cycles), core
-  starts 1022 clks after the loader (as before).
-- Running: romfw / romnone, then romsd, rom12a; then all gates.
+## Status (28 Oct, late)
+- roms: romfw, romsd (bus = XRoar d32+ddos10, 1.97M cycles), rom12a (bus.1 =
+  XRoar ddos12a, 1.97M; bus.3 = golden to the CC push; chooser, warning,
+  dos=none saved), romnone: PASS.  video: bus = golden 1.26M.
+- 28 Oct: a first full gate run was cut by a container restart (passed before it:
+  sim/system cmp m2 cart warm ghost cputest tape dos media; sim/board all, e2e;
+  sim/vdg; sim/hdmi).  Re-running everything; logs in sim/board/out/gates/.
 
 ## How to test
 - sim/board: `make roms` (romfw romsd rom12a romnone; XRoar refs out/x10, out/x12a)
 
 ## Pitfalls
 - run_in_background dies at 2 h: long runs via `setsid nohup sh -c '...' &`.
+- sim/system leaves GBs in out_dos/out_tape/out_media: delete after a pass.
 - DragonDOS is reached at frame ~63 of the boot: compare >= 100 frames.
 - fw/Makefile now depends on fatfs/*.h (ffconf.h changes rebuild ff.o).
