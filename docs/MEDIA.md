@@ -108,6 +108,27 @@ tape position, menu preferences. Plain text.
   XRoar's. HELPER_KB 48; ~12.7k LUT, 36 RAMB36 + 6 RAMB18 (yosys).
 * **M5d** ROM loading from SD by the helper (firmware `resource` becomes
   optional); Vivado build; hardware test.
+* **M5d — DONE in sim (branch m5d, merge after the 31 Oct hardware test)**:
+  ROMs live in `0:/machines/dragon/` (`fw/media.h ROM_DIR`), chosen by
+  `rom=` / `dos=` in d32next.cfg (default `d32.rom`, `ddos10.rom`;
+  `dos=none`), the DOS also from the menu's **ROMs** row (none or any 8 KiB
+  file there; saved; cold reset).  Size checked, CRC-32 against XRoar's
+  known Dragon 32 BASIC / DragonDOS-cartridge ROMs + DragonDOS 1.2a (unknown:
+  used, warning on the menu's row 21).  Order: (a) after the power-on load
+  the board holds the core until the helper has read the loaded BASIC's
+  CRC: a known one (the firmware's `resource=`) starts it at once, the same
+  clk as before; the helper then loads the chosen files into pages 12/13
+  and, if they differ from what the core runs, reruns the loader's ROM step
+  with a cold reset (a second reset ~0.2-0.5 s after boot); (b) no firmware
+  ROM: the core is still held, so the SD ROMs give its first start; (c) no
+  usable BASIC: the core is released anyway and the menu opens naming the
+  missing file.  Every cold reset is now XRoar's hard reset: dragon_core
+  `RAM_CLEAR` fills the RAM with XRoar's pattern (so a ROM or cartridge
+  change cold-starts BASIC and the DOS initialises; the trace from it equals
+  XRoar's cold boot).  Standalone unchanged (no hold; menu: "built in").
+  sim/board `make roms` (romfw, romsd, rom12a, romnone; bus traces vs XRoar
+  with ddos10 / ddos12a and the golden plain boot), `video` also compares the
+  bus trace with the golden.  Decisions in docs/ISSUES.md M5d.
 * **M5e** disk formatting: WD2797 Write Track / Read Track as XRoar
   (`wd279x.c`, `vdisk.c`), "new blank disk" from the menu. See docs/ROADMAP.md.
 * **M5e — DONE (28 Oct)**: WD2797 write track (layout per track, image by

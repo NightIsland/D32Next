@@ -882,3 +882,65 @@ font (the page's screenshots are emulator/monitor captures, not silicon).
    in the line (before the VDG's fetch of those bytes, so no XRoar lazy-fetch HAZARD: checked 0), so the
    row shows old / new / newer bytes in its scanline bands.  Bus trace and frames identical to XRoar: the
    VDG re-reads the row's bytes on every scanline as XRoar does; no RTL change.
+
+## 2026-10-28 — M5d machine ROMs from the SD card
+
+1. **Order of (a) firmware ROMs and (b) SD ROMs — decided: start with the firmware's ROM, reload
+   if the SD choice differs (a second cold reset), never a slower first start.**  Whether the SD
+   choice differs is known only after the helper has initialised the card and read d32next.cfg and
+   the files (~0.1-0.5 s on hardware), so a delayed first reset would slow every boot, including
+   the common case where nothing differs (the requirement for (a) is an unchanged boot).  So the
+   board holds the core after the power-on load (`hold`), the helper reads the loaded BASIC's
+   CRC-32 from the loader (ROMCRC) as its very first action, and a known one releases the core
+   inside the loader's existing 1023-clk reset tail: the start is clk-for-clk as before (sim/board
+   checks it on every run with the firmware ROM; `video` compares the bus trace with the golden).
+   Then the helper loads the chosen files into pages 12/13; if their CRCs (DOS: of the 16 KiB
+   mirrored image, as the loader's) differ from the loaded ones, it reruns the loader's ROM step
+   with a cold reset.  With no known firmware ROM the core is still held, so the SD ROMs give its
+   first start (no extra reset).
+2. **XRoar-cleanliness of that second reset: every cold reset is now XRoar's hard reset, RAM
+   cleared** (`dragon_core` `RAM_CLEAR`, set by ks3_board; `ram_clear` with ram_init "pattern",
+   the golden's ram_init.bin; the board holds reset >= 33 791 clks).  Without it a cold reset after
+   BASIC has run is a BASIC *warm* start ($71 = $55): a new DOS would not initialise (its hooks
+   are installed at cold start).  This applies to every cold reset, so it also changes M5c's
+   cartridge insert / eject (XRoar: an autorun cartridge insert is a hard reset, RAM cleared; ours
+   used to keep the RAM) and the hardware power-on (RAM = XRoar's pattern instead of the BRAM's
+   zeros; in sim RAM_INIT already was that pattern, so the power-on boot is unchanged).  sim/system
+   is unaffected (RAM_CLEAR = 0).  The trace from such a reset equals XRoar's fresh boot
+   (sim/board rom12a, bus.1 vs XRoar -cart-rom ddos12a.rom; bus.3 vs the golden plain boot).
+3. **Which loaded ROM counts as "the firmware's"**: a BASIC whose CRC is in the known table.  An
+   unknown firmware ROM (a custom BASIC) keeps the core waiting for the SD check (it then starts
+   with the SD file, or with the loaded one if the file is missing: see 4); garbage (no resource
+   lines) can't pass.  Pages 12/13 survive a core reboot, so a ROM left by an earlier launch counts
+   too (if the file on the card has changed since, the reload fixes it).
+4. **Missing / wrong-sized / unreadable file**: keep what the core runs if the loaded BASIC is a
+   known one ("<file>: missing, firmware's kept"); otherwise BASIC -> error: the core is released
+   anyway (it runs whatever is in its ROM, as before M5d: the video must run for the OSD) and the
+   menu opens with "No BASIC ROM in 0:/machines/dragon/" and "<file>: missing"; DOS -> no DOS.  A
+   read error half-way through a page cancels the reload (the page is no longer what the core
+   has); the next change reads the files again.  Only the first problem is shown (row 21).
+5. **Known-good CRC table** (`fw/media.c rom_known`): XRoar 1.12.1's `crclist d32` (E3879310,
+   FF7BF41E, 9C7EED69) and its DragonDOS-cartridge ROMs (rom.c P_DRAGONDOS: DragonDOS 1.0, 1.3A,
+   1.5, 4.0-4.2, DOSplus 4.8/4.9B, SuperDOS E4-E6), plus DragonDOS 1.2a (D4041F0A, the user's;
+   not in XRoar's table).  Only 1.0 and 1.2a are verified against XRoar here.  Unknown CRCs are used
+   with a warning ("<file>: unknown CRC XXXXXXXX").
+6. **Choice**: `rom=` / `dos=` lines in d32next.cfg (written first, read before the media lines;
+   names up to 12 characters, the card's 8.3 names), `dos=none` = no DOS (the cartridge port stays
+   empty: no WD2797, as XRoar without a cartridge).  The menu changes only the DOS (spec); the
+   chooser lists `none` and files of exactly 8 192 bytes in 0:/machines/dragon/, and stores the
+   short name.  The BASIC is chosen in d32next.cfg only.  A DOS change while a ROM cartridge is in
+   reloads BASIC + the cartridge with a cold reset; the new DOS appears when the cartridge is
+   ejected.  DOS_LOAD = 0 builds ignore the DOS choice; STANDALONE builds ignore both (menu:
+   "built in (standalone)"; no hold).
+7. **Safety**: the hold also ends when the helper traps or after 2^27 clks (4.7 s), so a broken
+   helper can't stop a core that booted before M5d; if the SD load finishes later, the reload's
+   cold reset still gives a clean start.
+8. **Helper BRAM (48 KiB kept)**: M5d adds ~1.8 KiB code.  Paid by FatFs `FF_FS_TINY = 1` (files use
+   the volume's sector buffer: -1 KiB bss; same results, slightly more sector reads on partial
+   writes), reading d32next.cfg a line at a time (-1 KiB), and main.c's test buffers on the stack.
+   Stack 3 352 -> 4 104 B.
+9. **Timing of the reload on hardware** (estimate): SD init + FAT + 32 KiB read (DOS read twice for
+   its mirrored CRC) + nibble-table CRC ~0.1-0.5 s, so with a non-default DOS and the resource lines
+   the Dragon restarts once about that long after the first start.  Removing the resource lines
+   avoids it (README.txt); keeping them keeps the old boot path as a fallback for the first
+   hardware test.

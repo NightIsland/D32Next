@@ -20,6 +20,7 @@
 #include "board_cfg.h"
 #include "osd.h"
 #include "con.h"
+#include "hw.h"
 #include <string.h>
 
 #define MAX_ENT  96
@@ -156,6 +157,7 @@ static void main_draw(void)
             strcpy(b, rom_name);
             strcat(b, " + ");
             strcat(b, dos_name);
+            if (HW_ROM & ROM_SA) strcpy(b, "built in (standalone)");
             osd_text(12, 3 + r, 27, b, r == msel ? A_CUR : A_DIR);
         } else osd_text(12, 3 + r, 27, "", a);
     }
@@ -268,6 +270,7 @@ static void main_key(int k)
         status = "";
         if (msel == M_REC) { media_rewind(); status = media_msg; break; }
         if (msel == M_REC + 1 || msel == M_REC + 3) { nf = msel == M_REC + 1 ? 1 : 2; nrow = 0; new_draw(); return; }
+        if (msel == MROWS - 1 && (HW_ROM & ROM_SA)) break;
         slot = msel == MROWS - 1 ? S_DOS : ROW_SLOT(msel);
         menu_open();
         return;
