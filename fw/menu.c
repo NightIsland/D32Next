@@ -35,7 +35,7 @@ static int slot = -1;                        // browsing for this slot; -1: main
 static int msel;                             // main screen row
 #define MROWS (M_SLOTS + 2)
 static const char *mlabel[MROWS] = { "Drive 1", "Drive 2", "Drive 3", "Drive 4", "Tape", "Cart", "Rewind tape",
-                                     "New blank disk" };
+                                     "New disk" };
 // new blank disk form: open, row, name, tracks 40/80, sides 1/2, drive 0-3
 static int nf, nrow, ntr = 40, nsd = 1, ndrv;
 static char nname[9];
