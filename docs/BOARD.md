@@ -448,7 +448,7 @@ regions below while the Dragon runs ("Helper SoC and OSD menu").
 | 12 | Dragon 32 ROM `d32.rom` (16 KiB, BASIC at $8000) | `resource=d32.rom,12` | loader → dragon_core ROM BRAM |
 | 13 | DragonDOS ROM `ddos10.rom` (8 KiB) | `resource=ddos10.rom,13` | loader → cartridge BRAM (mirrored) when no cartridge is loaded (`DOS_LOAD`) |
 | 14 | config block (256 B at offset 0) | `config=14,0` | loader |
-| 22–46 | tape image (.CAS, ≤ 400 KiB) | helper (`fw/media.c`) | the core's tape player (`med_*`) |
+| 22–46 | tape image (.CAS) + its CUE table (M5g), ≤ 400 KiB | helper (`fw/media.c`) | the core's tape player (`med_*`) |
 | 47 | cartridge image (16 KiB; 8 KiB images written twice) | helper | loader → cartridge BRAM (CART register) |
 | 48–71 | frame buffer (VIDEO_FB builds) | ks3_board | video |
 | 72–255 | drives 1–4: 46 pages (736 KiB) each from page 72 + 46 d | helper | the core's WD2797 (`med_*`), written back by the helper |
@@ -606,7 +606,10 @@ is committed and read by `$readmemh`; build.tcl passes it as `D32_FW_HEX`).
   file, clear the slot's dirty bits, BASE/SIZE, CTRL present (+ write protect
   for a read-only file or VDK flag), wait for STAT inserted or not loadable
   (100 ms; without DragonDOS the drive stays set but the core sees no disk).
-  Tapes (.CAS, <= 400 KiB): present 0 -> 1 rewinds in the core, but the core
+  Tapes (.CAS, <= 400 KiB): a CUE trailer (XRoar's, or one we recorded) is
+  parsed at mount into a table after the image (M5g, `fw/caswr.c cw_table`,
+  CUE register; cas_player.v), so the tape plays with XRoar's silences and
+  bit timing; present 0 -> 1 rewinds in the core, but the core
   only sees a change at a tick, so after an eject while paused the
   re-insertion (swap, `Rewind tape`) waits until the core has run again
   (when the menu closes). Cartridges: 8 KiB (written twice) or 16 KiB, then

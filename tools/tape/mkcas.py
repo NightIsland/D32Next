@@ -14,8 +14,8 @@ KIND
           three sections at 1200/2400, 1100/2200 and 1300/2600 Hz (bit
           timing changes inside blocks; CLOADM, EXEC), an unknown entry type,
           an empty section; then, played by MOTORON: a section again from
-          offset 0, sections at 65535 Hz and 50/100 Hz, and a section that
-          starts in the trailer and runs past the end of the file (EOF)
+          offset 0, sections at 65535 Hz and 50/100 Hz, and a section (1200 Hz)
+          that starts in the trailer and runs past the end of the file (EOF)
 
 Format (Dragon/CoCo BASIC cassette, XRoar tape_cas.c): a file is
   leader (LEADER x $55), filename block, leader, data blocks, EOF block,
@@ -118,7 +118,7 @@ def main():
         cue = (b'[CUE' + sil(0) + sil(300) + tim(1200, 2400) + dat(0, 200) + sil(1) + sil(2) +
                tim(1100, 2200) + dat(200, 400) + ent(0x42, b'xyz') + tim(1300, 2600) + dat(400, n) +
                dat(30, 30) + sil(110) + dat(0, 20) + tim(65535, 65535) + dat(20, 22) + tim(1200, 2400) +
-               dat(22, 23) + tim(50, 100) + dat(23, 24))
+               dat(22, 23) + tim(50, 100) + dat(23, 24) + tim(1200, 2400))
         end = n + len(cue) + 10 + 8
         cue += dat(n + 4, end + 40)
         img += cue + n.to_bytes(4, 'big') + b'CUE]'
