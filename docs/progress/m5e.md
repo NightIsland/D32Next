@@ -18,10 +18,18 @@ Gates from here need `D32_REF=/home/claude/ref`.
 6. Re-run all gates (see brief), LUT/depth delta, report.
 
 ## Status
-- 27 Oct: started; reading XRoar sources.
+- RTL done (99e3696): wd2797 write track, per-track layout shift table (lay),
+  image by ID field, zero fill, growth (split side 1 at hdr+368640), GEOM/STAT
+  in dragon_core.  tb: grown disk-out as XRoar's vdisk_save.  First 600 frames
+  of DSKINIT bus-identical.  `make fmt` added (5 scenarios), first run going.
+- Next: fw (zero region beyond file at mount, grown write-back with full
+  rewrite + mapping, "New blank disk" menu), sim/board check, docs, gates.
 
 ## How to test
-- (to be filled)
+- sim/system: `D32_REF=/home/claude/ref make fmt [FMT='f10 ...']` (~1.5-2 h).
+- XRoar DSKINIT done by: SS40 3300 fr, DS40 4500, SS80 6500, DS80 8500.
 
 ## Pitfalls
+- roms/ is a symlink to /home/claude/d32next/roms (ignored).
+- RTL sim ~2.3 frames/s; bus.txt ~350 KB/frame (gate deletes them).
 - delete out_*/*/frames.bin after gates; max 2 heavy sims; no broad pkill.

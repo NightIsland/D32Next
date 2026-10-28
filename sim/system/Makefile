@@ -22,6 +22,8 @@
 #                   gapped ASCII file (motor stop/start between blocks);
 #                   warm reset while the motor runs, then CLOAD again.
 #                   TAPES='basic mc two gap warm' selects scenarios
+#   make fmt        M5e disk formatting: DragonDOS DSKINIT on blank disks vs
+#                   XRoar, incl. image growth (below; ~1.5 h, 2 cores)
 #   make media      M5b media service: two drives, 80T DS, write protect,
 #                   disk + tape, random pauses (below); MEDIA='...' selects
 #   FRAMES=n KEYS='F:TEXT' OUT=dir TBARGS='extra tb options'
@@ -37,7 +39,7 @@ RTL     := $(addprefix $(ROOT)/rtl/,dragon_core.v mc6809i.v sam6883.v vdg6847.v 
 VFLAGS  := -O3 --x-assign fast --x-initial fast --noassert -Wno-fatal \
            -CFLAGS "-O2 -march=native" $(ROOT)/rtl/lint.vlt
 
-.PHONY: all build run cmp lint clean m2 cart warm ghost tape media
+.PHONY: all build run cmp lint clean m2 cart warm ghost tape media fmt
 all: cmp
 
 $(B)/ram_init.hex: $(GOLDEN)/ram_init.bin
@@ -71,7 +73,7 @@ m2:
 	  --frames out_m2/xroar/frames.bin out_m2/rtl/frames.bin --events out_m2/xroar/events.txt
 
 clean:
-	rm -rf $(B) out out_m2 out_cpu out_cart out_warm out_ghost out_dos out_tape out_media
+	rm -rf $(B) out out_m2 out_cpu out_cart out_warm out_ghost out_dos out_tape out_media out_fmt
 
 # Cartridges: name, frames, keys, cart args (run.sh and tb take the same ones)
 CA := out_cart
@@ -307,4 +309,45 @@ media: $(B)/Vdragon_core
 	  if [ $$# -gt 0 ]; then sc $$1 > $(MO)/$$1.log 2>&1 & p2=$$!; b=$$1; shift; else p2=; b=; fi; \
 	  wait $$p1 || fail=1; cat $(MO)/$$a.log; \
 	  if [ -n "$$p2" ]; then wait $$p2 || fail=1; cat $(MO)/$$b.log; fi; \
+	done; exit $$fail
+
+# M5e disk formatting (D32Next): DSKINIT on a blank disk (all bytes 0: raw
+# 40 x 1 b.dsk, or a VDK with XRoar's header b.vdk, as the menu's "New blank
+# disk" makes), until DSKINIT has printed OK.  The bus traces must be
+# identical and the RTL's image (written as XRoar's vdisk_save writes it when
+# the image grew; tb --diskN-out) byte-identical to the file XRoar saved.
+#   f<v>   DSKINIT (40 x 1) on b.dsk (no growth); f12v the same on b.vdk
+#   t12    DSKINIT1,2 (40 x 2) on b.dsk: grows a side (split layout, JVC header)
+#   s12    DSKINIT1,1,80 (80 x 1) on b.dsk: grows cylinders
+#   g10    DSKINIT1,2,80 (80 x 2) on b.vdk: both, VDK header rewritten
+FO := out_fmt
+FMT ?= g10 s12 t12 f10 f12v
+fmt: $(B)/Vdragon_core
+	@mkdir -p $(FO); python3 -c "open('$(FO)/b.dsk','wb').write(bytes(184320)); \
+	  open('$(FO)/b.vdk','wb').write(bytes([0x64,0x6b,12,0,0x10,0x10,0x58,0,40,1,0,0])+bytes(184320))" || exit 1; \
+	one() { n=$$1; fr=$$2; rom=$$3; k=$$4; img=$(FO)/b.$$5; \
+	  $(ROOT)/tools/xroar-ref/run.sh --frames $$fr --dos $(ROOT)/roms/$$rom.rom --disk $$img --keys "130:$$k\n" \
+	    --no-frames --no-events --out $(FO)/x$$n > /dev/null 2>&1 || { echo "$$n: xroar failed"; return 1; }; \
+	  mkdir -p $(FO)/r$$n; $(B)/Vdragon_core --rom $(ROM) --frames $$fr --dos $(ROOT)/roms/$$rom.rom --keys "130:$$k\n" \
+	    --disk $$img --disk0-out $(FO)/r$$n/disk.$$5 --dsk-seed 13 --no-frames --out $(FO)/r$$n > $(FO)/r$$n/tb.log 2>&1 \
+	    || { tail -2 $(FO)/r$$n/tb.log; return 1; }; \
+	  python3 $(ROOT)/tools/tracediff --bus $(FO)/x$$n/bus.txt $(FO)/r$$n/bus.txt > $(FO)/r$$n/diff.txt; r=$$?; \
+	  if cmp -s $(FO)/x$$n/disk.$$5 $(FO)/r$$n/disk.$$5; then echo "image ($$(wc -c < $(FO)/x$$n/disk.$$5) bytes): IDENTICAL" >> $(FO)/r$$n/diff.txt; \
+	  else echo "image: DIFFERENT ($$(wc -c < $(FO)/x$$n/disk.$$5) / $$(wc -c < $(FO)/r$$n/disk.$$5) bytes)" >> $(FO)/r$$n/diff.txt; r=1; fi; \
+	  echo "$$n ($$rom $$k, $$5): $$(grep -c ' ff4[0-3] [RW]' $(FO)/x$$n/bus.txt) FDC accesses"; \
+	  sed 's/^/    /' $(FO)/r$$n/diff.txt; grep -h 'wd2797\|tb: drive' $(FO)/r$$n/tb.log | sed 's/^/    /'; \
+	  rm -f $(FO)/x$$n/bus.txt $(FO)/r$$n/bus.txt; return $$r; }; \
+	sc() { case $$1 in \
+	  f10)  one f10 3300 ddos10 DSKINIT dsk ;; \
+	  f12v) one f12v 3300 ddos12a DSKINIT vdk ;; \
+	  t12)  one t12 4500 ddos12a DSKINIT1,2 dsk ;; \
+	  s12)  one s12 6500 ddos12a DSKINIT1,1,80 dsk ;; \
+	  g10)  one g10 8500 ddos10 DSKINIT1,2,80 vdk ;; \
+	  *) echo "fmt: unknown scenario $$1"; false ;; esac; }; \
+	fail=0; set -- $(FMT); \
+	while [ $$# -gt 0 ]; do \
+	  sc $$1 > $(FO)/$$1.log 2>&1 & p1=$$!; a=$$1; shift; \
+	  if [ $$# -gt 0 ]; then sc $$1 > $(FO)/$$1.log 2>&1 & p2=$$!; b=$$1; shift; else p2=; b=; fi; \
+	  wait $$p1 || fail=1; cat $(FO)/$$a.log; \
+	  if [ -n "$$p2" ]; then wait $$p2 || fail=1; cat $(FO)/$$b.log; fi; \
 	done; exit $$fail
