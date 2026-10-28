@@ -1,7 +1,36 @@
-# D32Next roadmap (agreed with the user 27 Oct 2026)
+# D32Next roadmap (agreed with the user 27 Oct 2026; updated 28 Oct)
 
-Order of work. Done milestones: M1-M4 (Dragon 32, cart, DragonDOS, tape,
-KS3 board), M5a (helper SoC/SD/OSD), M5b (core multi-drive/pause/dirty), M5c (media manager), M5e (disk formatting), M5f (tape recording).
+Done: M1-M4 (Dragon 32, cartridges, DragonDOS, tape, KS3 board), M5a (helper
+SoC/SD/OSD), M5b (core multi-drive/pause/dirty), M5c (media manager),
+M5e (disk formatting), M5f (tape recording to .CAS).
+
+## Checkpoint and Friday plan
+
+* **Checkpoint `friday-cp1`** (git tag, commit 19b2d1f; source also on the Mac
+  as `D32Next/d32next-src-19b2d1f.tgz` and unpacked in `D32Next/core/`):
+  M5c + M5e + M5f, every gate passing. This is the Friday build if nothing
+  newer is ready, or if work is interrupted mid-way. Rebuild it any time with
+  `git checkout friday-cp1` (or just use the Mac's `core/` as it is now).
+* **Until Thu 29 Oct evening:** small, low-risk items, each merged only with
+  all gates green, each moving the checkpoint (`friday-cp2`, ...):
+  1. M5g CUE playback (recorded tapes play back XRoar-exact).
+  2. VDG mid-character-row write test vs XRoar (validation only, no RTL change expected).
+  3. M5d ROMs from SD, only if 1-2 are done with time to spare.
+* **Fri 30 Oct:** the Architect copies the newest checkpoint to the Mac's `core/`;
+  the user runs Vivado (build A; plus the HDMI fallback, `D32_FB` = 1, if time);
+  the Architect checks timing/BRAM and packages `SDcard/` + TESTPLAN for Tim.
+* **Watch:** BRAM was 87 % on the M5c build (helper 48 KiB is the bulk); LUTs
+  ~14.2k by yosys estimate (Vivado gave 11.1k for M5c's 12.7k estimate). M6/M7
+  may need the helper RAM trimmed or moved to SRAM.
+
+## After Friday (in order)
+
+1. **HW:** fixes from Tim's test (SD slot mapping, video, keyboard...).
+2. **M6 Dragon 64**, then **M7 CoCo 1/2**.
+3. **M9 OS-9** validation (release gate) + MMU/2 MB and HD6309 investigations.
+4. **M8 Pi Zero** back end, then **release**.
+
+## Milestones
 
 | # | milestone | content |
 |---|---|---|

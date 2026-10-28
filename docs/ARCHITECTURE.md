@@ -322,6 +322,15 @@ rebuilds of M5c yet. A first run at 23:45 used stale source on the Mac (kept as
 build/ks3-old-src-2345); the Mac source is now copied from git (`git archive`)
 before each build.
 
+## Resume point (2026-10-28 15:50) — checkpoint friday-cp1
+
+Master = tag `friday-cp1` (19b2d1f): M5c + M5e + M5f merged, all gates pass;
+no Vivado build of M5e/M5f yet (user builds on Fri 30 Oct). Mac `core/` holds
+exactly this source; previous build output kept as `build/ks3-m5c-d31dc64`.
+Next steps and the Friday procedure: docs/ROADMAP.md "Checkpoint and Friday
+plan". To resume after an interruption: read ROADMAP, `git tag -n`, the newest
+docs/progress/*.md, and docs/archive/STATE.
+
 ## Resume point (2026-10-26, paused by weekly usage limit until 2026-10-30 20:00)
 
 * `main` = 9dfb103 (all gates green). Unfinished M4b-prep work (multicycle-2
