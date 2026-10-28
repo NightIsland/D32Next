@@ -41,6 +41,7 @@ M5e (disk formatting), M5f (tape recording to .CAS).
 | M6 | Dragon 64 | 64K mode, ROM banking (PIA1 PB2), MOS6551 ACIA (XRoar mos6551.c), HS inhibit in padding, machine select |
 | M7 | CoCo 1/2 | NTSC timing + 60 Hz output, CoCo keyboard, RS-DOS (WD1793 CoCo FDC), composite artefact colours |
 | M9 | **OS-9 validation + investigations** (after M7, before M8) | see below |
+| M10 | **Speed: SAM fast modes + turbo** (investigation; not critical) | see below |
 | M8 | Pi Zero back end | block protocol over KS3 SPI |
 | R | release | docs, package, offer to the Next team; requires M9 OS-9 tests green |
 
@@ -73,6 +74,32 @@ M5e (disk formatting), M5f (tape recording to .CAS).
    Questions: extend Greg Miller's core vs a separate 6309 core; LUT/timing
    cost; verification plan (cputest-style vs XRoar HD6309); NitrOS-9 6309
    builds. Deliverable: recommendation + effort estimate.
+
+## M10 — Speed (user, 28 Oct; "good to know, lovely if it works")
+
+1. **SAM rate pokes, validation.** `POKE 65495,0` (R0=1: "address-dependent"
+   fast, ROM/IO-1 cycles at 1.8 MHz, RAM at 0.9 MHz, video kept) /
+   `POKE 65494,0` (back to slow); `POKE 65497,0` (R1=1: 1.8 MHz always, no
+   video DMA, picture garbage) / `POKE 65496,0`. sam6883.v already ports
+   XRoar's rate logic (cycle lengths 16/15/8/17/25, the slow-after-fast
+   stretch) and sim/sam checks it in lockstep with mc6883.c, but no
+   whole-machine gate uses it yet. Add sim/system + sim/board scenarios: a BASIC
+   timing loop and screen at each rate vs XRoar (bus + frames), R1 picture, and
+   back to slow; check HDMI/VGA stay locked (VDG timing doesn't change with R).
+   Expected: works as on an early Dragon 32 (XRoar's model). Later boards'
+   erratic behaviour is analogue DRAM/timing margin, not modelled. Tape/disk at
+   fast rate fail as on hardware (ROM timing loops), which is authentic.
+2. **Turbo (Next-style 3.5/7/14/28 MHz) — investigation only.** Not possible
+   while keeping cycle exactness: everything runs off one crystal-tick `ce`.
+   Options to assess: (a) CPU-only turbo — the 6809 gets extra E/Q cycles
+   between SAM cycles, RAM through BRAM port A while the VDG keeps reading port
+   B at normal timing; video stays correct, PIA/timer/tape/FDC timing-dependent
+   software breaks (as Next turbo breaks Spectrum tape loading), so turbo would
+   drop to 1x automatically while the tape motor runs or the FDC is busy;
+   (b) limits: mc6809i's E/Q enables and the ~80-level SAM/CPU path (today
+   multicycle-2 at 14.2 MHz ce) — 2x-4x looks reachable, 14/28 MHz unlikely
+   without CPU pipelining. Deliverable: recommendation, LUT/timing cost,
+   which software benefits.
 
 ## Validation extras (any time; need material from the user)
 
