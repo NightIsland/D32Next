@@ -713,3 +713,12 @@ No hardware measurements; no RTL change. Points checked against vdg6847.v / XRoa
 * His PAL spreadsheet is generic 625/50 display timing at 14.31818 MHz (917 clk lines),
   not Dragon measurements; Dragon PAL here is 14.218 MHz, 912 ticks/line as XRoar.
 * No data on colour levels or the MC6847T1.
+* ("John" in his mail = John Whitcombe, DragonPlus remake, from another thread.)
+* Follow-up (Facebook): DA0 has no exact timing, only a window within a phase of
+  the quadrature clock, steered by the video clock; it toggles from the byte
+  before the left edge of the viewport until the front porch (~42 reads), only on
+  viewport lines; padding (VDG clock stopped) can shift it slightly. Matches
+  the RTL/XRoar: first fetch at line tick 184, cap 42 (22 in 16-byte modes),
+  active lines 38-229 only, VDG paused through padding. Our DA0 is deterministic
+  (XRoar's tick model); hardware jitter within the window is invisible at the
+  bus level because the SAM samples DA0 within its own cycle.
