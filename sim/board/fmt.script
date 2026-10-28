@@ -53,12 +53,13 @@ wait cfg: saved
 wait osd ready
 osd 3  Drive 1    FMT.VDK
 osd 22  Disk inserted
-# Esc: the Dragon runs on; DSKINIT1,2 (about 85 s of machine time)
+# Esc: the Dragon runs on; DSKINIT1,2 (about 85 s of machine time: screen waits up to 120 s)
 ps2 76 f0 76
 wait menu closed
 menu 0
 screen DRAGONDOS 1.0
 sleep 300
 type DSKINIT1,2|
+timeout 120000
 screen DSKINIT1,2                      OK
 wait grown image

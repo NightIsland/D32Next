@@ -4,3 +4,4 @@ obj_dir/
 *.png
 build/
 sim/out/
+sim/board/out/
