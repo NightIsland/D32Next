@@ -2370,5 +2370,230 @@ Check the file only grew, and commit it.
 
 Report: the turns added, the file sizes, and any turns that were cut off.
 
+### Report (2026-10-28T15:51:53.083Z)
+
+Chat archive is updated with turns 157 to 161. Both files are committed on master in /home/claude/d32next, and only docs/archive was touched.
+
+**Turns added: 157–161.** The source has 162 turns (0–161), so 161 is the last one.
+- 157: Claude, after the earlier archive agent finished (the hand-added turn 149 attachments).
+- 158: User, 13:28. Four images, one italic line each: the MC6847 mask-ROM die photo and three screen captures, one apparently of the MC6847T1. The source doesn't name three of the image files, so those lines are described from what Claude says about them in turn 159.
+- 159: Claude, the die-photo font check (0 of 2,205 bits differ).
+- 160: Claude, watchdog check-in (about 14:27, worked out from "next check at 16:27"). Disk was down to 3.7 GB free and the clean-up brought it back to 22 GB.
+- 161: Claude, after the M5f agent finished. It covers the m5f merge and the Friday-build handover.
+
+There were no .cpp or CSV attachments in these turns. The .cpp is in turn 153 and the CSV in turn 149, both already archived.
+
+**Turn 156:** I re-read it and it matches the archive, so I didn't replace anything. Turn 149's hand-added attachments are untouched.
+
+**Checks:** section numbers run on with no gaps and there are no leftover HTML entities. STATE now has `last_turn_archived=161`, `next_page_token=t162` and `source_updated_at=2026-10-28T15:48:43Z`.
+
+**Files:**
+- /home/claude/d32next/docs/archive/chat-2026-10-25_27.md went from 174,643 to 180,972 bytes (commit 71c9f46).
+- /home/claude/d32next/docs/archive/agent-reports.md went from 205,649 to 215,829 bytes (commit 010ae42). The script reported "23 agents, 21 reports". The diff removes only one line: M5f's "_(no final report: agent stopped or superseded)_" placeholder, which is now replaced by its final report. It also adds section 23 for this archive run, with the same placeholder because I hadn't finished when the script ran.
+
+**Cut-off turns:** 159 and 160 each came back as the last turn on a page ending in `<truncated/>`, with the next page starting at the next turn. That is the HOWTO's sign of a cut-off turn, so I added its "cuts this turn off here" line to both. Re-reading them from their own tokens returned the same text, and both end on a complete sentence, so they may in fact be complete. Turn 158 also appeared under a truncated page, but a second read returned it in full.
+
+---
+
+## 24. You are the M5g feature thread of D32Next: a cycle-exact Dragon 32 FPGA core for the ZX Spectrum Next KS3, ver
+
+_started 2026-10-28T15:52:06.369Z_
+
+### Brief
+
+You are the M5g feature thread of D32Next: a cycle-exact Dragon 32 FPGA core for the ZX Spectrum Next KS3, verified tick for tick against XRoar 1.12.1. The Architect (me) owns the spec; you implement and verify.
+
+Work in the worktree /home/claude/m5g (branch m5g, from master 010ae42). Don't touch /home/claude/d32next (master). Reference: /home/claude/ref (XRoar source, the instrumented build, ROMs). Set D32_REF=/home/claude/ref.
+
+Read first:
+- docs/ARCHITECTURE.md (rules, guards);
+- docs/ROADMAP.md "Checkpoint and Friday plan";
+- docs/progress/m5f.md (tape recorder; pitfalls such as `setsid nohup` for runs over 2 h and disk use);
+- the ISSUES.md M5f section;
+- the rtl/cas_player.v and rtl/dragon_core.v headers;
+- fw/caswr.c, fw/media.c.
+
+DEADLINE: merge-ready by Thu 29 Oct evening (UK); the Friday tester build is taken from master. The current checkpoint `friday-cp1` is the fallback, so anything half-done simply doesn't go in. Commit working, gated pieces early.
+
+TASK 1 (M5g): CUE-aware tape playback. XRoar's .CAS reader (tape_cas.c) reads the CUE trailer that its writer (and our M5f recorder) appends: silences, bit timing and data offsets. It plays such files with that timing and doesn't play the trailer as data. Today cas_player.v plays the trailer bytes as data. Make playback of CUE files XRoar-exact, and keep plain .CAS playback byte- and tick-identical to today.
+- Decide the split as M5f did. Parsing the trailer is probably best done by the helper, at mount, into a compact table in SRAM or registers that the core follows. Timing-critical behaviour stays in RTL.
+- Gates:
+  - sim/system: play back CUE files written by XRoar (the M5f rec outputs: csave, app, warm) vs XRoar playing the same file, with an identical bus trace.
+  - All existing tape gates unchanged.
+  - sim/board: the rec script's CLOAD stage now compares against XRoar.
+
+TASK 2 (validation only): a sim/system gate for a CPU write into a text-mode row between that row's scanlines, vs XRoar. For example, a machine-code loop synced to HS that rewrites a screen byte mid-row; it must give the same frame dump and bus trace. No RTL change is expected. If it differs, stop and report rather than "fixing" the VDG.
+
+Before reporting, re-run all gates:
+- sim/system: cmp m2 cart warm ghost cputest tape dos media rec;
+- sim/vdg, sim/hdmi;
+- sim/board: all, dos, cas, rec, ce-mutant, synth, depth;
+- e2e if the firmware changed.
+
+fmt isn't needed unless wd2797.v changes. Report the LUT/BRAM/depth delta and the helper code/data/stack split. No new BRAM; HELPER_KB stays 48.
+
+RULES:
+- XRoar wins.
+- Minimal changes to verified modules. Minimalist code: no single-use helper functions.
+- GPLv3-compatible code only; no ROMs in git.
+- Commit every ~40 min. Keep docs/progress/m5g.md current before long runs.
+- Gate scripts delete their traces when done; keep disk use under 10 GB. At most 2 heavy sims at once; never pkill broadly.
+- Decide genuine ties yourself and note them in ISSUES.md.
+
+Final report, concise: what changed, the gate table, deviations, open points.
+
+### Report (2026-10-28T20:08:16.131Z)
+
+M5g thread: both tasks are done and the branch is merge-ready. Branch `m5g` in /home/claude/m5g, head ef1bbcc (6 commits on 010ae42). Every requested gate passes. The code is unchanged since 8a5ae88; the later commits only touch docs/progress/m5g.md.
+
+## TASK 1: CUE-aware playback
+**Split (as in M5f):**
+- **Helper parses the trailer at mount.** New `cw_table` in `fw/caswr.c` runs the existing M5f port of XRoar's `read_cue_data`, with XRoar's reading defaults (203 / 109), and writes a compact table instead of the cue list.
+  - Entry types: `00` end; `01 N` silence of N samples; `02 S E` data section (file bytes S..E-1); `03 C0 C1` bit timing (24-bit fields, little-endian).
+  - It saves and restores the recorder's state, so a tape can play while another records.
+  - `fw/media.c` puts the table after the image in the tape slot (4-aligned).
+- **New register CUE, 0x01E** in `rtl/dragon_core.v`: the table's offset from the tape BASE; 0 means a plain .CAS.
+- **RTL plays it** (`rtl/cas_player.v`):
+  - A CUE engine (`c_*` registers, runs in any clk, added to ce_excl in `ks3_timing.xdc`) reads one unit ahead: the next byte with its section's timing, a whole silence, or the end of tape.
+  - The player keeps its own copy of the timing (`pw0`/`pw1`) and the silence remainder (`s_rem`).
+  - It plays silences as XRoar does: level-1 pulses of min(remaining, 2237) samples.
+  - The pulse counter is widened to 23 bits.
+  - With CUE = 0 the old plain logic runs unchanged.
+- **Testbenches:**
+  - sim/system tb gets `--tape-cue` (mounts the tape the way the firmware does), and there is a new `make cue`.
+  - `tools/tape/mkcas.py` has a new `cue` kind (a synthetic CUE file).
+  - sim/board tb gets `--tapelog`, and its typing now handles `:` and `=`.
+
+**Deviations and ties (all written up in ISSUES.md M5g):**
+- **XRoar crash case:** a trailer with no playable entry (for example, only TIMING entries) crashes XRoar 1.12.1 with a NULL dereference. Ours plays it as an empty tape.
+- **Section past end of file:** cut at the file's end and the tape ends there, as XRoar's read hits EOF there.
+- **Table too big:** if the table doesn't fit in the 400 KiB tape slot, the mount is refused ("Tape: CUE data too large"). Any file up to about 200 KiB fits.
+- **Extra motor pulse in the board rec script:** after mounting, the script gives the tape one short motor pulse (`A=65313:B=52:POKEA,60:POKEA,B`, 37 824 ticks). XRoar's start-up motor pulse uses up the tape's first 10 ms silence pulse; the board mounts the tape later, so this puts both at the same position.
+  - F4 was tried first: it re-phases the VDG and the board test fails on genlock.
+  - `MOTORON:MOTOROFF` was ruled out: it keeps the motor on for 0.5 s.
+- **Firmware stack:** the change hit the helper's 3 KiB stack guard. The two start-up tests in `fw/main.c` now share one 700-byte buffer. HELPER_KB is still 48.
+
+## TASK 2: VDG mid-row write (validation only)
+- New `midrow` scenario in sim/system `make cart`, using a cartridge program built by `tools/cart/mkcart.py midrow` and run with EXEC 49152.
+- The program syncs to FS and HS and rewrites two bytes of text row 5 (columns 31 and 26) on scanlines 4 and 9 of that row. The writes land before the VDG fetches those bytes, and the gate checks there are 0 HAZARD fetches after boot.
+- **Result:** bus trace and frames are identical to XRoar. No RTL change.
+
+## Gates (all PASS)
+| suite | gates |
+|---|---|
+| sim/system | **cue**: csave, app, warm, synth, plain (bus, frames and TAPE/MOTOR events identical); **cart**: auto, exec, midrow; cmp, m2, warm, ghost, cputest, tape (6 scenarios), dos, media, rec (6 scenarios, bus + .CAS identical) |
+| sim/vdg, sim/hdmi | PASS |
+| sim/board | all (15); e2e (= dos = cas); **rec**: the card's REC.CAS equals XRoar's file, and CLOAD playback matches XRoar (4801 level changes, 4 motor changes identical); ce-mutant (violation caught, as expected); synth; depth |
+
+fmt was not run: `wd2797.v` is unchanged.
+
+## Resource deltas (yosys, vs 010ae42)
+- **LUT:** 14230 → 14621 (+391)
+- **FF:** 6570 → 6798 (+228)
+- **CARRY4:** +28
+- **BRAM:** unchanged (36 RAMB36 + 6 RAMB18)
+- **Depth:**
+  - Worst path sam.b15 is still 79.75.
+  - The tape logic is at most 26.25 levels.
+  - fdc.hr went 31 → 32 and mp_rbw 30.75 → 31.75. Neither is a tape path (probably yosys's mapping varying with the changed netlist), but both are single-cycle endpoints near the ~30-level guideline.
+- **Helper firmware:**
+  - code: 29012 → 29684 bytes
+  - data: 44 bytes
+  - bss: 16560 → 16072 bytes
+  - stack: 3536 → 3352 bytes
+
+## Open points
+1. Check fdc.hr / mp_rbw slack in Friday's Vivado run. No Vivado build of M5e, M5f or M5g exists yet.
+2. The engine's read-ahead budget relies on the media port answering within 64 clks (the existing latency contract). It holds for every legal trailer: a byte lasts at least 1536 ticks and a silence at least 14 272.
+3. Gate times:
+   - sim/system `make cue`: about 25 min on 2 cores.
+   - sim/board `make rec`: about 40 min.
+
+Docs updated: ISSUES.md (new M5g section; M5f item 7 marked done), MEDIA.md, BOARD.md, the `cas_player.v` and `dragon_core.v` headers, docs/progress/m5g.md. Disk was cleaned; the worktree is about 1.2 GB.
+
+---
+
+## 25. You are the M5d feature thread of D32Next: a cycle-exact Dragon 32 FPGA core for the ZX Spectrum Next KS3, ver
+
+_started 2026-10-28T20:09:20.076Z_
+
+### Brief
+
+You are the M5d feature thread of D32Next: a cycle-exact Dragon 32 FPGA core for the ZX Spectrum Next KS3, verified tick for tick against XRoar 1.12.1. The Architect (me) owns the spec; you implement and verify.
+
+Work in the worktree /home/claude/m5d (branch m5d, from master 906e4eb). Don't touch /home/claude/d32next (master), which is frozen as the Friday hardware build (tag friday-cp2). This branch is merged only AFTER the first hardware test (weekend of 31 Oct), so there's no rush. Make it solid and well tested.
+
+Reference: /home/claude/ref (XRoar source, the instrumented build, ROMs). Set D32_REF=/home/claude/ref.
+
+Read first:
+- docs/ARCHITECTURE.md (rules, guards);
+- docs/ROADMAP.md;
+- docs/MEDIA.md (M5d);
+- docs/BOARD.md (loader, config block, helper, SRAM map);
+- docs/progress/m5c.md, m5f.md, m5g.md (pitfalls: `setsid nohup` for runs over 2 h, and disk use);
+- the rtl/board/ks3_board.v loader;
+- fw/media.c, fw/main.c;
+- tools/next/core.cfg, package.sh.
+
+GOAL (M5d, ROMs from SD): the helper loads the machine ROMs from the internal SD card, so the Next firmware's `resource=` lines become optional. That prepares for M6/M7: Dragon 64 ROMs, CoCo ROMs and machine select.
+
+1. **Location and names.** ROMs live in `0:/machines/dragon/`, with today's file names: d32.rom, and ddos10.rom or ddos12a.rom. They're checked by size, and a CRC-32 against a small table of known-good images. Unknown CRCs are accepted with a warning in the OSD status line, not refused. Make it a choice in d32next.cfg (e.g. `rom=`, `dos=`) for which BASIC and DOS ROM to use. Default: d32.rom + ddos10.rom.
+
+2. **Fallback order** (this matters, so the core never fails to boot when it used to):
+   - (a) The firmware already put a valid ROM in the resource pages (today's path): use it as the start-up source, so boot speed is unchanged.
+   - (b) Otherwise, the helper loads from SD, then triggers the loader's ROM step and a cold reset.
+   - (c) Otherwise, show a clear OSD message saying which file is missing.
+   - Think about the order of (a) and (b). If SD ROMs differ from the firmware ones (the user chose ddos12a in cfg), the SD choice must win, at the cost of a second cold reset after boot or a delayed first reset; pick whichever is XRoar-cleanest and document it.
+   - The standalone build (ROMs in BRAM) is unchanged.
+
+3. **Menu.** Add a "Machine / ROMs" row showing the current BASIC and DOS ROM, with the DOS selectable (none / ddos10 / ddos12a / other files in the folder that match a DOS size). Changing it does a cold reset, as a cartridge change does.
+
+4. **Packaging.** Update tools/next/package.sh and core.cfg so the card works both with and without the resource lines. Document both in README.txt. Include docs/TESTPLAN.md steps for M5d.
+
+5. **Tests:**
+   - sim/board scenarios:
+     - firmware ROMs present → identical boot to today (frames and bus identical to the current `all` gates);
+     - no firmware ROMs, ROMs on SD → boots, and the Dragon bus trace from the cold reset is identical to the firmware-ROM case;
+     - cfg selects ddos12a → DragonDOS 1.2a boots (compare vs XRoar with ddos12a);
+     - missing ROM file → OSD message, no hang.
+   - Re-run all gates before reporting:
+     - sim/system: cmp m2 cart warm ghost cputest tape dos media rec cue;
+     - sim/vdg, sim/hdmi;
+     - sim/board: all, dos, cas, rec, ce-mutant, synth, depth;
+     - e2e.
+   - Report the LUT/BRAM/depth delta and the helper code/data/bss/stack. No new BRAM; HELPER_KB stays 48, and the stack guard is tight (~3.3 KiB), so watch it.
+
+RULES:
+- XRoar wins.
+- Minimal changes to verified modules. Minimalist code: no single-use helper functions.
+- GPLv3-compatible code only. NEVER commit ROMs, or files embedding ROM bytes; the CRC table is fine.
+- Commit every ~40 min. Keep docs/progress/m5d.md current before long runs.
+- Gate scripts delete their traces; keep disk use under 8 GB (disk is tight). At most 2 heavy sims at once; never pkill broadly.
+- Decide genuine ties yourself and note them in ISSUES.md.
+
+Final report, concise: what changed, the gate table, deviations, open points.
+
+_(no final report: agent stopped or superseded)_
+
+---
+
+## 26. Update the D32Next chat archive. Follow /home/claude/d32next/docs/archive/HOWTO.md exactly; it is self-contain
+
+_started 2026-10-28T20:30:34.559Z_
+
+### Brief
+
+Update the D32Next chat archive. Follow /home/claude/d32next/docs/archive/HOWTO.md exactly; it is self-contained. Read STATE, page the chat from next_page_token, append the new turns, check, update STATE, and commit only docs/archive in /home/claude/d32next on master.
+
+Re-read the last archived turn as the HOWTO says, and replace only that turn's section if needed. A page ending in `<truncated/>` whose last turn reads as complete and ends in a full sentence is not a cut-off turn; only add the cut-off note if the text is visibly incomplete.
+
+Then, from /home/claude/d32next, run:
+
+`python3 tools/archive_agents.py /tmp/claude-0/-home-claude/3329d2a9-4c5e-5b8c-b009-5d86c763870f/tasks docs/archive/agent-reports.md`
+
+Check that the file only grew, then commit it.
+
+Report the turns added and the file sizes.
+
 _(no final report: agent stopped or superseded)_
 
