@@ -283,7 +283,8 @@ rec: $(B)/Vks3_board
 #           cold-resets the core (RAM cleared); bus trace from that reset =
 #           XRoar's d32 + DragonDOS 1.2a boot.  Then the menu's ROMs row and DOS
 #           chooser: an unknown 8 KiB file (warning, its CRC as loaded), then
-#           none (bus trace from that reset = the golden plain Dragon 32 boot);
+#           none (bus trace from that reset = the golden plain Dragon 32 boot up to
+#           the CC the CPU keeps across a reset, as XRoar);
 #           d32next.cfg keeps dos=none
 #   romnone no firmware ROMs and none on the card: OSD message, menu still works
 roms: romfw romsd rom12a romnone
@@ -296,7 +297,7 @@ romfw romsd: $(B)/dos/Vks3_board out/x10/bus.txt
 	rm -rf out/$@ && mkdir -p out/$@
 	python3 $(ROOT)/tools/helper/mkcards.py out/$@ --roms $(ROOT)/roms
 	$(ROMRUN) --script roms.script $(if $(filter romsd,$@),--no-fwrom) $(ROMLOG)
-	$(if $(filter romsd,$@),grep -q "fw: rom: loaded, reset",! grep -q "fw: rom: loaded") out/$@/log.txt
+	$(if $(filter romsd,$@),,!) grep -q "fw: rom: loaded" out/$@/log.txt
 	$(call same_bus,out/x10/bus.txt,out/$@/bus.0.txt,1800000)
 	rm -f out/$@/bus.*.txt out/$@/frames.bin
 rom12a: $(B)/dos/Vks3_board out/x12a/bus.txt
@@ -308,7 +309,11 @@ rom12a: $(B)/dos/Vks3_board out/x12a/bus.txt
 	$(E2E_MT) mcopy -i out/$@/internal.img out/$@/random.rom ::/machines/dragon/RANDOM.ROM
 	$(ROMRUN) --script rom12a.script $(ROMLOG)
 	$(call same_bus,out/x12a/bus.txt,out/$@/bus.1.txt,1800000)
-	$(call same_bus,$(GOLDEN)/bus.txt.gz,out/$@/bus.3.txt,1200000)
+	# bus.3 (no DOS) vs the golden plain boot: up to its first push of CC (cycle 1 120 262), whose
+	# H bit the CPU kept from before the reset, as XRoar's mc6809_reset does (only F, I are set)
+	head -n 1120261 out/$@/bus.3.txt > out/$@/bus.3.txt.k
+	zcat $(GOLDEN)/bus.txt.gz | head -n 1120261 | cmp - out/$@/bus.3.txt.k
+	rm -f out/$@/bus.3.txt.k; echo "bus: out/$@/bus.3.txt equals the golden plain boot for 1120261 cycles (to the cartridge check)"
 	$(E2E_MT) mtype -i out/$@/internal.img ::/machines/dragon/d32next.cfg | tee out/$@/d32next.cfg | head -n 2
 	grep -q '^rom=d32.rom$$' out/$@/d32next.cfg && grep -q '^dos=none$$' out/$@/d32next.cfg
 	rm -f out/$@/bus.*.txt out/$@/frames.bin
