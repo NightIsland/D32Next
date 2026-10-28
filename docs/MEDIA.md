@@ -113,7 +113,8 @@ tape position, menu preferences. Plain text.
 * **M5e — DONE (28 Oct)**: WD2797 write track (layout per track, image by
   ID field, growth with split side 1), GEOM/STAT readback, grown write-back,
   menu "New blank disk"; sim/system `make fmt` (DSKINIT 1.0/1.2a, 40/80,
-  SS/DS, bus + image identical to XRoar), sim/board `make fmt`.
+  SS/DS, bus + image identical to XRoar), sim/board `make fmt`.  yosys:
+  ~13.9k LUT (+1.2k) + 48 RAM64M (layout table), BRAM unchanged.
 * **M5f** tape recording to .CAS (agreed 27 Oct, before M5d): decode the
   cassette output (1200/2400 Hz cycle lengths, as XRoar's tape writer) while
   the motor runs into a tape-write SRAM area; helper appends to / creates a
