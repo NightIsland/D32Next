@@ -85,6 +85,10 @@ set_false_path -from [get_ports sd_miso_i]
 #                 D32Next M5b media: register port, descriptors, SRAM port
 #                 arbiter, dirty bitmap (dragon_core.v "Media"), header
 #                 decode per drive (wd2797.v): every clk
+#   fdc/gr_done, lay_done, z_done, sw_*, z_act, z_s, z_j, zq_*, lay
+#                 D32Next M5e write track: growth, layout table sweeps, zero
+#                 fill (wd2797.v "Disk port"): every clk (lay is LUTRAM, not
+#                 an FD cell; listed for the sim/board check)
 set ce_excl {
     board/core/kin_reg*
     board/core/r_low_reg*
@@ -119,6 +123,15 @@ set ce_excl {
     board/core/fdc/g_*_reg*
     board/core/fdc/dsk_drv_reg*
     board/core/fdc/h_*_reg*
+    board/core/fdc/gr_done_reg*
+    board/core/fdc/lay_done_reg*
+    board/core/fdc/z_done_reg*
+    board/core/fdc/sw_*_reg*
+    board/core/fdc/z_act_reg*
+    board/core/fdc/z_s_reg*
+    board/core/fdc/z_j_reg*
+    board/core/fdc/zq_*_reg*
+    board/core/fdc/lay_reg*
     board/core/mp_*_reg*
     board/core/med_*_reg*
     board/core/mr_*_reg*

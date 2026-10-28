@@ -18,7 +18,8 @@
 // dragon_core media register port (map: dragon_core.v header)
 #define MR(i)       (*(volatile uint32_t *)(0x30000000u + 4u * (i)))
 #define MR_CTRL     MR(0x000)   // [3:0] drive present, [4] tape present, [11:8] drive wp
-#define MR_STAT     MR(0x001)   // [3:0] drive inserted, [11:8] image not loadable
+#define MR_STAT     MR(0x001)   // [3:0] drive inserted, [11:8] image not loadable, [15:12] grew
+#define MR_GEOM(d)  MR(0x004 + (d))       // [7:0] cylinders [9:8] sides [10] split [11] grown
 #define MR_BASE(m)  MR(0x010 + 2 * (m))   // m = 0..3 drives, 4 tape
 #define MR_SIZE(m)  MR(0x011 + 2 * (m))
 #define MR_DIRTY(w) MR(0x200 + (w))       // 256-byte SRAM blocks 32w..32w+31, W1C

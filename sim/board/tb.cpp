@@ -456,7 +456,7 @@ int main(int argc, char **argv) {
 		fclose(sf);
 	}
 	size_t sp = 0;
-	uint64_t s_until = 0, s_deadline = 0, restart_t = 0;
+	uint64_t s_until = 0, s_deadline = 0, restart_t = 0, s_scr_ms = 8000;   // screen/ram wait (timeout <ms>)
 	int restarts = 0, cold_resets = 0, relock_ok = 0;
 	uint64_t last_dwrite = 0;                    // last core disk write (script diskidle)
 	bool s_end = false, h_trap = false;
@@ -717,6 +717,7 @@ int main(int argc, char **argv) {
 					mem_hold = 1; mem_rel_t = sys_clks + 3 * MS;
 				} else if (c == "nmi") top->btn_mf_n = !atoi(arg.c_str());
 				else if (c == "sleep") s_until = sys_clks + atol(arg.c_str()) * MS;
+				else if (c == "timeout") s_scr_ms = atol(arg.c_str());   // timeout <ms>: later screen/ram waits
 				else if (c == "test") R->ks3_board__DOT__hlp__DOT__tb_test = atoi(arg.c_str());
 				else if (c == "osd") {                 // osd <row> <text>: row text, trailing spaces trimmed
 					int r = atoi(arg.c_str());
@@ -752,7 +753,7 @@ int main(int argc, char **argv) {
 					type_str.clear(); type_pos = 0;
 				} else if (c == "screen" || c == "ram") {   // screen <text>: wait until it is on the text screen
 					// ($0400-$05FF, VDG codes); ram <text>: until it is anywhere in RAM (ASCII)
-					if (!s_deadline) s_deadline = sys_clks + 8000 * MS;
+					if (!s_deadline) s_deadline = sys_clks + s_scr_ms * MS;
 					if (sys_clks % 4096 && sys_clks <= s_deadline) break;   // RAM search: every 4096 clks
 					std::string sc;
 					for (char ch : arg) sc += c == "ram" ? ch : (char)(ch == ' ' ? 0x60 : (ch & 0x3f) | 0x40);
