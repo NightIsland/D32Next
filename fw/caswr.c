@@ -42,6 +42,9 @@ static int ncue;
 static int bit0_cw, bit1_cw, bit_av_pw; // cue builder
 static int npb, silence_ticks, last_pulse_ticks, obyte, nbits;
 static uint32_t data_start;
+static uint8_t *ptab;                   // cw_table: playback table being built, else 0
+static uint32_t pn, pcap;
+static int pend, pw0, pw1;
 
 // ---- file image -------------------------------------------------------------
 
@@ -93,8 +96,22 @@ static uint32_t rv32(int *nread)        // fs_read_vuint32
 
 // ---- CUE list ---------------------------------------------------------------
 
+static void pbyte(uint32_t v, int n) { for (; n > 0; n--, v >>= 8, pn++) if (pn < pcap) ptab[pn] = v; }
+
 static void cue_append(int type, int32_t nsamples, int32_t offset, int32_t sz)
 {
+    if (ptab) {                         // playback table (cw_table): XRoar skips entries of 0 samples
+        if (nsamples == 0 || pend) return;
+        if (type == cue_silence) { pbyte(1, 1); pbyte(nsamples, 3); return; }
+        if ((uint32_t)offset + sz > cw_len) {   // XRoar's read hits EOF there: the end of the tape
+            sz = (uint32_t)offset < cw_len ? cw_len - offset : 0;
+            pend = 1;
+        }
+        if (sz == 0) return;
+        if (bit0_cw != pw0 || bit1_cw != pw1) { pw0 = bit0_cw; pw1 = bit1_cw; pbyte(3, 1); pbyte(pw0, 3); pbyte(pw1, 3); }
+        pbyte(2, 1); pbyte(offset, 3); pbyte(offset + sz, 3);
+        return;
+    }
     if (ncue >= cw_maxcue) { cw_err = 1; return; }
     struct cw_cue *e = &cw_cues[ncue++];
     e->type = type; e->nsamples = nsamples; e->offset = offset; e->size = sz;
@@ -371,4 +388,20 @@ void cw_open(int new_file)
     for (int i = 0; i < ncue; i++) tsize += cw_cues[i].nsamples;
     if (tsize == 0) rewnd = 1;         // cas_seek(t, 0, SEEK_END): "rewound": the file is zeroed at the first sample
     else { data_start = size; pos = size; }
+}
+
+int cw_table(uint8_t *img, uint32_t len, uint8_t *tab, uint32_t cap)
+{
+    uint8_t *si = cw_img;               // (the recorder's state: it may be recording another file)
+    uint32_t sl = cw_len, sp = pos;
+    int32_t ss = size;
+    int se = eof, sn = ncue, s0 = bit0_cw, s1 = bit1_cw, sa = bit_av_pw;
+    cw_img = img; cw_len = len; size = len;
+    ptab = tab; pcap = cap; pn = 0; pend = 0; pw0 = 203; pw1 = 109;
+    cue_set_timing(203, 109);           // reading: IDIV_ROUND(813 * 16, 64), IDIV_ROUND(435 * 16, 64)
+    int r = read_cue_data();
+    pbyte(0, 1);
+    ptab = 0;
+    cw_img = si; cw_len = sl; pos = sp; size = ss; eof = se; ncue = sn; bit0_cw = s0; bit1_cw = s1; bit_av_pw = sa;
+    return !r ? 0 : pn > cap ? -1 : (int)pn;
 }

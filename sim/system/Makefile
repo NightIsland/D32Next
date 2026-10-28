@@ -6,7 +6,9 @@
 #   make m2         M2: PRINT 1+1 key script on XRoar and the RTL, compared
 #   make cputest    6809 instruction-coverage ROMs on XRoar and the RTL, compared
 #   make cart       test cartridges (tools/cart/mkcart.py) on XRoar and the RTL:
-#                   autostart (CART FIRQ, keys) and a plain one run by EXEC
+#                   autostart (CART FIRQ, keys) and a plain one run by EXEC;
+#                   midrow (M5g): text-row bytes rewritten between the row's
+#                   scanlines (HS-synced loop), no HAZARD fetches
 #   make warm       warm reset: POKE a marker, soft reset (XRoar reset button,
 #                   xroar-ref --soft-reset), PRINT PEEK the marker; compared
 #                   with stock XRoar (its soft reset includes mc6847_reset)
@@ -28,6 +30,9 @@
 #                   XRoar (-tape-write, xroar-ref --tape-write) and the RTL
 #                   (recorder ring -> fw/caswr.c), bus trace and the .CAS file
 #                   compared byte for byte (below; RECS='...' selects)
+#   make cue        M5g CUE playback: .CAS files with a CUE trailer (written
+#                   by XRoar's -tape-write, and a synthetic one) mounted as the
+#                   helper does (tb --tape-cue) vs XRoar -load-tape (below)
 #   make media      M5b media service: two drives, 80T DS, write protect,
 #                   disk + tape, random pauses (below); MEDIA='...' selects
 #   FRAMES=n KEYS='F:TEXT' OUT=dir TBARGS='extra tb options'
@@ -43,7 +48,7 @@ RTL     := $(addprefix $(ROOT)/rtl/,dragon_core.v mc6809i.v sam6883.v vdg6847.v 
 VFLAGS  := -O3 --x-assign fast --x-initial fast --noassert -Wno-fatal \
            -CFLAGS "-O2 -march=native" $(ROOT)/rtl/lint.vlt
 
-.PHONY: all build run cmp lint clean m2 cart warm ghost tape media fmt rec
+.PHONY: all build run cmp lint clean m2 cart warm ghost tape media fmt rec cue
 all: cmp
 
 $(B)/ram_init.hex: $(GOLDEN)/ram_init.bin
@@ -77,14 +82,15 @@ m2:
 	  --frames out_m2/xroar/frames.bin out_m2/rtl/frames.bin --events out_m2/xroar/events.txt
 
 clean:
-	rm -rf $(B) out out_m2 out_cpu out_cart out_warm out_ghost out_dos out_tape out_media out_fmt out_rec
+	rm -rf $(B) out out_m2 out_cpu out_cart out_warm out_ghost out_dos out_tape out_media out_fmt out_rec out_cue
 
 # Cartridges: name, frames, keys, cart args (run.sh and tb take the same ones)
 CA := out_cart
 cart: $(B)/Vdragon_core
 	@mkdir -p $(CA); fail=0; \
 	python3 $(ROOT)/tools/cart/mkcart.py auto $(CA)/auto.rom && \
-	python3 $(ROOT)/tools/cart/mkcart.py exec $(CA)/exec.rom || exit 1; \
+	python3 $(ROOT)/tools/cart/mkcart.py exec $(CA)/exec.rom && \
+	python3 $(ROOT)/tools/cart/mkcart.py midrow $(CA)/midrow.rom || exit 1; \
 	one() { n=$$1; fr=$$2; k=$$3; shift 3; \
 	  $(ROOT)/tools/xroar-ref/run.sh --frames $$fr --keys "$$k" "$$@" --out $(CA)/x$$n > /dev/null 2>&1 || return 1; \
 	  $(MAKE) -s run FRAMES=$$fr KEYS="$$k" OUT=$(CA)/r$$n TBARGS="$$*" > /dev/null || return 1; \
@@ -95,7 +101,10 @@ cart: $(B)/Vdragon_core
 	    --frames $(CA)/x$$n/frames.bin $(CA)/r$$n/frames.bin --events $(CA)/x$$n/events.txt > /dev/null; }; \
 	one auto 200 '140:A;165:\e' --cart $(CA)/auto.rom --cart-autorun || fail=1; \
 	one exec 150 '66:EXEC 49152\n' --cart $(CA)/exec.rom || fail=1; \
-	exit $$fail
+	one midrow 160 '66:EXEC 49152\n' --cart $(CA)/midrow.rom || fail=1; \
+	h=$$(awk '/HAZARD/ && $$1 > 20000000' $(CA)/xmidrow/events.txt | wc -l); \
+	echo "    midrow: $$(grep -c ' 04b[fa] W' $(CA)/xmidrow/bus.txt) row-5 writes, $$h HAZARD fetches after the boot"; [ $$h = 0 ] || fail=1; \
+	rm -f $(CA)/[xr]*/bus.txt $(CA)/[xr]*/events.txt $(CA)/[xr]*/frames.bin; exit $$fail
 
 # 6809 instruction coverage vs XRoar (tools/cputest/gen.py): PARTS ROMs, each
 # run on XRoar (tools/xroar-ref) and the RTL twice, bus traces compared:
@@ -406,3 +415,52 @@ rec: $(B)/Vdragon_core
 	  wait $$p1 || fail=1; cat $(RO)/$$a.log; \
 	  if [ -n "$$p2" ]; then wait $$p2 || fail=1; cat $(RO)/$$b.log; fi; \
 	done; rm -f $(RO)/x*/bus.txt; exit $$fail
+
+# M5g CUE playback (D32Next): XRoar's own CUE files, recorded here with
+# -tape-write as in `make rec` (csave: two files, "A" BASIC and "B" 2 KiB
+# CSAVEM, 500 ms silences; app: + "C" appended; warm: cut by a soft reset
+# during CSAVEM, ends in a silence), played back by XRoar (-load-tape) and by
+# the RTL with the tape mounted as the helper firmware does (tb --tape-cue:
+# fw/caswr.c cw_table, CUE register): bus trace, frames and TAPE/MOTOR events
+# identical.  Scenarios:
+#   csave   CLOAD, RUN, CLOADM (B onto the screen)
+#   app     CLOAD"C" (finds C after A and B), RUN
+#   warm    CLOADM: the name block, the silence, then the end of the tape
+#   synth   tools/tape/mkcas.py cue (timing changes inside blocks, odd CUE
+#           entries, 65535 Hz and 50 Hz sections, EOF): CLOADM, EXEC, MOTORON
+#   plain   a plain .CAS mounted the same way (no CUE: as `make tape` basic)
+CU := out_cue
+CUES ?= csave app warm synth plain
+cue: $(B)/Vdragon_core
+	@mkdir -p $(CU); python3 $(ROOT)/tools/tape/mkcas.py basic $(CU)/plain.cas > /dev/null && \
+	python3 $(ROOT)/tools/tape/mkcas.py cue $(CU)/synth.cas > /dev/null || exit 1; \
+	w() { $(ROOT)/tools/xroar-ref/run.sh --frames $$2 --keys "$$3" --tape-write $$4 $$5 --no-frames --no-bus --no-events \
+	  --out $(CU)/w$$1 > /dev/null 2>&1 && cp $(CU)/w$$1/tapeout.cas $(CU)/$$1.cas || { echo "cue: xroar -tape-write $$1 failed"; exit 1; }; }; \
+	w csave 1320 '$(RK_C)' new; w app 380 '$(RK_A)' $(CU)/csave.cas; w warm 420 '$(RK_W)' new '--soft-reset 85000000'; \
+	one() { n=$$1; fr=$$2; k=$$3; shift 3; \
+	  $(ROOT)/tools/xroar-ref/run.sh --frames $$fr --keys "$$k" --tape $(CU)/$$n.cas --out $(CU)/x$$n > /dev/null 2>&1 || { echo "$$n: xroar failed"; return 1; }; \
+	  $(MAKE) -s run FRAMES=$$fr KEYS="$$k" OUT=$(CU)/r$$n TBARGS="--tape $(CU)/$$n.cas --tape-cue $$*" > $(CU)/r$$n.log 2>&1 || { tail -3 $(CU)/r$$n.log; return 1; }; \
+	  grep -E ' (MOTOR|TAPE) ' $(CU)/x$$n/events.txt > $(CU)/x$$n/tape.txt; \
+	  grep -E ' (MOTOR|TAPE) ' $(CU)/r$$n/events.txt > $(CU)/r$$n/tape.txt; \
+	  echo "$$n: $$(grep '^tape:' $(CU)/r$$n.log), $$(grep -c 'MOTOR 1' $(CU)/x$$n/tape.txt) motor-on, $$(grep -c ' TAPE ' $(CU)/x$$n/tape.txt) level changes" \
+	    "(last $$(grep ' TAPE ' $(CU)/x$$n/tape.txt | tail -1 | cut -d' ' -f1))"; \
+	  r=0; if cmp -s $(CU)/x$$n/tape.txt $(CU)/r$$n/tape.txt; then echo "    TAPE/MOTOR events IDENTICAL"; \
+	  else echo "    TAPE/MOTOR events DIFFER:"; diff $(CU)/x$$n/tape.txt $(CU)/r$$n/tape.txt | head -5; r=1; fi; \
+	  python3 $(ROOT)/tools/tracediff --bus $(CU)/x$$n/bus.txt $(CU)/r$$n/bus.txt \
+	    --frames $(CU)/x$$n/frames.bin $(CU)/r$$n/frames.bin --events $(CU)/x$$n/events.txt > $(CU)/r$$n/diff.txt || r=1; \
+	  sed 's/^/    /' $(CU)/r$$n/diff.txt; \
+	  rm -f $(CU)/[xr]$$n/bus.txt $(CU)/[xr]$$n/events.txt $(CU)/[xr]$$n/frames.bin; return $$r; }; \
+	sc() { case $$1 in \
+	  csave) one csave 1100 '66:CLOAD\n;250:RUN\n;300:CLOADM\n' --tape-seed 21 ;; \
+	  app)   one app 1180 '66:CLOAD"C"\n;1150:RUN\n' --tape-seed 22 ;; \
+	  warm)  one warm 260 '66:CLOADM\n' --tape-seed 23 ;; \
+	  synth) one synth 540 '66:CLOADM\n;360:EXEC\n;390:MOTORON\n' --tape-seed 24 ;; \
+	  plain) one plain 300 '66:CLOAD\n;220:RUN\n;250:CLOAD\n' --tape-seed 25 ;; \
+	  *) echo "cue: unknown scenario $$1"; false ;; esac; }; \
+	fail=0; set -- $(CUES); \
+	while [ $$# -gt 0 ]; do \
+	  sc $$1 > $(CU)/$$1.log 2>&1 & p1=$$!; a=$$1; shift; \
+	  if [ $$# -gt 0 ]; then sc $$1 > $(CU)/$$1.log 2>&1 & p2=$$!; b=$$1; shift; else p2=; b=; fi; \
+	  wait $$p1 || fail=1; cat $(CU)/$$a.log; \
+	  if [ -n "$$p2" ]; then wait $$p2 || fail=1; cat $(CU)/$$b.log; fi; \
+	done; exit $$fail

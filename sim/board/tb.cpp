@@ -154,6 +154,7 @@ int main(int argc, char **argv) {
 	std::vector<uint16_t> osd_snap(1024);
 	const char *script_fn = nullptr;
 	const char *fdc_fn = nullptr;                // --fdc: DragonDOS controller accesses (see below)
+	const char *tape_fn = nullptr;               // --tapelog: tape player MOTOR/TAPE events (see below)
 	bool no_ce = false;
 	std::string type_str; long type_frame = 66;
 	for (int i = 1; i < argc; i++) {
@@ -183,6 +184,7 @@ int main(int argc, char **argv) {
 		}
 		else if (a == "--script") script_fn = argv[++i];
 		else if (a == "--fdc") fdc_fn = argv[++i];
+		else if (a == "--tapelog") tape_fn = argv[++i];
 		else if (a == "--no-ce") no_ce = true;           // skip the ce check (speed: long runs)
 	}
 	if (!romfn) { fprintf(stderr, "--rom required\n"); return 2; }
@@ -230,6 +232,13 @@ int main(int argc, char **argv) {
 	// without status reads ($FF40 R: their number depends on timing), for a
 	// comparison with XRoar's bus trace filtered the same way
 	FILE *ffdc = fdc_fn ? fopen(fdc_fn, "w") : nullptr;
+	// --tapelog FILE: the CAS player's motor and level changes as sim/system's
+	// MOTOR/TAPE event lines (XRoar patch 0006 ticks), ticks counted in core
+	// ticks (ce clks outside pauses) from the start: compared with XRoar's
+	// relative to a motor-on (sim/board make rec)
+	FILE *ftape = tape_fn ? fopen(tape_fn, "w") : nullptr;
+	uint64_t tp_t = 0;
+	int tp_tick = 0, tp_m = 0, tp_l = 1;
 	FILE *ffr = fopen((out + "/frames.bin").c_str(), "wb");
 	if (!ffr) { perror("frames.bin"); return 2; }
 
@@ -263,7 +272,7 @@ int main(int argc, char **argv) {
 		const char *Dg = "\x45\x16\x1e\x26\x25\x2e\x36\x3d\x3e\x46";
 		if (c >= 'A' && c <= 'Z') return (uint8_t)L[c - 'A'];
 		if (c >= '0' && c <= '9') return (uint8_t)Dg[c - '0'];
-		if (c == ' ') return 0x29; if (c == ',') return 0x41; if (c == '\n' || c == '|') return 0x5a;
+		if (c == ' ') return 0x29; if (c == ',') return 0x41; if (c == '=') return 0x55; if (c == '\n' || c == '|') return 0x5a;
 		return -1;
 	};
 	long audio_checked = 0;
@@ -531,6 +540,14 @@ int main(int argc, char **argv) {
 							fs_t = sys_clks; fs_l = 0;
 						}
 					}
+				}
+				if (ftape) {
+					if (tp_tick) tp_t++;
+					tp_tick = R->ks3_board__DOT__ce && !R->ks3_board__DOT__c_pause;
+					int m = R->ks3_board__DOT__core__DOT__tape__DOT__motor, l = R->ks3_board__DOT__core__DOT__tape__DOT__level;
+					if (m != tp_m) fprintf(ftape, "%llu MOTOR %d\n", (unsigned long long)(tp_t - 1), m);
+					if (l != tp_l) fprintf(ftape, "%llu TAPE %d\n", (unsigned long long)(tp_t - (m && !tp_m)), l);
+					tp_m = m; tp_l = l;
 				}
 				ce_pre = R->ks3_board__DOT__ce;
 				rst_pre = R->ks3_board__DOT__core_reset;
@@ -800,6 +817,8 @@ int main(int argc, char **argv) {
 					if (type_pos & 1) ps2_send({0xf0, 0x55, 0xf0, 0x12}); else ps2_send({0x12, 0x55});
 				} else if (ch == '"') {            // UK Shift+2
 					if (type_pos & 1) ps2_send({0xf0, 0x1e, 0xf0, 0x12}); else ps2_send({0x12, 0x1e});
+				} else if (ch == ':') {            // PC Shift+;
+					if (type_pos & 1) ps2_send({0xf0, 0x4c, 0xf0, 0x12}); else ps2_send({0x12, 0x4c});
 				} else if (c >= 0) {
 					if (type_pos & 1) ps2_send({0xf0, (uint8_t)c}); else ps2_send({(uint8_t)c});
 				}
@@ -1051,6 +1070,7 @@ int main(int argc, char **argv) {
 done:
 	fclose(ffr);
 	if (ffdc) fclose(ffdc);
+	if (ftape) fclose(ftape);
 	printf("clk_sys %llu, clk_pix %llu (ratio %.6f, want %.6f)\n", (unsigned long long)sys_clks,
 	       (unsigned long long)pix_clks, (double)pix_clks / sys_clks, (double)sh / ph);
 	if (!keytest && !btntest && !diagtest && !tapetest) {
