@@ -16,14 +16,16 @@ Gates need `D32_REF=/home/claude/ref`. roms/ is a symlink to /home/claude/d32nex
   level 1).  Plain mode (cue = 0) is the old logic (cw = 203/109 constants).
 - sim/system tb `--tape-cue`: mounts as the firmware does.
 
-## Status
-- (in progress) RTL + fw + tb written; first sim/system comparison running.
+## Status (28 Oct 16:50)
+- sim/system make cue: csave app warm synth plain PASS (bus, frames, TAPE/MOTOR).
+- sim/system make cart incl. midrow (TASK 2): PASS, 0 hazards after boot; no RTL change.
+- fw rebuilt (stack guard: main.c test buffers shared).
+- Running: sim/board rec (F4 + CLOAD events vs XRoar), synth.
+- Next: board all/dos(cas=e2e)/ce-mutant/depth; sim/system full re-run; vdg/hdmi.
 
-## Next
-- sim/system `make cue` (csave/app/warm XRoar files played on both).
-- sim/board rec: CLOAD stage TAPE/MOTOR events vs XRoar playing the file.
-- ks3_timing.xdc ce_excl: tape/c_*.
-- TASK 2 VDG mid-row write gate.
+## How to test
+- sim/system `D32_REF=/home/claude/ref make cue [CUES=...]` (~25 min on 2 cores), `make cart`
+- sim/board `make rec` (now also compares CLOAD playback with XRoar)
 
 ## Pitfalls
 - run_in_background dies at 2 h: long runs via `setsid nohup sh -c '...' &`.
