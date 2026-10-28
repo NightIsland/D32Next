@@ -12,9 +12,9 @@
 // the bit-width analysis (int_split), bits to bytes, silence -> dummy leader
 // bytes, the CUE list and its trailer, rewind-on-open and append.
 //
-// XRoar's floating point: int_mean (float sum) stays float (IEEE single,
-// libgcc soft-float on the helper, the same results); the three double
-// expressions are integer forms checked against XRoar's for every argument:
+// XRoar's floating point, in integers: int_mean (float sum) see there; the
+// three double expressions are forms checked against XRoar's for every
+// argument:
 //   (int)((float)ms * SAMPLES_PER_MS)      ms * 223 + ms * 721 / 1000
 //   (int)IDIV_ROUND(n, SAMPLES_PER_MS)     floor((2000 n + 223721) / 447442)
 //   (int)IDIV_ROUND(ticks, TICKS_PER_MS)   floor((100 t + 715909) / 1431818)
@@ -245,13 +245,34 @@ static void add_pulse(int ticks)
     bit_out(bit_cw < bit_av_pw * 2);
 }
 
-// XRoar int_mean: float accumulation, IDIV_ROUND(float, int), truncated
+// XRoar int_mean: float sum += v[i], then (int)((sum + n / 2) / n), in IEEE
+// single precision.  Emulated exactly in integers (no soft-float in the
+// helper's 48 KiB): every partial sum is an integer, so a float add is the
+// exact sum rounded to 24 significant bits (to nearest, ties to even); the
+// quotient, rounded to 24 bits and truncated, is floor(A / n) plus 1 when the
+// rounding carries it up to the next integer.
+static uint32_t f_round(uint32_t r)
+{
+    int k = 0;
+    while (r >> (24 + k)) k++;
+    if (!k) return r;
+    uint32_t rem = r & ((1u << k) - 1), half = 1u << (k - 1);
+    r >>= k;
+    if (rem > half || (rem == half && (r & 1))) r++;
+    return r << k;
+}
 static int int_mean(const int32_t *v, int n)
 {
     if (n == 0) return -0x7fffffff - 1;  // (0/0: NaN -> INT_MIN on x86; callers take it as <= 0)
-    float sum = 0.0f;
-    for (int i = 0; i < n; i++) sum += v[i];
-    return (int)((sum + n / 2) / n);
+    uint32_t a = 0;
+    for (int i = 0; i < n; i++) a = f_round(a + v[i]);
+    a = f_round(a + n / 2);
+    uint32_t q = a / n, r = a % n;
+    int f = 24;                         // fraction bits of the rounded quotient
+    while (f > 0 && q >> (24 - f)) f--;
+    if (r && (f ? ((uint64_t)(n - r) << (f + 1)) <= (uint64_t)n
+                : 2 * (n - r) < (uint32_t)n || (2 * (n - r) == (uint32_t)n && (q & 1)))) q++;
+    return q;
 }
 
 static void process_pulse_buffer(void)

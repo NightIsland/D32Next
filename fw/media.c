@@ -1,8 +1,12 @@
 // media.c - media manager (docs/MEDIA.md M5c): mount/eject disk images on
-// drives 1-4, a tape and a cartridge; disk write-back; settings file.
+// drives 1-4, a tape and a cartridge; disk write-back; settings file; tape
+// recording (M5f).
 //
 // SRAM region map (byte addresses; 16 KiB pages, docs/BOARD.md):
-//   pages   0-15   Next firmware resources (ROMs, config) - not used here
+//   pages    0-2   tape recorder ring (dragon_core)    0x000000-0x00BFFF
+//   page     3     recorder work: CUE list, pulses     0x00C000-0x00FFFF
+//   pages   4-11   the .CAS being recorded, <= 128 KiB 0x010000-0x02FFFF
+//   pages  12-15   Next firmware resources (ROMs, config) - not used here
 //   pages  16-21   Next firmware pages - not used
 //   pages  22-46   tape image, <= 400 KiB             0x058000-0x0BBFFF
 //   page   47      cartridge image, 16 KiB             0x0BC000-0x0BFFFF
@@ -13,11 +17,22 @@
 // dragon_core GEOM), and XRoar saves unwritten new tracks as 0.  A grown
 // image is written back whole, as XRoar's vdisk_save_vdk/_jvc writes it
 // (header with the new geometry, cylinders rounded up to 40/80/...).
+//
+// Recording (slot M_REC): the file is loaded whole into its region and
+// opened for writing as XRoar does (fw/caswr.c: CUE data -> append, else
+// the file is zeroed at the first sample); the core's recorder is armed
+// (CTRL [5]) and its ring drained every poll into caswr.c, which edits the
+// image.  Write-back of the changed part (the whole file after a zeroing,
+// created anew so it shrinks) 2 s after the last record with the motor off,
+// before an eject (which closes the recording first: XRoar's
+// tape_close_writing) and before a reboot to the Next.  Read-only files are
+// refused.
 #include "media.h"
 #include "blockdev.h"
 #include "board_cfg.h"
 #include "hw.h"
 #include "con.h"
+#include "caswr.h"
 #include <string.h>
 
 #define SLOT_DRV(d)  (0x120000u + (uint32_t)(d) * 0xB8000u)
@@ -25,6 +40,12 @@
 #define SLOT_TAPE    0x058000u
 #define TAPE_MAX     0x064000u
 #define SLOT_CART    0x0BC000u
+#define SLOT_RING    0x000000u
+#define RING_SIZE    0x00C000u
+#define SLOT_RWORK   0x00C000u             // 512 CUE entries (12 KiB), then 2 x 400 pulse ints
+#define RCUE_MAX     512
+#define SLOT_RIMG    0x010000u
+#define REC_MAX      0x020000u
 #define WB_IDLE      (2 * TIMER_HZ)        // write-back after 2 s without new writes
 #define POLL         (TIMER_HZ / 20)
 
@@ -36,7 +57,9 @@ static uint8_t tape_pend;                  // insert the tape once it has
 static uint32_t wb_sig, wb_t, poll_t;
 static uint32_t buf[1024];                 // 4 KiB transfer buffer
 static uint32_t nz_end[4] = { DRV_MAX, DRV_MAX, DRV_MAX, DRV_MAX };   // slot bytes >= this are 0
-static const char *slot_key[M_SLOTS] = { "drive1", "drive2", "drive3", "drive4", "tape", "cart" };
+static const char *slot_key[M_SLOTS] = { "drive1", "drive2", "drive3", "drive4", "tape", "cart", "record" };
+static uint32_t rec_rp, rec_flen, rec_t;   // ring read offset, file length on the card, last record
+static uint8_t rec_full;
 
 #define SRAMW ((volatile uint32_t *)SRAM)
 static char *cpy(char *d, const char *s) { while ((*d = *s++)) d++; return d; }
@@ -47,8 +70,7 @@ static int paused(void) { return (HW_PAUSE >> 1) & 1; }
 
 static void cfg_save(void)
 {
-    static char t[M_SLOTS * 170];
-    char *p = t;
+    char *t = (char *)buf, *p = t;           // (the transfer buffer is free here)
     for (int s = 0; s < M_SLOTS; s++) {
         p = cpy(p, slot_key[s]);
         *p++ = '=';
@@ -204,6 +226,59 @@ static uint32_t dirty_sig(void)
     return sig;
 }
 
+// ---- tape recording ------------------------------------------------------------
+
+static void rec_drain(void)
+{
+    uint32_t wp = MR(0x01c);
+    if (wp == rec_rp) return;
+    for (; rec_rp != wp; rec_rp = rec_rp + 4 == RING_SIZE ? 0 : rec_rp + 4) cw_rec(SRAMW[(SLOT_RING + rec_rp) / 4]);
+    MR(0x01d) = rec_rp;
+    rec_t = HW_TIMER;
+    if ((cw_err || (MR_STAT & 0x20000)) && !rec_full) {
+        rec_full = 1;
+        con_puts("record: data lost (file full or overrun)\n");
+        media_msg = "Recording: data lost";
+    }
+}
+
+// tape_close_writing: disarm with the core paused, let it write its last
+// records, drain them
+static void rec_stop(void)
+{
+    if (!(ctrl & 0x20)) return;
+    uint32_t p = HW_PAUSE & 1;
+    HW_PAUSE = 1;
+    while (!paused()) ;
+    set_ctrl(ctrl & ~0x20u);
+    while (MR_STAT & 0x90000) ;                 // busy or still armed
+    rec_drain();
+    HW_PAUSE = p;
+}
+
+static void rec_flush(const char *why)
+{
+    if (!mslot[M_REC].path[0] || (cw_lo >= cw_len && cw_len == rec_flen)) return;
+    int trunc = cw_len < rec_flen, bad = 0;
+    uint32_t lo = trunc ? 0 : cw_lo;
+    int h = bd_open(mslot[M_REC].path, BD_WRITE | (trunc ? BD_CREATE : 0));
+    if (h < 0) bad = 1;
+    for (uint32_t o = lo; o < cw_len && !bad; o += sizeof buf) {
+        uint32_t k = cw_len - o < sizeof buf ? cw_len - o : sizeof buf;
+        for (uint32_t i = 0; i < k; i++) ((uint8_t *)buf)[i] = SRAM[SLOT_RIMG + o + i];
+        bad = bd_write(h, o, buf, k) != (int)k;
+    }
+    if (h >= 0 && bd_close(h)) bad = 1;
+    if (!bad) { cw_lo = cw_len; rec_flen = cw_len; }
+    con_puts("writeback: record ");
+    con_puts(bad ? "FAILED " : "");
+    con_dec(cw_len);
+    con_puts(" bytes (");
+    con_puts(why);
+    con_puts(")\n");
+    if (bad) media_msg = "Write-back failed";
+}
+
 void media_poll(void)
 {
     uint32_t now = HW_TIMER;
@@ -214,6 +289,8 @@ void media_poll(void)
         rb = 1;
         con_puts("reboot: flushing\n");
         flush_all("reboot");
+        rec_stop();
+        rec_flush("reboot");
         HW_REBOOT = 1;
     }
     if (now - poll_t < POLL) return;
@@ -221,6 +298,11 @@ void media_poll(void)
     uint32_t sig = dirty_sig();
     if (sig != wb_sig) { wb_sig = sig; wb_t = now; }
     else if (sig && now - wb_t > WB_IDLE) flush_all("idle");
+    if (ctrl & 0x20) {
+        rec_drain();
+        if (MR_STAT & 0x40000) rec_t = now;    // motor on
+        else if (now - rec_t > WB_IDLE) rec_flush("idle");
+    }
 }
 
 // ---- mount / eject -------------------------------------------------------------
@@ -248,6 +330,9 @@ void media_eject(int s, int save)
         if (ctrl & 0x10) tape_unseen = 1;
         tape_pend = 0;
         set_ctrl(ctrl & ~0x10u);
+    } else if (s == M_REC) {
+        rec_stop();
+        rec_flush("eject");
     } else {
         HW_CART = 1;                            // no cartridge (DragonDOS where built in), reset
         while (HW_CART & 1) ;
@@ -284,12 +369,17 @@ int media_mount(int s, const char *path, const char *name, int save)
         if (n > DRV_MAX) err = "Disk image too large";
     } else if (s == M_TAPE) {
         if (n > TAPE_MAX) err = "Tape image too large";
+    } else if (s == M_REC) {
+        if (ro) err = "Read-only file";
+        if (n > REC_MAX) err = "Tape file too large";
     } else if (n != 8192 && n != 16384) err = "Cartridge: 8 or 16 KiB only";
-    if (!n && !err) err = "Empty file";
+    if ((s == M_TAPE || s == M_REC) && !strcmp(path, mslot[s == M_TAPE ? M_REC : M_TAPE].path))
+        err = "File in the other tape slot";
+    if (!n && !err && s != M_REC) err = "Empty file";
     if (err) { bd_close(h); media_msg = err; return -1; }
 
     if (s != M_CART) media_eject(s, 0);         // (a cartridge is simply replaced)
-    uint32_t base = s < 4 ? SLOT_DRV(s) : s == M_TAPE ? SLOT_TAPE : SLOT_CART;
+    uint32_t base = s < 4 ? SLOT_DRV(s) : s == M_TAPE ? SLOT_TAPE : s == M_REC ? SLOT_RIMG : SLOT_CART;
     if (load(h, base, n) || (s == M_CART && n == 8192 && load(h, base + 8192, n))) err = "Read error";
     bd_close(h);
     if (err) { media_msg = err; return -1; }
@@ -320,6 +410,17 @@ int media_mount(int s, const char *path, const char *name, int save)
         MR_SIZE(4) = n;
         if (tape_unseen) tape_pend = 1; else set_ctrl(ctrl | 0x10);
         media_msg = "Tape inserted";
+    } else if (s == M_REC) {                   // tape_open_writing, then arm the recorder
+        cw_img = (uint8_t *)(SRAM + SLOT_RIMG); cw_cap = REC_MAX; cw_len = n;
+        cw_cues = (struct cw_cue *)(SRAM + SLOT_RWORK); cw_maxcue = RCUE_MAX;
+        cw_pbuf = (int32_t *)(SRAM + SLOT_RWORK + RCUE_MAX * sizeof(struct cw_cue)); cw_pcopy = cw_pbuf + 400;
+        cw_open(0);
+        rec_flen = n; rec_full = 0; rec_rp = 0; rec_t = HW_TIMER;
+        MR(0x01a) = SLOT_RING;
+        MR(0x01b) = RING_SIZE;
+        MR(0x01d) = 0;
+        set_ctrl(ctrl | 0x20);
+        media_msg = "Recording armed";
     } else {
         HW_CARTBASE = base;
         HW_CART = 3;                            // ROM cartridge, reset
@@ -368,4 +469,20 @@ int media_new(int d, const char *name, int tracks, int sides)
     con_puts(path);
     con_putc('\n');
     return media_mount(d, path, path + 3, 1);
+}
+
+int media_new_tape(const char *name)
+{
+    static char path[16];
+    char *p = path;
+    *p++ = '0' + BOARD_START_VOL; *p++ = ':'; *p++ = '/';
+    p = cpy(p, name);
+    cpy(p, ".CAS");
+    int h = bd_open(path, BD_READ);
+    if (h >= 0) { bd_close(h); media_msg = "File exists"; return -1; }
+    if ((h = bd_open(path, BD_WRITE | BD_CREATE)) < 0 || bd_close(h)) { media_msg = "Cannot create file"; return -1; }
+    con_puts("new tape ");
+    con_puts(path);
+    con_putc('\n');
+    return media_mount(M_REC, path, path + 3, 1);
 }
