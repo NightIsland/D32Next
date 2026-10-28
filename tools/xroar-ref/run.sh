@@ -32,6 +32,8 @@
 #                      autorun) with XRoar's tape speed-ups off: -no-tape-fast
 #                      (no ROM-call traps), -no-tape-pad-auto (no leader
 #                      padding traps), -no-tape-rewrite; TAPE/MOTOR events (0006)
+#   --tape-write F     tape output (-tape-write DIR/tapeout.cas): F = new (a new
+#                      file) or a .CAS whose copy is appended to, as XRoar does
 #   --key-hold N, --key-gap N   frames per key down / up       [3, 3]
 #   --frames-from-reset   frame dump also contains the lines before frame 0
 #   --no-bus, --no-events, --no-frames   skip that output
@@ -48,7 +50,7 @@ XROAR=${XROAR:-${D32_REF:-$(cd "$(dirname "$0")/../../.." && pwd)/ref}/xroar-bui
 MACHINE=dragon32
 ROM= ALTBAS= OUT= FRAMES=10 TICKS= RAMINIT=pattern KEYS= HOLD=3 GAP=3
 SIRQ= SFIRQ= SNMI= SHALT=
-DOS= DISK= DISK1= DISK2= DISK3= CART= CARTAUTO=0 SRESET= SRVDG=1 KEYDOWN= TAPE=
+DOS= DISK= DISK1= DISK2= DISK3= CART= CARTAUTO=0 SRESET= SRVDG=1 KEYDOWN= TAPE= TAPEW=
 FROMRESET=0 BUS=1 EVENTS=1 DUMP=1 GZIP=0 PPM=0
 
 while [ $# -gt 0 ]; do
@@ -66,6 +68,7 @@ while [ $# -gt 0 ]; do
 	--halt) SHALT=$2; shift ;;
 	--cart) CART=$2; shift ;;
 	--tape) TAPE=$2; shift ;;
+	--tape-write) TAPEW=$2; shift ;;
 	--keydown) KEYDOWN=$2; shift ;;
 	--cart-autorun) CARTAUTO=1 ;;
 	--dos) DOS=$2; shift ;;
@@ -154,6 +157,15 @@ if [ -n "$TAPE" ]; then
 	set -- "$@" -load-tape "$TAPE" -no-tape-fast -no-tape-pad-auto -no-tape-rewrite
 fi
 
+if [ -n "$TAPEW" ]; then
+	rm -f "$OUT/tapeout.cas"
+	if [ "$TAPEW" != new ]; then
+		[ -f "$TAPEW" ] || { echo "run.sh: tape $TAPEW not found" >&2; exit 1; }
+		cp "$TAPEW" "$OUT/tapeout.cas"
+	fi
+	set -- "$@" -tape-write "$OUT/tapeout.cas"
+fi
+
 if [ -n "$TICKS" ]; then STOPF=; else STOPF=$FRAMES; fi
 env_set() { [ "$2" = 1 ] && echo "$OUT/$1" || echo ""; }
 XREF_BUS=$(env_set bus.txt $BUS) \
@@ -170,7 +182,7 @@ XREF_SOFT_RESET=$SRESET XREF_SOFT_RESET_VDG=$SRVDG XREF_KEYDOWN=$KEYDOWN \
 
 {
 	echo "# xroar-ref run.sh"
-	echo "machine=$MACHINE rom_md5=$(md5sum < "$ROM" | cut -c1-32)${CART:+ cart_md5=$(md5sum < "$CART" | cut -c1-32) cart_autorun=$CARTAUTO}${DOS:+ dos_md5=$(md5sum < "$DOS" | cut -c1-32)}${DISK:+ disk_md5=$(md5sum < "$DISK" | cut -c1-32)}${DISK1:+ disk1_md5=$(md5sum < "$DISK1" | cut -c1-32)}${DISK2:+ disk2_md5=$(md5sum < "$DISK2" | cut -c1-32)}${DISK3:+ disk3_md5=$(md5sum < "$DISK3" | cut -c1-32)}${SRESET:+ soft_reset=$SRESET vdg=$SRVDG}${TAPE:+ tape_md5=$(md5sum < "$TAPE" | cut -c1-32)}${ALTBAS:+ altbas_md5=$(md5sum < "$ALTBAS" | cut -c1-32)} frames=$FRAMES ticks=$TICKS ram_init=$RAMINIT keys=$KEYS${KEYDOWN:+ keydown=$KEYDOWN} hold=$HOLD gap=$GAP"
+	echo "machine=$MACHINE rom_md5=$(md5sum < "$ROM" | cut -c1-32)${CART:+ cart_md5=$(md5sum < "$CART" | cut -c1-32) cart_autorun=$CARTAUTO}${DOS:+ dos_md5=$(md5sum < "$DOS" | cut -c1-32)}${DISK:+ disk_md5=$(md5sum < "$DISK" | cut -c1-32)}${DISK1:+ disk1_md5=$(md5sum < "$DISK1" | cut -c1-32)}${DISK2:+ disk2_md5=$(md5sum < "$DISK2" | cut -c1-32)}${DISK3:+ disk3_md5=$(md5sum < "$DISK3" | cut -c1-32)}${SRESET:+ soft_reset=$SRESET vdg=$SRVDG}${TAPE:+ tape_md5=$(md5sum < "$TAPE" | cut -c1-32)}${TAPEW:+ tape_write=$TAPEW}${ALTBAS:+ altbas_md5=$(md5sum < "$ALTBAS" | cut -c1-32)} frames=$FRAMES ticks=$TICKS ram_init=$RAMINIT keys=$KEYS${KEYDOWN:+ keydown=$KEYDOWN} hold=$HOLD gap=$GAP"
 	echo "xroar $*" | sed "s|$TMP|<tmp>|g; s|$REPO/|<repo>/|g"
 } > "$OUT/cmdline.txt"
 

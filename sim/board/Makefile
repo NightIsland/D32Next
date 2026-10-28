@@ -34,6 +34,12 @@
 #                   1 -> DSKINIT1,2 (grows to 40 x 2) -> grown write-back; the
 #                   card's FMT.VDK must equal XRoar's image after DSKINIT1,2
 #                   on the same blank VDK, the WD2797 accesses XRoar's
+#   make rec        tape recording (M5f; rec.script, mkcards.py cards; slow, not
+#                   in all): menu "New tape" REC.CAS -> 10 PRINT"HI", CSAVE"A"
+#                   -> write-back 2 s after the motor stops -> eject, REC.CAS
+#                   on the tape slot -> CLOAD"A", RUN prints HI; the card's
+#                   REC.CAS must equal XRoar's -tape-write file for the same
+#                   commands (CSAVE's output does not depend on when it is typed)
 #   make tape       EAR pin conditioning -> cas_in (square wave, glitch, relaxation)
 #   make helper     helper SoC + firmware (fw/): two SD cards (tools/helper/
 #                   mkcards.py FAT32 images: internal SDSC, external SDHC with
@@ -78,7 +84,7 @@ VFLAGS  := -O3 --x-assign fast --x-initial fast --noassert -Wno-fatal \
            -CFLAGS "-O2 -march=native -I$(abspath $(B))" $(ROOT)/rtl/lint.vlt public.vlt $(B)/ce_check.vlt \
            -GDB_PERIOD=19\'d255 -GLONG_PRESS=7\'d10 -GDIAG_WIN=26\'d2843750 $(CORE_DEFS)
 
-.PHONY: helper all video scan nocfg keys buttons sound media fb fbfast fbslow standalone sados diag dos cas e2e fmt tape dac synth depth build lint clean ce-mutant
+.PHONY: helper all video scan nocfg keys buttons sound media fb fbfast fbslow standalone sados diag dos cas e2e fmt rec tape dac synth depth build lint clean ce-mutant
 all: video scan nocfg keys buttons sound media fb fbfast fbslow standalone sados diag tape dac helper
 
 $(B)/ram_init.hex: $(GOLDEN)/ram_init.bin
@@ -231,6 +237,19 @@ fmt: $(B)/dos/Vks3_board
 	awk '$$2 ~ /^ff4[0-3]$$/ && !($$2 == "ff40" && $$3 == "R") { print $$2, $$3, $$4 }' out/fmt/x/bus.txt > out/fmt/x/fdc.txt
 	rm -f out/fmt/x/bus.txt
 	head -n $$(wc -l < out/fmt/x/fdc.txt) out/fmt/fdc.txt | cmp - out/fmt/x/fdc.txt && echo "fmt: $$(wc -l < out/fmt/x/fdc.txt) WD2797 accesses equal XRoar's (status reads aside)"
+
+rec: $(B)/Vks3_board
+	rm -rf out/rec && mkdir -p out/rec
+	python3 $(ROOT)/tools/helper/mkcards.py out/rec
+	$(B)/Vks3_board --rom $(ROM) --frames 100000 --sd0 out/rec/internal.img:sdsc \
+	  --sd1 out/rec/external.img --script rec.script --no-ce --out out/rec
+	rm -f out/rec/frames.bin
+	$(E2E_MT) mcopy -i out/rec/external.img@@1M ::/REC.CAS out/rec/REC.CAS
+	dd if=out/rec/external.img of=out/rec/ext_part.img bs=1M skip=1 status=none
+	fsck.fat -n out/rec/ext_part.img > out/rec/fsck_ext.txt && rm -f out/rec/ext_part.img
+	$(ROOT)/tools/xroar-ref/run.sh --frames 400 --keys '66:10 PRINT"HI"\n;160:CSAVE"A"\n' --tape-write new \
+	  --no-bus --no-frames --no-events --out out/rec/x > /dev/null 2>&1
+	cmp out/rec/x/tapeout.cas out/rec/REC.CAS && echo "rec: card REC.CAS ($$(wc -c < out/rec/REC.CAS) bytes) equals XRoar's -tape-write file; played back by CLOAD"
 
 tape: $(B)/Vks3_board
 	mkdir -p out/tape

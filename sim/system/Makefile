@@ -24,6 +24,10 @@
 #                   TAPES='basic mc two gap warm' selects scenarios
 #   make fmt        M5e disk formatting: DragonDOS DSKINIT on blank disks vs
 #                   XRoar, incl. image growth (below; ~1.5 h, 2 cores)
+#   make rec        M5f tape recording: CSAVE / CSAVEM / a BASIC POKE saver on
+#                   XRoar (-tape-write, xroar-ref --tape-write) and the RTL
+#                   (recorder ring -> fw/caswr.c), bus trace and the .CAS file
+#                   compared byte for byte (below; RECS='...' selects)
 #   make media      M5b media service: two drives, 80T DS, write protect,
 #                   disk + tape, random pauses (below); MEDIA='...' selects
 #   FRAMES=n KEYS='F:TEXT' OUT=dir TBARGS='extra tb options'
@@ -39,16 +43,16 @@ RTL     := $(addprefix $(ROOT)/rtl/,dragon_core.v mc6809i.v sam6883.v vdg6847.v 
 VFLAGS  := -O3 --x-assign fast --x-initial fast --noassert -Wno-fatal \
            -CFLAGS "-O2 -march=native" $(ROOT)/rtl/lint.vlt
 
-.PHONY: all build run cmp lint clean m2 cart warm ghost tape media fmt
+.PHONY: all build run cmp lint clean m2 cart warm ghost tape media fmt rec
 all: cmp
 
 $(B)/ram_init.hex: $(GOLDEN)/ram_init.bin
 	mkdir -p $(B)
 	od -An -v -tx1 -w1 $< | tr -d ' ' > $@
 
-$(B)/Vdragon_core: tb.cpp $(RTL) $(ROOT)/rtl/lint.vlt $(B)/ram_init.hex
+$(B)/Vdragon_core: tb.cpp $(ROOT)/fw/caswr.c $(ROOT)/fw/caswr.h $(RTL) $(ROOT)/rtl/lint.vlt $(B)/ram_init.hex
 	verilator --cc --exe --build -j 2 $(VFLAGS) --top-module dragon_core \
-	  -GRAM_INIT='"$(abspath $(B)/ram_init.hex)"' -Mdir $(B)/obj $(RTL) $(abspath tb.cpp) -o ../Vdragon_core
+	  -GRAM_INIT='"$(abspath $(B)/ram_init.hex)"' -Mdir $(B)/obj $(RTL) $(abspath tb.cpp) $(ROOT)/fw/caswr.c -o ../Vdragon_core
 build: $(B)/Vdragon_core
 
 run: $(B)/Vdragon_core
@@ -73,7 +77,7 @@ m2:
 	  --frames out_m2/xroar/frames.bin out_m2/rtl/frames.bin --events out_m2/xroar/events.txt
 
 clean:
-	rm -rf $(B) out out_m2 out_cpu out_cart out_warm out_ghost out_dos out_tape out_media out_fmt
+	rm -rf $(B) out out_m2 out_cpu out_cart out_warm out_ghost out_dos out_tape out_media out_fmt out_rec
 
 # Cartridges: name, frames, keys, cart args (run.sh and tb take the same ones)
 CA := out_cart
@@ -351,3 +355,54 @@ fmt: $(B)/Vdragon_core
 	  wait $$p1 || fail=1; cat $(FO)/$$a.log; \
 	  if [ -n "$$p2" ]; then wait $$p2 || fail=1; cat $(FO)/$$b.log; fi; \
 	done; exit $$fail
+
+# M5f tape recording (D32Next): XRoar writes DIR/tapeout.cas (-tape-write,
+# opened after the start-up reset, closed at exit); the RTL's recorder,
+# armed from the reset, feeds fw/caswr.c (tb --rec).  Bus traces identical and
+# the two .CAS files byte-identical (CUE trailer included).
+#   csave   10 PRINT"HI", CSAVE"A", CSAVEM"B",1024,3071,1024 (2 KiB, 9 blocks)
+#           to a new file
+#   poke    a BASIC saver: motor on by POKE 65313, 150 PA7 pulse pairs by
+#           POKE 65312, motor off (slow irregular pulses, no ROM routine)
+#   app     CSAVE"C" appended to csave's file (with CUE data: appended)
+#   plain   CSAVE"C" onto a plain .CAS (tools/tape/mkcas.py; no CUE data:
+#           XRoar's writer zeroes it at the first sample, then writes)
+#   warm    soft reset during CSAVEM's data (XRoar closes the output; the
+#           RTL's close + re-open must leave the same file)
+#   pause   app with 60 random pauses (no XRoar run of its own)
+RO := out_rec
+RECS ?= csave poke app plain warm pause
+RK_C := 66:10 PRINT"HI"\n;160:CSAVE"A"\n;400:CSAVEM"B",1024,3071,1024\n
+RK_P := 66:POKE65313,60:FORI=1TO150:POKE65312,252:POKE65312,0:NEXT:POKE65313,52\n
+RK_A := 66:20 PRINT"YO"\n;160:CSAVE"C"\n
+RK_W := 66:CSAVEM"W",1024,3071,1024\n
+rec: $(B)/Vdragon_core
+	@mkdir -p $(RO); python3 $(ROOT)/tools/tape/mkcas.py basic $(RO)/plain.cas > /dev/null || exit 1; \
+	one() { n=$$1; fr=$$2; k=$$3; tw=$$4; xn=$$5; shift 5; \
+	  if [ $$xn = $$n ]; then $(ROOT)/tools/xroar-ref/run.sh --frames $$fr --keys "$$k" --tape-write $$tw $$XA \
+	    --no-frames --out $(RO)/x$$n > /dev/null 2>&1 || { echo "$$n: xroar failed"; return 1; }; fi; \
+	  w=$$(sed -n 's/^\([0-9]*\) RESET soft.*/--warm-reset \1/p' $(RO)/x$$xn/events.txt); \
+	  mkdir -p $(RO)/r$$n; $(B)/Vdragon_core --rom $(ROM) --frames $$fr --keys "$$k" --no-frames $$w \
+	    --rec $(RO)/r$$n/rec.cas $$([ $$tw = new ] || echo --rec-in $$tw) "$$@" --out $(RO)/r$$n > $(RO)/r$$n/tb.log 2>&1 \
+	    || { tail -2 $(RO)/r$$n/tb.log; return 1; }; \
+	  python3 $(ROOT)/tools/tracediff --bus $(RO)/x$$xn/bus.txt $(RO)/r$$n/bus.txt > $(RO)/r$$n/diff.txt; r=$$?; \
+	  if cmp -s $(RO)/x$$xn/tapeout.cas $(RO)/r$$n/rec.cas; then echo ".CAS ($$(wc -c < $(RO)/r$$n/rec.cas) bytes): IDENTICAL" >> $(RO)/r$$n/diff.txt; \
+	  else echo ".CAS: DIFFERENT ($$(wc -c < $(RO)/x$$xn/tapeout.cas) / $$(wc -c < $(RO)/r$$n/rec.cas) bytes)" >> $(RO)/r$$n/diff.txt; r=1; fi; \
+	  echo "$$n: $$(grep -c 'MOTOR 1' $(RO)/x$$xn/events.txt) motor-on, $$(grep -c ' ff20 W' $(RO)/x$$xn/bus.txt) PIA1 PA writes"; \
+	  sed 's/^/    /' $(RO)/r$$n/diff.txt; grep -h 'recorder\|pauses' $(RO)/r$$n/tb.log | sed 's/^/    /'; \
+	  rm -f $(RO)/r$$n/bus.txt; return $$r; }; \
+	sc() { XA=; case $$1 in \
+	  csave) one csave 1320 '$(RK_C)' new csave ;; \
+	  poke)  one poke 660 '$(RK_P)' new poke ;; \
+	  app)   one app 380 '$(RK_A)' $(RO)/xcsave/tapeout.cas app ;; \
+	  plain) one plain 380 '$(RK_A)' $(RO)/plain.cas plain ;; \
+	  warm)  XA='--soft-reset 85000000'; one warm 420 '$(RK_W)' new warm ;; \
+	  pause) one pause 380 '$(RK_A)' $(RO)/xcsave/tapeout.cas app --pause 60,9 ;; \
+	  *) echo "rec: unknown scenario $$1"; false ;; esac; }; \
+	fail=0; set -- $(RECS); \
+	while [ $$# -gt 0 ]; do \
+	  sc $$1 > $(RO)/$$1.log 2>&1 & p1=$$!; a=$$1; shift; \
+	  if [ $$# -gt 0 ]; then sc $$1 > $(RO)/$$1.log 2>&1 & p2=$$!; b=$$1; shift; else p2=; b=; fi; \
+	  wait $$p1 || fail=1; cat $(RO)/$$a.log; \
+	  if [ -n "$$p2" ]; then wait $$p2 || fail=1; cat $(RO)/$$b.log; fi; \
+	done; rm -f $(RO)/x*/bus.txt; exit $$fail
