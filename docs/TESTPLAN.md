@@ -282,6 +282,27 @@ CLOADM "BYTES"
   rewinds it (it takes effect when the menu closes).
 * **Note:** where it stops (no `F HELLO` = file not found; `?IO ERROR`).
 
+## 13a. New disk and formatting (menu "New disk", DragonDOS DSKINIT)
+
+* F11, choose **New disk**: name `FMT`, 40 tracks, 1 side, drive 1. Close
+  the menu. The card's external slot gets `FMT.VDK`.
+* Type `DSKINIT1` (about 30 s; the drive light/`DRIVES` field is busy), then
+  `SAVE"A"`, `DIR`. **Success:** DIR lists `A`.
+* Optional: `DSKINIT1,2` on that disk grows it to double-sided (DragonDOS 1.2a
+  syntax; with 1.0 use a fresh 2-sided New disk).
+* Wait 3 s, F1 back to the Next; on a PC the file `FMT.VDK` is ~180 KiB
+  (360 KiB double-sided) and XRoar can read `A` from it.
+* **Note:** any error number DSKINIT prints, and whether DIR works after.
+
+## 13b. Tape recording (menu "New tape" / "Record")
+
+* F11, choose **New tape**: name `REC`. Close the menu.
+* `10 PRINT "HI"`, then `CSAVE "P"`. **Success:** `OK` after a few seconds.
+* Wait 3 s (the file is written to the card), F11, eject the record slot,
+  mount `REC.CAS` in **Tape**, close the menu, `NEW`, `CLOAD "P"`, `RUN`.
+  **Success:** `F P`, `OK`, `HI`.
+* **Note:** any "Recording: data lost" message, and whether CLOAD finds it.
+
 ## 14. Cassette through EAR / MIC (optional)
 
 * EAR: play a Dragon tape (or a WAV of one) into the EAR socket, type

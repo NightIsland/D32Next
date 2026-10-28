@@ -67,6 +67,10 @@ after the last write, on eject, and before F1 / RESET-held returns to the
 Next (read-only files and write-protected VDKs are never written).  The
 last media are remounted at start-up (d32next.cfg).  Loading or removing a
 cartridge resets the Dragon; without one, DragonDOS 1.0 is in the slot.
+"New disk" creates a blank VDK (40/80 tracks, 1/2 sides) on the external
+card and mounts it (then DSKINIT it).  "New tape" / "Record" saves CSAVE /
+CSAVEM output to a .CAS file on the card (written ~2 s after the motor stops,
+on eject and before F1).
 
 Keys: F1 / NMI+1 / RESET held 1 s = back to the Next.  F4, F12, NMI+4,
 RESET short = Dragon reset.  F2 / NMI+2 = VGA 15/31 kHz.  F7 / NMI+7 =
