@@ -322,7 +322,13 @@ rebuilds of M5c yet. A first run at 23:45 used stale source on the Mac (kept as
 build/ks3-old-src-2345); the Mac source is now copied from git (`git archive`)
 before each build.
 
-## Resume point (2026-10-28 15:50) — checkpoint friday-cp1
+## Resume point (2026-10-28 21:00) — checkpoint friday-cp2
+
+Master = tag `friday-cp2`: M5c + M5e + M5f + M5g, all gates pass; this is the
+Friday build (feature freeze; see ROADMAP). Mac `core/` holds exactly this
+source. No Vivado build since M5c; check fdc.hr / mp_rbw slack (yosys ~32 levels).
+
+## Earlier resume point (2026-10-28 15:50) — checkpoint friday-cp1
 
 Master = tag `friday-cp1` (19b2d1f): M5c + M5e + M5f merged, all gates pass;
 no Vivado build of M5e/M5f yet (user builds on Fri 30 Oct). Mac `core/` holds

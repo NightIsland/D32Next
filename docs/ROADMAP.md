@@ -6,16 +6,14 @@ M5e (disk formatting), M5f (tape recording to .CAS).
 
 ## Checkpoint and Friday plan
 
-* **Checkpoint `friday-cp1`** (git tag, commit 19b2d1f; source also on the Mac
-  as `D32Next/d32next-src-19b2d1f.tgz` and unpacked in `D32Next/core/`):
-  M5c + M5e + M5f, every gate passing. This is the Friday build if nothing
-  newer is ready, or if work is interrupted mid-way. Rebuild it any time with
-  `git checkout friday-cp1` (or just use the Mac's `core/` as it is now).
-* **Until Thu 29 Oct evening:** small, low-risk items, each merged only with
-  all gates green, each moving the checkpoint (`friday-cp2`, ...):
-  1. M5g CUE playback (recorded tapes play back XRoar-exact).
-  2. VDG mid-character-row write test vs XRoar (validation only, no RTL change expected).
-  3. M5d ROMs from SD, only if 1-2 are done with time to spare.
+* **Checkpoint `friday-cp2`** (git tag; source on the Mac in `D32Next/core/`
+  and as `D32Next/d32next-src-friday-cp2.tgz`): M5c + M5e + M5f + M5g (CUE
+  playback) + the VDG mid-row validation, every gate passing. **This is the
+  Friday build.** `friday-cp1` (19b2d1f, without M5g) stays as a fallback.
+* **Feature freeze for Friday (Architect, 28 Oct):** M5d (ROMs from SD) is NOT
+  going into Tim's build: it changes the boot path, and this is the first run on
+  real hardware, so the firmware-loaded ROMs (already proven in sim) stay. M5d
+  is developed on its own branch and merged after the hardware test.
 * **Fri 30 Oct:** the Architect copies the newest checkpoint to the Mac's `core/`;
   the user runs Vivado (build A; plus the HDMI fallback, `D32_FB` = 1, if time);
   the Architect checks timing/BRAM and packages `SDcard/` + TESTPLAN for Tim.
@@ -37,7 +35,7 @@ M5e (disk formatting), M5f (tape recording to .CAS).
 | M5c | media manager (done 27 Oct) | menu mount/swap disks, tapes, carts; disk write-back; remembered mounts |
 | M5e | **disk formatting** (done 28 Oct, merged) | WD2797 Write Track (and Read Track) as XRoar wd279x.c/vdisk.c, so DSKINIT/FORMAT and software that formats work; image growth/creation from the menu ("new blank disk") |
 | M5f | **tape recording** (done 28 Oct) | decode cassette output to .CAS (as XRoar tape-write), record slot in the menu, write-back to SD; passive ROM-routine tap as optional cross-check (MEDIA.md "Later") |
-| M5g | CUE playback (small) | cas_player reads XRoar's CUE trailer (silences, bit timing) so recorded tapes play back bus-exact as in XRoar; today the trailer plays as data (CLOAD still works) |
+| M5g | CUE playback (done 28 Oct) | cas_player reads XRoar's CUE trailer (silences, bit timing) so recorded tapes play back bus-exact as in XRoar; today the trailer plays as data (CLOAD still works) |
 | M5d | ROMs from SD | helper loads ROMs; firmware `resource` optional |
 | HW | KS3 test feedback | fixes from the tester's session |
 | M6 | Dragon 64 | 64K mode, ROM banking (PIA1 PB2), MOS6551 ACIA (XRoar mos6551.c), HS inhibit in padding, machine select |
