@@ -944,3 +944,9 @@ font (the page's screenshots are emulator/monitor captures, not silicon).
    the Dragon restarts once about that long after the first start.  Removing the resource lines
    avoids it (README.txt); keeping them keeps the old boot path as a fallback for the first
    hardware test.
+10. **CPU registers across a cold reset**: like XRoar's `mc6809_reset` (state -> reset, CC |= F|I, all
+    other registers kept), our 6809 keeps its registers over a reset, so the trace from a cold reset
+    after the machine has run equals XRoar's fresh boot only until a kept value reaches the bus (in
+    rom12a's last reset: the H flag in the CC that BASIC pushes at the cartridge check, cycle
+    1 120 262; the DragonDOS 1.2a reset happened to match XRoar's fresh boot over all 1.97 M cycles).
+    XRoar's own hard reset behaves the same, so this is not a deviation; the test compares that far.
