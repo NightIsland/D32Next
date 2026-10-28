@@ -3,6 +3,7 @@
 
 usage: mkcart.py auto OUT.rom     autostart cart (run by BASIC's CART FIRQ)
        mkcart.py exec OUT.rom     plain cart, started with EXEC 49152
+       mkcart.py midrow OUT.rom   plain cart (EXEC 49152): VDG text-row write test
 
 auto: own stack, FIRQ RAM vector ($010F) -> own handler; clears the text
       screen, prints a title and a row of semigraphics blocks; an S=3 write
@@ -13,6 +14,13 @@ auto: own stack, FIRQ RAM vector ($010F) -> own handler; clears the text
       key (row*8+col, $3F if none) as a hex digit pair at $044A.
 exec: prints a message at $0500, does the same S=3/S=6 accesses, returns
       to BASIC with RTS.
+midrow: (M5g) interrupts masked; every frame: wait for FS (PIA0 CB1 flag),
+      count HS falls (PIA0 CA1 flag) into text row 5, then write two screen
+      bytes of that row (columns 31 and 26) early in a scanline, before the
+      VDG fetches them, so that the row's upper scanlines show the old bytes
+      and the lower ones the new; a few scanlines later, still in row 5,
+      write them again; loops forever.  A write into a text row between its
+      scanlines: the VDG re-reads the row's bytes on every scanline.
 
 The assembler is a minimal two-pass 6809 assembler for the instructions
 these programs use (ext/imm/a few indexed modes, 8-bit branches).
@@ -39,7 +47,7 @@ OPS = {
     'ANDCC': {'imm': [0x1C]}, 'ORCC': {'imm': [0x1A]},
     'RTS': {'inh': [0x39]}, 'RTI': {'inh': [0x3B]},
     'COMA': {'inh': [0x43]}, 'LSRA': {'inh': [0x44]}, 'INCB': {'inh': [0x5C]},
-    'LSLB': {'inh': [0x58]},
+    'LSLB': {'inh': [0x58]}, 'DECB': {'inh': [0x5A]},
     'BRA': {'rel': [0x20]}, 'BNE': {'rel': [0x26]}, 'BEQ': {'rel': [0x27]},
     'BPL': {'rel': [0x2A]}, 'BMI': {'rel': [0x2B]}, 'BCS': {'rel': [0x25]},
     'BLO': {'rel': [0x25]}, 'BHS': {'rel': [0x24]},
@@ -208,11 +216,42 @@ msg     FCC  "EXEC CART OK"
         FCB  0
 """
 
+MIDROW = r"""
+start   ORCC #$50           ; no interrupts
+        LDX  #$04BF         ; row 5, column 31
+        LDU  #$04BA         ; row 5, column 26
+loop    LDA  $FF02          ; clear the FS flag
+wfs     LDA  $FF03
+        BPL  wfs
+        LDA  $FF00          ; clear the HS flag
+        LDB  #184
+whs     LDA  $FF01
+        BPL  whs
+        LDA  $FF00
+        DECB
+        BNE  whs
+        LDA  #$8F           ; semigraphics 4, all four elements, colour 0
+        STA  ,X
+        LDA  #$41           ; "A"
+        STA  ,U
+        LDB  #5
+whs2    LDA  $FF01
+        BPL  whs2
+        LDA  $FF00
+        DECB
+        BNE  whs2
+        LDA  #$BF           ; semigraphics 4, colour 3
+        STA  ,X
+        LDA  #$5A           ; "Z"
+        STA  ,U
+        BRA  loop
+"""
+
 
 def main():
-    if len(sys.argv) != 3 or sys.argv[1] not in ('auto', 'exec'):
+    if len(sys.argv) != 3 or sys.argv[1] not in ('auto', 'exec', 'midrow'):
         sys.exit(__doc__)
-    code = assemble(AUTO if sys.argv[1] == 'auto' else EXEC, 0xC000)
+    code = assemble({'auto': AUTO, 'exec': EXEC, 'midrow': MIDROW}[sys.argv[1]], 0xC000)
     rom = bytearray([0xFF] * 0x4000)
     rom[:len(code)] = code
     open(sys.argv[2], 'wb').write(rom)
