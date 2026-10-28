@@ -20,9 +20,9 @@ Gates need `D32_REF=/home/claude/ref`. roms/ is a symlink to /home/claude/d32nex
   with motor off, eject (closes), reboot.  RO files refused.
 - Reset (warm/cold) = XRoar close; we re-open at once (M record close flag).
 
-## Status (28 Oct 11:45)
-- First CSAVE vs XRoar: bus + .CAS identical.  sim/system `make rec` running.
-- sim/board `make rec` (rec.script) running.
+## Status (28 Oct 13:00)
+- sim/system `make rec`: csave poke app plain warm pause PASS (bus + .CAS identical).
+- sim/board `make rec` PASS (card REC.CAS == XRoar, CLOAD plays it). Full regression chain running (scratchpad gates.sh -> sim/gates3.log).
 - fw: 29.0K text + 16.6K bss, 3.5K stack (HELPER_KB 48).  Soft-float avoided.
 
 ## Next
