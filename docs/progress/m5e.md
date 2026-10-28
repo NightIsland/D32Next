@@ -22,8 +22,10 @@ Gates from here need `D32_REF=/home/claude/ref`.
   image by ID field, zero fill, growth (split side 1 at hdr+368640), GEOM/STAT
   in dragon_core.  tb: grown disk-out as XRoar's vdisk_save.  First 600 frames
   of DSKINIT bus-identical.  `make fmt` added (5 scenarios), first run going.
-- Next: fw (zero region beyond file at mount, grown write-back with full
-  rewrite + mapping, "New blank disk" menu), sim/board check, docs, gates.
+- fw done (bdf5474): slot zeroing, grown write-back (full rewrite as XRoar),
+  New blank disk form; sim/board `make fmt` + fmt.script; docs (ISSUES M5e).
+- fmt gate run 1: s12 PASS, g10 PASS (bus + image identical); t12/f10/f12v running.
+- Next: sim/board fmt (~3 h), then all regression gates, synth/depth, report.
 
 ## How to test
 - sim/system: `D32_REF=/home/claude/ref make fmt [FMT='f10 ...']` (~1.5-2 h).
