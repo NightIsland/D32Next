@@ -15,7 +15,7 @@ ARCH   := -march=rv32ic -mabi=ilp32
 CFLAGS := $(ARCH) -Os -std=c11 -Wall -Wextra -ffreestanding -ffunction-sections -fdata-sections \
           -fno-common -I. -Ifatfs -isystem $(PICO)/include
 FATFS  := $(wildcard fatfs/ff.c)
-SRC    := main.c con.c osd.c sd.c menu.c media.c \
+SRC    := main.c con.c osd.c sd.c menu.c media.c caswr.c \
           $(if $(FATFS),blockdev_fatfs.c diskio.c fatfs/ff.c fatfs/ffunicode.c,blockdev_stub.c)
 OBJ    := $(patsubst %.c,$(B)/%.o,$(SRC)) $(B)/crt0.o
 LIBS   := $(PICO)/lib/rv32i/ilp32/libc.a $(shell $(CC) -march=rv32i -mabi=ilp32 -print-libgcc-file-name)
