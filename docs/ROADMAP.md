@@ -6,7 +6,7 @@ KS3 board), M5a (helper SoC/SD/OSD), M5b (core multi-drive/pause/dirty).
 | # | milestone | content |
 |---|---|---|
 | M5c | media manager (running) | menu mount/swap disks, tapes, carts; disk write-back; remembered mounts |
-| M5e | **disk formatting** | WD2797 Write Track (and Read Track) as XRoar wd279x.c/vdisk.c, so DSKINIT/FORMAT and software that formats work; image growth/creation from the menu ("new blank disk") |
+| M5e | **disk formatting** (done 28 Oct, branch m5e) | WD2797 Write Track (and Read Track) as XRoar wd279x.c/vdisk.c, so DSKINIT/FORMAT and software that formats work; image growth/creation from the menu ("new blank disk") |
 | M5f | **tape recording** | decode cassette output to .CAS (as XRoar tape-write), record slot in the menu, write-back to SD; passive ROM-routine tap as optional cross-check (MEDIA.md "Later") |
 | M5d | ROMs from SD | helper loads ROMs; firmware `resource` optional |
 | HW | KS3 test feedback | fixes from the tester's session |

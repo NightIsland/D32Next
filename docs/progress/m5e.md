@@ -34,10 +34,13 @@ Gates from here need `D32_REF=/home/claude/ref`.
 - sim/board fmt run 1: DSKINIT1,2 OK on the board, grown write-back seen
   (also once mid-format, idle during verify), but fmt.script lacked `end`
   (fixed: sleep 6000 + end).  Rerun started 07:30 (~3.3 h), media running.
+- sim/system media (8): PASS.
 - Next: dos (2 cores) after the board run; report.
 
 ## How to test
-- sim/system: `D32_REF=/home/claude/ref make fmt [FMT='f10 ...']` (~1.5-2 h).
+- sim/system: `D32_REF=/home/claude/ref make fmt [FMT='f10 ...']` (~2.5 h).
+- sim/board: `make fmt` (~3.3 h; run detached with setsid), plus the usual
+  all / e2e / ce-mutant / synth / depth.
 - XRoar DSKINIT done by: SS40 3300 fr, DS40 4500, SS80 6500, DS80 8500.
 
 ## Pitfalls
