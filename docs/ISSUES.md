@@ -839,7 +839,45 @@ font (the page's screenshots are emulator/monitor captures, not silicon).
    unchanged): a file with a CUE trailer plays its data as recorded (silences were already written as
    dummy leader bytes), the trailer bytes after the last block are played as data.  CLOAD works
    (sim/board `make rec`); XRoar would play CUE silences as silence and use the CUE bit widths, so
-   playback of CUE files is not bus-exact.  Open point if needed later: CUE-aware cas_player.
+   playback of CUE files is not bus-exact.  Open point if needed later: CUE-aware cas_player.  **Done in M5g** (below).
 8. **Slots**: a separate "Record" slot (the tape player is independent: one tape can play while
    another records, as XRoar's input/output tapes).  The same file in both slots is refused.
    Read-only files are refused.  Cap: 128 KiB file (SRAM pages 4-11), 512 CUE entries.
+
+## 2026-10-28 — M5g CUE-aware tape playback; VDG mid-row write check
+
+1. **Split** (as M5f): XRoar reads the CUE trailer at open (`read_cue_data`) into its cue list and
+   `cas_pulse_in` follows it.  Parsing needs the file end, divisions (`IDIV_ROUND(CAS_RATE, hz)`) and
+   XRoar's float silence length, so it is helper C: `fw/caswr.c cw_table` runs the M5f port of
+   `read_cue_data` itself (reading defaults 203 / 109) and emits a compact table instead of the list
+   (end / silence N samples / section S..E / timing C0 C1; cas_player.v header).  The firmware puts it
+   after the image in the tape slot (4-aligned) and sets the new CUE register (0x01E, offset from the
+   tape BASE; 0 = plain).  The playing is RTL (cas_player CUE engine): pulse widths C*32 ticks, silences as
+   XRoar's pulses of min(remaining, 2237) samples at level 1, entries ending exactly as XRoar's sample
+   offsets make them end.  Plain files (no or invalid trailer) take the old path unchanged (cue = 0).
+2. **What the helper drops** is what XRoar's reader skips: entries of 0 samples (0 ms silences, empty
+   sections), unknown entry types; malformed trailers make the file plain (XRoar: one raw section of the
+   whole file, trailer included).  A section past the end of the file is cut at the end and ends the tape
+   (XRoar's read returns EOF there, -1 = end of tape).  **Tie:** a valid trailer with no playable entry
+   (e.g. only TIMING) crashes XRoar 1.12.1 (`cas_pulse_in` dereferences a NULL entry); ours is an empty
+   tape (end at once).
+3. **Table size**: <= the trailer's size + ~1 byte per TIMING; a table that does not fit the 400 KiB
+   slot after the file is refused at mount ("Tape: CUE data too large"); any file <= ~200 KiB fits.
+   The parse keeps the recorder's state (a tape can play while another records).
+4. **Engine timing**: one unit (byte, whole silence, end) is fetched ahead in any clk (ce_excl
+   `tape/c_*`); the next unit needs <= 15 media reads (TIMING + section entries + a byte); a byte lasts
+   >= 16 x 96 ticks (C >= 3, i.e. any hz <= 65535), a silence >= 223 x 64 ticks (>= 1 ms), so the media
+   latency contract (< 64 clks) is enough for every legal trailer.  Pulse counter widened to 23 bits
+   (C up to 2^18 - 1 samples, 1 Hz).
+5. **sim/board rec**: the CLOAD stage is now compared with XRoar playing the same file (MOTOR/TAPE events
+   relative to the CLOAD's motor-on).  The script presses F4 (Dragon reset) after mounting the tape,
+   because XRoar's start-up motor pulse (ticks 1024-1424) consumes the tape's first pulse (a 10 ms
+   silence chunk) when the tape is in from power-on; the board mounts it later, so the reset gives the
+   same tape position.  Not a core deviation (the same happens in XRoar after a reset).
+6. **Helper size**: +672 B text; the 3 KiB stack guard was hit, so main.c's start-up tests share one
+   700-byte buffer (raw_test's 512 B static gone).  48 KiB unchanged.
+7. **VDG mid-row write (validation, TASK 2)**: sim/system `make cart` midrow: a cartridge program (EXEC)
+   synced to FS/HS rewrites two bytes of text row 5 (columns 31 and 26) on its scanlines 4 and 9, early
+   in the line (before the VDG's fetch of those bytes, so no XRoar lazy-fetch HAZARD: checked 0), so the
+   row shows old / new / newer bytes in its scanline bands.  Bus trace and frames identical to XRoar: the
+   VDG re-reads the row's bytes on every scanline as XRoar does; no RTL change.

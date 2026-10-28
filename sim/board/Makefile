@@ -238,18 +238,29 @@ fmt: $(B)/dos/Vks3_board
 	rm -f out/fmt/x/bus.txt
 	head -n $$(wc -l < out/fmt/x/fdc.txt) out/fmt/fdc.txt | cmp - out/fmt/x/fdc.txt && echo "fmt: $$(wc -l < out/fmt/x/fdc.txt) WD2797 accesses equal XRoar's (status reads aside)"
 
+# MOTOR/TAPE events from the motor-on before the first TAPE event, ticks relative to it
+export REL_MOTOR := import sys; L = [l.split() for l in open(sys.argv[1])]; \
+  i = next(i for i, l in enumerate(L) if l[1] == 'TAPE'); \
+  b = max(j for j in range(i) if L[j][1:] == ['MOTOR', '1']); \
+  print(''.join(f'{int(l[0]) - int(L[b][0])} {l[1]} {l[2]}\n' for l in L[b:]), end='')
 rec: $(B)/Vks3_board
 	rm -rf out/rec && mkdir -p out/rec
 	python3 $(ROOT)/tools/helper/mkcards.py out/rec
 	$(B)/Vks3_board --rom $(ROM) --frames 100000 --sd0 out/rec/internal.img:sdsc \
-	  --sd1 out/rec/external.img --script rec.script --no-ce --out out/rec
+	  --sd1 out/rec/external.img --script rec.script --tapelog out/rec/tape.txt --no-ce --out out/rec
 	rm -f out/rec/frames.bin
 	$(E2E_MT) mcopy -i out/rec/external.img@@1M ::/REC.CAS out/rec/REC.CAS
 	dd if=out/rec/external.img of=out/rec/ext_part.img bs=1M skip=1 status=none
 	fsck.fat -n out/rec/ext_part.img > out/rec/fsck_ext.txt && rm -f out/rec/ext_part.img
 	$(ROOT)/tools/xroar-ref/run.sh --frames 400 --keys '66:10 PRINT"HI"\n;160:CSAVE"A"\n' --tape-write new \
 	  --no-bus --no-frames --no-events --out out/rec/x > /dev/null 2>&1
-	cmp out/rec/x/tapeout.cas out/rec/REC.CAS && echo "rec: card REC.CAS ($$(wc -c < out/rec/REC.CAS) bytes) equals XRoar's -tape-write file; played back by CLOAD"
+	cmp out/rec/x/tapeout.cas out/rec/REC.CAS && echo "rec: card REC.CAS ($$(wc -c < out/rec/REC.CAS) bytes) equals XRoar's -tape-write file"
+	$(ROOT)/tools/xroar-ref/run.sh --frames 400 --keys '66:CLOAD"A"\n;330:RUN\n' --tape out/rec/REC.CAS \
+	  --no-bus --no-frames --out out/rec/xp > /dev/null 2>&1
+	grep -E ' (MOTOR|TAPE) ' out/rec/xp/events.txt > out/rec/xp/tape.txt && rm -f out/rec/xp/events.txt
+	for f in out/rec/xp/tape.txt out/rec/tape.txt; do python3 -c "$$REL_MOTOR" $$f > $$f.rel || exit 1; done
+	cmp out/rec/xp/tape.txt.rel out/rec/tape.txt.rel && echo "rec: CLOAD plays REC.CAS as XRoar does: $$(grep -c TAPE out/rec/tape.txt.rel) level changes," \
+	  "$$(grep -c MOTOR out/rec/tape.txt.rel) motor changes identical (ticks from the CLOAD's motor-on)"
 
 tape: $(B)/Vks3_board
 	mkdir -p out/tape

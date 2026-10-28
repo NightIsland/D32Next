@@ -6,7 +6,9 @@
 #   make m2         M2: PRINT 1+1 key script on XRoar and the RTL, compared
 #   make cputest    6809 instruction-coverage ROMs on XRoar and the RTL, compared
 #   make cart       test cartridges (tools/cart/mkcart.py) on XRoar and the RTL:
-#                   autostart (CART FIRQ, keys) and a plain one run by EXEC
+#                   autostart (CART FIRQ, keys) and a plain one run by EXEC;
+#                   midrow (M5g): text-row bytes rewritten between the row's
+#                   scanlines (HS-synced loop), no HAZARD fetches
 #   make warm       warm reset: POKE a marker, soft reset (XRoar reset button,
 #                   xroar-ref --soft-reset), PRINT PEEK the marker; compared
 #                   with stock XRoar (its soft reset includes mc6847_reset)
@@ -87,7 +89,8 @@ CA := out_cart
 cart: $(B)/Vdragon_core
 	@mkdir -p $(CA); fail=0; \
 	python3 $(ROOT)/tools/cart/mkcart.py auto $(CA)/auto.rom && \
-	python3 $(ROOT)/tools/cart/mkcart.py exec $(CA)/exec.rom || exit 1; \
+	python3 $(ROOT)/tools/cart/mkcart.py exec $(CA)/exec.rom && \
+	python3 $(ROOT)/tools/cart/mkcart.py midrow $(CA)/midrow.rom || exit 1; \
 	one() { n=$$1; fr=$$2; k=$$3; shift 3; \
 	  $(ROOT)/tools/xroar-ref/run.sh --frames $$fr --keys "$$k" "$$@" --out $(CA)/x$$n > /dev/null 2>&1 || return 1; \
 	  $(MAKE) -s run FRAMES=$$fr KEYS="$$k" OUT=$(CA)/r$$n TBARGS="$$*" > /dev/null || return 1; \
@@ -98,6 +101,9 @@ cart: $(B)/Vdragon_core
 	    --frames $(CA)/x$$n/frames.bin $(CA)/r$$n/frames.bin --events $(CA)/x$$n/events.txt > /dev/null; }; \
 	one auto 200 '140:A;165:\e' --cart $(CA)/auto.rom --cart-autorun || fail=1; \
 	one exec 150 '66:EXEC 49152\n' --cart $(CA)/exec.rom || fail=1; \
+	one midrow 160 '66:EXEC 49152\n' --cart $(CA)/midrow.rom || fail=1; \
+	h=$$(awk '/HAZARD/ && $$1 > 20000000' $(CA)/xmidrow/events.txt | wc -l); \
+	echo "    midrow: $$(grep -c ' 04b[fa] W' $(CA)/xmidrow/bus.txt) row-5 writes, $$h HAZARD fetches after the boot"; [ $$h = 0 ] || fail=1; \
 	exit $$fail
 
 # 6809 instruction coverage vs XRoar (tools/cputest/gen.py): PARTS ROMs, each
