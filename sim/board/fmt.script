@@ -62,4 +62,9 @@ sleep 300
 type DSKINIT1,2|
 timeout 120000
 screen DSKINIT1,2                      OK
+# a grown write-back (the firmware may also have written back while DSKINIT
+# was verifying, 2 s without disk writes); DSKINIT's last write was before OK,
+# so 6 s after it the final idle write-back is on the card
 wait grown image
+sleep 6000
+end
