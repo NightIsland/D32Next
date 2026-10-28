@@ -46,9 +46,9 @@ $(B)/ram_init.hex: $(GOLDEN)/ram_init.bin
 	mkdir -p $(B)
 	od -An -v -tx1 -w1 $< | tr -d ' ' > $@
 
-$(B)/Vdragon_core: tb.cpp $(RTL) $(ROOT)/rtl/lint.vlt $(B)/ram_init.hex
+$(B)/Vdragon_core: tb.cpp $(ROOT)/fw/caswr.c $(ROOT)/fw/caswr.h $(RTL) $(ROOT)/rtl/lint.vlt $(B)/ram_init.hex
 	verilator --cc --exe --build -j 2 $(VFLAGS) --top-module dragon_core \
-	  -GRAM_INIT='"$(abspath $(B)/ram_init.hex)"' -Mdir $(B)/obj $(RTL) $(abspath tb.cpp) -o ../Vdragon_core
+	  -GRAM_INIT='"$(abspath $(B)/ram_init.hex)"' -Mdir $(B)/obj $(RTL) $(abspath tb.cpp) $(ROOT)/fw/caswr.c -o ../Vdragon_core
 build: $(B)/Vdragon_core
 
 run: $(B)/Vdragon_core

@@ -8,7 +8,7 @@
 //      [--cart FILE [--cart-autorun]] [--warm-reset T[,T...]] [--keydown SPEC]
 //      [--dos ROM [--disk[N] IMAGE [--disk[N]-out FILE] [--wp N] [--dsk-seed N]]]
 //      [--tape FILE [--tape-size] [--tape-fill B] [--tape-seed N]]
-//      [--pause N[,SEED]] [--base0]
+//      [--pause N[,SEED]] [--base0] [--rec FILE [--rec-in FILE]]
 //
 // Media (D32Next M5b): a 4 MiB SRAM model behind dragon_core's med_* port
 // that acks each request after a random 1..63 clks (seed --dsk-seed, or
@@ -29,6 +29,13 @@
 // XRoar's patch 0006 does ("MOTOR l", "TAPE l"), at XRoar's tick: a motor
 // change and a level change made by a motor-on are logged one tick before
 // they show.
+// --rec FILE (D32Next M5f): tape recording armed from the reset (XRoar
+// -tape-write FILE, opened after the start-up reset): the recorder's ring is
+// at 0x380040 (4 KiB, so it wraps), drained every 4096 clks through mr_*
+// (RWP, RRP) into fw/caswr.c, the helper firmware's CAS writer; at the end
+// the recording is disarmed (XRoar's tape_close_writing at exit), drained,
+// and the file image written to FILE.  --rec-in: FILE's initial contents (an
+// existing file, appended to as XRoar does), else a new file.
 // --pause N[,SEED]: N pauses (pause = 1 for 1..20000 clks) before random
 // ticks of the run; ticks don't advance while paused, so every output must
 // equal an unpaused run (the tb checks that no cycle ends while paused).
@@ -55,6 +62,7 @@
 #include "Vdragon_core.h"
 #include "Vdragon_core___024root.h"
 #include "verilated.h"
+#include "../../fw/caswr.h"
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -197,7 +205,7 @@ int main(int argc, char **argv) {
 	bool dos = false;
 	unsigned dsk_seed = 1;
 	bool cart_autorun = false;
-	const char *tape_fn = nullptr;
+	const char *tape_fn = nullptr, *rec_fn = nullptr, *rec_in = nullptr;
 	bool tape_size = false;
 	unsigned tape_fill = 0, tape_seed = 1;
 	std::vector<uint64_t> warm;
@@ -240,6 +248,8 @@ int main(int argc, char **argv) {
 		else if (a == "--dsk-seed") dsk_seed = atoi(next());
 		else if (a == "--keydown") keydown = next();
 		else if (a == "--tape") tape_fn = next();
+		else if (a == "--rec") rec_fn = next();
+		else if (a == "--rec-in") rec_in = next();
 		else if (a == "--tape-size") tape_size = true;
 		else if (a == "--tape-fill") tape_fill = strtoul(next(), nullptr, 0);
 		else if (a == "--tape-seed") tape_seed = strtoul(next(), nullptr, 0);
@@ -279,7 +289,7 @@ int main(int argc, char **argv) {
 
 	// media: 4 MiB SRAM, images at their bases (see the header); a drive's
 	// image may grow (format) to DRV_MAX bytes (wd2797.v)
-	const uint32_t DRV_MAX = 753664;
+	const uint32_t DRV_MAX = 753664, REC_BASE = 0x380040, REC_SIZE = 0x1000;
 	std::vector<uint8_t> sram(1 << 22, 0);
 	std::vector<uint8_t> written(1 << 14, 0);          // 256-byte blocks the core wrote
 	uint32_t base[5], size[5] = {};
@@ -344,8 +354,9 @@ int main(int argc, char **argv) {
 		if (top->med_we) {
 			bool in = false;
 			for (int d = 0; d < 4; d++) in |= disk_fn[d] && dsk_a >= base[d] && dsk_a < base[d] + DRV_MAX;
+			if (rec_fn && dsk_a >= REC_BASE && dsk_a < REC_BASE + REC_SIZE) { in = true; dsk_nwr--; written[dsk_a >> 8] = 2; }
 			if (!in) die("med: write outside a disk image");
-			sram[dsk_a] = top->med_wdata; written[dsk_a >> 8] = 1; dsk_nwr++;
+			sram[dsk_a] = top->med_wdata; if (written[dsk_a >> 8] != 2) written[dsk_a >> 8] = 1; dsk_nwr++;
 		}
 		dsk_cnt = 1 + rand() % 63;
 		dsk_nreq++;
@@ -375,6 +386,26 @@ int main(int argc, char **argv) {
 		mreg(true, 0x11 + 2 * d, size[d]);
 		if (mreg(false, 0x10 + 2 * d, 0) != base[d] || mreg(false, 0x11 + 2 * d, 0) != size[d]) die("BASE/SIZE readback");
 		present |= 1u << d;
+	}
+	// tape recording: the writer's file image and work areas, then arm
+	std::vector<uint8_t> rec_img(1 << 20);
+	std::vector<cw_cue> rec_cue(4096);
+	std::vector<int32_t> rec_pb(800);
+	uint32_t rec_rp = 0, rec_n = 0;
+	if (rec_fn) {
+		cw_img = rec_img.data(); cw_cap = rec_img.size(); cw_cues = rec_cue.data(); cw_maxcue = rec_cue.size();
+		cw_pbuf = rec_pb.data(); cw_pcopy = rec_pb.data() + 400; cw_len = 0;
+		if (rec_in) {
+			if (!(f = fopen(rec_in, "rb"))) die("can't open ", rec_in);
+			cw_len = fread(cw_img, 1, cw_cap, f);
+			fclose(f);
+		}
+		cw_open(!rec_in);
+		mreg(true, 0x1a, REC_BASE);
+		mreg(true, 0x1b, REC_SIZE);
+		mreg(true, 0x1d, 0);
+		if (mreg(false, 0x1a, 0) != REC_BASE || mreg(false, 0x1b, 0) != REC_SIZE) die("recorder BASE/SIZE readback");
+		present |= 0x20;
 	}
 	mreg(true, 0, present | wp << 8);
 	if (mreg(false, 0, 0) != (present | wp << 8)) die("CTRL readback");
@@ -494,6 +525,22 @@ int main(int argc, char **argv) {
 			top->rootp->dragon_core__DOT__tst_lines = l;
 		}
 
+		// Recorder ring drain (--rec): read RWP every 4096 clks, process the
+		// records, write RRP (mr_* port; acks come 1 clk after the request)
+		if (rec_fn) {
+			static int st = 0;
+			top->mr_req = 0;
+			if (st == 1 && top->mr_ack) {
+				for (uint32_t wp = top->mr_rdata; rec_rp != wp; rec_rp = rec_rp + 4 == REC_SIZE ? 0 : rec_rp + 4, rec_n++) {
+					const uint8_t *b = &sram[REC_BASE + rec_rp];
+					cw_rec(b[0] | b[1] << 8 | b[2] << 16 | (uint32_t)b[3] << 24);
+				}
+				top->mr_req = 1; top->mr_we = 1; top->mr_addr = 0x1d; top->mr_wdata = rec_rp; st = 0;
+			} else if (st == 0 && clk_n % 4096 == 0) {
+				top->mr_req = 1; top->mr_we = 0; top->mr_addr = 0x1c; st = 1;
+			}
+		}
+
 		// Combinational outputs for tick t.
 		top->reset_warm = warm_i < warm.size() && warm[warm_i] == t;
 		top->clk = 0;
@@ -560,13 +607,28 @@ int main(int argc, char **argv) {
 		}
 		fclose(f);
 	}
+	top->mr_req = 0;
+	if (rec_fn) {                             // XRoar's tape_close_writing at exit
+		mreg(true, 0, present & ~0x20u | wp << 8);
+		for (int n = 0; mreg(false, 1, 0) & 0x90000; n++) if (n > 10000) die("recorder: no disarm");
+		uint32_t stat = mreg(false, 1, 0);
+		for (uint32_t w = mreg(false, 0x1c, 0); rec_rp != w; rec_rp = rec_rp + 4 == REC_SIZE ? 0 : rec_rp + 4, rec_n++) {
+			const uint8_t *b = &sram[REC_BASE + rec_rp];
+			cw_rec(b[0] | b[1] << 8 | b[2] << 16 | (uint32_t)b[3] << 24);
+		}
+		if (stat & 0x20000) die("recorder: ring overflow");
+		if (cw_err) die("recorder: file image or cue list full");
+		if (!(f = fopen(rec_fn, "wb")) || fwrite(cw_img, 1, cw_len, f) != cw_len) die("can't write ", rec_fn);
+		fclose(f);
+		printf("tb: recorder: %u records, file %u bytes\n", rec_n, cw_len);
+	}
 	// dirty bitmap: read back, compare, clear, read back empty
 	while (dsk_cnt) clock();
 	for (int k = 0; k < 8; k++) clock();
 	unsigned ndirty = 0;
 	for (unsigned w = 0; w < 512; w++) {
 		uint32_t v = mreg(false, 0x200 + w, 0), e = 0;
-		for (int b = 0; b < 32; b++) e |= (uint32_t)written[w * 32 + b] << b;
+		for (int b = 0; b < 32; b++) e |= (uint32_t)(written[w * 32 + b] == 1) << b;
 		if (v != e) { fprintf(stderr, "tb: dirty word %u = %08x, want %08x\n", w, v, e); die("dirty bitmap"); }
 		ndirty += __builtin_popcount(v);
 		if (v) mreg(true, 0x200 + w, v);

@@ -329,6 +329,31 @@ wire cart_firq = cart_lvl & cart_autorun & cart_present;
 
 reg  [3:0]   mp_dp = 4'd0, mp_wp = 4'd0;   // CTRL: drive present, write protect
 reg          mp_tp = 1'b0;                 // CTRL: tape present
+reg          mp_ra = 1'b0;                 // CTRL: tape recording wanted (M5f)
+reg  [21:0]  mp_rbase = 22'd0, mp_rsize = 22'd0, mp_rwp = 22'd0, mp_rrp = 22'd0;   // record ring
+// tape recorder state (see TAPE RECORDER below)
+localparam [23:0] RC_THR   = 24'd143181;    // TICKS_PER_SECOND / 100
+localparam [22:0] RC_FLUSH = 23'd7159090;   // EVENT_MS(500)
+reg         mp_rarm = 1'b0;                 // a tape output is open
+reg         mp_rlvl = 1'b1;                 // last_tape_output bit 7
+reg         mp_rmot = 1'b0;                 // tip->motor
+reg         mp_rsv = 1'b0, mp_rs = 1'b0;    // cas sense set, value
+reg  [23:0] mp_rpt = 24'd0;                 // pulse_ticks
+reg  [23:0] mp_rcnt = 24'd0;                // ticks since last_write_cycle (saturating)
+reg         mp_rflq = 1'b0;                 // flush event queued
+reg  [22:0] mp_rfl = 23'd0;                 // ticks since it was queued
+reg         mp_rneed = 1'b0;                // a motor-off would change the file
+reg  [4:0]  mp_rpd = 5'd0;                  // pending {DW, PR, CL, DX, MO}
+reg         mp_rmw = 1'b0;                  // the pending MO is a reset's: motor 0
+reg         mp_rdk = 1'b0, mp_rdv = 1'b0;   // DW: CRA (else PA) write, CA2 / new PA7
+reg         mp_rov = 1'b0, mp_rst = 1'b0;   // overflow; reset seen
+reg  [27:0] mp_rff [0:15];                  // FIFO {kind, pulse, close, ticks}
+reg  [3:0]  mp_rfw = 4'd0, mp_rfr = 4'd0;
+reg         mp_rq = 1'b0, mp_rbz = 1'b0;    // byte request to the arbiter; record being written
+reg  [1:0]  mp_rbn = 2'd0;
+reg  [31:0] mp_rbw = 32'd0;
+reg  [21:0] mp_rnw = 22'd0;                 // RWP after this record
+wire        rc_busy = mp_rpd != 5'd0 || mp_rfw != mp_rfr || mp_rbz;
 reg  [109:0] mp_base = 110'd0, mp_size = 110'd0;   // {tape, drive 3..0} x 22 bits
 wire [3:0]   dsk_ins, dsk_bad;
 wire [47:0]  dsk_geom;
@@ -341,8 +366,11 @@ always @(posedge clk) begin
     mr_ack <= 1'b0;
     if (mr_req && mr_we) begin
         if (mr_addr == 10'd0) begin
-            mp_dp <= mr_wdata[3:0]; mp_tp <= mr_wdata[4]; mp_wp <= mr_wdata[11:8];
+            mp_dp <= mr_wdata[3:0]; mp_tp <= mr_wdata[4]; mp_ra <= mr_wdata[5]; mp_wp <= mr_wdata[11:8];
         end
+        if (mr_addr == 10'h01a) mp_rbase <= mr_wdata[21:0];
+        if (mr_addr == 10'h01b) mp_rsize <= mr_wdata[21:0];
+        if (mr_addr == 10'h01d) mp_rrp <= mr_wdata[21:0];
         for (mp_j = 0; mp_j < 5; mp_j = mp_j + 1)
             if (mr_bs && mr_m == mp_j[2:0]) begin
                 if (!mr_addr[0]) mp_base[mp_j*22 +: 22] <= mr_wdata[21:0];
@@ -351,9 +379,12 @@ always @(posedge clk) begin
     end
     if (mr_req && mr_reg) begin
         mr_ack <= 1'b1;
-        mr_rdata <= mr_addr == 10'd0 ? {20'd0, mp_wp, 3'd0, mp_tp, mp_dp} :
-                    mr_addr == 10'd1 ? {16'd0, dsk_geom[47], dsk_geom[35], dsk_geom[23], dsk_geom[11],
+        mr_rdata <= mr_addr == 10'd0 ? {20'd0, mp_wp, 2'd0, mp_ra, mp_tp, mp_dp} :
+                    mr_addr == 10'd1 ? {12'd0, mp_rarm, mp_rmot, mp_rov, rc_busy,
+                                        dsk_geom[47], dsk_geom[35], dsk_geom[23], dsk_geom[11],
                                         dsk_bad, 4'd0, dsk_ins} :
+                    mr_addr[9:1] == 9'h00d ? {10'd0, mr_addr[0] ? mp_rsize : mp_rbase} :
+                    mr_addr[9:1] == 9'h00e ? {10'd0, mr_addr[0] ? mp_rrp : mp_rwp} :
                     mr_addr[9:2] == 8'd1 ? {20'd0, dsk_geom[mr_addr[1:0] * 12 +: 12]} :
                     !mr_bs ? 32'd0 : {10'd0, mr_addr[0] ? mp_size[mr_m * 22 +: 22] : mp_base[mr_m * 22 +: 22]};
     end
@@ -367,7 +398,8 @@ wire        fdc_req, fdc_we, tape_req;
 wire [1:0]  fdc_drv;
 wire [21:0] fdc_addr, tape_addr;
 wire [7:0]  fdc_wdata;
-reg         mp_fq = 1'b0, mp_tq = 1'b0, mp_fw = 1'b0, mp_busy = 1'b0, mp_own = 1'b0;
+reg         mp_fq = 1'b0, mp_tq = 1'b0, mp_fw = 1'b0, mp_busy = 1'b0;
+reg  [1:0]  mp_own = 2'd0;                // request in flight: 0 FDC, 1 CAS player, 2 recorder
 reg  [21:0] mp_fa = 22'd0, mp_ta = 22'd0;
 reg  [7:0]  mp_fd = 8'd0;
 // dirty bitmap: one bit per 256-byte SRAM block, 512 x 32 (one BRAM)
@@ -409,11 +441,14 @@ always @(posedge clk) begin
     if (med_ack) mp_busy <= 1'b0;
     else if (!mp_busy && mp_fq) begin
         med_req <= 1'b1; med_we <= mp_fw; med_addr <= mp_fa; med_wdata <= mp_fd;
-        mp_fq <= 1'b0; mp_own <= 1'b0; mp_busy <= 1'b1;
+        mp_fq <= 1'b0; mp_own <= 2'd0; mp_busy <= 1'b1;
         if (mp_fw) begin mp_sp <= 1'b1; mp_si <= mp_fa[21:8]; end
     end else if (!mp_busy && mp_tq) begin
         med_req <= 1'b1; med_we <= 1'b0; med_addr <= mp_ta;
-        mp_tq <= 1'b0; mp_own <= 1'b1; mp_busy <= 1'b1;
+        mp_tq <= 1'b0; mp_own <= 2'd1; mp_busy <= 1'b1;
+    end else if (!mp_busy && mp_rq) begin
+        med_req <= 1'b1; med_we <= 1'b1; med_addr <= mp_rbase + mp_rwp + {20'd0, mp_rbn}; med_wdata <= mp_rbw[mp_rbn * 8 +: 8];
+        mp_own <= 2'd2; mp_busy <= 1'b1;
     end
 end
 
@@ -425,7 +460,7 @@ wd2797 fdc (
     .access(e_fall && s_cyc == 3'd6 && cart_dos), .rnw(rnw_cyc), .a(a_cyc), .din(dout_cyc),
     .dout(dos_dout), .dout_en(dos_den), .nmi(dos_nmi), .drq(dos_drq),
     .dsk_req(fdc_req), .dsk_we(fdc_we), .dsk_drv(fdc_drv), .dsk_addr(fdc_addr), .dsk_wdata(fdc_wdata),
-    .dsk_rdata(med_rdata), .dsk_ack(med_ack & !mp_own),
+    .dsk_rdata(med_rdata), .dsk_ack(med_ack && mp_own == 2'd0),
     .dsk_present(mp_dp & {4{cart_dos}}), .dsk_wp(mp_wp), .dsk_size(mp_size[87:0]),
     .dsk_ins(dsk_ins), .dsk_bad(dsk_bad), .dsk_geom(dsk_geom));
 
@@ -441,6 +476,9 @@ wire       tape_level;                // TAPE: CAS player level
 wire       p0_irqa, p0_irqb, p1_irqa, p1_irqb;
 wire [7:0] p0_pa_in_sink, p0_pb_in_source, p0_pb_in_sink;
 wire [7:0] p1_pb_in_source, p1_pb_in_sink;
+/* verilator lint_off UNUSEDSIGNAL */
+wire [7:0] p1_ddra, p1_ora, p1_cra;       // recorder: PA7 after a PA write
+/* verilator lint_on UNUSEDSIGNAL */
 
 // CB1 = FS.  XRoar's PIA0 CB1 latch is 0 at power-on and its first FS event
 // is the fall at 209760, which is therefore not an edge: present FS to the
@@ -478,7 +516,7 @@ pia6821 pia1 (
     .irqa(p1_irqa), .irqb(p1_irqb),
     .pa_preread(), .pb_preread(), .pa_postwrite(), .pb_postwrite(),
     .ca_postwrite(), .cb_postwrite(),
-    .ddra(), .ora(), .cra(), .ddrb(), .orb(), .crb());
+    .ddra(p1_ddra), .ora(p1_ora), .cra(p1_cra), .ddrb(), .orb(), .crb());
 /* verilator lint_on PINCONNECTEMPTY */
 
 assign irq  = p0_irqa | p0_irqb;
@@ -610,7 +648,145 @@ cas_player tape (
     .cra_wr(e_fall && s_cyc == 3'd5 && a_cyc[1:0] == 2'd1 && !rnw_cyc),
     .ca2_new(!(dout_cyc[5] & dout_cyc[4] & !dout_cyc[3])),
     .level(tape_level), .motor(cas_motor),
-    .rd_req(tape_req), .rd_addr(tape_addr), .rd_data(med_rdata), .rd_ack(med_ack & mp_own));
+    .rd_req(tape_req), .rd_addr(tape_addr), .rd_data(med_rdata), .rd_ack(med_ack && mp_own == 2'd1));
+
+// ---------------------------------------------------------------------------
+// TAPE RECORDER (D32Next M5f): XRoar 1.12.1 tape.c tape_update_output /
+// update_motor / flush_output / tape_close_writing and the front of
+// tape_cas.c cas_sample_out / cas_motor_off, tick-exact.  The rest of the
+// .CAS writer (pulse analysis, bits, CUE data) is C code on the helper
+// (fw/caswr.c), fed with the records written here into an SRAM ring.
+//
+// XRoar's view: last_tape_output = PIA1 PA out_sink & $FC, of which the CAS
+// writer only uses bit 7 (sense = sample >= $80): mp_rlvl.  tape_update_output
+// is called at every PIA1 DDRA/PRA write (data_postwrite, with the new value)
+// and CRA write (control_postwrite, after tape_set_motor), by the flush event
+// every EVENT_MS(500) from motor-on, and by mc6821_reset; when the motor is on
+// and a tape is being written it passes (old level, ticks since the last such
+// call) to cas_sample_out, whose sense / pulse_ticks / silence loop are here:
+//   sense unset            -> sense = level, then as "same"
+//   same level             -> pulse_ticks += ticks; if >= 143181: S record
+//                             (commit_data + add_silence(pulse_ticks)), 0
+//   level changed          -> P record (pulse_out(pulse_ticks)), pulse_ticks
+//                             = ticks, sense = level
+// Motor off (a CRA write with CA2 0 while recording) = cas_motor_off: an M
+// record carrying the "flush last pulse" pulse_out(pulse_ticks) if the sense
+// was set; then sense unset.  Motor on (CA2 1) queues the flush event if it
+// isn't (XRoar: also restarts last_write_cycle, so the call has 0 ticks).
+// A reset (warm or cold: dragon_reset -> mc6821_reset, tape_reset) closes
+// the output as XRoar's tape_close_writing: PIA reset call, close call
+// (level 1), cas_motor_off, motor 0.  D32Next then re-opens the same file at
+// once (the M record has the close flag; the helper re-runs the open), where
+// XRoar stops writing until the user attaches a file again.  Disarm (CTRL
+// [5] 1 -> 0) = tape_close_writing; arm (0 -> 1) = tape_open_writing: sense
+// unset, flush event not queued, ticks counted from the arm.
+//
+// Calls at the same tick (flush + CPU write; a write, then the reset's calls)
+// are done in successive clks, the later ones with 0 ticks (mp_rpd: pending
+// deferred write, PIA-reset call, close call, disarm call, close motor-off);
+// nothing else happens to the recorder within those few clks.  Records go
+// through a 16-entry FIFO to the media port (lowest priority), 4 bytes each,
+// little-endian, at ring BASE + RWP; RWP wraps at SIZE; a record that would
+// reach RRP (the helper's read offset), or a full FIFO, is dropped and sets
+// the overflow flag (STAT [17], cleared by an arm).  Record word: [31:30]
+// kind (0 P, 1 S, 2 M), [29] M with a pulse, [28] M is a close, [23:0] ticks.
+// All state is mp_r* (every clk; ce-only parts are enabled by cep).
+wire rc_pa   = e_fall && s_cyc == 3'd5 && a_cyc[1:0] == 2'd0 && !rnw_cyc;
+wire rc_cra  = e_fall && s_cyc == 3'd5 && a_cyc[1:0] == 2'd1 && !rnw_cyc;
+wire rc_rst  = warm | (reset & !mp_rst);
+wire rc_fl   = cep && mp_rflq && mp_rfl == RC_FLUSH;
+wire rc_live = rc_fl | rc_pa | rc_cra;
+// the op of this clk: flush, CPU write (live or deferred), PIA reset call
+// (at once when the reset is the only event), close call, disarm call, close
+wire op_fl = rc_fl;
+wire op_w  = (!rc_fl & (rc_pa | rc_cra)) | (!rc_live & mp_rpd[4]);
+wire op_pr = !rc_live & ((rc_rst & mp_rpd == 5'd0) | (mp_rpd[4:3] == 2'b01));
+wire op_cl = !rc_live & !rc_rst & mp_rpd[4:2] == 3'b001;
+wire op_dx = !rc_live & !rc_rst & mp_rpd[4:1] == 4'b0001;
+wire op_mo = !rc_live & !rc_rst & mp_rpd == 5'b00001;
+wire w_cra = rc_live ? rc_cra : mp_rdk;
+wire w_val = rc_live ? (rc_cra ? !(dout_cyc[5] & dout_cyc[4] & !dout_cyc[3])
+                               : p1_cra[2] ? dout_cyc[7] | ~p1_ddra[7] : p1_ora[7] | ~dout_cyc[7])
+                     : mp_rdv;
+wire w_fresh = op_w & w_cra & w_val & mp_rarm & !mp_rflq;   // motor on: flush queued, ticks restart
+wire w_moff  = op_w & w_cra & !w_val & mp_rarm;             // motor off: cas_motor_off
+// the call (cas_sample_out) and its ticks
+wire        c_do = mp_rarm & (op_fl | (op_w & (w_cra ? w_val : mp_rmot)) | ((op_pr | op_cl | op_dx) & mp_rmot));
+wire [23:0] c_l  = (w_fresh | (op_w & !rc_live) | (op_pr & !rc_rst) | op_cl) ? 24'd0 : mp_rcnt;
+wire        c_df = mp_rsv && mp_rlvl != mp_rs;
+wire [24:0] c_sm = {1'b0, mp_rpt} + {1'b0, c_l};
+wire        c_si = !c_df && c_sm >= {1'b0, RC_THR};
+wire        m_do = w_moff | (op_mo & mp_rarm);
+wire        r_push = (c_do & (c_df | c_si)) | (m_do & (op_mo | mp_rneed));
+wire [27:0] r_rec  = m_do ? {2'd2, mp_rsv, op_mo, mp_rpt} : c_df ? {4'd0, mp_rpt} : {4'd4, c_sm[23:0]};
+wire        rc_ffull = mp_rfw + 4'd1 == mp_rfr;
+wire [21:0] rc_nwp = mp_rwp + 22'd4 == mp_rsize ? 22'd0 : mp_rwp + 22'd4;
+
+always @(posedge clk) begin
+    mp_rst <= reset;
+    // ticks since the last call / since the flush event was queued
+    if (cep) mp_rcnt <= ((c_do & rc_live) | w_fresh ? 24'd0 : mp_rcnt) + {23'd0, ~&mp_rcnt};
+    if (cep) mp_rfl <= rc_fl | w_fresh ? 23'd1 : mp_rfl + 23'd1;
+    // pending ops
+    if (rc_live) begin
+        if (rc_fl & (rc_pa | rc_cra)) begin
+            mp_rpd[4] <= 1'b1; mp_rdk <= rc_cra; mp_rdv <= w_val;
+        end
+    end else if (op_w) mp_rpd[4] <= 1'b0;
+    if (rc_rst) begin
+        mp_rpd[3:0] <= {rc_live, 1'b1, 1'b0, 1'b1};
+        mp_rmw <= 1'b1;
+        mp_rflq <= 1'b0;                    // tape_close_writing dequeues the flush event
+    end else begin
+        if (op_pr) mp_rpd[3] <= 1'b0;
+        if (op_cl) mp_rpd[2] <= 1'b0;
+        if (op_dx) mp_rpd[1] <= 1'b0;
+        if (op_mo) mp_rpd[0] <= 1'b0;
+    end
+    if (op_pr) mp_rlvl <= 1'b1;             // mc6821_reset: out_sink $FF
+    if (op_w) begin
+        if (w_cra) mp_rmot <= w_val; else mp_rlvl <= w_val;
+    end
+    if (op_mo & mp_rmw) mp_rmot <= 1'b0;    // tape_reset
+    if (w_fresh) mp_rflq <= 1'b1;
+    if (m_do) mp_rflq <= 1'b0;
+    // the call
+    if (c_do) begin
+        mp_rsv <= 1'b1; mp_rs <= mp_rlvl; mp_rneed <= 1'b1;
+        mp_rpt <= c_df ? c_l : c_si ? 24'd0 : c_sm[23:0];
+    end
+    if (m_do) begin
+        mp_rsv <= 1'b0; mp_rpt <= 24'd0; mp_rneed <= 1'b0;
+        if (op_mo & !mp_ra) mp_rarm <= 1'b0;    // disarm done
+    end
+    // arm / disarm (CTRL [5]), between ops
+    if (!rc_live && !rc_rst && mp_rpd == 5'd0) begin
+        if (mp_ra && !mp_rarm) begin
+            mp_rarm <= 1'b1; mp_rsv <= 1'b0; mp_rpt <= 24'd0; mp_rneed <= 1'b1; mp_rflq <= 1'b0;
+            mp_rcnt <= 24'd0; mp_rwp <= 22'd0; mp_rov <= 1'b0;
+        end else if (!mp_ra && mp_rarm) begin
+            mp_rpd[1:0] <= 2'b11; mp_rmw <= 1'b0;
+        end
+    end
+    // FIFO and ring writer
+    if (r_push) begin
+        if (rc_ffull) mp_rov <= 1'b1;
+        else begin mp_rff[mp_rfw] <= r_rec; mp_rfw <= mp_rfw + 4'd1; end
+    end
+    if (med_req && mp_own == 2'd2) mp_rq <= 1'b0;
+    if (!mp_rbz && mp_rfw != mp_rfr) begin
+        mp_rfr <= mp_rfr + 4'd1;
+        mp_rbw <= {mp_rff[mp_rfr][27:24], 4'd0, mp_rff[mp_rfr][23:0]};
+        mp_rnw <= rc_nwp;
+        if (rc_nwp == mp_rrp) mp_rov <= 1'b1;
+        else begin mp_rbz <= 1'b1; mp_rbn <= 2'd0; mp_rq <= 1'b1; end
+    end
+    if (med_ack && mp_own == 2'd2) begin
+        mp_rbn <= mp_rbn + 2'd1;
+        if (mp_rbn == 2'd3) begin mp_rbz <= 1'b0; mp_rwp <= mp_rnw; end
+        else mp_rq <= 1'b1;
+    end
+end
 
 wire [10:0] snd_state = {sbs_enabled, sbs_level, mux_enabled,
                          mux_enabled ? mux_source : 2'd0,
