@@ -317,7 +317,7 @@ not built.
 
 No unconstrained endpoints. Packaged on the Mac: `D32Next/D32Next-KS3-M5c-test.zip`
 (= `SDcard-M5c/`: machines/dragon with core.bit, core.cfg, ROMs, test media, and
-TESTPLAN.md). Supersedes the Friday package for the tester. No FB/standalone
+TESTPLAN.md). Not sent: the user will send the tester one package on Fri 30 Oct with the latest build then (target: M5c + M5e, M5f if ready; build A, plus FB fallback if time). No FB/standalone
 rebuilds of M5c yet. A first run at 23:45 used stale source on the Mac (kept as
 build/ks3-old-src-2345); the Mac source is now copied from git (`git archive`)
 before each build.
