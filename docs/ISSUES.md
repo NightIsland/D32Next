@@ -783,3 +783,15 @@ fw/media.c, docs/BOARD.md.  Progress note: docs/progress/m5e.md.
 6. **Read track** stays XRoar's stub (INTRQ at once, BUSY stays set until a force interrupt).
 7. **Test cost**: DSKINIT takes 60-170 s of machine time (sim/system ~2.3 frames/s, sim/board ~0.4):
    `make fmt` (sim/system) ~1.5-2 h on 2 cores; sim/board `make fmt` ~3 h; neither is in `all`.
+
+## 2026-10-28 — MC6847 character ROM checked against a die photo
+
+Source: the decap photo of the MC6847 mask ROM on Wikipedia's "Motorola 6847" page
+(64 characters x 5 columns x 7 bits, annotated; supplied by the user, not committed).
+The white dots were detected automatically, mapped to the annotated grid, and
+compared with XRoar's font-6847.c (which vdg6847.v uses). Result: characters 1-63,
+2205 bits, **0 mismatches** (dot = lit pixel, bit 0 = top row, column 0 = left; the
+other 7 orientations give 354-2205 mismatches, so the mapping is unambiguous).
+Character 0 (@) is drawn as the coloured legend in the photo and also matches.
+So the internal font is confirmed against the silicon. Not checked: the MC6847T1
+font (the page's screenshots are emulator/monitor captures, not silicon).
