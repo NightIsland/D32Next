@@ -694,3 +694,22 @@ Progress note: docs/progress/m5c.md.
    core doesn't expose it); write-back is detected from changes of the dirty bitmap (a rewrite of an
    already dirty block doesn't restart the 2 s timer, harmless: bits are cleared before the copy); loading
    a 720 KiB image takes ~1 s at 7.1 MHz SPI with single-block reads (no CMD18 / DMA yet).
+
+## 2026-10-28 — VDG review by Julian Brown (email via the user)
+
+No hardware measurements; no RTL change. Points checked against vdg6847.v / XRoar:
+* "42-byte cache instead of re-reading rows": not so. The 42 is XRoar's per-scanline
+  cap on DA0 fetches (mc6847.c `vram[42]`, `nbytes > 42`), refilled every scanline
+  from RAM through the SAM; row repeat is the SAM clearing address bits at HS.
+  So CPU writes into a text row between its scanlines do show on the next
+  scanline, as on hardware (and our bus trace = XRoar's, VDG DMA cycles included).
+  TODO (small): a targeted sim/system test of a mid-character-row write vs XRoar.
+* DA0/FS: the SAM address counter reset at FS is as XRoar. SAM pausing the VDG
+  clock to re-phase is not modelled (XRoar doesn't either; always in phase).
+* Per-byte mode changes (CSS, GM, INV/SG from data bits, INT/EXT = GM0): as XRoar.
+* SG4/SG6 bit/colour mapping in his example matches ours.
+* Internal character ROM: he recalls a die scan of the mask ROM; if found, compare
+  with our font (taken from XRoar).
+* His PAL spreadsheet is generic 625/50 display timing at 14.31818 MHz (917 clk lines),
+  not Dragon measurements; Dragon PAL here is 14.218 MHz, 912 ticks/line as XRoar.
+* No data on colour levels or the MC6847T1.
