@@ -24,8 +24,13 @@ static int ps2_key(int c)
     case 0x5a: case 0x15a: case 0x174: return K_ENTER;   // Enter, keypad Enter, Right
     case 0x66: case 0x16b: case 0x171: return K_BACK;    // Backspace, Left, Delete
     case 0x76: return K_ESC;
-    default: return K_NONE;
     }
+    static const uint8_t az[26] = { 0x1c, 0x32, 0x21, 0x23, 0x24, 0x2b, 0x34, 0x33, 0x43, 0x3b, 0x42, 0x4b, 0x3a,
+                                    0x31, 0x44, 0x4d, 0x15, 0x2d, 0x1b, 0x2c, 0x3c, 0x2a, 0x1d, 0x22, 0x35, 0x1a };
+    static const uint8_t dg[10] = { 0x45, 0x16, 0x1e, 0x26, 0x25, 0x2e, 0x36, 0x3d, 0x3e, 0x46 };
+    for (int i = 0; i < 26; i++) if (c == az[i]) return K_CHR | ('A' + i);
+    for (int i = 0; i < 10; i++) if (c == dg[i]) return K_CHR | ('0' + i);
+    return K_NONE;
 }
 static int mem_key(int i)
 {
@@ -35,8 +40,10 @@ static int mem_key(int i)
     case 30: case 53: return K_ENTER;              // ENTER, RIGHT
     case 52: case 54: return K_BACK;               // DELETE, LEFT
     case 46: return K_ESC;                         // BREAK
-    default: return K_NONE;
     }
+    // membrane matrix index row * 5 + column (membrane.vhd): letters and digits
+    static const char m[40] = "\0ZXCVASDFGQWERT1234509876POIUY\0LKJH\0\0MNB";
+    return i < 40 && m[i] ? K_CHR | m[i] : K_NONE;
 }
 
 static int next_key(void)

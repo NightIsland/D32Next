@@ -1,0 +1,64 @@
+# sim/board disk formatting test (make fmt; DOS_LOAD build, mkcards.py cards):
+# menu "New blank disk" -> FMT.VDK (40 x 1, all 0) on the external card,
+# mounted on drive 1 -> DragonDOS DSKINIT1,2 (formats 40 x 2: the core grows
+# the image, split layout) -> the firmware writes the grown image back whole
+# after 2 s idle.  The Makefile compares the card's FMT.VDK with XRoar's
+# image after the same DSKINIT on the same blank VDK, and the WD2797 accesses.
+wait vol 1 (External, CS1): mounted
+wait ready
+menu 0
+
+# F11, Down x7: New blank disk; Enter: the form
+ps2 78 f0 78
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+osd 10  New blank disk
+ps2 5a f0 5a
+wait osd ready
+osd 1  New blank disk (External card, .VDK)
+# name FMT (PS/2), Enter: Tracks 40; Down x3: Create (sides 1, drive 1); Enter
+ps2 2b f0 2b
+wait osd ready
+ps2 3a f0 3a
+wait osd ready
+ps2 2c f0 2c
+wait osd ready
+osd 3  Name       FMT_
+ps2 5a f0 5a
+wait osd ready
+osd 4  Tracks     40
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 5a f0 5a
+wait new disk 1:/FMT.VDK
+wait mount drive1 1:/FMT.VDK
+wait cfg: saved
+wait osd ready
+osd 3  Drive 1    FMT.VDK
+osd 22  Disk inserted
+# Esc: the Dragon runs on; DSKINIT1,2 (about 85 s of machine time)
+ps2 76 f0 76
+wait menu closed
+menu 0
+screen DRAGONDOS 1.0
+sleep 300
+type DSKINIT1,2|
+screen DSKINIT1,2                      OK
+wait grown image

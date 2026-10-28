@@ -29,6 +29,11 @@
 #                   after the same commands; the core's WD2797 accesses equal
 #                   XRoar's (bus trace, status reads aside); the settings file;
 #                   fsck.fat -n on both cards.  make dos / make cas = make e2e
+#   make fmt        disk formatting (DOS_LOAD build, fmt.script; slow, ~3 h,
+#                   not in all): menu "New blank disk" FMT.VDK 40 x 1 on drive
+#                   1 -> DSKINIT1,2 (grows to 40 x 2) -> grown write-back; the
+#                   card's FMT.VDK must equal XRoar's image after DSKINIT1,2
+#                   on the same blank VDK, the WD2797 accesses XRoar's
 #   make tape       EAR pin conditioning -> cas_in (square wave, glitch, relaxation)
 #   make helper     helper SoC + firmware (fw/): two SD cards (tools/helper/
 #                   mkcards.py FAT32 images: internal SDSC, external SDHC with
@@ -73,7 +78,7 @@ VFLAGS  := -O3 --x-assign fast --x-initial fast --noassert -Wno-fatal \
            -CFLAGS "-O2 -march=native -I$(abspath $(B))" $(ROOT)/rtl/lint.vlt public.vlt $(B)/ce_check.vlt \
            -GDB_PERIOD=19\'d255 -GLONG_PRESS=7\'d10 -GDIAG_WIN=26\'d2843750 $(CORE_DEFS)
 
-.PHONY: helper all video scan nocfg keys buttons sound media fb fbfast fbslow standalone sados diag dos cas e2e tape dac synth depth build lint clean ce-mutant
+.PHONY: helper all video scan nocfg keys buttons sound media fb fbfast fbslow standalone sados diag dos cas e2e fmt tape dac synth depth build lint clean ce-mutant
 all: video scan nocfg keys buttons sound media fb fbfast fbslow standalone sados diag tape dac helper
 
 $(B)/ram_init.hex: $(GOLDEN)/ram_init.bin
@@ -208,6 +213,24 @@ e2e: $(B)/dos/Vks3_board
 	rm -f out/e2e/x/bus.txt out/e2e/x/frames.bin
 	head -n $$(wc -l < out/e2e/x/fdc.txt) out/e2e/fdc.txt | cmp - out/e2e/x/fdc.txt && \
 	  echo "e2e: $$(wc -l < out/e2e/x/fdc.txt) WD2797 accesses equal XRoar's (status reads aside)"
+
+fmt: $(B)/dos/Vks3_board
+	rm -rf out/fmt && mkdir -p out/fmt
+	python3 $(ROOT)/tools/helper/mkcards.py out/fmt
+	$(B)/dos/Vks3_board --rom $(ROM) --dos $(DOS) --frames 100000 --sd0 out/fmt/internal.img:sdsc \
+	  --sd1 out/fmt/external.img --script fmt.script --fdc out/fmt/fdc.txt --no-ce --out out/fmt
+	rm -f out/fmt/frames.bin
+	$(E2E_MT) mcopy -i out/fmt/external.img@@1M ::/FMT.VDK out/fmt/FMT.VDK
+	dd if=out/fmt/external.img of=out/fmt/ext_part.img bs=1M skip=1 status=none
+	fsck.fat -n out/fmt/ext_part.img > out/fmt/fsck_ext.txt && rm -f out/fmt/ext_part.img
+	# XRoar: DSKINIT1,2 on the same blank VDK (XRoar's header, 40 x 1, all 0)
+	python3 -c "open('out/fmt/b.vdk','wb').write(bytes([0x64,0x6b,12,0,0x10,0x10,0x58,0,40,1,0,0])+bytes(184320))"
+	$(ROOT)/tools/xroar-ref/run.sh --frames 4500 --dos $(DOS) --disk out/fmt/b.vdk --keys '130:DSKINIT1,2\n' \
+	  --no-frames --no-events --out out/fmt/x > /dev/null 2>&1
+	cmp out/fmt/x/disk.vdk out/fmt/FMT.VDK && echo "fmt: card FMT.VDK ($$(wc -c < out/fmt/FMT.VDK) bytes) equals XRoar's image after DSKINIT1,2"
+	awk '$$2 ~ /^ff4[0-3]$$/ && !($$2 == "ff40" && $$3 == "R") { print $$2, $$3, $$4 }' out/fmt/x/bus.txt > out/fmt/x/fdc.txt
+	rm -f out/fmt/x/bus.txt
+	head -n $$(wc -l < out/fmt/x/fdc.txt) out/fmt/fdc.txt | cmp - out/fmt/x/fdc.txt && echo "fmt: $$(wc -l < out/fmt/x/fdc.txt) WD2797 accesses equal XRoar's (status reads aside)"
 
 tape: $(B)/Vks3_board
 	mkdir -p out/tape
