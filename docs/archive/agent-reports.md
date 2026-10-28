@@ -2232,7 +2232,79 @@ RULES:
 
 Final report, concise: what changed, the gate table, deviations, open points.
 
-_(no final report: agent stopped or superseded)_
+### Report (2026-10-28T15:21:31.969Z)
+
+## M5f report: tape recording to .CAS
+
+M5f is finished on branch `m5f` (worktree /home/claude/m5f, head dd11e96, 5 commits on 7c27e36). Every gate passes. It is ready to merge well before the Thursday deadline. No Vivado build has been run yet.
+
+**Main deviation (decision: docs/ISSUES.md "M5f", item 1).** You asked for the decoder to be ported as RTL. It is split instead, because XRoar 1.12.1's .CAS writer is more than a bit decoder:
+- It buffers 400 pulses, sorts them and takes trimmed float means to find the bit widths.
+- It writes a CUE trailer (silences, timing, data offsets) at every motor-off.
+- When it opens an existing file, it reads that trailer to decide whether to append or to zero the file.
+
+In RTL that would need a sorter, a divider and BRAM. So:
+- **RTL** (`rtl/dragon_core.v`, section "TAPE RECORDER", all registers `mp_r*`): everything that depends on machine timing, tick-exact:
+  - when XRoar samples the output: PIA1 PA/DDRA writes, CRA writes (motor), the 500 ms flush event, and resets;
+  - the start of the sample processing: output level, pulse length, silence detection, and the last pulse at motor-off.
+  - It writes 32-bit pulse / silence / motor-off records through `med_*` (lowest priority) into an SRAM ring.
+- **C** (`fw/caswr.c` / `caswr.h`): the rest of XRoar's writer, ported function by function. The helper firmware and the sim/system testbench use the same file.
+  - XRoar's float and double arithmetic is done with exact integer code; soft-float would not fit in 48 KiB.
+  - The double expressions were checked on the host against XRoar's for every argument. The float mean was checked against real IEEE floats on 3 million random pulse sets.
+
+Custom or turbo savers behave as in XRoar because nothing relies on the ROM routine; the `poke` test below is a BASIC POKE saver.
+
+**What changed**
+- **`mr_*` registers (documented in the dragon_core.v header):**
+  - CTRL [5] arms recording (XRoar's `tape_open_writing`); clearing it closes the file (`tape_close_writing`).
+  - STAT [19:16]: armed, motor, overflow, busy.
+  - 0x1A ring base, 0x1B ring size, 0x1C write offset (the byte count), 0x1D helper read offset.
+- **Media port:** request owner widened to 2 bits (disk controller, CAS player, recorder). The CAS player and the WD2797 are unchanged.
+- **Playing and recording:** a separate record slot. One tape can play while another records, as XRoar has separate input and output tapes.
+- **Firmware:**
+  - Menu rows "Record" (row 11: pick a .CAS to append to; Back stops and writes back) and "New tape" (row 12: the New-disk form with only the name; creates `<NAME>.CAS` on the external card and records to it).
+  - Write-back 2 s after the last record with the motor off, on eject (which closes first, with the core paused) and before reboot to the Next.
+  - Read-only files are refused, as is the file mounted in the Tape slot. Data lost past the cap or from a full ring is reported as "Recording: data lost".
+  - The record slot is saved in `d32next.cfg` (`record=`).
+- **SRAM pages (`fw/media.c`, docs/BOARD.md):** 0–2 ring (48 KiB, about 4 s of ROM-speed records), 3 work area (512 CUE entries and pulse buffers), 4–11 the file (128 KiB cap). Only page 15 is still free.
+- **Tools:** `tools/xroar-ref/run.sh --tape-write new|FILE` uses XRoar's normal `-tape-write`. No new patch was needed.
+- **XRoar options:** our reference uses XRoar's defaults. Tape-rewrite is off, so the plain CAS writer path is used; tape-fast and pad-auto only affect reading and are off in the reference.
+- **Docs:** ISSUES (M5f items 1–8), BOARD, MEDIA, ROADMAP, docs/progress/m5f.md.
+
+**Gates (all PASS)**
+
+| suite | gates |
+|---|---|
+| sim/system **rec** (new) | csave: CSAVE plus a 2 KiB CSAVEM, 9 blocks; poke: BASIC POKE saver; app: append to a CUE file; plain: plain CAS; warm: soft reset during CSAVEM; pause: 60 random pauses. Bus trace identical and .CAS byte-identical to XRoar's `-tape-write` file in every case, CUE trailer included. |
+| sim/system | cmp, m2, cart, warm, ghost, cputest, tape, dos, media |
+| sim/vdg, sim/hdmi | pass |
+| sim/board **rec** (new) | menu → New tape → CSAVE → idle write-back → the card's REC.CAS equals XRoar's file → eject → mount it on Tape → CLOAD → RUN prints HI |
+| sim/board | all (15), e2e (= dos = cas), ce-mutant, synth, depth |
+
+fmt was not re-run: wd2797.v was not touched.
+
+**Resources** (yosys, compared with 7c27e36)
+- LUT 13867 → 14230 (+363); FF +240; CARRY4 +34; RAM32M +5 (the 16-entry record FIFO). No new BRAM (36 RAMB36 + 6 RAMB18).
+- Logic depth: the worst path (sam.b15, 79.75) is unchanged. The recorder's new single-cycle registers reach 30.75 levels (`mp_rbw`), just under M5e's `fdc.hr` at 31. Neither has been through Vivado yet, so one Vivado run is needed to confirm timing.
+- Helper firmware still fits HELPER_KB 48: 29.0 KiB code+data, 16.2 KiB bss, 3.5 KiB stack (was about 7.7 KiB). The deepest call chains use under 1 KiB; link.ld still requires at least 3 KiB. To make room, `cfg_save` now reuses the 4 KiB transfer buffer.
+
+**Other deviations and design decisions (all in ISSUES M5f)**
+- **Reset while recording:** XRoar closes the output on any reset and writes nothing more. We close the same way and then reopen the same file at once, so recording carries on without a trip to the menu. The file matches XRoar's up to the reset (warm test).
+- **Existing files follow XRoar's rules:** a file with a CUE trailer is appended to. A plain CAS without one is **zeroed at the first sample**, not appended to. So "append" only works on files written by XRoar or D32Next.
+- **Arming while the motor runs** (rare, since the menu pauses the core): time is counted from the arm, not as XRoar does. Not XRoar-exact; documented only.
+- **CA2 strobe modes** are not followed for the motor, same as cas_player.
+
+**Open points**
+- cas_player has no CUE support, as before. A recorded file plays back and CLOAD works, but the trailer bytes are played as data and XRoar's CUE silences and bit widths are not used, so playback of CUE files is not bus-exact.
+- A Vivado build to confirm timing and the BRAM count.
+
+**Disk cleanup**
+- Done after your message: removed /tmp/claude-0/x, my scratch XRoar runs, finished gate traces and board frames.bin. Disk is at about 25 GB free.
+- The rec gates delete their own bus traces.
+- sim/ in the worktree is 2.1 GB, mostly e2e and rec SD-card images.
+
+How to test: `D32_REF=/home/claude/ref make rec` in sim/system (about 20 min), and `make rec` in sim/board (about 30 min).
+
 
 ---
 
@@ -2243,6 +2315,60 @@ _started 2026-10-28T12:05:34.106Z_
 ### Brief
 
 Update the D32Next chat archive. Follow /home/claude/d32next/docs/archive/HOWTO.md exactly; it is self-contained. Read STATE, page the chat from next_page_token, append the new turns, check the result, update STATE, and commit only docs/archive in /home/claude/d32next on branch master. Don't touch the worktree /home/claude/m5f. When you're done, run `python3 tools/archive_agents.py /tmp/claude-0/-home-claude/3329d2a9-4c5e-5b8c-b009-5d86c763870f/tasks docs/archive/agent-reports.md` from /home/claude/d32next. Check that the file only grew, then commit it too. Report the turns added, the file sizes, and any turns that were cut off.
+
+### Report (2026-10-28T12:08:56.496Z)
+
+I added turns 126–156 to the chat archive and committed it on master in /home/claude/d32next. No turns were cut off, but turn 149 is missing the text of Julian's reply.
+
+**Turns added (126–156):**
+- the archive update request;
+- the Vivado run on stale source, then the rebuild and the M5c package for Tim;
+- delete permission and the plan to send Tim one package on Friday;
+- the Acorn Atom 6847 clone page and the 6845 VHDL;
+- five watchdog check-ins (turns 144–148);
+- Julian's VDG review, his DA0 follow-up and John Whitcombe;
+- the MAME `mc6847.cpp` comparison suggested by Rebecca Bryan;
+- M5e merged and the M5f agent started;
+- the late 11:29 watchdog, which started this update.
+
+**Checks:** section numbers run 125 → 156 with no gaps, and there are no leftover `&lt;`, `&gt;` or `&amp;` entities or system-reminder blocks. I re-read turn 125 and it matched the archive, so nothing needed replacing.
+
+**Commits:**
+- `98a3c88` Chat archive: turns 126-156
+- `d1ba628` Chat archive: agent briefs and reports regenerated
+
+**File sizes:**
+- `docs/archive/chat-2026-10-25_27.md`: 144,775 → 168,861 bytes. It still has its old name even though it now includes 28 Oct turns. It's well under the 300 KB limit, so I didn't start a new file.
+- `docs/archive/agent-reports.md`: 194,237 → 205,649 bytes, 33 → 35 sections. The script found 22 agents and 19 reports. The file only grew: the one removed line was the M5e "no final report" placeholder, which the real M5e report replaced.
+- `docs/archive/STATE`: `last_turn_archived=156`, `next_page_token=t157`, `source_updated_at=2026-10-28T12:05:39Z`, `archived_at=2026-10-28`.
+
+**Notes:**
+- Every page came back with a `<truncated/>` marker, but each one ended on a complete turn and the next page started at the following turn. No turn content was lost.
+- Turn 149 says "here's Julian's reply", but the reply itself isn't in the source; it was presumably attached. Re-reading that turn on its own gave the same text. I added an italic note there saying so.
+- Turn 156 is this update's own spawning turn. It may have been still in progress when I read it; the next update re-reads it anyway.
+- The watchdog turns don't record their own times. I estimated the times for turns 144, 145 and 147 from the "next check at" times in the turns before them, and marked them "about".
+
+I didn't touch /home/claude/m5f, and only docs/archive was committed (the untracked `.claude/` was left alone). I didn't copy the files to the Mac, since that wasn't part of this task.
+
+---
+
+## 23. Update the D32Next chat archive. Follow /home/claude/d32next/docs/archive/HOWTO.md exactly; it is self-contain
+
+_started 2026-10-28T15:49:43.072Z_
+
+### Brief
+
+Update the D32Next chat archive. Follow /home/claude/d32next/docs/archive/HOWTO.md exactly; it is self-contained. Read STATE, page the chat from next_page_token, append the new turns, check, update STATE, and commit only docs/archive in /home/claude/d32next on master.
+
+Turn 149's attachments were added by hand earlier. Keep them: they're inside turn 149's section and you're only appending after 156. Re-read turn 156 as the HOWTO says. If it needs replacing, replace only the section from "## 156." onwards.
+
+Some user turns had attachments: images, a .cpp and a CSV. Note them in one italic line each. Don't inline their content.
+
+Then run, from /home/claude/d32next:
+`python3 tools/archive_agents.py /tmp/claude-0/-home-claude/3329d2a9-4c5e-5b8c-b009-5d86c763870f/tasks docs/archive/agent-reports.md`
+Check the file only grew, and commit it.
+
+Report: the turns added, the file sizes, and any turns that were cut off.
 
 _(no final report: agent stopped or superseded)_
 
