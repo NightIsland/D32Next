@@ -25,7 +25,7 @@ ps2 e0 72 e0 f0 72
 wait osd ready
 ps2 e0 72 e0 f0 72
 wait osd ready
-osd 10  New blank disk
+osd 10  New disk
 ps2 5a f0 5a
 wait osd ready
 osd 1  New blank disk (External card, .VDK)
