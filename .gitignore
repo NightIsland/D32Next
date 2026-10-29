@@ -5,3 +5,4 @@ obj_dir/
 build/
 sim/out/
 sim/board/out/
+sim/gates/
