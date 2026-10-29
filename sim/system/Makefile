@@ -481,7 +481,10 @@ cue: $(B)/Vdragon_core
 #   warm   64K mode, then the reset button (XRoar soft reset): back to IC17
 #          (PB2 input, pulled up), BASIC's D64 warm start; ?MEM
 #   warmp  the same with the reset inside a PAL padding block (HS inhibited:
-#          XRoar's padding HS rises call set_cx1 with the pin unchanged)
+#          XRoar's padding HS rises call set_cx1 with the pin unchanged); bus
+#          and events only: the padding line handed over 496 ticks after the
+#          reset is cut short in the RTL's pixel stream by the VDG line at
+#          R+912 (docs/ISSUES.md VDG soft reset #4; the Dragon 32 does the same)
 #   dos    DragonDOS 1.0 + test disk: DIR, LOAD"HELLO", RUN, SAVE"NEW", DIR;
 #          the disk image after the run compared too
 # D64S='...' selects.  Two runs at a time.
@@ -497,8 +500,9 @@ d64: $(B)/Vdragon_core
 	  w=$$(sed -n 's/^\([0-9]*\) RESET soft.*/--warm-reset \1/p' $(D6)/x$$n/events.txt); \
 	  mkdir -p $(D6)/r$$n; $(B)/Vdragon_core $(D64R) --frames $$fr --keys "$$k" --events $$w $$ra --out $(D6)/r$$n > $(D6)/r$$n/tb.log 2>&1 \
 	    || { tail -2 $(D6)/r$$n/tb.log; return 1; }; \
+	  f=; [ -f $(D6)/r$$n/frames.bin ] && f="--frames $(D6)/x$$n/frames.bin $(D6)/r$$n/frames.bin"; \
 	  python3 $(ROOT)/tools/tracediff --bus $(D6)/x$$n/bus.txt $(D6)/r$$n/bus.txt \
-	    --frames $(D6)/x$$n/frames.bin $(D6)/r$$n/frames.bin --events $(D6)/x$$n/events.txt > $(D6)/r$$n/diff.txt; r=$$?; \
+	    $$f --events $(D6)/x$$n/events.txt > $(D6)/r$$n/diff.txt; r=$$?; \
 	  if [ -f $(D6)/r$$n/disk.dsk ]; then if cmp -s $(D6)/x$$n/disk.dsk $(D6)/r$$n/disk.dsk; then echo "disk image: IDENTICAL" >> $(D6)/r$$n/diff.txt; \
 	    else echo "disk image: DIFFERENT" >> $(D6)/r$$n/diff.txt; r=1; fi; fi; \
 	  x=$(D6)/x$$n/bus.txt; echo "$$n: $$(grep -c ' ff0[4-7cdef] [RW]' $$x) ACIA accesses, $$(grep -c ' ff2[0-3] W' $$x) PIA1 writes," \
@@ -512,7 +516,7 @@ d64: $(B)/Vdragon_core
 	  m64)  one m64 960 '$(K64M)' "" "" ;; \
 	  acia) one acia 1060 '$(K64A)' "" "" ;; \
 	  warm) one warm 400 '66:EXEC\n;190:?MEM\n' "--soft-reset 40000000" "" ;; \
-	  warmp) one warmp 400 '66:EXEC\n;190:?MEM\n' "--soft-reset 40070000" "" ;; \
+	  warmp) one warmp 400 '66:EXEC\n;190:?MEM\n' "--soft-reset 40070000 --no-frames" "--no-frames" ;; \
 	  dos)  one dos $(DOS_FRAMES) '$(DOS_KEYS)' "--dos $(ROOT)/roms/ddos10.rom --disk $(D6)/test.dsk" \
 	          "--dos $(ROOT)/roms/ddos10.rom --disk $(D6)/test.dsk --disk-out $(D6)/rdos/disk.dsk" ;; \
 	  *) echo "d64: unknown scenario $$1"; false ;; esac; }; \

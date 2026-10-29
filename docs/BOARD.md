@@ -512,6 +512,14 @@ loader's CRC-32s of what it copied (the diagnostics values) are readable
 (ROMCRC, CARTCRC), so the helper can tell a known firmware ROM (release at
 once) from none, and whether the files on the card differ from it. The
 STANDALONE build has no hold and ignores the ROM choice.
+**Dragon 64 (M6).** `machine=d64` (d32next.cfg, menu row "Machine") makes the
+helper load `d64_1.rom` (IC17) into page 12 and `d64_2.rom` (IC18) into page
+15 and write ROM with bit 3 set along with the reload: the board's `m64`
+(dragon_core `d64`) is set, the ROM step copies 32 KiB (page 12, then
+ROM2_PAGE 15), ROMCRC is the CRC-32 of both, the cold reset lasts >= 66 559
+clks (64K RAM clear); ROM bit 5 reads it back.  Power-on is always a Dragon 32
+(the firmware's resource ROM); a Dragon 64 choice is a reload, as a DOS
+choice is.  STANDALONE: dragon_core D64 = 0.
 
 **Cartridge.** `dragon_core` holds the cartridge in its own 16 KiB BRAM
 (S=3, $C000–$FEFF, A13..0). The helper writes the image to page 47 and
