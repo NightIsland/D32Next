@@ -120,9 +120,28 @@ M5e (disk formatting), M5f (tape recording to .CAS).
 * **HD6309 (hd6309.md):** extend mc6809i behind `H6309`, +1.5-2.5k LUT + 1 DSP, 30-45 agent-h; XRoar's 6309 is marked unverified.
 * **BRAM (bram.md):** serve BASIC/cart ROMs from SRAM through the same CPU-cycle SRAM port: -8 tiles (to ~71 % after M6). Pending: per-module BRAM figures (bram_hier.tcl crashed Vivado on opening the checkpoint; build.tcl now writes util_hier.rpt with every build).
 
+## M5h — Optimisation pass (agreed 29 Oct; start after the usage reset Fri 30 Oct 20:00, on top of branch m6)
+
+1. **BRAM: ROMs from SRAM** (bram.md option D): BASIC + cart ROMs through a new
+   top-priority CPU-cycle SRAM port (also the MMU's port later). ~-8 tiles
+   (~95 % -> ~79 % with the D64). Touches the cycle-exact memory path: all XRoar
+   gates again.
+2. **Helper memory, stack, code:** big buffers (menu list ~5 KB, copy buffer
+   4 KB) to SRAM; -ffunction-sections/-fdata-sections + --gc-sections, LTO;
+   measure real worst-case stack in sim (stack painting / high-water mark).
+   Target e.g. HELPER_KB 40 with >= 6 KiB stack (~-2 tiles).
+3. **Timing headroom:** fdc.hr and mp_rbw single-cycle paths (~32 levels) back
+   under the guideline before M7 adds logic.
+4. **Test-suite speed:** Verilator threads, no -march=native (also fixes
+   "Illegal instruction" after container restarts), shorten long scenarios
+   where extra frames prove nothing new.
+5. **Disk hygiene:** every gate deletes its traces as it goes.
+6. **Vivado confirmation build** with util_hier.rpt: real BRAM/LUT/timing
+   before M7.
+
 ## Follow-ups from M6 (29 Oct)
 
-* BRAM: M6 adds 4 RAMB36 (D64 ROM pair) -> ~47.5/50 tiles (95 %), unconfirmed in Vivado. **Do bram.md option D (BASIC/cart ROMs served from SRAM, -8 tiles) before M7 CoCo.**
+* BRAM: M6 adds 4 RAMB36 (D64 ROM pair) -> ~47.5/50 tiles (95 %), unconfirmed in Vivado. **Done in M5h item 1, before M7 CoCo.**
 * Re-run `make d64` with the user's alpha-basic.rom (CRC 84F68BF9, XRoar's preferred IC17 dump); the tested 60A4634C is labelled "[bad]" in XRoar's rom.c.
 * D64 HS inhibit during padding is ON by default (XRoar does so for every PAL dragon64).
 
