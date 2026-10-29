@@ -1,20 +1,25 @@
-# sim/board make rom64 (M6): machine select.  The firmware loaded d32.rom and
-# ddos10.rom (pages 12/13): the core starts at once as a Dragon 32.  Menu row
-# "Machine" (row 14): Enter -> Dragon 64: the helper loads d64_1.rom (page 12)
-# and d64_2.rom (page 15), the board copies 32 KiB + DragonDOS, cold reset;
-# the Makefile compares the bus trace from that reset (bus.1) with XRoar's
-# dragon64 + DragonDOS 1.0 boot.  Enter again -> Dragon 32: bus.2 = XRoar's
-# d32 + DragonDOS 1.0 boot (= romfw); d32next.cfg ends with machine=d32.
-wait rom: 0:/machines/dragon/d32.rom e3879310
+# sim/board make rom64 (M6): machine select.  d32next.cfg says machine=d64
+# while the firmware loaded d32.rom and ddos10.rom (pages 12/13): the core
+# waits while the helper loads d64_1.rom (page 12) and d64_2.rom (page 15),
+# the board copies 32 KiB + DragonDOS and starts it once, directly as a
+# Dragon 64; the Makefile compares the bus trace from that start (bus.0)
+# with XRoar's dragon64 + DragonDOS 1.0 boot.  Menu row "Machine" (row 14):
+# Enter -> Dragon 32: bus.1 = XRoar's d32 + DragonDOS 1.0 boot (= romfw);
+# d32next.cfg ends with machine=d32.
+wait rom: 0:/machines/dragon/d64_1.rom 60a4634c
+wait rom: 0:/machines/dragon/d64_2.rom 17893a42
 wait rom: 0:/machines/dragon/ddos10.rom b44536f6
+wait rom: loaded, reset
 wait ready
 sleep 2500
-crc e3879310 6db4b13a
+crc 018ae3d1 6db4b13a
+screen OK
 ps2 78 f0 78
 wait osd ready
-osd 13  ROMs       d32.rom + ddos10.rom
-osd 14  Machine    Dragon 32
-# eleven times Down: the Machine row; Enter: Dragon 64
+osd 13  ROMs       d64_1+d64_2 + ddos10.rom
+osd 14  Machine    Dragon 64
+osd 21
+# eleven times Down: the Machine row; Enter: Dragon 32
 ps2 e0 72 e0 f0 72
 wait osd ready
 ps2 e0 72 e0 f0 72
@@ -38,23 +43,6 @@ wait osd ready
 ps2 e0 72 e0 f0 72
 wait osd ready
 attr 14 1 58
-ps2 5a f0 5a
-wait rom: 0:/machines/dragon/d64_1.rom 60a4634c
-wait rom: 0:/machines/dragon/d64_2.rom 17893a42
-wait rom: loaded, reset
-wait osd ready
-osd 13  ROMs       d64_1+d64_2 + ddos10.rom
-osd 14  Machine    Dragon 64
-osd 21
-osd 22  Dragon 64, reset
-crc 018ae3d1 6db4b13a
-ps2 76 f0 76
-wait menu closed
-sleep 2500
-screen OK
-# back to the Dragon 32 (the cursor is still on Machine)
-ps2 78 f0 78
-wait osd ready
 ps2 5a f0 5a
 wait rom: 0:/machines/dragon/d32.rom e3879310
 wait rom: loaded, reset

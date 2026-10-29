@@ -41,7 +41,7 @@
 #                   REC.CAS must equal XRoar's -tape-write file for the same
 #                   commands (CSAVE's output does not depend on when it is typed)
 #   make roms       machine ROMs from the SD card (M5d; DOS_LOAD build, slow, not
-#                   in all): romfw romsd rom12a romnone (below)
+#                   in all): romfw romsd rom12a romnone rom64 (below)
 #   make tape       EAR pin conditioning -> cas_in (square wave, glitch, relaxation)
 #   make helper     helper SoC + firmware (fw/): two SD cards (tools/helper/
 #                   mkcards.py FAT32 images: internal SDSC, external SDHC with
@@ -274,22 +274,26 @@ rec: $(B)/Vks3_board
 	  "$$(grep -c MOTOR out/rec/tape.txt.rel) motor changes identical (ticks from the CLOAD's motor-on)"
 
 # Machine ROMs from the SD card (M5d; DOS_LOAD build; cards from mkcards.py).
-#   romfw   firmware ROMs in pages 12/13 (core.cfg resource=): the core starts at
-#           once (no extra reset), the helper finds the same files on the card;
+#   Each case: exactly one cold start at power-on, already in the d32next.cfg
+#   choice (the core waits until the helper has read it; bus.1 only from the
+#   menu's own resets).
+#   romfw   firmware ROMs in pages 12/13 (core.cfg resource=), no d32next.cfg:
+#           the core starts as soon as the helper has seen that (no reload);
 #           bus trace from the cold reset = XRoar's d32 + DragonDOS 1.0 boot
 #   romsd   no firmware ROMs: the core waits until the helper has loaded both
 #           from the card; bus trace from the cold reset = XRoar's (= romfw's)
-#   rom12a  firmware ROMs, d32next.cfg dos=ddos12a.rom: the helper loads it and
-#           cold-resets the core (RAM cleared); bus trace from that reset =
+#   rom12a  firmware ROMs, d32next.cfg dos=ddos12a.rom: the helper loads it
+#           before the core starts; bus trace from that start =
 #           XRoar's d32 + DragonDOS 1.2a boot.  Then the menu's ROMs row and DOS
 #           chooser: an unknown 8 KiB file (warning, its CRC as loaded), then
 #           none (bus trace from that reset = the golden plain Dragon 32 boot up to
 #           the CC the CPU keeps across a reset, as XRoar);
 #           d32next.cfg keeps dos=none
 #   romnone no firmware ROMs and none on the card: OSD message, menu still works
-#   rom64   (M6) machine select: menu Machine -> Dragon 64 (bus trace from that
-#           cold reset = XRoar dragon64 + DragonDOS 1.0), back -> Dragon 32
-#           (= XRoar d32 + DragonDOS 1.0, as romfw); d32next.cfg machine=d32
+#   rom64   (M6) firmware ROMs, d32next.cfg machine=d64: the core starts as a
+#           Dragon 64 (bus trace = XRoar dragon64 + DragonDOS 1.0); menu
+#           Machine -> Dragon 32 (= XRoar d32 + DragonDOS 1.0, as romfw);
+#           d32next.cfg ends with machine=d32
 roms: romfw romsd rom12a romnone rom64
 ROMRUN = $(B)/dos/Vks3_board --rom $(ROM) --dos $(DOS) --frames 100000 --no-ce --sd1 out/$@/external.img \
 	  --sd0 out/$@/internal.img:sdsc --bus out/$@/bus --out out/$@
@@ -302,6 +306,7 @@ romfw romsd: $(B)/dos/Vks3_board out/x10/bus.txt
 	$(ROMRUN) --script roms.script $(if $(filter romsd,$@),--no-fwrom) $(ROMLOG)
 	$(if $(filter romsd,$@),,!) grep -q "fw: rom: loaded" out/$@/log.txt
 	$(call same_bus,out/x10/bus.txt,out/$@/bus.0.txt,1800000)
+	test ! -e out/$@/bus.1.txt
 	rm -f out/$@/bus.*.txt out/$@/frames.bin
 rom12a: $(B)/dos/Vks3_board out/x12a/bus.txt
 	rm -rf out/$@ && mkdir -p out/$@
@@ -311,12 +316,13 @@ rom12a: $(B)/dos/Vks3_board out/x12a/bus.txt
 	$(E2E_MT) mcopy -o -i out/$@/internal.img out/$@/cfg ::/machines/dragon/d32next.cfg
 	$(E2E_MT) mcopy -i out/$@/internal.img out/$@/random.rom ::/machines/dragon/RANDOM.ROM
 	$(ROMRUN) --script rom12a.script $(ROMLOG)
-	$(call same_bus,out/x12a/bus.txt,out/$@/bus.1.txt,1800000)
-	# bus.3 (no DOS) vs the golden plain boot: up to its first push of CC (cycle 1 120 262), whose
+	$(call same_bus,out/x12a/bus.txt,out/$@/bus.0.txt,1800000)
+	test ! -e out/$@/bus.3.txt
+	# bus.2 (no DOS) vs the golden plain boot: up to its first push of CC (cycle 1 120 262), whose
 	# H bit the CPU kept from before the reset, as XRoar's mc6809_reset does (only F, I are set)
-	head -n 1120261 out/$@/bus.3.txt > out/$@/bus.3.txt.k
-	zcat $(GOLDEN)/bus.txt.gz | head -n 1120261 | cmp - out/$@/bus.3.txt.k
-	rm -f out/$@/bus.3.txt.k; echo "bus: out/$@/bus.3.txt equals the golden plain boot for 1120261 cycles (to the cartridge check)"
+	head -n 1120261 out/$@/bus.2.txt > out/$@/bus.2.txt.k
+	zcat $(GOLDEN)/bus.txt.gz | head -n 1120261 | cmp - out/$@/bus.2.txt.k
+	rm -f out/$@/bus.2.txt.k; echo "bus: out/$@/bus.2.txt equals the golden plain boot for 1120261 cycles (to the cartridge check)"
 	$(E2E_MT) mtype -i out/$@/internal.img ::/machines/dragon/d32next.cfg | tee out/$@/d32next.cfg | head -n 2
 	grep -q '^rom=d32.rom$$' out/$@/d32next.cfg && grep -q '^dos=none$$' out/$@/d32next.cfg
 	rm -f out/$@/bus.*.txt out/$@/frames.bin
@@ -326,9 +332,12 @@ out/x64/bus.txt:
 rom64: $(B)/dos/Vks3_board out/x64/bus.txt out/x10/bus.txt
 	rm -rf out/$@ && mkdir -p out/$@
 	python3 $(ROOT)/tools/helper/mkcards.py out/$@ --roms $(ROOT)/roms --d64
+	printf 'machine=d64\nrom=d32.rom\ndos=ddos10.rom\n' > out/$@/cfg
+	$(E2E_MT) mcopy -o -i out/$@/internal.img out/$@/cfg ::/machines/dragon/d32next.cfg
 	$(ROMRUN) --script rom64.script $(ROMLOG)
-	$(call same_bus,out/x64/bus.txt,out/$@/bus.1.txt,1800000)
-	$(call same_bus,out/x10/bus.txt,out/$@/bus.2.txt,1800000)
+	$(call same_bus,out/x64/bus.txt,out/$@/bus.0.txt,1800000)
+	$(call same_bus,out/x10/bus.txt,out/$@/bus.1.txt,1800000)
+	test ! -e out/$@/bus.2.txt
 	$(E2E_MT) mtype -i out/$@/internal.img ::/machines/dragon/d32next.cfg | tee out/$@/d32next.cfg | head -n 3
 	grep -q '^machine=d32$$' out/$@/d32next.cfg && grep -q '^rom=d32.rom$$' out/$@/d32next.cfg
 	rm -f out/$@/bus.*.txt out/$@/frames.bin
@@ -336,6 +345,7 @@ romnone: $(B)/dos/Vks3_board
 	rm -rf out/$@ && mkdir -p out/$@
 	python3 $(ROOT)/tools/helper/mkcards.py out/$@
 	$(ROMRUN) --script romnone.script --no-fwrom $(ROMLOG)
+	test ! -e out/$@/bus.1.txt
 	rm -f out/$@/bus.*.txt out/$@/frames.bin
 
 tape: $(B)/Vks3_board

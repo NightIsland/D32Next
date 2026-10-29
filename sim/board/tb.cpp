@@ -726,15 +726,16 @@ int main(int argc, char **argv) {
 				static int pr = 1;
 				int r = R->ks3_board__DOT__core_reset;
 				if (r && !pr && load_done_seen) { cold_resets++; relock_ok++; skip_frames = 3; }
-				// the first start: with the firmware's ROM (a known one) the helper releases
-				// the core within the loader's 1023-clk reset tail, so it starts as before M5d
+				// the first start: the helper releases the core once it has read the ROM
+				// choice from the card; with the firmware's ROM (a known one) within 1.5 s
 				static uint64_t ld_clk = 0;
 				if (load_done_seen && !ld_clk) ld_clk = sys_clks;
 				if (!r && pr && load_done_seen && !started_clk) {
 					started_clk = sys_clks;
-					printf("core: started %llu clks after the loader\n", (unsigned long long)(started_clk - ld_clk));
-					if (fwrom && !standalone && started_clk - ld_clk > 1024)
-						FAIL("the helper held the core %llu clks", (unsigned long long)(started_clk - ld_clk - 1024));
+					printf("core: started %llu clks (%.2f ms) after the loader\n", (unsigned long long)(started_clk - ld_clk),
+					       (started_clk - ld_clk) / 28437.5);
+					if (fwrom && !standalone && started_clk - ld_clk > 42656250 + 1024)
+						FAIL("the helper held the core %llu clks", (unsigned long long)(started_clk - ld_clk));
 				}
 				pr = r;
 			}
@@ -876,7 +877,7 @@ int main(int argc, char **argv) {
 			}
 
 			// ---- key test sequencer (after the loader)
-			if (keytest && load_done_seen && ps2_idle && now >= keyphase_t) {
+			if (keytest && started_clk && ps2_idle && now >= keyphase_t) {
 				int ci = kstep / 2;
 				if (ci < (int)kc.size()) {
 					KCase &k = kc[ci];
@@ -977,7 +978,7 @@ int main(int argc, char **argv) {
 				uint64_t mk = 0x5a5a5a5a5aull, ek = 0x3c5a, jl = 0xa53, jr = 0x5ac;
 				if (dg_step == 0 && frames_seen >= 3) {
 					if (!R->ks3_board__DOT__diag) FAIL("NMI held at power-on: no diagnostics screen");
-					top->btn_mf_n = 1; dg_t = frames_seen + 2; dg_step = 1;
+					top->btn_mf_n = 1; dg_t = frames_seen + 3; dg_step = 1;   // + 3: fbslow shows an older input frame
 				} else if (dg_step == 1 && frames_seen >= (long)dg_t) {
 					if (diagtest) {
 						top->mem_keys = mk; top->mem_ext = ek; top->joy_l = jl; top->joy_r = jr;
@@ -1003,7 +1004,7 @@ int main(int argc, char **argv) {
 			}
 
 			// ---- button test (DB_PERIOD shortened by the Makefile)
-			if (btntest && load_done_seen && now >= btn_t0) {
+			if (btntest && started_clk && now >= btn_t0) {
 				switch (btn_step) {
 				case 0: top->btn_reset_n = 0; btn_t0 = now + CLKU * 255 * 6; btn_step++; resets_seen = 0; break;
 				case 1: top->btn_reset_n = 1; btn_t0 = now + CLKU * 255 * 6; btn_step++; break;

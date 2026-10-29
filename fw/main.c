@@ -141,11 +141,13 @@ static void raw_test(void)
 
 int main(void)
 {
-    // M5d: the core waits after the power-on load; a known BASIC ROM (the
-    // firmware's resource) starts it at once, as before; media_init checks
-    // the ROM choice on the SD card later (docs/MEDIA.md M5d)
+    // M5d: the core waits after the power-on load until media_init(0) has
+    // read the ROM choice (d32next.cfg) from the internal card and loaded it:
+    // one cold start, already in that configuration.  With a known BASIC ROM
+    // (the firmware's resource) sd.c starts the core anyway HOLD_CAP from
+    // here (card slow: media_roms reloads later, docs/MEDIA.md M5d)
     while (HW_ROM & ROM_BUSY) ;
-    if (rom_known(HW_ROMCRC, 0)) HW_ROM = 1;
+    if (rom_known(HW_ROMCRC, 0)) hold_t0 = HW_TIMER | 1;
     con_puts("D32Next helper firmware\n");
     for (int v = 0; v < BOARD_VOLUMES; v++) {
         int m = bd_mount(v) == 0;
@@ -157,12 +159,13 @@ int main(void)
         con_puts(", CS");
         con_dec(board_vols[v].cs);
         con_puts(m ? "): mounted\n" : "): no card\n");
+        if (!v) { media_init(0); hold_t0 = 0; }   // the ROM choice first (the core waits)
     }
     uint32_t t = HW_TEST;
     if (t & 1) write_test();
     if (t & 2) sram_test();
     if (t & 4) raw_test();
-    media_init();
+    media_init(1);
     con_puts("ready\n");
     int was = 0;
     for (;;) {

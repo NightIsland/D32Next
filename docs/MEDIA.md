@@ -115,12 +115,15 @@ tape position, menu preferences. Plain text.
   file there; saved; cold reset).  Size checked, CRC-32 against XRoar's
   known Dragon 32 BASIC / DragonDOS-cartridge ROMs + DragonDOS 1.2a (unknown:
   used, warning on the menu's row 21).  Order: (a) after the power-on load
-  the board holds the core until the helper has read the loaded BASIC's
-  CRC: a known one (the firmware's `resource=`) starts it at once, the same
-  clk as before; the helper then loads the chosen files into pages 12/13
-  and, if they differ from what the core runs, reruns the loader's ROM step
-  with a cold reset (a second reset ~0.2-0.5 s after boot); (b) no firmware
-  ROM: the core is still held, so the SD ROMs give its first start; (c) no
+  the board holds the core until the helper has read d32next.cfg (M6
+  follow-up: one cold start): the defaults with a known firmware BASIC
+  (`resource=`) release it at once; otherwise the helper loads the chosen
+  files into pages 12/13 and, if they differ from what the loader copied,
+  reruns the loader's ROM step, which starts the core (still one start).
+  With a known firmware BASIC the wait is capped at 1.5 s (`fw/sd.c`
+  HOLD_CAP): a slow card starts the firmware's ROMs and the reload comes
+  later with a cold reset; (b) no firmware ROM: the core is held until the
+  SD ROMs are loaded (hardware cap 2^27 clks); (c) no
   usable BASIC: the core is released anyway and the menu opens naming the
   missing file.  Every cold reset is now XRoar's hard reset: dragon_core
   `RAM_CLEAR` fills the RAM with XRoar's pattern (so a ROM or cartridge

@@ -19,7 +19,7 @@ struct mslot {
 extern struct mslot mslot[M_SLOTS];
 extern const char *media_msg;          // result of the last mount/eject (for the menu)
 
-void media_init(void);                 // remount from the settings file
+void media_init(int pass);             // settings file: 0 the machine ROMs (starts the core), 1 remount the media
 int  media_mount(int s, const char *path, const char *name, int save);   // 0 = ok
 void media_eject(int s, int save);
 void media_rewind(void);

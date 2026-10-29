@@ -87,40 +87,38 @@ static void cfg_save(void)
     con_puts("cfg: saved\n");
 }
 
-void media_init(void)
+void media_init(int pass)                      // 0: machine=, rom=, dos= (the ROMs), 1: the media
 {
     static char l[176];                        // one settings line (<= 167 bytes)
-    for (int pass = 0; pass < 2; pass++) {     // machine=, rom=, dos= first: the ROMs before the media
-        for (uint32_t o = 0;;) {
-            int h = bd_open(BOARD_CFG_PATH, BD_READ), n = h < 0 ? 0 : bd_read(h, o, l, sizeof l - 1);
-            if (h >= 0) bd_close(h);
-            if (n <= 0) break;
-            l[n] = 0;
-            char *e = strchr(l, '\n'), *v = strchr(l, '='), *bar;
-            if (e) *e = 0;
-            o += e ? (uint32_t)(e - l) + 1 : (uint32_t)n;
-            if (!v) continue;
-            *v++ = 0;
-            if (!pass && !strcmp(l, "machine")) machine64 = !strncmp(v, "d64", 3);
-            for (int k = 0; k < 2 && !pass; k++)
-                if (!strcmp(l, k ? "dos" : "rom")) {
-                    char *d = k ? dos_name : rom_name;
-                    int i = 0;
-                    for (; i < 12 && v[i] > ' '; i++) d[i] = v[i];
-                    d[i] = 0;
-                }
-            if (!pass || !(bar = strchr(v, '|'))) continue;
-            *bar++ = 0;
-            for (int s = 0; s < M_SLOTS; s++)
-                if (!strcmp(l, slot_key[s])) {
-                    int r = media_mount(s, v, bar, 0);
-                    con_puts("cfg: remount ");
-                    con_puts(l);
-                    con_puts(r ? " failed\n" : " ok\n");
-                }
-        }
-        if (!pass) media_roms(0);
+    for (uint32_t o = 0;;) {
+        int h = bd_open(BOARD_CFG_PATH, BD_READ), n = h < 0 ? 0 : bd_read(h, o, l, sizeof l - 1);
+        if (h >= 0) bd_close(h);
+        if (n <= 0) break;
+        l[n] = 0;
+        char *e = strchr(l, '\n'), *v = strchr(l, '='), *bar;
+        if (e) *e = 0;
+        o += e ? (uint32_t)(e - l) + 1 : (uint32_t)n;
+        if (!v) continue;
+        *v++ = 0;
+        if (!pass && !strcmp(l, "machine")) machine64 = !strncmp(v, "d64", 3);
+        for (int k = 0; k < 2 && !pass; k++)
+            if (!strcmp(l, k ? "dos" : "rom")) {
+                char *d = k ? dos_name : rom_name;
+                int i = 0;
+                for (; i < 12 && v[i] > ' '; i++) d[i] = v[i];
+                d[i] = 0;
+            }
+        if (!pass || !(bar = strchr(v, '|'))) continue;
+        *bar++ = 0;
+        for (int s = 0; s < M_SLOTS; s++)
+            if (!strcmp(l, slot_key[s])) {
+                int r = media_mount(s, v, bar, 0);
+                con_puts("cfg: remount ");
+                con_puts(l);
+                con_puts(r ? " failed\n" : " ok\n");
+            }
     }
+    if (!pass) media_roms(0);
 }
 
 // ---- write-back --------------------------------------------------------------
@@ -509,6 +507,8 @@ int media_roms(int force)                      // force: the menu changed the ch
     if (force) cfg_save();
     int fw = (st & ROM_D64) || rom_known(lcrc[0], 0), dos = (st & ROM_DOS) && strcmp(dos_name, "none"), reload = force;
     int d64 = machine64;
+    if (fw && !d64 && !strcmp(rom_name, "d32.rom") && (!(st & ROM_DOS) || !strcmp(dos_name, "ddos10.rom")))
+        HW_ROM = 1;                            // the firmware's defaults: start the core now (a changed file reloads below)
     rom_msg[0] = 0;
     rom_err = 0;
     for (int k = 0; d64 && k < 2; k++) {       // both Dragon 64 ROMs there? else a Dragon 32
