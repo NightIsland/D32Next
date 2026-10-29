@@ -1,8 +1,10 @@
-// dragon_core.v - Dragon 32 machine glue (D32Next, GPLv3).
+// dragon_core.v - Dragon 32 / Dragon 64 machine glue (D32Next, GPLv3).
 //
-// Board-agnostic Dragon 32 (unexpanded, 32K) built from mc6809i, sam6883,
-// vdg6847 and two pia6821, wired as XRoar 1.12.1 dragon/dragon.c +
-// dragon32.c (c) Ciaran Anscomb.  Reference: docs/ARCHITECTURE.md sections 4-6.
+// Board-agnostic Dragon 32 (unexpanded, 32K) and Dragon 64 (input d64, M6)
+// built from mc6809i, sam6883, vdg6847 and two pia6821, wired as XRoar
+// 1.12.1 dragon/dragon.c + dragon32.c / dragon64.c (c) Ciaran Anscomb, with
+// XRoar's machine configs "dragon32" (ram 32) and "dragon64" (ram 64).
+// Reference: docs/ARCHITECTURE.md sections 4-6.
 //
 // Clocking: everything on clk, qualified by ce = one crystal tick (sim: ce=1).
 // Tick numbering (as tools/xroar-ref): the first ce clk after reset is tick 0
@@ -18,23 +20,45 @@
 //          ignored: relaxed decode, unexpanded D32), S3 without a cartridge,
 //          S6 (P2: a ROM cartridge doesn't drive it) and S7: data bus
 //          unchanged (XRoar leaves CPU->D as it was).
+//          D64: S4/S5 decode A2 (relaxed decode off): S4 with A2 = 1 is the
+//          ACIA, S5 with A2 = 1 leaves the bus unchanged.
 //   write: S1/S2 (and S3 with a cartridge) put the ROM byte on the bus
-//          (XRoar write_byte with unexpanded_dragon32), S4/S5 PIA write; RAM
-//          written when the SAM drives nWE low with RAS0, with the bus value.
+//          (XRoar write_byte with unexpanded_dragon32; not on the D64, whose
+//          bus keeps the CPU's byte), S4/S5 PIA write (D64: A2 = 0; S4 with
+//          A2 = 1: ACIA); RAM written when the SAM drives nWE low with RAS0,
+//          with the bus value.
 // cyc_* outputs report each cycle in the e_fall clk: the value actually
 // transferred (XRoar CPU->D after the cycle).
 //
-// Memory: 64 KiB dual-port RAM array (32K used: index {Zcol[6:0], Zrow},
-// as ram.c with RAM_ORG_32Kx1; A15 mirrors in M=2 maps).  Port A (CPU) reads
-// every clk with the SAM's held Zrow/Zcol (data ready by e_fall, cycles are
-// >= 8 ticks) and writes at e_fall; port B is addressed by Vrow/Vcol in the
-// vdg_fetch clk, data in the next clk.  16 KiB BASIC ROM and 16 KiB
-// cartridge ROM, each with a load port.  RAM_CLEAR = 1 (the KS3 board): a
-// cold reset held >= 32768 clks also fills the 32K bank with XRoar's
-// power-on pattern, so every cold reset is XRoar's hard reset (M5d).
+// Memory: 64 KiB dual-port RAM array (D32: 32K used, index {Zcol[6:0],
+// Zrow}, as ram.c with RAM_ORG_32Kx1; A15 mirrors in M=2 maps.  D64: all
+// 64K, index {Zcol, Zrow}, RAM_ORG_64Kx1, one bank: RAS1 is still absent).
+// Port A (CPU) reads every clk with the SAM's held Zrow/Zcol (data ready by
+// e_fall, cycles are >= 8 ticks) and writes at e_fall; port B is addressed
+// by Vrow/Vcol in the vdg_fetch clk, data in the next clk.  BASIC ROM (D32:
+// 16 KiB; D64: 2 x 16 KiB, below) and 16 KiB cartridge ROM, each with a
+// load port.  RAM_CLEAR = 1 (the KS3 board): a cold reset held >= 32768 clks
+// (D64: 65536) also fills the RAM with XRoar's power-on pattern, so every
+// cold reset is XRoar's hard reset (M5d).
+//
+// Dragon 64 (d64 = 1, D32Next M6; XRoar dragon64.c): 64K RAM as above;
+// ROM 0 (rom_addr 0-16383, IC17 "32K BASIC") or ROM 1 (16384-32767, IC18
+// "64K BASIC") at $8000-$BFFF, chosen by PIA_VALUE_B(PIA1) bit 2 (1: ROM 0)
+// at every moment (dragon64_pia1b_data_postwrite runs on every port B
+// state update, reset included); PB2 has a pull-up (in_source), where the
+// D32 ties it low (RAM size sense, in_sink); MOS6551 ACIA at $FF04-$FF07
+// (mirrored through $FF00-$FF1F by A2 = 1) as XRoar's mos6551.c register
+// stub: no serial device, status reads $10, command/control registers,
+// programmed reset; reset by every machine reset (hard and soft); its IRQ
+// is not connected (XRoar doesn't connect it either); VDG pal_hs_inhibit
+// (XRoar sets it for every PAL dragon64): no HS during the PAL padding.
+// d64 is static: change it only while reset is held (a cold reset).
+// Parameter D64 = 0 drops the Dragon 64 (16 KiB ROM array, d64 ignored).
 //
 // Ports
-//   rom_we/rom_addr/rom_din  ROM loader (any time; BASIC at $8000-$BFFF)
+//   rom_we/rom_addr/rom_din  ROM loader (any time; BASIC at $8000-$BFFF;
+//                 D64: ROM 0 at 0-16383, ROM 1 at 16384-32767)
+//   d64           Dragon 64 (see above); 0 = Dragon 32
 //   cart_we/cart_addr/cart_din  cartridge ROM loader (any time; $C000-$FEFF
 //                 via S=3, A13..0; an 8 KiB image must be loaded twice, as
 //                 XRoar mirrors it)
@@ -158,15 +182,16 @@
 `default_nettype none
 
 module dragon_core #(
-    parameter RAM_INIT = "",           // sim: $readmemh image of the 32K bank
-    parameter RAM_CLEAR = 0            // 1: reset clears the RAM as XRoar's hard reset (below)
+    parameter RAM_INIT = "",           // sim: $readmemh image of the 32K bank (loaded to both halves)
+    parameter RAM_CLEAR = 0,           // 1: reset clears the RAM as XRoar's hard reset (below)
+    parameter D64 = 1                  // 1: Dragon 64 available (input d64)
 ) (
     input  wire        clk,
     input  wire        ce,
     input  wire        reset,
     input  wire        reset_warm,
     input  wire        rom_we,
-    input  wire [13:0] rom_addr,
+    input  wire [14:0] rom_addr,
     input  wire [7:0]  rom_din,
     input  wire        cart_we,
     input  wire [13:0] cart_addr,
@@ -174,6 +199,7 @@ module dragon_core #(
     input  wire        cart_present,
     input  wire        cart_autorun,
     input  wire        cart_dos,
+    input  wire        d64,
     input  wire        pause,
     output reg         med_req = 1'b0,
     output reg         med_we = 1'b0,
@@ -254,6 +280,13 @@ reg  [7:0]  dout_cyc = 8'd0;
 reg  [2:0]  s_cyc = 3'd2;
 reg         ras0_cyc = 1'b0;
 
+// D64 (M6): PIA0/PIA1 only with A2 = 0 (XRoar relaxed_pia0/1_decode = 0);
+// S4 with A2 = 1 is the ACIA
+wire m64   = D64 != 0 && d64;
+wire io_a2 = m64 && a_cyc[2];
+wire p0_cs = s_cyc == 3'd4 && !io_a2;
+wire p1_cs = s_cyc == 3'd5 && !io_a2;
+
 // Warm reset (XRoar dragon_reset(soft) after a CPU step, i.e. after the cycle
 // ending at tick R): mc6821_reset x2, mc6883_reset, mc6809_reset,
 // mc6847_reset.
@@ -277,7 +310,7 @@ reg         ras0_cyc = 1'b0;
 reg        warm_req = 1'b0, warm_d = 1'b0;
 reg  [1:0] pia_late = 2'b00;
 wire       warm  = e_fall & (warm_req | reset_warm);
-wire [1:0] pia_rd = {s_cyc == 3'd5, s_cyc == 3'd4} & {2{rnw_cyc}};
+wire [1:0] pia_rd = {p1_cs, p0_cs} & {2{rnw_cyc}};
 always @(posedge clk) begin
     warm_req <= !reset && (warm_req | reset_warm) && !e_fall;
     warm_d   <= warm | (warm_d & ~cep);
@@ -320,30 +353,35 @@ sam6883 sam (
 // Memories
 
 reg [7:0] ram [0:65535];
-reg [7:0] rom [0:16383];
+reg [7:0] rom [0:(D64 != 0 ? 32767 : 16383)];
 reg [7:0] cart [0:16383];
 reg [7:0] ram_q, vdata, rom_q, cart_q;
-initial if (RAM_INIT != "") $readmemh(RAM_INIT, ram, 0, 32767);
+initial if (RAM_INIT != "") begin
+    $readmemh(RAM_INIT, ram, 0, 32767);
+    $readmemh(RAM_INIT, ram, 32768, 65535);   // XRoar's 64K pattern = the 32K one twice
+end
+wire rom_hi;                                  // D64: ROM 1 (PIA1 PB2 low)
 
 wire       cart_s = s_cyc == 3'd3 && cart_present;
-wire [7:0] xfer = (s_cyc == 3'd1 || s_cyc == 3'd2) ? rom_q : cart_s ? cart_q : dout_cyc;   // write cycle bus value
+wire [7:0] xfer = m64 ? dout_cyc : (s_cyc == 3'd1 || s_cyc == 3'd2) ? rom_q : cart_s ? cart_q : dout_cyc;   // write cycle bus value
 
 // RAM_CLEAR (D32Next M5d): a cold reset is XRoar's hard reset, which clears
 // the RAM (dragon_reset -> ram_clear, ram_init "pattern": 4-byte groups of
 // 00/FF, the value inverted after every group except those at a multiple of
 // 256).  Port A writes one byte per clk while reset is high (the board holds
-// it >= 32768 clks); the counter wraps, so the pattern holds at any length.
-reg  [14:0] rclr_a = 15'd0;
+// it >= 32768 clks, D64 65536); the counter wraps (D32: at 32K), so the
+// pattern holds at any length (the 64K pattern is the 32K one twice).
+reg  [15:0] rclr_a = 16'd0;
 wire        rclr = RAM_CLEAR != 0 && reset;
-always @(posedge clk) if (rclr) rclr_a <= rclr_a + 15'd1;
-wire [15:0] ra = rclr ? {1'b0, rclr_a} : {1'b0, zcol[6:0], zrow};
+always @(posedge clk) if (rclr) rclr_a <= rclr_a + 16'd1;
+wire [15:0] ra = rclr ? {rclr_a[15] & m64, rclr_a[14:0]} : {zcol[7] & m64, zcol[6:0], zrow};
 
 always @(posedge clk) begin
     ram_q <= ram[ra];
-    vdata <= ram[{1'b0, vcol[6:0], vrow}];
+    vdata <= ram[{vcol[7] & m64, vcol[6:0], vrow}];
     if (rclr) ram[ra] <= {8{rclr_a[8] ^ (|rclr_a[7:2] & ~rclr_a[2])}};
     else if (e_fall && !ram_we_n && ras0) ram[ra] <= xfer;
-    rom_q <= rom[a[13:0]];
+    rom_q <= rom[{rom_hi, a[13:0]}];
     if (rom_we) rom[rom_addr] <= rom_din;
     cart_q <= cart[a[13:0]];
     if (cart_we) cart[cart_addr] <= cart_din;
@@ -540,7 +578,7 @@ always @(posedge clk)
 /* verilator lint_off PINCONNECTEMPTY */
 pia6821 pia0 (
     .clk(clk), .ce(cep), .reset(reset | (warm & ~pia_rd[0]) | pia_late[0]),
-    .access(e_fall && s_cyc == 3'd4), .rnw(rnw_cyc), .rs(a_cyc[1:0]), .din(dout_cyc), .dout(p0_dout),
+    .access(e_fall && p0_cs), .rnw(rnw_cyc), .rs(a_cyc[1:0]), .din(dout_cyc), .dout(p0_dout),
     .pa_in_sink(p0_pa_in_sink), .pa_out_sink(p0_pa_out_sink),
     .pb_in_source(p0_pb_in_source), .pb_in_sink(p0_pb_in_sink),
     .pb_out_source(p0_pb_out_source), .pb_out_sink(p0_pb_out_sink),
@@ -554,7 +592,7 @@ pia6821 pia0 (
 
 pia6821 pia1 (
     .clk(clk), .ce(cep), .reset(reset | (warm & ~pia_rd[1]) | pia_late[1]),
-    .access(e_fall && s_cyc == 3'd5), .rnw(rnw_cyc), .rs(a_cyc[1:0]), .din(dout_cyc), .dout(p1_dout),
+    .access(e_fall && p1_cs), .rnw(rnw_cyc), .rs(a_cyc[1:0]), .din(dout_cyc), .dout(p1_dout),
     .pa_in_sink({7'h7f, ~(cas_in & tape_level)}), .pa_out_sink(p1_pa_out_sink),
     .pb_in_source(p1_pb_in_source), .pb_in_sink(p1_pb_in_sink),
     .pb_out_source(p1_pb_out_source), .pb_out_sink(p1_pb_out_sink),
@@ -669,7 +707,8 @@ assign p0_pb_in_sink   = ~col_lo;
 
 // ---------------------------------------------------------------------------
 // PIA1 port B inputs: PB0 printer BUSY (pull-up source; no printer = not
-// busy = sink), PB1 single-bit sound feedback, PB2 RAM size (32K: sink).
+// busy = sink), PB1 single-bit sound feedback, PB2 RAM size (32K: sink;
+// D64: ROMSEL output with a pull-up, source).
 //
 // Feedback (sound.c sound_update -> single_bit_feedback): pin pulled low
 // when sbs_enabled || bus_level >= 0.3, else pulled high.  bus_level is a
@@ -693,7 +732,7 @@ assign mux_source  = {p0_cb2_v, p0_ca2_v};
 cas_player tape (
     .clk(clk), .ce(cep), .reset(reset), .warm(warm),
     .present(mp_tp), .size(mp_size[88 +: 22]), .cue(mp_cue),
-    .cra_wr(e_fall && s_cyc == 3'd5 && a_cyc[1:0] == 2'd1 && !rnw_cyc),
+    .cra_wr(e_fall && p1_cs && a_cyc[1:0] == 2'd1 && !rnw_cyc),
     .ca2_new(!(dout_cyc[5] & dout_cyc[4] & !dout_cyc[3])),
     .level(tape_level), .motor(cas_motor),
     .rd_req(tape_req), .rd_addr(tape_addr), .rd_data(med_rdata), .rd_ack(med_ack && mp_own == 2'd1));
@@ -739,8 +778,8 @@ cas_player tape (
 // the overflow flag (STAT [17], cleared by an arm).  Record word: [31:30]
 // kind (0 P, 1 S, 2 M), [29] M with a pulse, [28] M is a close, [23:0] ticks.
 // All state is mp_r* (every clk; ce-only parts are enabled by cep).
-wire rc_pa   = e_fall && s_cyc == 3'd5 && a_cyc[1:0] == 2'd0 && !rnw_cyc;
-wire rc_cra  = e_fall && s_cyc == 3'd5 && a_cyc[1:0] == 2'd1 && !rnw_cyc;
+wire rc_pa   = e_fall && p1_cs && a_cyc[1:0] == 2'd0 && !rnw_cyc;
+wire rc_cra  = e_fall && p1_cs && a_cyc[1:0] == 2'd1 && !rnw_cyc;
 wire rc_rst  = warm | (reset & !mp_rst);
 wire rc_fl   = cep && mp_rflq && mp_rfl == RC_FLUSH;
 wire rc_live = rc_fl | rc_pa | rc_cra;
@@ -866,8 +905,30 @@ always @(posedge clk) begin
     end
 end
 
-assign p1_pb_in_source = {5'd0, 1'b0, snd_valid & ~fb_low, 1'b1};
-assign p1_pb_in_sink   = {5'h1f, 1'b0, ~(snd_valid & fb_low), 1'b0};
+assign p1_pb_in_source = {5'd0, m64, snd_valid & ~fb_low, 1'b1};
+assign p1_pb_in_sink   = {5'h1f, m64, ~(snd_valid & fb_low), 1'b0};
+// D64 ROM select: PIA_VALUE_B bit 2 = out_sink[2] with the pull-up above
+assign rom_hi = m64 && !p1_pb_out_sink[2];
+
+// ---------------------------------------------------------------------------
+// MOS6551 ACIA (Dragon 64; XRoar mos6551.c, "completely non-functional"):
+// status $10 (TDRE; bit 7 is never set, so the read's clear does nothing),
+// receive data 0, writes: transmit ignored, $FF05 = programmed reset
+// (command bits 4-0 = 00010), command, control.  Reset at every machine
+// reset (dragon64_reset -> mos6551_reset); a write in the cycle of a warm
+// reset is overwritten by it (XRoar resets after the cycle).
+reg  [7:0] acia_cmd = 8'd0, acia_ctl = 8'd0;
+wire [7:0] acia_q = a_cyc[1:0] == 2'd1 ? 8'h10 : a_cyc[1:0] == 2'd2 ? acia_cmd :
+                    a_cyc[1:0] == 2'd3 ? acia_ctl : 8'h00;
+always @(posedge clk)
+    if (reset || warm) begin acia_cmd <= 8'd0; acia_ctl <= 8'd0; end
+    else if (e_fall && s_cyc == 3'd4 && io_a2 && !rnw_cyc)
+        case (a_cyc[1:0])
+        2'd1:    acia_cmd <= {acia_cmd[7:5], 5'h02};
+        2'd2:    acia_cmd <= dout_cyc;
+        2'd3:    acia_ctl <= dout_cyc;
+        default: ;
+        endcase
 
 // ---------------------------------------------------------------------------
 // VDG: mode from PIA1 PB7..3 (dragon_update_vdg_mode), ¬INT/EXT = GM0 inside
@@ -881,7 +942,7 @@ vdg6847 vdg (
     .hs_n(hs_n), .fs_n(fs_n),
     .pixel(pixel), .pix_valid(pix_valid), .line_start(line_start),
     .frame_start(frame_start), .burst(burst), .pix_blank(pix_blank),
-    .in_padding(in_padding), .pal(1'b1), .pal_hs_inhibit(1'b0));
+    .in_padding(in_padding), .pal(1'b1), .pal_hs_inhibit(m64));
 
 // ---------------------------------------------------------------------------
 // Data transfer at cycle end
@@ -892,8 +953,8 @@ always @* begin
     3'd1,
     3'd2:    rd = rom_q;
     3'd3:    rd = cart_present ? cart_q : dbus;
-    3'd4:    rd = p0_dout;
-    3'd5:    rd = p1_dout;
+    3'd4:    rd = io_a2 ? acia_q : p0_dout;
+    3'd5:    rd = io_a2 ? dbus : p1_dout;   // D64: nothing at $FF24-$FF27 etc.
     3'd6:    rd = cart_dos && dos_den ? dos_dout : dbus;   // P2: DragonDOS FDC
     default: rd = dbus;                   // P2 (S6) / no device
     endcase
