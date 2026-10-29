@@ -458,12 +458,13 @@ regions below while the Dragon runs ("Helper SoC and OSD menu").
 | 12 | Dragon 32 ROM `d32.rom` (16 KiB, BASIC at $8000) | `resource=d32.rom,12` (optional), or the helper (`rom=`) | loader → dragon_core ROM BRAM |
 | 13 | DragonDOS ROM `ddos10.rom` (8 KiB) | `resource=ddos10.rom,13` (optional), or the helper (`dos=`) | loader → cartridge BRAM (mirrored) when no cartridge is loaded (`DOS_LOAD`) |
 | 14 | config block (256 B at offset 0) | `config=14,0` | loader |
+| 15 | Dragon 64 IC18 ROM `d64_2.rom` (16 KiB, M6; IC17 `d64_1.rom` goes to page 12) | the helper (`machine=d64`) | loader → dragon_core ROM BRAM (upper 16 KiB) |
 | 22–46 | tape image (.CAS) + its CUE table (M5g), ≤ 400 KiB | helper (`fw/media.c`) | the core's tape player (`med_*`) |
 | 47 | cartridge image (16 KiB; 8 KiB images written twice) | helper | loader → cartridge BRAM (CART register) |
 | 48–71 | frame buffer (VIDEO_FB builds) | ks3_board | video |
 | 72–255 | drives 1–4: 46 pages (736 KiB) each from page 72 + 46 d | helper | the core's WD2797 (`med_*`), written back by the helper |
 
-Page 15 is unused now; 16–21 are left alone (firmware pages).
+16–21 are left alone (firmware pages).
 
 Config block (`cores.c`): +0 timing mode, **+1 scandoubler** (VGA 31/15 kHz),
 +2 50/60 Hz (ignored: this is a PAL Dragon), +3 PS/2 mode (ignored: keyboard

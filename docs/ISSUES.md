@@ -950,3 +950,51 @@ font (the page's screenshots are emulator/monitor captures, not silicon).
     rom12a's last reset: the H flag in the CC that BASIC pushes at the cartridge check, cycle
     1 120 262; the DragonDOS 1.2a reset happened to match XRoar's fresh boot over all 1.97 M cycles).
     XRoar's own hard reset behaves the same, so this is not a deviation; the test compares that far.
+
+## 2026-10-29 — M6 Dragon 64 (dragon_core d64, board machine select)
+
+1. **Model = XRoar 1.12.1 `-machine dragon64`** (dragon64.c, machine config "ram 64", PAL): 64K
+   RAM as one RAM_ORG_64Kx1 bank (index {Zcol, Zrow}; RAS1 still an absent bank, $FF), XRoar's
+   power-on pattern over 64K (= the 32K pattern twice, checked against XRoar's dump); ROM 0 / ROM
+   1 by `PIA_VALUE_B(PIA1) & 4` at every moment (XRoar's hook runs on every port B update,
+   reset included), PB2 with a pull-up; relaxed PIA decode off (PIA0/PIA1 need A2 = 0, also for
+   the tape motor/recorder hooks on CRA/PRA); writes to S1-S3 keep the CPU's byte (no
+   `unexpanded_dragon32`); MOS6551 at S4 + A2 (mirrored $FF04-$FF07 ... $FF1C-$FF1F).
+2. **ACIA = XRoar's stub** (mos6551.c "completely non-functional"): status $10 always, receive
+   data 0, command/control read back, $FF05 write = programmed reset (command bits 4-0 := 00010),
+   reset by every machine reset (hard and soft).  **No IRQ/FIRQ wiring**: XRoar never connects
+   the ACIA's IRQ (dragon64.c has none; the field is never set), so the core has none either.  A
+   real 6551 IRQ would go to the CPU's IRQ on a Dragon 64 (hardware evidence needed before M9/OS-9
+   serial work; OS-9's ACIA driver is a likely M9 item).
+3. **HS inhibit during PAL padding (item 5 of the brief): on, unconditionally, for the D64**.
+   XRoar sets `vdg_pal.pal_hs_inhibit = 1` for every PAL dragon64 (dragon64.c finish), so it is
+   not an optional D64 variant there but the model; with it off the D64 would not be XRoar-exact
+   (SAM row counter clears and PIA0 CA1 flags during padding differ).  Deviation from the brief
+   ("default off"): decided for XRoar.  vdg6847.v already had the input (unit-tested vs XRoar's
+   vdg_pal.c with inhibit 1), so only the tie-off changed.  MAME's note that only *some* D64s do
+   this is the open hardware question; a cfg flag would be trivial (one core input) once there is
+   evidence which machines don't.
+4. **ROM banking BRAM: +4 RAMB36.**  The D64's two 16 KiB BASIC ROMs are both live (PB2 switches
+   them under a running program: the 64K boot copies ROM to RAM from code that is in both ROMs),
+   so neither can be reloaded on demand; serving one from SRAM would put a 16-clk real-time read
+   on the board's SRAM arbiter (frame buffer, helper, media) and the D32's ROM path too.  So the
+   ROM array is 32 KiB (dragon_core parameter D64; STANDALONE builds set D64 = 0: no ROM images
+   for it in the bitstream and no room).  BRAM 43.5 -> ~47.5 of 50 on Vivado's M5c count.  If
+   that is too much for M7, the next candidate is the helper RAM (ROADMAP "Watch").
+5. **D64 ROM CRC.**  The tested IC17 image (60A4634C, from the CoCo2 core) is in XRoar's crclist
+   d64_1 (accepted silently), but rom.c labels it "Dragon 64 32K BASIC (Dragon Data Ltd) [bad]";
+   its banner says (C) 1982 / 1.0.  XRoar's preferred dump is 84F68BF9 (the user's
+   alpha-basic.rom, on the Mac).  Both are in fw/media.c's known table; a re-check with
+   84F68BF9 is cheap (sim/system `make d64` with that file as roms/d64_1.rom).
+6. **Machine select = cold reset** (menu "Machine", `machine=d32|d64` in d32next.cfg, saved first).
+   With the firmware's d32.rom resource lines and machine=d64 the core starts as a Dragon 32 and
+   restarts as a Dragon 64 when the helper has read the card (as a non-default DOS does, M5d #1);
+   the Dragon 32 boot itself is unchanged (sim/board romfw/video).  Missing or wrong-sized
+   d64_1/d64_2: the Dragon stays (becomes) a Dragon 32 and the menu says "<file>: missing, D32".
+   The board holds a D64 cold reset >= 66 559 clks (RAM clear of 64K); the D32 keeps 33 791.
+7. **PIA0 CA1 call during inhibited padding HS (PIA #5 above).**  XRoar's padding HS rise calls
+   `mc6821_set_cx1(1)` although the pin never fell; after a PIA reset (cx1 = 0) inside padding this
+   sets cx1 without an edge, so XRoar counts the first HS fall after the padding, the RTL (which
+   acts on pin changes only) does not.  Only a warm reset inside a padding block can show it, and
+   only in PIA0 CRA bit 7 before the next PRA read.  See the result of sim/system `make d64`
+   scenario warmp below.

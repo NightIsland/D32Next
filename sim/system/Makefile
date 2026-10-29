@@ -474,7 +474,7 @@ cue: $(B)/Vdragon_core
 #   m64    EXEC (the D64's default EXEC address boots 64K mode: PB2 -> IC18,
 #          ROM copied to RAM, map type 1), then a RAM test across the upper
 #          32K (POKE/PEEK $8000-$BB80 in 97-byte steps, sum printed), then
-#          the VDG shown from the upper bank (SAM F6: $8400)
+#          the VDG shown from the upper bank (SAM F6: $8400, frames ~860-919)
 #   acia   ACIA registers after the ROM's set-up: status, command, control,
 #          receive data, a mirror ($FF0D); command/control writes,
 #          programmed reset ($FF05), PIA1's unused A2 = 1 half ($FF24)
@@ -488,8 +488,8 @@ cue: $(B)/Vdragon_core
 D6 := out_d64
 D64S ?= boot m64 acia warm warmp dos
 D64R := --machine dragon64 --rom $(ROOT)/roms/d64_1.rom --altbas $(ROOT)/roms/d64_2.rom
-K64M := 66:EXEC\n;140:FORA=32768TO48000STEP97:POKEA,A/256:S=S+PEEK(A):NEXT:?S:POKE&HFFD3,0\n
-K64A := 66:?PEEK(65285)\;PEEK(65286)\;PEEK(65287)\;PEEK(65284)\;PEEK(65293)\n;250:POKE65286,11:POKE65287,30:?PEEK(65286)\;PEEK(65287)\n;520:POKE65285,0:?PEEK(65286)\;PEEK(65316)\n
+K64M := 66:EXEC\n;140:FORA=32768TO48000STEP97:POKEA,A/256:S=S+PEEK(A):NEXT:?S:POKE&HFFD3,0:FORI=1TO999:NEXT:POKE&HFFD2,0\n
+K64A := 66:?PEEK(65285)\;PEEK(65286)\;PEEK(65287)\;PEEK(65284)\;PEEK(65293)\n;460:POKE65286,11:POKE65287,30:?PEEK(65286)\;PEEK(65287)\n;780:POKE65285,0:?PEEK(65286)\;PEEK(65316)\n
 d64: $(B)/Vdragon_core
 	@mkdir -p $(D6); python3 $(ROOT)/tools/dos/mkdisk.py $(D6)/test.dsk --test || exit 1; \
 	one() { n=$$1; fr=$$2; k=$$3; xa=$$4; ra=$$5; \
@@ -509,8 +509,8 @@ d64: $(B)/Vdragon_core
 	  rm -f $(D6)/[xr]$$n/bus.txt $(D6)/[xr]$$n/events.txt $(D6)/[xr]$$n/frames.bin; return $$r; }; \
 	sc() { case $$1 in \
 	  boot) one boot 100 "" "" "" ;; \
-	  m64)  one m64 760 '$(K64M)' "" "" ;; \
-	  acia) one acia 820 '$(K64A)' "" "" ;; \
+	  m64)  one m64 960 '$(K64M)' "" "" ;; \
+	  acia) one acia 1060 '$(K64A)' "" "" ;; \
 	  warm) one warm 400 '66:EXEC\n;190:?MEM\n' "--soft-reset 40000000" "" ;; \
 	  warmp) one warmp 400 '66:EXEC\n;190:?MEM\n' "--soft-reset 40070000" "" ;; \
 	  dos)  one dos $(DOS_FRAMES) '$(DOS_KEYS)' "--dos $(ROOT)/roms/ddos10.rom --disk $(D6)/test.dsk" \
