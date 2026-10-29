@@ -325,7 +325,7 @@ out/x64/bus.txt:
 	  --frames 110 --dos $(ROOT)/roms/ddos10.rom --no-frames --no-events --out out/x64 > /dev/null 2>&1
 rom64: $(B)/dos/Vks3_board out/x64/bus.txt out/x10/bus.txt
 	rm -rf out/$@ && mkdir -p out/$@
-	python3 $(ROOT)/tools/helper/mkcards.py out/$@ --roms $(ROOT)/roms
+	python3 $(ROOT)/tools/helper/mkcards.py out/$@ --roms $(ROOT)/roms --d64
 	$(ROMRUN) --script rom64.script $(ROMLOG)
 	$(call same_bus,out/x64/bus.txt,out/$@/bus.1.txt,1800000)
 	$(call same_bus,out/x10/bus.txt,out/$@/bus.2.txt,1800000)
