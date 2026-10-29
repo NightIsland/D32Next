@@ -9,7 +9,11 @@
 //      [--dos ROM [--disk[N] IMAGE [--disk[N]-out FILE] [--wp N] [--dsk-seed N]]]
 //      [--tape FILE [--tape-size] [--tape-cue] [--tape-fill B] [--tape-seed N]]
 //      [--pause N[,SEED]] [--base0] [--rec FILE [--rec-in FILE]]
+//      [--machine dragon32|dragon64 [--altbas FILE]]
 //
+// --machine dragon64 (D32Next M6; as xroar-ref run.sh --machine): d64 = 1,
+// --rom is the IC17 "32K BASIC" (ROM 0), --altbas the IC18 "64K BASIC"
+// (ROM 1, default roms/d64_2.rom next to --rom), loaded at ROM 16384.
 // Media (D32Next M5b): a 4 MiB SRAM model behind dragon_core's med_* port
 // that acks each request after a random 1..63 clks (seed --dsk-seed, or
 // --tape-seed with a tape); the images are placed in it and the descriptors
@@ -199,7 +203,8 @@ static uint64_t kmatrix() {
 }
 
 int main(int argc, char **argv) {
-	const char *rom_fn = "../../roms/d32.rom", *out = "out", *keys = getenv("XREF_KEYS");
+	const char *rom_fn = "../../roms/d32.rom", *out = "out", *keys = getenv("XREF_KEYS"), *alt_fn = nullptr;
+	bool d64 = false;
 	const char *cart_fn = nullptr, *keydown = getenv("XREF_KEYDOWN");
 	const char *disk_fn[4] = {}, *disk_out[4] = {};
 	unsigned wp = 0, npause = 0, pause_seed = 1;
@@ -221,6 +226,8 @@ int main(int argc, char **argv) {
 		std::string a = argv[i];
 		auto next = [&]() { if (i + 1 >= argc) die("missing value for ", argv[i]); return argv[++i]; };
 		if (a == "--rom") rom_fn = next();
+		else if (a == "--machine") { std::string m = next(); d64 = m == "dragon64"; if (!d64 && m != "dragon32") die("unknown machine ", m.c_str()); }
+		else if (a == "--altbas") alt_fn = next();
 		else if (a == "--frames") frames = atoi(next());
 		else if (a == "--out") out = next();
 		else if (a == "--keys") keys = next();
@@ -275,11 +282,15 @@ int main(int argc, char **argv) {
 		any_stim |= !stim[k].iv.empty();
 	}
 
-	std::vector<uint8_t> rom(16384, 0xff);
-	FILE *f = fopen(rom_fn, "rb");
-	if (!f) die("can't open ROM ", rom_fn);
-	if (fread(rom.data(), 1, rom.size(), f) != rom.size()) die("short ROM ", rom_fn);
-	fclose(f);
+	std::vector<uint8_t> rom(d64 ? 32768 : 16384, 0xff);
+	std::string alt = alt_fn ? alt_fn : std::string(rom_fn).substr(0, std::string(rom_fn).rfind('/') + 1) + "d64_2.rom";
+	FILE *f;
+	for (int k = 0; k < 1 + d64; k++) {
+		const char *fn = k ? alt.c_str() : rom_fn;
+		if (!(f = fopen(fn, "rb"))) die("can't open ROM ", fn);
+		if (fread(&rom[16384 * k], 1, 16384, f) != 16384) die("short ROM ", fn);
+		fclose(f);
+	}
 	std::vector<uint8_t> cart(16384, 0xff);
 	if (cart_fn) {
 		if (!(f = fopen(cart_fn, "rb"))) die("can't open cartridge ", cart_fn);
@@ -344,6 +355,7 @@ int main(int argc, char **argv) {
 	top->cart_present = cart_fn != nullptr;
 	top->cart_autorun = cart_autorun;
 	top->cart_dos = dos;
+	top->d64 = d64;
 	top->pause = 0;
 	top->med_ack = 0;
 	top->med_rdata = 0;
@@ -423,7 +435,7 @@ int main(int argc, char **argv) {
 	if (mreg(false, 0, 0) != (present | wp << 8)) die("CTRL readback");
 	for (unsigned i = 0; i < rom.size(); i++) {
 		top->rom_we = 1; top->rom_addr = i; top->rom_din = rom[i];
-		top->cart_we = 1; top->cart_addr = i; top->cart_din = cart[i];
+		top->cart_we = i < 16384; top->cart_addr = i & 16383; top->cart_din = cart[i & 16383];
 		clock();
 	}
 	top->rom_we = 0;

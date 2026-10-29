@@ -35,6 +35,8 @@
 #                   helper does (tb --tape-cue) vs XRoar -load-tape (below)
 #   make media      M5b media service: two drives, 80T DS, write protect,
 #                   disk + tape, random pauses (below); MEDIA='...' selects
+#   make d64        M6 Dragon 64 (XRoar -machine dragon64) vs XRoar: boot,
+#                   64K mode + RAM test, ACIA, warm reset, DragonDOS (below)
 #   FRAMES=n KEYS='F:TEXT' OUT=dir TBARGS='extra tb options'
 ROOT    := $(abspath ../..)
 FRAMES  ?= 70
@@ -48,7 +50,7 @@ RTL     := $(addprefix $(ROOT)/rtl/,dragon_core.v mc6809i.v sam6883.v vdg6847.v 
 VFLAGS  := -O3 --x-assign fast --x-initial fast --noassert -Wno-fatal \
            -CFLAGS "-O2 -march=native" $(ROOT)/rtl/lint.vlt
 
-.PHONY: all build run cmp lint clean m2 cart warm ghost tape media fmt rec cue
+.PHONY: all build run cmp lint clean m2 cart warm ghost tape media fmt rec cue d64
 all: cmp
 
 $(B)/ram_init.hex: $(GOLDEN)/ram_init.bin
@@ -82,7 +84,7 @@ m2:
 	  --frames out_m2/xroar/frames.bin out_m2/rtl/frames.bin --events out_m2/xroar/events.txt
 
 clean:
-	rm -rf $(B) out out_m2 out_cpu out_cart out_warm out_ghost out_dos out_tape out_media out_fmt out_rec out_cue
+	rm -rf $(B) out out_m2 out_cpu out_cart out_warm out_ghost out_dos out_tape out_media out_fmt out_rec out_cue out_d64
 
 # Cartridges: name, frames, keys, cart args (run.sh and tb take the same ones)
 CA := out_cart
@@ -463,4 +465,58 @@ cue: $(B)/Vdragon_core
 	  if [ $$# -gt 0 ]; then sc $$1 > $(CU)/$$1.log 2>&1 & p2=$$!; b=$$1; shift; else p2=; b=; fi; \
 	  wait $$p1 || fail=1; cat $(CU)/$$a.log; \
 	  if [ -n "$$p2" ]; then wait $$p2 || fail=1; cat $(CU)/$$b.log; fi; \
+	done; exit $$fail
+
+# M6 Dragon 64 (D32Next): XRoar -machine dragon64 (run.sh --machine dragon64,
+# ROMs roms/d64_1.rom = IC17 32K BASIC, roms/d64_2.rom = IC18 64K BASIC) vs
+# the RTL (tb --machine dragon64); bus trace, frames and events compared.
+#   boot   cold boot to OK (100 frames)
+#   m64    EXEC (the D64's default EXEC address boots 64K mode: PB2 -> IC18,
+#          ROM copied to RAM, map type 1), then a RAM test across the upper
+#          32K (POKE/PEEK $8000-$BB80 in 97-byte steps, sum printed), then
+#          the VDG shown from the upper bank (SAM F6: $8400)
+#   acia   ACIA registers after the ROM's set-up: status, command, control,
+#          receive data, a mirror ($FF0D); command/control writes,
+#          programmed reset ($FF05), PIA1's unused A2 = 1 half ($FF24)
+#   warm   64K mode, then the reset button (XRoar soft reset): back to IC17
+#          (PB2 input, pulled up), BASIC's D64 warm start; ?MEM
+#   dos    DragonDOS 1.0 + test disk: DIR, LOAD"HELLO", RUN, SAVE"NEW", DIR;
+#          the disk image after the run compared too
+# D64S='...' selects.  Two runs at a time.
+D6 := out_d64
+D64S ?= boot m64 acia warm dos
+D64R := --machine dragon64 --rom $(ROOT)/roms/d64_1.rom --altbas $(ROOT)/roms/d64_2.rom
+K64M := 66:EXEC\n;140:FORA=32768TO48000STEP97:POKEA,A/256:S=S+PEEK(A):NEXT:?S:POKE&HFFD3,0\n
+K64A := 66:?PEEK(65285)\;PEEK(65286)\;PEEK(65287)\;PEEK(65284)\;PEEK(65293)\n;250:POKE65286,11:POKE65287,30:?PEEK(65286)\;PEEK(65287)\n;520:POKE65285,0:?PEEK(65286)\;PEEK(65316)\n
+d64: $(B)/Vdragon_core
+	@mkdir -p $(D6); python3 $(ROOT)/tools/dos/mkdisk.py $(D6)/test.dsk --test || exit 1; \
+	one() { n=$$1; fr=$$2; k=$$3; xa=$$4; ra=$$5; \
+	  $(ROOT)/tools/xroar-ref/run.sh $(D64R) --frames $$fr --keys "$$k" $$xa --out $(D6)/x$$n > /dev/null 2>&1 || { echo "$$n: xroar failed"; return 1; }; \
+	  w=$$(sed -n 's/^\([0-9]*\) RESET soft.*/--warm-reset \1/p' $(D6)/x$$n/events.txt); \
+	  mkdir -p $(D6)/r$$n; $(B)/Vdragon_core $(D64R) --frames $$fr --keys "$$k" --events $$w $$ra --out $(D6)/r$$n > $(D6)/r$$n/tb.log 2>&1 \
+	    || { tail -2 $(D6)/r$$n/tb.log; return 1; }; \
+	  python3 $(ROOT)/tools/tracediff --bus $(D6)/x$$n/bus.txt $(D6)/r$$n/bus.txt \
+	    --frames $(D6)/x$$n/frames.bin $(D6)/r$$n/frames.bin --events $(D6)/x$$n/events.txt > $(D6)/r$$n/diff.txt; r=$$?; \
+	  if [ -f $(D6)/r$$n/disk.dsk ]; then if cmp -s $(D6)/x$$n/disk.dsk $(D6)/r$$n/disk.dsk; then echo "disk image: IDENTICAL" >> $(D6)/r$$n/diff.txt; \
+	    else echo "disk image: DIFFERENT" >> $(D6)/r$$n/diff.txt; r=1; fi; fi; \
+	  x=$(D6)/x$$n/bus.txt; echo "$$n: $$(grep -c ' ff0[4-7cdef] [RW]' $$x) ACIA accesses, $$(grep -c ' ff2[0-3] W' $$x) PIA1 writes," \
+	    "$$(grep -c ' ffdf W' $$x) map type 1 sets, $$(awk '$$2 ~ /^[89ab]/ && $$3 == "W"' $$x | wc -l) writes to \$$8000-\$$BFFF," \
+	    "$$(grep -c ' ff4[0-3] [RW]' $$x) FDC accesses"; \
+	  sed 's/^/    /' $(D6)/r$$n/diff.txt; \
+	  python3 $(ROOT)/tools/xroar-ref/frame2ppm.py $(D6)/x$$n/frames.bin $(D6)/$$n --last --crop --ydouble > /dev/null 2>&1; \
+	  rm -f $(D6)/[xr]$$n/bus.txt $(D6)/[xr]$$n/events.txt $(D6)/[xr]$$n/frames.bin; return $$r; }; \
+	sc() { case $$1 in \
+	  boot) one boot 100 "" "" "" ;; \
+	  m64)  one m64 760 '$(K64M)' "" "" ;; \
+	  acia) one acia 820 '$(K64A)' "" "" ;; \
+	  warm) one warm 400 '66:EXEC\n;190:?MEM\n' "--soft-reset 40000000" "" ;; \
+	  dos)  one dos $(DOS_FRAMES) '$(DOS_KEYS)' "--dos $(ROOT)/roms/ddos10.rom --disk $(D6)/test.dsk" \
+	          "--dos $(ROOT)/roms/ddos10.rom --disk $(D6)/test.dsk --disk-out $(D6)/rdos/disk.dsk" ;; \
+	  *) echo "d64: unknown scenario $$1"; false ;; esac; }; \
+	fail=0; set -- $(D64S); \
+	while [ $$# -gt 0 ]; do \
+	  sc $$1 > $(D6)/$$1.log 2>&1 & p1=$$!; a=$$1; shift; \
+	  if [ $$# -gt 0 ]; then sc $$1 > $(D6)/$$1.log 2>&1 & p2=$$!; b=$$1; shift; else p2=; b=; fi; \
+	  wait $$p1 || fail=1; cat $(D6)/$$a.log; \
+	  if [ -n "$$p2" ]; then wait $$p2 || fail=1; cat $(D6)/$$b.log; fi; \
 	done; exit $$fail
