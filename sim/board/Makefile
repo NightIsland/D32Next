@@ -40,6 +40,9 @@
 #                   on the tape slot -> CLOAD"A", RUN prints HI; the card's
 #                   REC.CAS must equal XRoar's -tape-write file for the same
 #                   commands (CSAVE's output does not depend on when it is typed)
+#   make rate       M10.1: SAM rate pokes typed over PS/2 (R1=1 loop then back,
+#                   R0=1 loop then back): genlock/576p/output frames must hold
+#                   (not in all; 640 frames, ~45 min)
 #   make tape       EAR pin conditioning -> cas_in (square wave, glitch, relaxation)
 #   make helper     helper SoC + firmware (fw/): two SD cards (tools/helper/
 #                   mkcards.py FAT32 images: internal SDSC, external SDHC with
@@ -84,7 +87,7 @@ VFLAGS  := -O3 --x-assign fast --x-initial fast --noassert -Wno-fatal \
            -CFLAGS "-O2 -march=native -I$(abspath $(B))" $(ROOT)/rtl/lint.vlt public.vlt $(B)/ce_check.vlt \
            -GDB_PERIOD=19\'d255 -GLONG_PRESS=7\'d10 -GDIAG_WIN=26\'d2843750 $(CORE_DEFS)
 
-.PHONY: helper all video scan nocfg keys buttons sound media fb fbfast fbslow standalone sados diag dos cas e2e fmt rec tape dac synth depth build lint clean ce-mutant
+.PHONY: helper all video scan nocfg keys buttons sound media fb fbfast fbslow standalone sados diag dos cas e2e fmt rec tape dac synth depth build lint clean ce-mutant rate
 all: video scan nocfg keys buttons sound media fb fbfast fbslow standalone sados diag tape dac helper
 
 $(B)/ram_init.hex: $(GOLDEN)/ram_init.bin
@@ -276,6 +279,10 @@ diag: $(B)/Vks3_board
 sound: $(B)/Vks3_board
 	mkdir -p out/sound && rm -f out/sound/*.ppm
 	$(B)/Vks3_board --rom $(ROM) --frames 230 --type 66 'PRINT 1+1|SOUND 100,5|' --out out/sound --ppm -1
+
+rate: $(B)/Vks3_board
+	mkdir -p out/rate && rm -f out/rate/*.ppm
+	$(B)/Vks3_board --rom $(ROM) --frames 640 --type 66 'POKE65497,0:FORI=1TO99:NEXT:POKE65496,0|~~POKE65495,0:FORI=1TO99:NEXT:POKE65494,0|' --out out/rate --ppm -1
 
 $(B)/dac/Vsd_dac: tb_dac.cpp $(ROOT)/rtl/board/sd_dac.v
 	verilator --cc --exe --build -j 2 -O3 -Wall -GW=12 -Mdir $(B)/dac $(ROOT)/rtl/board/sd_dac.v $(abspath tb_dac.cpp) > /dev/null
