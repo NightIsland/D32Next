@@ -725,7 +725,10 @@ int main(int argc, char **argv) {
 			{                                         // core cold resets after start-up
 				static int pr = 1;
 				int r = R->ks3_board__DOT__core_reset;
-				if (r && !pr && load_done_seen) { cold_resets++; relock_ok++; skip_frames = 3; }
+				if (r && !pr && load_done_seen) { cold_resets++; relock_ok++; }
+				// skip the frames of a later cold reset and 3 after it: a power cycle ("restart")
+				// holds the core until the helper has read the card (M6 #10), not 1023 clks
+				if (r && started_clk) skip_frames = 3;
 				// the first start: the helper releases the core once it has read the ROM
 				// choice from the card; with the firmware's ROM (a known one) within 1.5 s
 				static uint64_t ld_clk = 0;
