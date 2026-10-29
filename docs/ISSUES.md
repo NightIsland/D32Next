@@ -1028,8 +1028,8 @@ font (the page's screenshots are emulator/monitor captures, not silicon).
     that each case has exactly one power-on start (no bus.1 before the menu's own resets) and
     that its trace equals XRoar's: romfw/romsd d32 + DragonDOS 1.0, rom12a DragonDOS 1.2a,
     rom64 (cfg machine=d64) dragon64.  Delay after the loader in sim (the helper CPU is exact,
-    the SD model answers at once): romfw 965 469 clks (34 ms), romnone 1 336 244 (47 ms), romsd
-    10 169 981 (358 ms), rom12a 11 770 535 (414 ms), rom64 19 154 644 (674 ms); most of the
+    the SD model answers at once): romfw 964 062 clks (34 ms), romnone 1 334 021 (47 ms), romsd
+    10 240 816 (360 ms), rom12a 11 840 413 (416 ms), rom64 19 111 178 (672 ms); most of the
     loading cases is the helper's nibble-table CRC + copy of 32-48 KiB.  Hardware estimate:
     add card init (ACMD41, ~10-100 ms) and ~0.2-1 ms read latency per 512-byte block: defaults
     ~0.05-0.15 s, a non-default DOS ~0.45-0.6 s, Dragon 64 ~0.75-0.9 s (under the cap; a much
