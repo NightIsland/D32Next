@@ -57,7 +57,7 @@ static uint32_t ctrl;                      // CTRL shadow
 static uint8_t tape_unseen;                // tape ejected, the core hasn't run since
 static uint8_t tape_pend;                  // insert the tape once it has
 static uint32_t wb_sig, wb_t, poll_t;
-static uint32_t buf[1024];                 // 4 KiB transfer buffer
+static uint32_t buf[512];                  // 2 KiB transfer buffer
 static uint32_t nz_end[4] = { DRV_MAX, DRV_MAX, DRV_MAX, DRV_MAX };   // slot bytes >= this are 0
 static const char *slot_key[M_SLOTS] = { "drive1", "drive2", "drive3", "drive4", "tape", "cart", "record" };
 static uint32_t rec_rp, rec_flen, rec_t;   // ring read offset, file length on the card, last record
@@ -186,7 +186,7 @@ static void flush(int d, const char *why)  // why: shown on the console
         for (int i = 0; i < 32; ) {
             if (!(bits >> i & 1)) { i++; continue; }
             int j = i;
-            while (j < 32 && (bits >> j & 1) && j - i < 16) j++;
+            while (j < 32 && (bits >> j & 1) && j - i < (int)sizeof buf / 256) j++;
             uint32_t a = (w * 32 + i) << 8, z = (w * 32 + j) << 8;
             if (a < base) a = base;
             if (z > end) z = end;
@@ -530,8 +530,8 @@ int media_roms(int force)                      // force: the menu changed the ch
         for (int ps = 0; ps <= (k == 2) && !why; ps++)  // a DOS twice: its CRC as loaded (mirrored)
             for (uint32_t o = 0; o < n; o += sizeof buf) {
                 if (bd_read(h, o, buf, sizeof buf) != sizeof buf) { why = "read error"; break; }
-                for (int i = 0; i < 1024; i++) SRAMW[(base + o) / 4 + i] = buf[i];
-                for (int i = 0; i < 4096; i++) {
+                for (uint32_t i = 0; i < sizeof buf / 4; i++) SRAMW[(base + o) / 4 + i] = buf[i];
+                for (uint32_t i = 0; i < sizeof buf; i++) {
                     c ^= ((uint8_t *)buf)[i]; c = c >> 4 ^ nt[c & 15]; c = c >> 4 ^ nt[c & 15];
                     if (k == 1) { cc ^= ((uint8_t *)buf)[i]; cc = cc >> 4 ^ nt[cc & 15]; cc = cc >> 4 ^ nt[cc & 15]; }
                 }
