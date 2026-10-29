@@ -205,7 +205,7 @@ int main(int argc, char **argv) {
 	// a byte of the ROM / DragonDOS page as the loader reads it (standalone: the BRAM image)
 	auto page_byte = [&](int page, unsigned a) -> int {
 		if (standalone) return page == 12 ? rom[a] : dos.empty() ? -1 : dos[a & 8191];
-		unsigned s = page * 16384 + (page == 12 ? a : a & 8191);
+		unsigned s = page * 16384 + (page == 13 ? a & 8191 : a);
 		return (sram[s >> 1] >> (8 * (s & 1))) & 0xff;
 	};
 	const unsigned MPAGE = 72;                     // --media: model at the drive 0 slot
@@ -267,7 +267,7 @@ int main(int argc, char **argv) {
 	uint64_t sys_clks = 0, pix_clks = 0;
 
 	// loader check
-	std::vector<int> rom_seen(16384, 0), cart_seen(16384, 0);
+	std::vector<int> rom_seen(32768, 0), cart_seen(16384, 0);   // ROM: D64 (M6) loads 32 KiB, IC18 from page 15
 	bool load_done_seen = false;
 	// input frame capture (core stream at ce clks)
 	std::vector<std::vector<uint8_t>> in_fr(8, std::vector<uint8_t>(912 * 312, 0));
@@ -584,7 +584,7 @@ int main(int argc, char **argv) {
 				ce_pre = R->ks3_board__DOT__ce;
 				rst_pre = R->ks3_board__DOT__core_reset;
 				if (R->ks3_board__DOT__rom_we) {
-					int a = R->ks3_board__DOT__rom_addr, e = page_byte(12, a);
+					int a = R->ks3_board__DOT__rom_addr, e = a < 16384 ? page_byte(12, a) : page_byte(15, a - 16384);
 					if (R->ks3_board__DOT__rom_din != e) FAIL("ROM byte %04x: loaded %02x want %02x", a, R->ks3_board__DOT__rom_din, e);
 					rom_seen[a]++;
 					if (load_done_seen && a == 0) rom_loads++;

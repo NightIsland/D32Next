@@ -51,7 +51,8 @@
 // stub: no serial device, status reads $10, command/control registers,
 // programmed reset; reset by every machine reset (hard and soft); its IRQ
 // is not connected (XRoar doesn't connect it either); VDG pal_hs_inhibit
-// (XRoar sets it for every PAL dragon64): no HS during the PAL padding.
+// (XRoar sets it for every PAL dragon64): no HS during the PAL padding
+// (parameter D64_HS_INHIBIT = 0: HS during padding, as the Dragon 32).
 // d64 is static: change it only while reset is held (a cold reset).
 // Parameter D64 = 0 drops the Dragon 64 (16 KiB ROM array, d64 ignored).
 //
@@ -184,14 +185,17 @@
 module dragon_core #(
     parameter RAM_INIT = "",           // sim: $readmemh image of the 32K bank (loaded to both halves)
     parameter RAM_CLEAR = 0,           // 1: reset clears the RAM as XRoar's hard reset (below)
-    parameter D64 = 1                  // 1: Dragon 64 available (input d64)
+    parameter D64 = 1,                 // 1: Dragon 64 available (input d64)
+    parameter D64_HS_INHIBIT = 1       // D64: no HS in PAL padding (XRoar dragon64); 0: HS as the D32
 ) (
     input  wire        clk,
     input  wire        ce,
     input  wire        reset,
     input  wire        reset_warm,
     input  wire        rom_we,
-    input  wire [14:0] rom_addr,
+    /* verilator lint_off UNUSEDSIGNAL */
+    input  wire [14:0] rom_addr,       // (bit 14 unused with D64 = 0)
+    /* verilator lint_on UNUSEDSIGNAL */
     input  wire [7:0]  rom_din,
     input  wire        cart_we,
     input  wire [13:0] cart_addr,
@@ -353,7 +357,8 @@ sam6883 sam (
 // Memories
 
 reg [7:0] ram [0:65535];
-reg [7:0] rom [0:(D64 != 0 ? 32767 : 16383)];
+localparam RAW = D64 != 0 ? 15 : 14;         // ROM address bits
+reg [7:0] rom [0:(1 << RAW) - 1];
 reg [7:0] cart [0:16383];
 reg [7:0] ram_q, vdata, rom_q, cart_q;
 initial if (RAM_INIT != "") begin
@@ -361,6 +366,9 @@ initial if (RAM_INIT != "") begin
     $readmemh(RAM_INIT, ram, 32768, 65535);   // XRoar's 64K pattern = the 32K one twice
 end
 wire rom_hi;                                  // D64: ROM 1 (PIA1 PB2 low)
+/* verilator lint_off UNUSEDSIGNAL */
+wire [14:0] rom_ra = {rom_hi, a[13:0]};       // (bit 14 unused with D64 = 0)
+/* verilator lint_on UNUSEDSIGNAL */
 
 wire       cart_s = s_cyc == 3'd3 && cart_present;
 wire [7:0] xfer = m64 ? dout_cyc : (s_cyc == 3'd1 || s_cyc == 3'd2) ? rom_q : cart_s ? cart_q : dout_cyc;   // write cycle bus value
@@ -381,8 +389,8 @@ always @(posedge clk) begin
     vdata <= ram[{vcol[7] & m64, vcol[6:0], vrow}];
     if (rclr) ram[ra] <= {8{rclr_a[8] ^ (|rclr_a[7:2] & ~rclr_a[2])}};
     else if (e_fall && !ram_we_n && ras0) ram[ra] <= xfer;
-    rom_q <= rom[{rom_hi, a[13:0]}];
-    if (rom_we) rom[rom_addr] <= rom_din;
+    rom_q <= rom[rom_ra[RAW-1:0]];
+    if (rom_we) rom[rom_addr[RAW-1:0]] <= rom_din;
     cart_q <= cart[a[13:0]];
     if (cart_we) cart[cart_addr] <= cart_din;
 end
@@ -942,7 +950,7 @@ vdg6847 vdg (
     .hs_n(hs_n), .fs_n(fs_n),
     .pixel(pixel), .pix_valid(pix_valid), .line_start(line_start),
     .frame_start(frame_start), .burst(burst), .pix_blank(pix_blank),
-    .in_padding(in_padding), .pal(1'b1), .pal_hs_inhibit(m64));
+    .in_padding(in_padding), .pal(1'b1), .pal_hs_inhibit(m64 && D64_HS_INHIBIT != 0));
 
 // ---------------------------------------------------------------------------
 // Data transfer at cycle end

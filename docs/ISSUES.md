@@ -972,8 +972,10 @@ font (the page's screenshots are emulator/monitor captures, not silicon).
    (SAM row counter clears and PIA0 CA1 flags during padding differ).  Deviation from the brief
    ("default off"): decided for XRoar.  vdg6847.v already had the input (unit-tested vs XRoar's
    vdg_pal.c with inhibit 1), so only the tie-off changed.  MAME's note that only *some* D64s do
-   this is the open hardware question; a cfg flag would be trivial (one core input) once there is
-   evidence which machines don't.
+   this is the open hardware question; dragon_core parameter `D64_HS_INHIBIT` (default 1) gives
+   the D32 behaviour (a cfg flag would be one core input more once there is evidence).  Measured:
+   with it 0 the D64 cold boot (70 frames, bus + frames) is still identical to XRoar, so our tests
+   can't tell; the difference is PIA0 CA1 flags and SAM HS clears during padding.
 4. **ROM banking BRAM: +4 RAMB36.**  The D64's two 16 KiB BASIC ROMs are both live (PB2 switches
    them under a running program: the 64K boot copies ROM to RAM from code that is in both ROMs),
    so neither can be reloaded on demand; serving one from SRAM would put a 16-clk real-time read
@@ -996,5 +998,18 @@ font (the page's screenshots are emulator/monitor captures, not silicon).
    `mc6821_set_cx1(1)` although the pin never fell; after a PIA reset (cx1 = 0) inside padding this
    sets cx1 without an edge, so XRoar counts the first HS fall after the padding, the RTL (which
    acts on pin changes only) does not.  Only a warm reset inside a padding block can show it, and
-   only in PIA0 CRA bit 7 before the next PRA read.  See the result of sim/system `make d64`
-   scenario warmp below.
+   only in PIA0 CRA bit 7 before the next PRA read.  sim/system `make d64` warmp (warm reset at
+   tick 40 070 048, two padding lines left, 64K mode) has an identical bus trace (7.1M cycles),
+   so it is left as is (fixing it needs a "call" strobe from the VDG to pia6821's side A).
+8. **Frames after a warm reset inside padding** differ by one line in the frame dump (warmp; and
+   the same on the Dragon 32: not an M6 issue): the padding line XRoar hands over 496 ticks after
+   the reset is cut short in the RTL pixel stream by the VDG line at R+912 (VDG soft reset #4: "a
+   line cut short inside padding is shorter"), so the tb's frame assembler has one line fewer.
+   The bus trace is identical; warmp compares bus + events only.
+9. **Tests** (sim/system `make d64`, all vs XRoar -machine dragon64, bus + frames + events): boot
+   100 frames (1.79M cycles); m64 EXEC -> 64K mode, upper-32K RAM test, VDG shown from $8400
+   (17.1M cycles, 960 frames); acia (18.9M cycles, 1060 frames: status 16, command 10, control
+   152, data 0, mirror 16; writes read back 11/30; programmed reset -> 2; $FF24 = bus 126);
+   warm (64K-mode warm start survives, MEM 41241; 7.1M cycles); warmp (bus); dos DragonDOS 1.0
+   DIR/LOAD/RUN/SAVE/DIR (16.0M cycles, 900 frames, disk image identical).  sim/board `make rom64`:
+   the machine select through the menu (D32 -> D64 -> D32, bus traces vs XRoar).
