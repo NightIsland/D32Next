@@ -5,11 +5,21 @@
 #include "sd.h"
 #include "hw.h"
 #include "board_cfg.h"
+#include "con.h"
 
 static uint8_t sd_type[2];          // 0 none, 1 SDSC, 2 SDHC (block address)
 static uint8_t cur_div = SD_DIV_SLOW;
 
-static uint8_t xfer(uint8_t b) { HW_SPI = b; return (uint8_t)HW_SPI; }
+// hold_t0 (main.c): the core waits for media_roms since then; a card that is
+// slow (or hangs) must not keep it waiting longer than HOLD_CAP: start it with
+// the firmware's ROMs (media_roms then reloads if the choice differs)
+uint32_t hold_t0;
+static uint8_t xfer(uint8_t b)
+{
+    if (hold_t0 && HW_TIMER - hold_t0 > HOLD_CAP) { HW_ROM = 1; hold_t0 = 0; con_puts("rom: card slow, core started\n"); }
+    HW_SPI = b;
+    return (uint8_t)HW_SPI;
+}
 
 static void select(int cs) { HW_SPICTL = (cur_div << 8) | (cs < 0 ? 0 : 1u << cs); }
 

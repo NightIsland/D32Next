@@ -332,9 +332,10 @@ c. **Choose the DOS** (only if `ddos12a.rom` is on the card): menu, Down to
    Enter on `ddos12a.rom`. **Success:** the Dragon restarts from its RAM test
    (a cold start: any program is gone), `DIR` works, the row reads `d32.rom +
    ddos12a.rom`. Power off and on (with the resource lines back, as in a):
-   the Dragon starts, then restarts once by itself shortly after (the card
-   says ddos12a, the firmware loaded ddos10), ending with DragonDOS 1.2a.
-   **Note:** how long after the first start the second one comes.
+   the Dragon starts once, directly with DragonDOS 1.2a (no second restart,
+   although the firmware loaded ddos10). **Note:** how long until the picture
+   appears, compared with a, and any restart (one would mean the card took
+   longer than 1.5 s).
 d. Choose `none`: the Dragon restarts without DOS; `DIR` gives `?SN ERROR`.
    Choose `ddos10.rom` again to restore.
 e. **Missing ROM:** without the resource lines (b), rename `d32.rom` on the

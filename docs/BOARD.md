@@ -82,7 +82,7 @@ player, ROM cartridges, EAR/MIC.
 
 | variant | how | output | use |
 |---|---|---|---|
-| **default** (firmware, genlock) | `vivado -mode batch -source tools/vivado/build.tcl` | `build/ks3/` | First choice. The helper loads `d32.rom` and the DOS from the internal SD card (M5d); core.cfg's `resource=` lines are optional (with them the Next firmware loads the ROMs too and the core starts at once). 576p with 624 lines. |
+| **default** (firmware, genlock) | `vivado -mode batch -source tools/vivado/build.tcl` | `build/ks3/` | First choice. The helper loads `d32.rom` and the DOS from the internal SD card (M5d); core.cfg's `resource=` lines are optional (with them the Next firmware loads the ROMs too, a fallback if the card is slow). 576p with 624 lines. |
 | **HDMI fallback** | `D32_FB=1 vivado ...` | `build/ks3-fb/` | If the screen shows nothing or "unsupported" with the default on HDMI. Standard 625-line 576p50 at 27.000 MHz. |
 | **standalone** | `D32_ROM=/path/d32.rom [D32_DOS=/path/ddos10.rom] vivado ...` | `build/ks3-sa/` | If the firmware can't start third-party cores, or loads it without the ROM (JTAG, other firmware). BASIC (and DragonDOS) are in the bitstream. |
 | **standalone + fallback** | `D32_FB=1 D32_ROM=... vivado ...` | `build/ks3-fb-sa/` | Both problems at once. |
@@ -412,9 +412,10 @@ green (0) / yellow (1). Contents:
 
 * Power-on: clk_sys waits for both MMCMs to lock, then 255 clks. The core is
   held in reset while the loader runs and for 1023 clks after it, and (M5d)
-  until the helper has looked at the loaded ROM (`hold`, below: with the
-  firmware's ROM the helper answers inside those 1023 clks, so nothing
-  changes; with none it loads the ROMs from the SD card first). Release is
+  until the helper has read the ROM choice from the card and loaded it
+  (`hold`, below): one cold start, already as the chosen machine/DOS (the
+  start only moves later: ~34 ms in sim with the defaults, ~0.4 s with a
+  ROM to load; the helper's cap is 1.5 s with a known firmware ROM). Release is
   synchronous; the first ce clk after release is tick 0 (core reset contract).
 * Every cold reset (power-on, ROM reload, cartridge change) lasts >= 33 791
   clks and clears the Dragon's RAM to XRoar's power-on pattern
@@ -509,9 +510,14 @@ the ROMs (`rom_go`: BASIC from page 12, then DOS from page 13 unless
 `rom_nodos`, or the ROM cartridge, with a cold reset), traps, or 2^27 clks
 (4.7 s) pass, so a dead helper never stops a core that used to boot. The
 loader's CRC-32s of what it copied (the diagnostics values) are readable
-(ROMCRC, CARTCRC), so the helper can tell a known firmware ROM (release at
-once) from none, and whether the files on the card differ from it. The
-STANDALONE build has no hold and ignores the ROM choice.
+(ROMCRC, CARTCRC), so the helper can tell a known firmware ROM from none,
+and whether the files on the card differ from it. The helper holds the core
+until it has read d32next.cfg: the defaults (d32, d32.rom, ddos10.rom) with a
+known firmware ROM release it at once; another choice is loaded first and
+started by `rom_go` (one cold start). A known firmware ROM caps the wait at
+1.5 s after the helper starts (`fw/sd.c` HOLD_CAP, checked on every SPI
+byte): a slow card starts the firmware's ROMs and reloads later (one
+restart, as before). The STANDALONE build has no hold and ignores the ROM choice.
 **Dragon 64 (M6).** `machine=d64` (d32next.cfg, menu row "Machine") makes the
 helper load `d64_1.rom` (IC17) into page 12 and `d64_2.rom` (IC18) into page
 15 and write ROM with bit 3 set along with the reload: the board's `m64`
@@ -761,7 +767,7 @@ diagnostics screen shows them, and MIC = DAC bit 5.
   The core's pixel stream, with `ce` = every other clk, **matches the
   XRoar golden boot** (tracediff, 70 frames), and so does its bus trace
   (1.26 M cycles). Every run with the firmware's ROM checks that the core
-  starts within the loader's 1023-clk tail (the helper's hold costs nothing).
+  starts within the helper's 1.5 s cap (it prints the delay after the loader).
 * `scan`: scanline weight 2 from the config, and the 15 kHz VGA stream
   (1440×288, csync shape, content) checked frame by frame.
 * `nocfg`: no config block, so defaults are used. The pixel clock starts at a

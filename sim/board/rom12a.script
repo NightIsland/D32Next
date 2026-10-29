@@ -1,10 +1,10 @@
 # sim/board make rom12a (M5d): d32next.cfg chooses dos=ddos12a.rom while the
-# firmware loaded ddos10 (pages 12/13): the core starts at once with
-# DragonDOS 1.0, then the helper loads DragonDOS 1.2a from the card and
-# cold-resets it (RAM cleared, XRoar's hard reset); the Makefile compares the
-# bus trace from that reset (bus.1) with XRoar's d32 + DragonDOS 1.2a boot.
+# firmware loaded ddos10 (pages 12/13): the core waits while the helper loads
+# DragonDOS 1.2a from the card, then starts once, directly with it (RAM
+# cleared, XRoar's hard reset); the Makefile compares the bus trace from that
+# start (bus.0) with XRoar's d32 + DragonDOS 1.2a boot.
 # Then the menu: the ROMs row, the DOS chooser (none + the 8 KiB files),
-# RANDOM.ROM (unknown CRC: warning, used), then none (bus.3 = the golden
+# RANDOM.ROM (unknown CRC: warning, used), then none (bus.2 = the golden
 # plain Dragon 32 boot); the choice is saved in d32next.cfg.
 wait rom: 0:/machines/dragon/d32.rom e3879310
 wait rom: 0:/machines/dragon/ddos12a.rom d4041f0a

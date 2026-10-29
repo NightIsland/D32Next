@@ -897,7 +897,8 @@ font (the page's screenshots are emulator/monitor captures, not silicon).
    Then the helper loads the chosen files into pages 12/13; if their CRCs (DOS: of the 16 KiB
    mirrored image, as the loader's) differ from the loaded ones, it reruns the loader's ROM step
    with a cold reset.  With no known firmware ROM the core is still held, so the SD ROMs give its
-   first start (no extra reset).
+   first start (no extra reset).  (Superseded by M6 #10: the core is now held until the choice is known, so a
+   non-default DOS or machine=d64 starts once; the second reset remains only as the fallback.)
 2. **XRoar-cleanliness of that second reset: every cold reset is now XRoar's hard reset, RAM
    cleared** (`dragon_core` `RAM_CLEAR`, set by ks3_board; `ram_clear` with ram_init "pattern",
    the golden's ram_init.bin; the board holds reset >= 33 791 clks).  Without it a cold reset after
@@ -989,9 +990,8 @@ font (the page's screenshots are emulator/monitor captures, not silicon).
    alpha-basic.rom, on the Mac).  Both are in fw/media.c's known table; a re-check with
    84F68BF9 is cheap (sim/system `make d64` with that file as roms/d64_1.rom).
 6. **Machine select = cold reset** (menu "Machine", `machine=d32|d64` in d32next.cfg, saved first).
-   With the firmware's d32.rom resource lines and machine=d64 the core starts as a Dragon 32 and
-   restarts as a Dragon 64 when the helper has read the card (as a non-default DOS does, M5d #1);
-   the Dragon 32 boot itself is unchanged (sim/board romfw/video).  Missing or wrong-sized
+   (Superseded by #10: the core now starts once, directly as the Dragon 64; formerly it started
+   as a Dragon 32 and restarted as a Dragon 64 once the helper had read the card.)  Missing or wrong-sized
    d64_1/d64_2: the Dragon stays (becomes) a Dragon 32 and the menu says "<file>: missing, D32".
    The board holds a D64 cold reset >= 66 559 clks (RAM clear of 64K); the D32 keeps 33 791.
 7. **PIA0 CA1 call during inhibited padding HS (PIA #5 above).**  XRoar's padding HS rise calls
@@ -1013,3 +1013,27 @@ font (the page's screenshots are emulator/monitor captures, not silicon).
    warm (64K-mode warm start survives, MEM 41241; 7.1M cycles); warmp (bus); dos DragonDOS 1.0
    DIR/LOAD/RUN/SAVE/DIR (16.0M cycles, 900 frames, disk image identical).  sim/board `make rom64`:
    the machine select through the menu (D32 -> D64 -> D32, bus traces vs XRoar).
+10. **One cold start at power-on, in the d32next.cfg choice (supersedes #6's restart and M5d #1's
+    "never a slower first start").**  The helper no longer releases the core on a known ROMCRC; it
+    mounts the internal card, reads d32next.cfg (`media_init(0)`, before the external card) and
+    `media_roms` decides: the defaults (machine=d32, rom=d32.rom, dos=ddos10.rom) with a known
+    firmware BASIC release at once (files that differ from the firmware's reload later, as
+    before); any other choice is loaded into pages 12/13/15 first and the loader's ROM step
+    (`rom_go`) starts the core.  Firmware only (board unchanged: a held `rom_go` already gave
+    romsd its single start).  Cap: with a known firmware BASIC the helper starts the core 1.5 s
+    after it began (`fw/sd.c` HOLD_CAP, checked on every SPI byte, so a hanging card or a
+    timeout loop can't overrun it); `media_roms` then reloads with a cold reset if the choice
+    differs (the old behaviour).  Without a known firmware ROM the old hardware cap (2^27 clks,
+    trap) applies.  The start time moves, the start is unchanged: sim/board `make roms` checks
+    that each case has exactly one power-on start (no bus.1 before the menu's own resets) and
+    that its trace equals XRoar's: romfw/romsd d32 + DragonDOS 1.0, rom12a DragonDOS 1.2a,
+    rom64 (cfg machine=d64) dragon64.  Delay after the loader in sim (the helper CPU is exact,
+    the SD model answers at once): romfw 965 469 clks (34 ms), romnone 1 336 244 (47 ms), romsd
+    10 169 981 (358 ms), rom12a 11 770 535 (414 ms), rom64 19 154 644 (674 ms); most of the
+    loading cases is the helper's nibble-table CRC + copy of 32-48 KiB.  Hardware estimate:
+    add card init (ACMD41, ~10-100 ms) and ~0.2-1 ms read latency per 512-byte block: defaults
+    ~0.05-0.15 s, a non-default DOS ~0.45-0.6 s, Dragon 64 ~0.75-0.9 s (under the cap; a much
+    slower card falls back to the old restart).  sim/board tb: keys/buttons start after the
+    core's first start (they used the loader's end), the NMI-at-power-on diagnostics check waits
+    3 frames after the release instead of 2 (fbslow shows an older input frame, and the start
+    moved), and the "within 1023 clks" check is now "within the 1.5 s cap".
