@@ -22,13 +22,17 @@ Gates need `D32_REF=/home/claude/ref`. roms/ is a symlink to /home/claude/d32nex
 - fw: FF_FS_TINY 1 (-1 KiB bss), cfg read line by line (-1 KiB), main.c test
   buffers on the stack.
 
-## Status (28 Oct, late)
-- roms: romfw, romsd (bus = XRoar d32+ddos10, 1.97M cycles), rom12a (bus.1 =
-  XRoar ddos12a, 1.97M; bus.3 = golden to the CC push; chooser, warning,
-  dos=none saved), romnone: PASS.  video: bus = golden 1.26M.
-- 28 Oct: a first full gate run was cut by a container restart (passed before it:
-  sim/system cmp m2 cart warm ghost cputest tape dos media; sim/board all, e2e;
-  sim/vdg; sim/hdmi).  Re-running everything; logs in sim/board/out/gates/.
+## Status (29 Oct 02:30): M5d DONE, every gate PASS (re-run after the restart)
+- sim/system: cmp m2 cart warm ghost cputest tape dos media rec cue; sim/vdg; sim/hdmi.
+- sim/board: all (15; video bus = golden 1.26M cycles, core starts 1022 clks
+  after the loader as before), e2e (= dos = cas), rec, roms (romfw/romsd bus =
+  XRoar d32+ddos10 1.97M; rom12a bus.1 = XRoar ddos12a 1.97M, bus.3 = golden to
+  the CC push; romnone), ce-mutant (caught), synth, depth.  Logs:
+  sim/board/out/gates/.
+- yosys vs M5g: LUT 14621 -> 14689 (+68), FF 6798 -> 6851 (+53), BRAM 36
+  RAMB36 + 6 RAMB18 unchanged; depth sam.b15 79.75 same, RAM address 43,
+  helper 11.4.  fw: text 29684 -> 31552, data 44 -> 76, bss 16072 -> 13420,
+  stack 3352 -> 4104 B (HELPER_KB 48).
 
 ## How to test
 - sim/board: `make roms` (romfw romsd rom12a romnone; XRoar refs out/x10, out/x12a)
