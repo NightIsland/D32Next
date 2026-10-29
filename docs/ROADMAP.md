@@ -36,7 +36,7 @@ M5e (disk formatting), M5f (tape recording to .CAS).
 | M5e | **disk formatting** (done 28 Oct, merged) | WD2797 Write Track (and Read Track) as XRoar wd279x.c/vdisk.c, so DSKINIT/FORMAT and software that formats work; image growth/creation from the menu ("new blank disk") |
 | M5f | **tape recording** (done 28 Oct) | decode cassette output to .CAS (as XRoar tape-write), record slot in the menu, write-back to SD; passive ROM-routine tap as optional cross-check (MEDIA.md "Later") |
 | M5g | CUE playback (done 28 Oct) | cas_player reads XRoar's CUE trailer (silences, bit timing) so recorded tapes play back bus-exact as in XRoar; today the trailer plays as data (CLOAD still works) |
-| M5d | ROMs from SD | helper loads ROMs; firmware `resource` optional |
+| M5d | ROMs from SD (done 29 Oct on branch m5d, 9d01916; merge after the HW test) | helper loads ROMs; firmware `resource` optional |
 | HW | KS3 test feedback | fixes from the tester's session |
 | M6 | Dragon 64 | 64K mode, ROM banking (PIA1 PB2), MOS6551 ACIA (XRoar mos6551.c), HS inhibit in padding, machine select |
 | M7 | CoCo 1/2 | NTSC timing + 60 Hz output, CoCo keyboard, RS-DOS (WD1793 CoCo FDC), composite artefact colours |
