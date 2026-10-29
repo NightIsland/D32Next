@@ -33,6 +33,11 @@
 #   make cue        M5g CUE playback: .CAS files with a CUE trailer (written
 #                   by XRoar's -tape-write, and a synthetic one) mounted as the
 #                   helper does (tb --tape-cue) vs XRoar -load-tape (below)
+#   make rate       M10.1 SAM rate pokes: R0=1 (POKE 65495,0, address-dependent
+#                   fast) with a TIMER loop printed at that rate, back with
+#                   POKE 65494,0; R1=1 (POKE 65497,0, no video DMA) loop, back
+#                   with POKE 65496,0.  Bus + frames vs XRoar (R1 lines masked,
+#                   frames after the return compared); RATES='r0 r1' selects
 #   make media      M5b media service: two drives, 80T DS, write protect,
 #                   disk + tape, random pauses (below); MEDIA='...' selects
 #   FRAMES=n KEYS='F:TEXT' OUT=dir TBARGS='extra tb options'
@@ -48,7 +53,7 @@ RTL     := $(addprefix $(ROOT)/rtl/,dragon_core.v mc6809i.v sam6883.v vdg6847.v 
 VFLAGS  := -O3 --x-assign fast --x-initial fast --noassert -Wno-fatal \
            -CFLAGS "-O2 -march=native" $(ROOT)/rtl/lint.vlt
 
-.PHONY: all build run cmp lint clean m2 cart warm ghost tape media fmt rec cue
+.PHONY: all build run cmp lint clean m2 cart warm ghost tape media fmt rec cue rate
 all: cmp
 
 $(B)/ram_init.hex: $(GOLDEN)/ram_init.bin
@@ -82,7 +87,7 @@ m2:
 	  --frames out_m2/xroar/frames.bin out_m2/rtl/frames.bin --events out_m2/xroar/events.txt
 
 clean:
-	rm -rf $(B) out out_m2 out_cpu out_cart out_warm out_ghost out_dos out_tape out_media out_fmt out_rec out_cue
+	rm -rf $(B) out out_m2 out_cpu out_cart out_warm out_ghost out_dos out_tape out_media out_fmt out_rec out_cue out_rate
 
 # Cartridges: name, frames, keys, cart args (run.sh and tb take the same ones)
 CA := out_cart
@@ -464,3 +469,27 @@ cue: $(B)/Vdragon_core
 	  wait $$p1 || fail=1; cat $(CU)/$$a.log; \
 	  if [ -n "$$p2" ]; then wait $$p2 || fail=1; cat $(CU)/$$b.log; fi; \
 	done; exit $$fail
+
+# M10.1 SAM rate pokes (no RTL involved beyond the existing sam6883 rate logic).
+# Keys typed at 2+2 frames per key on both sides.  Each scenario reports the
+# cycle-length histogram of XRoar's bus trace (8 = fast, 15/17/25 = the
+# slow<->fast transitions) so a run that never went fast can't pass silently.
+RATES ?= r0 r1
+RA := out_rate
+RK0 := 66:POKE65495,0:T=TIMER:FORI=1TO99:NEXT:?TIMER-T:POKE65494,0:?TIMER-T\n
+RK1 := 66:POKE65497,0:T=TIMER:FORI=1TO99:NEXT:POKE65496,0:?TIMER-T\n
+rate: $(B)/Vdragon_core
+	@mkdir -p $(RA); fail=0; \
+	one() { n=$$1; fr=$$2; k=$$3; \
+	  $(ROOT)/tools/xroar-ref/run.sh --frames $$fr --keys "$$k" --key-hold 2 --key-gap 2 --ppm --out $(RA)/x$$n > /dev/null 2>&1 || { echo "$$n: xroar failed"; return 1; }; \
+	  $(MAKE) -s run FRAMES=$$fr KEYS="$$k" OUT=$(RA)/r$$n TBARGS="--hold 2 --gap 2" > $(RA)/r$$n.log 2>&1 || { tail -3 $(RA)/r$$n.log; return 1; }; \
+	  echo "$$n: cycle lengths (ticks:count) $$(awk 'NR>1{d[$$1-p]++}{p=$$1}END{for(k in d)if(k==8||k==15||k==17||k==25)printf " %d:%d",k,d[k]}' $(RA)/x$$n/bus.txt)"; \
+	  r=0; awk 'NR>1&&$$1-p==8{f=1}{p=$$1}END{exit !f}' $(RA)/x$$n/bus.txt || { echo "    no fast cycles"; r=1; }; \
+	  python3 $(ROOT)/tools/tracediff --bus $(RA)/x$$n/bus.txt $(RA)/r$$n/bus.txt \
+	    --frames $(RA)/x$$n/frames.bin $(RA)/r$$n/frames.bin --events $(RA)/x$$n/events.txt > $(RA)/r$$n/diff.txt || r=1; \
+	  sed 's/^/    /' $(RA)/r$$n/diff.txt; \
+	  rm -f $(RA)/[xr]$$n/bus.txt $(RA)/[xr]$$n/events.txt $(RA)/[xr]$$n/frames.bin; return $$r; }; \
+	for s in $(RATES); do case $$s in \
+	  r0) one r0 420 '$(RK0)' || fail=1 ;; \
+	  r1) one r1 400 '$(RK1)' || fail=1 ;; \
+	  *) echo "rate: unknown scenario $$s"; fail=1 ;; esac; done; exit $$fail
