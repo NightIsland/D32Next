@@ -38,7 +38,7 @@ M5e (disk formatting), M5f (tape recording to .CAS).
 | M5g | CUE playback (done 28 Oct) | cas_player reads XRoar's CUE trailer (silences, bit timing) so recorded tapes play back bus-exact as in XRoar; today the trailer plays as data (CLOAD still works) |
 | M5d | ROMs from SD (done 29 Oct on branch m5d, 9d01916; merge after the HW test) | helper loads ROMs; firmware `resource` optional |
 | HW | KS3 test feedback | fixes from the tester's session |
-| M6 | Dragon 64 | 64K mode, ROM banking (PIA1 PB2), MOS6551 ACIA (XRoar mos6551.c), HS inhibit in padding, machine select |
+| M6 | Dragon 64 (done 29 Oct on branch m6, 573497f; merge after m5d and HW fixes) | 64K mode, ROM banking (PIA1 PB2), MOS6551 ACIA (XRoar mos6551.c), HS inhibit in padding, machine select |
 | M7 | CoCo 1/2 | NTSC timing + 60 Hz output, CoCo keyboard, RS-DOS (WD1793 CoCo FDC), composite artefact colours |
 | M9 | **OS-9 validation + investigations** (after M7, before M8) | see below |
 | M10 | **Speed: SAM fast modes, turbo, CPU clock headroom** (investigations; not critical) | see below |
@@ -119,6 +119,12 @@ M5e (disk formatting), M5f (tape recording to .CAS).
 * **MMU 2 MB (mmu-2mb.md):** MOOH semantics with 8-bit pages via one new CPU-cycle SRAM port; XRoar's iMMUnity (`-ram 2048`) is a ready 2 MB reference. ~200-300 LUT, 12-16 agent-h (+8-12 for SD boot via 65SPI/B). While on, SRAM leaves room for one 720K drive.
 * **HD6309 (hd6309.md):** extend mc6809i behind `H6309`, +1.5-2.5k LUT + 1 DSP, 30-45 agent-h; XRoar's 6309 is marked unverified.
 * **BRAM (bram.md):** serve BASIC/cart ROMs from SRAM through the same CPU-cycle SRAM port: -8 tiles (to ~71 % after M6). Pending: per-module BRAM figures (bram_hier.tcl crashed Vivado on opening the checkpoint; build.tcl now writes util_hier.rpt with every build).
+
+## Follow-ups from M6 (29 Oct)
+
+* BRAM: M6 adds 4 RAMB36 (D64 ROM pair) -> ~47.5/50 tiles (95 %), unconfirmed in Vivado. **Do bram.md option D (BASIC/cart ROMs served from SRAM, -8 tiles) before M7 CoCo.**
+* Re-run `make d64` with the user's alpha-basic.rom (CRC 84F68BF9, XRoar's preferred IC17 dump); the tested 60A4634C is labelled "[bad]" in XRoar's rom.c.
+* D64 HS inhibit during padding is ON by default (XRoar does so for every PAL dragon64).
 
 ## Validation extras (any time; need material from the user)
 
