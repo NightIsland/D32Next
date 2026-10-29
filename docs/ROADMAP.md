@@ -177,4 +177,6 @@ reference model to check against first. MAME's `bus/coco/dragon_msx2.cpp` IS
 this board under another name (user, 29 Oct), but is said to have some known
 problems, so it is a starting reference only: list its known issues (forum /
 MAME tracker / hardware owners) before using it as ground truth, and get
-hardware captures for the doubtful parts.
+hardware captures for the doubtful parts. The user owns a board (unassembled
+as of 29 Oct; can be built and fitted to a Dragon/CoCo by then), so captures from
+real hardware are possible.
