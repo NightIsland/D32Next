@@ -86,7 +86,7 @@ VFLAGS  := -O3 --x-assign fast --x-initial fast --noassert -Wno-fatal \
            -CFLAGS "-O2 -march=native -I$(abspath $(B))" $(ROOT)/rtl/lint.vlt public.vlt $(B)/ce_check.vlt \
            -GDB_PERIOD=19\'d255 -GLONG_PRESS=7\'d10 -GDIAG_WIN=26\'d2843750 $(CORE_DEFS)
 
-.PHONY: roms romfw romsd rom12a romnone helper all video scan nocfg keys buttons sound media fb fbfast fbslow standalone sados diag dos cas e2e fmt rec tape dac synth depth build lint clean ce-mutant
+.PHONY: roms romfw romsd rom12a romnone rom64 helper all video scan nocfg keys buttons sound media fb fbfast fbslow standalone sados diag dos cas e2e fmt rec tape dac synth depth build lint clean ce-mutant
 all: video scan nocfg keys buttons sound media fb fbfast fbslow standalone sados diag tape dac helper
 
 # $(call same_bus,A,B,N): bus traces A and B (plain or .gz) agree over the
@@ -287,7 +287,10 @@ rec: $(B)/Vks3_board
 #           the CC the CPU keeps across a reset, as XRoar);
 #           d32next.cfg keeps dos=none
 #   romnone no firmware ROMs and none on the card: OSD message, menu still works
-roms: romfw romsd rom12a romnone
+#   rom64   (M6) machine select: menu Machine -> Dragon 64 (bus trace from that
+#           cold reset = XRoar dragon64 + DragonDOS 1.0), back -> Dragon 32
+#           (= XRoar d32 + DragonDOS 1.0, as romfw); d32next.cfg machine=d32
+roms: romfw romsd rom12a romnone rom64
 ROMRUN = $(B)/dos/Vks3_board --rom $(ROM) --dos $(DOS) --frames 100000 --no-ce --sd1 out/$@/external.img \
 	  --sd0 out/$@/internal.img:sdsc --bus out/$@/bus --out out/$@
 ROMLOG = > out/$@/log.txt || { tail -n 40 out/$@/log.txt; exit 1; }; grep -E "^fw: rom|^rom:|^bus|RESULT" out/$@/log.txt
@@ -316,6 +319,18 @@ rom12a: $(B)/dos/Vks3_board out/x12a/bus.txt
 	rm -f out/$@/bus.3.txt.k; echo "bus: out/$@/bus.3.txt equals the golden plain boot for 1120261 cycles (to the cartridge check)"
 	$(E2E_MT) mtype -i out/$@/internal.img ::/machines/dragon/d32next.cfg | tee out/$@/d32next.cfg | head -n 2
 	grep -q '^rom=d32.rom$$' out/$@/d32next.cfg && grep -q '^dos=none$$' out/$@/d32next.cfg
+	rm -f out/$@/bus.*.txt out/$@/frames.bin
+out/x64/bus.txt:
+	$(ROOT)/tools/xroar-ref/run.sh --machine dragon64 --rom $(ROOT)/roms/d64_1.rom --altbas $(ROOT)/roms/d64_2.rom \
+	  --frames 110 --dos $(ROOT)/roms/ddos10.rom --no-frames --no-events --out out/x64 > /dev/null 2>&1
+rom64: $(B)/dos/Vks3_board out/x64/bus.txt out/x10/bus.txt
+	rm -rf out/$@ && mkdir -p out/$@
+	python3 $(ROOT)/tools/helper/mkcards.py out/$@ --roms $(ROOT)/roms
+	$(ROMRUN) --script rom64.script $(ROMLOG)
+	$(call same_bus,out/x64/bus.txt,out/$@/bus.1.txt,1800000)
+	$(call same_bus,out/x10/bus.txt,out/$@/bus.2.txt,1800000)
+	$(E2E_MT) mtype -i out/$@/internal.img ::/machines/dragon/d32next.cfg | tee out/$@/d32next.cfg | head -n 3
+	grep -q '^machine=d32$$' out/$@/d32next.cfg && grep -q '^rom=d32.rom$$' out/$@/d32next.cfg
 	rm -f out/$@/bus.*.txt out/$@/frames.bin
 romnone: $(B)/dos/Vks3_board
 	rm -rf out/$@ && mkdir -p out/$@

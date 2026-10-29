@@ -145,7 +145,7 @@ int main(void)
     // firmware's resource) starts it at once, as before; media_init checks
     // the ROM choice on the SD card later (docs/MEDIA.md M5d)
     while (HW_ROM & ROM_BUSY) ;
-    if (rom_known(HW_ROMCRC, 16)) HW_ROM = 1;
+    if (rom_known(HW_ROMCRC, 0)) HW_ROM = 1;
     con_puts("D32Next helper firmware\n");
     for (int v = 0; v < BOARD_VOLUMES; v++) {
         int m = bd_mount(v) == 0;

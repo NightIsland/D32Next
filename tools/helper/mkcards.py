@@ -6,7 +6,8 @@ with dosfstools + mtools (D32Next, GPLv3).
 
 internal.img  36 MiB, no partition table ("superfloppy"), used as an SDSC
               card in the test: /machines/dragon/ with d32next.cfg and, with
-              --roms, d32.rom, ddos10.rom and ddos12a.rom copied from DIR
+              --roms, d32.rom, ddos10.rom, ddos12a.rom, d64_1.rom and d64_2.rom
+              copied from DIR
               (those present; the helper loads the ROMs from here, M5d; ROMs
               are never in git, the test copies them in at run time).
 external.img  41 MiB, MBR with one FAT32 partition (type 0x0C) at 1 MiB,
@@ -43,7 +44,7 @@ def main(od, roms=None):
     with open(i, 'wb') as f: f.truncate(36 << 20)
     run('mkfs.fat', '-F', '32', '-s', '1', '-n', 'NEXT', i)
     run('mmd', '-i', i, '::/machines', '::/machines/dragon')
-    for n in ('d32.rom', 'ddos10.rom', 'ddos12a.rom'):
+    for n in ('d32.rom', 'ddos10.rom', 'ddos12a.rom', 'd64_1.rom', 'd64_2.rom'):
         if roms and os.path.exists(os.path.join(roms, n)):
             run('mcopy', '-i', i, os.path.join(roms, n), '::/machines/dragon/' + n)
     put(i, '/machines/dragon/d32next.cfg', b'# D32Next settings\n', tmp)

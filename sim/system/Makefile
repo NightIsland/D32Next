@@ -480,11 +480,13 @@ cue: $(B)/Vdragon_core
 #          programmed reset ($FF05), PIA1's unused A2 = 1 half ($FF24)
 #   warm   64K mode, then the reset button (XRoar soft reset): back to IC17
 #          (PB2 input, pulled up), BASIC's D64 warm start; ?MEM
+#   warmp  the same with the reset inside a PAL padding block (HS inhibited:
+#          XRoar's padding HS rises call set_cx1 with the pin unchanged)
 #   dos    DragonDOS 1.0 + test disk: DIR, LOAD"HELLO", RUN, SAVE"NEW", DIR;
 #          the disk image after the run compared too
 # D64S='...' selects.  Two runs at a time.
 D6 := out_d64
-D64S ?= boot m64 acia warm dos
+D64S ?= boot m64 acia warm warmp dos
 D64R := --machine dragon64 --rom $(ROOT)/roms/d64_1.rom --altbas $(ROOT)/roms/d64_2.rom
 K64M := 66:EXEC\n;140:FORA=32768TO48000STEP97:POKEA,A/256:S=S+PEEK(A):NEXT:?S:POKE&HFFD3,0\n
 K64A := 66:?PEEK(65285)\;PEEK(65286)\;PEEK(65287)\;PEEK(65284)\;PEEK(65293)\n;250:POKE65286,11:POKE65287,30:?PEEK(65286)\;PEEK(65287)\n;520:POKE65285,0:?PEEK(65286)\;PEEK(65316)\n
@@ -510,6 +512,7 @@ d64: $(B)/Vdragon_core
 	  m64)  one m64 760 '$(K64M)' "" "" ;; \
 	  acia) one acia 820 '$(K64A)' "" "" ;; \
 	  warm) one warm 400 '66:EXEC\n;190:?MEM\n' "--soft-reset 40000000" "" ;; \
+	  warmp) one warmp 400 '66:EXEC\n;190:?MEM\n' "--soft-reset 40070000" "" ;; \
 	  dos)  one dos $(DOS_FRAMES) '$(DOS_KEYS)' "--dos $(ROOT)/roms/ddos10.rom --disk $(D6)/test.dsk" \
 	          "--dos $(ROOT)/roms/ddos10.rom --disk $(D6)/test.dsk --disk-out $(D6)/rdos/disk.dsk" ;; \
 	  *) echo "d64: unknown scenario $$1"; false ;; esac; }; \

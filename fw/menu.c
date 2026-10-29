@@ -12,8 +12,10 @@
 // external card, recorded to).  M5d: "ROMs" shows the BASIC and DOS ROMs
 // (media.c "Machine ROMs"); Enter lists "none" and the 8 KiB files in
 // ROM_DIR, Enter on one makes it the DOS (saved, cold reset); the ROM
-// status (warnings, a missing BASIC ROM) is on rows 20-21.  Main screen
-// rows: the six media slots, Rewind tape, New disk, Record, New tape, ROMs.
+// status (warnings, a missing BASIC ROM) is on rows 20-21.  M6: "Machine"
+// shows Dragon 32 / 64 (what the core runs); Enter switches to the other
+// (saved as machine=, ROMs loaded, cold reset).  Main screen rows: the six
+// media slots, Rewind tape, New disk, Record, New tape, ROMs, Machine.
 #include "menu.h"
 #include "media.h"
 #include "blockdev.h"
@@ -41,10 +43,12 @@ static uint8_t mounted[BOARD_VOLUMES];
 static const char *status = "";
 static int slot = -1;                        // browsing for this slot; -1: main screen
 static int msel;                             // main screen row
-#define MROWS (M_SLOTS + 4)
+#define MROWS (M_SLOTS + 5)
+#define R_ROMS (MROWS - 2)
+#define R_MACH (MROWS - 1)
 #define S_DOS M_SLOTS                        // browsing for the DOS ROM
 static const char *mlabel[MROWS] = { "Drive 1", "Drive 2", "Drive 3", "Drive 4", "Tape", "Cart", "Rewind tape",
-                                     "New disk", "Record", "New tape", "ROMs" };
+                                     "New disk", "Record", "New tape", "ROMs", "Machine" };
 #define ROW_SLOT(r) ((r) < M_REC ? (r) : (r) == M_REC + 2 ? M_REC : -1)   // main row -> media slot
 // new blank disk / tape form: open (1 disk, 2 tape), row, name, tracks 40/80, sides 1/2, drive 0-3
 static int nf, nrow, ntr = 40, nsd = 1, ndrv;
@@ -152,9 +156,12 @@ static void main_draw(void)
             const struct mslot *m = &mslot[ROW_SLOT(r)];
             osd_text(12, 3 + r, 27, m->path[0] ? m->name : "-", r == msel ? A_CUR : A_DIR);
             if (m->path[0] && m->ro && r < 4) osd_text(36, 3 + r, 3, "RO", r == msel ? A_CUR : A_INFO);
-        } else if (r == MROWS - 1) {
+        } else if (r == R_MACH) {
+            osd_text(12, 3 + r, 27, HW_ROM & ROM_SA ? "Dragon 32 (standalone)" : HW_ROM & ROM_D64 ? "Dragon 64" : "Dragon 32",
+                     r == msel ? A_CUR : A_DIR);
+        } else if (r == R_ROMS) {
             char b[28];
-            strcpy(b, rom_name);
+            strcpy(b, HW_ROM & ROM_D64 ? "d64_1+d64_2" : rom_name);
             strcat(b, " + ");
             strcat(b, dos_name);
             if (HW_ROM & ROM_SA) strcpy(b, "built in (standalone)");
@@ -270,8 +277,15 @@ static void main_key(int k)
         status = "";
         if (msel == M_REC) { media_rewind(); status = media_msg; break; }
         if (msel == M_REC + 1 || msel == M_REC + 3) { nf = msel == M_REC + 1 ? 1 : 2; nrow = 0; new_draw(); return; }
-        if (msel == MROWS - 1 && (HW_ROM & ROM_SA)) break;
-        slot = msel == MROWS - 1 ? S_DOS : ROW_SLOT(msel);
+        if (msel >= R_ROMS && (HW_ROM & ROM_SA)) break;
+        if (msel == R_MACH) {                // the other machine: saved, ROMs loaded, cold reset
+            machine64 = !(HW_ROM & ROM_D64);
+            osd_text(1, 22, 38, "Loading...", A_INFO);
+            media_roms(1);
+            status = rom_msg[0] ? rom_msg : HW_ROM & ROM_D64 ? "Dragon 64, reset" : "Dragon 32, reset";
+            break;
+        }
+        slot = msel == R_ROMS ? S_DOS : ROW_SLOT(msel);
         menu_open();
         return;
     default: return;

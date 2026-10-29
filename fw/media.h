@@ -33,7 +33,8 @@ int  media_new_tape(const char *name);
 // settings file (rom=, dos=; dos=none: no DOS); see media.c "Machine ROMs"
 #define ROM_DIR "0:/machines/dragon/"
 extern char rom_name[13], dos_name[13];
+extern uint8_t machine64;              // settings machine=d64: Dragon 64 (M6; ROMs d64_1.rom + d64_2.rom)
 extern char rom_msg[48];               // ROM status for the menu ("" = all well)
 extern uint8_t rom_err;                // no usable BASIC ROM (rom_msg says which file)
-int  rom_known(uint32_t crc, int kb);  // a known-good image (CRC-32, size in KiB)
+int  rom_known(uint32_t crc, int kind); // a known-good image: CRC-32; 0 D32 BASIC, 1 D64 IC17, 2 D64 IC18, 3 DOS
 int  media_roms(int force);            // load the chosen ROMs; restart the Dragon if they changed (or force)
