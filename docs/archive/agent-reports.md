@@ -2573,7 +2573,64 @@ RULES:
 
 Final report, concise: what changed, the gate table, deviations, open points.
 
-_(no final report: agent stopped or superseded)_
+### Report (2026-10-29T02:30:19.826Z)
+
+M5d (loading the ROMs from the SD card) is finished on branch m5d at 9d01916, in worktree /home/claude/m5d. After the container restart I re-ran every gate from the start and all of them pass. Master and friday-cp2 were not touched.
+
+**What changed**
+- **Board (`rtl/board/ks3_board.v`, `helper/helper.v`):**
+  - After the power-on load, the core waits until the helper releases it. It also starts if the helper traps or after 2^27 clks (4.7 s), so a broken helper can't stop a boot that worked before.
+  - New helper registers: ROM at 0x2C (release / reload, plus a no-DOS bit), ROMCRC at 0x30 and CARTCRC at 0x34. The two CRCs are the loader's existing values, the ones the diagnostics screen shows.
+  - A reload re-runs the loader's ROM step: BASIC from page 12, then either the DOS from page 13 or the ROM cartridge, followed by a cold reset.
+  - The cold-reset counter is now 16 bits and every cold reset lasts at least 33,791 clks.
+- **`rtl/dragon_core.v`:** new parameter `RAM_CLEAR` (the board sets it to 1; sim/system keeps 0). Every cold reset now fills the RAM with XRoar's power-on pattern, which is what XRoar's hard reset does. Without this, a cold reset after BASIC has run is really a BASIC warm start, so a newly loaded DOS never initialises. `rclr_a` is added to `ce_excl` in `ks3_timing.xdc`.
+- **Firmware (`fw/`):**
+  - **Fast start:** the first thing `main()` does is read ROMCRC. If it is a known BASIC (the firmware's `resource=` copy), the core starts inside the loader's existing 1023-clk reset tail, so the boot is the same clk as before.
+  - **ROM check:** `media_roms` reads `rom=` / `dos=` from `d32next.cfg` (defaults `d32.rom` and `ddos10.rom`; `dos=none` means no DOS). It loads the files from `0:/machines/dragon/` into pages 12/13, checking size and CRC-32. If they differ from what the core is running, it reloads with a cold reset.
+  - **CRC table:** XRoar's Dragon 32 BASIC and DragonDOS-cartridge CRCs, plus DragonDOS 1.2a. A file with an unknown CRC is still used, with a warning on menu row 21.
+  - **Missing BASIC:** if there is no known BASIC loaded either, the core is released anyway and the menu opens with "No BASIC ROM in 0:/machines/dragon/" and "d32.rom: missing".
+  - **Menu:** new "ROMs" row. Enter opens a chooser with `none` plus every 8 KiB file in that folder; picking one saves the cfg and does a cold reset.
+  - **Standalone:** unchanged — no hold, and the row shows "built in".
+- **Packaging:** `core.cfg` comments explain that the `resource=` lines are optional. `package.sh` copies `ddos12a.rom` when it is present, and `RESOURCES=0` writes a `core.cfg` without the resource lines. README.txt documents both setups.
+- **Tests (`sim/board`):**
+  - The testbench can now write a bus trace per cold reset (`--bus`), run without firmware ROMs (`--no-fwrom`), and check CRCs from a script (`crc`). Its loader checks now compare against the SRAM pages.
+  - `mkcards.py --roms` copies the ROMs onto the test card at run time; nothing ROM-derived is committed.
+  - New targets `romfw`, `romsd`, `rom12a`, `romnone` (together: `make roms`).
+  - `video` now also compares the bus trace with the golden.
+- **Docs:** MEDIA.md, BOARD.md, ISSUES.md ("M5d", items 1–10), TESTPLAN.md (§18) and `docs/progress/m5d.md` are updated.
+
+**Gates (all PASS; logs in `sim/board/out/gates/`)**
+
+| suite | gates |
+|---|---|
+| sim/system | cmp m2 cart warm ghost cputest tape dos media rec cue |
+| sim/vdg, sim/hdmi | pass |
+| sim/board all (15) | `video`: frames identical and bus trace = golden over 1.26M cycles; the core starts 1022 clks after the loader, as before |
+| sim/board e2e (= dos = cas) | card image and the 14,920 WD2797 accesses equal XRoar's, with `FF_FS_TINY` and the RAM clear on cartridge load |
+| sim/board rec, ce-mutant (violation caught), synth, depth | pass |
+| romfw | firmware ROMs, no reload; bus = XRoar d32 + ddos10 over 1.97M cycles (110 frames, well past the DOS start at frame ~63) |
+| romsd | no firmware ROMs, the helper loads from SD; same trace as romfw |
+| rom12a | the reload's trace = XRoar d32 + ddos12a over 1.97M cycles; then the chooser, the unknown-CRC warning, and `none` (trace = golden plain boot up to the first CC push); `dos=none` saved |
+| romnone | OSD message shown, menu keeps working |
+
+**Resources (yosys, compared with the M5g baseline)**
+- LUT 14,621 → 14,689 (+68), FF 6,798 → 6,851 (+53).
+- BRAM unchanged at 36 RAMB36 + 6 RAMB18.
+- Logic depth: `sam.b15` still 79.75; RAM address 43 (not deeper); helper 11.4 levels.
+- Helper firmware: text 29,684 → 31,552 B, data 44 → 76, bss 16,072 → 13,420, stack 3,352 → 4,104 B; `HELPER_KB` stays 48.
+
+**Deviations and decisions** (all recorded in ISSUES.md M5d)
+- **Order of firmware ROM vs SD ROM:** the core starts with the firmware's ROM, and the helper reloads with a second cold reset if your SD choice differs. On hardware I estimate that second reset comes about 0.1–0.5 s after the first start; it is not measured. I chose this over delaying the first reset because a delay would slow every boot, including the normal case where nothing differs.
+- **RAM is cleared on every cold reset.** This changes M5c's cartridge insert/eject: BASIC now cold-starts and the program in RAM is lost, as with XRoar's hard reset. It also changes the hardware power-on RAM from the BRAM's zeros to XRoar's pattern. The sim power-on boot is unchanged, because the sim already started from that pattern.
+- **CPU registers survive a cold reset**, exactly as in XRoar's `mc6809_reset`. So a trace after a run matches XRoar's fresh boot only until a kept register value reaches the bus; `rom12a`'s last comparison stops there, at cycle 1,120,262.
+- **Fitting the 48 KiB:** I set FatFs `FF_FS_TINY = 1`, read `d32next.cfg` a line at a time, and moved `main.c`'s test buffers onto the stack. I also fixed `fw/Makefile` so it rebuilds when the FatFs headers change.
+- **Missing-file rules:** if the loaded BASIC is a known one, it is kept and a warning is shown; otherwise a missing BASIC is an error and a missing DOS means no DOS. Only the first problem is shown on the menu.
+
+**Open points**
+- The hardware timings still need measuring: how long the core waits for the helper without `resource=` lines, and when the second reset comes after the first start.
+- The table also contains DOS ROMs taken from XRoar's list (1.3A, 1.5, 4.x, DOSplus, SuperDOS E4–E6); none of them has been run here. Only DragonDOS 1.0 and 1.2a are checked against XRoar.
+- I left the ROADMAP's M5d row for you to update.
+- Two things to know for the next run: the container restart left builds that were compiled for another CPU (`-march=native`) and crashed with "Illegal instruction", so remove `sim/*/build` first; and sim/system leaves several GB in `out_dos`, `out_tape` and `out_media` unless they are deleted after a pass (the gate script now does that).
 
 ---
 
@@ -2594,6 +2651,294 @@ Then, from /home/claude/d32next, run:
 Check that the file only grew, then commit it.
 
 Report the turns added and the file sizes.
+
+### Report (2026-10-28T20:31:53.848Z)
+
+Added turns 162–175 to the chat archive and committed them on master as a8a14e9, "Chat archive: turns 162-175".
+- I re-read turn 161. It matches the archive exactly, so I didn't replace it.
+- No turn was cut off. Every page ended in `<truncated/>`, but each last turn was complete. I added no cut-off notes.
+- The last page (t173) came back with no next_page_token. The highest turn is 175, out of 176 turns counted from 0.
+- Turns 166, 167 and 175 are watchdog check-ins, marked with their times (about 16:28, 18:30 and 20:31). Turn 168 is marked "_(M5g CUE-playback agent finished)_". The agent report wasn't in the chat, only Claude's summary.
+- Checks: the section numbers run on from 161 with no gaps, no HTML entities are left (count 0), and no system-reminder blocks were copied.
+- STATE now reads: last_turn_archived=175, next_page_token=t176, source_updated_at=2026-10-28T20:30:40Z, archived_at=2026-10-28.
+
+I ran `tools/archive_agents.py` on the tasks directory. It reported 26 agents and 23 reports. The file only grew: 225 lines added, none removed. Committed as b4b5ea3, "Agent reports: regenerate (26 agents, 23 reports)".
+
+File sizes:
+| File | Before | After |
+|---|---|---|
+| `/home/claude/d32next/docs/archive/chat-2026-10-25_27.md` | 180,810 bytes | 192,573 bytes |
+| `/home/claude/d32next/docs/archive/agent-reports.md` | 215,829 bytes | 232,050 bytes |
+
+Both commits contain only files in docs/archive. The untracked `.claude/` folder was left alone.
+
+---
+
+## 27. You are the M6 feature thread of D32Next: a cycle-exact Dragon FPGA core for the ZX Spectrum Next KS3 (Artix-7
+
+_started 2026-10-29T08:05:23.599Z_
+
+### Brief
+
+You are the M6 feature thread of D32Next: a cycle-exact Dragon FPGA core for the ZX Spectrum Next KS3 (Artix-7 xc7a35t-2), verified tick for tick against XRoar 1.12.1. The Architect (me) owns the spec; you implement and verify.
+
+Work in the worktree /home/claude/m6, branch m6. It is based on branch m5d (9d01916, ROMs from SD), which is not yet merged to master. Don't touch /home/claude/d32next (master is frozen for the hardware test at tag friday-cp2). Reference sources are in /home/claude/ref: the XRoar source and the instrumented build (patches in tools/xroar-ref). ROMs are in /home/claude/d32next/roms, symlinked as in m5d: d32.rom, d64_1.rom (IC17, 60a4634c — XRoar lists it as an alternative CRC; check XRoar accepts it), d64_2.rom (IC18, 17893a42), ddos10.rom and ddos12a.rom. Never commit ROMs or files embedding ROM bytes. Set D32_REF=/home/claude/ref.
+
+Read first:
+- docs/ARCHITECTURE.md (rules, interruption guards);
+- docs/ROADMAP.md (M6 row; the Friday plan; M9, which needs the Dragon 64);
+- docs/ISSUES.md, especially the SAM, VDG, M5d and MAME notes ("some Dragon 64s turn off HS during padding");
+- docs/progress/m5d.md (pitfalls: rm -rf sim/*/build after a container restart because of -march=native; setsid nohup for runs over 2 h; logs under the worktree, not /tmp; sim/system out_* dirs grow by GBs unless deleted);
+- the rtl/dragon_core.v header and the sam6883.v, pia6821.v and wd2797.v headers;
+- fw/media.c, fw/menu.c, tools/next/core.cfg, package.sh.
+
+GOAL (M6): the Dragon 64, as XRoar's dragon64 machine (src/dragon/dragon.c and its machine config, mos6551.c), selectable alongside the Dragon 32. Everything stays XRoar-exact.
+1. 64K RAM: the upper 32K bank and the SAM's map type 1 (sam6883.v already decodes TY; the RAM array is already 64 KiB with 32K used). Follow XRoar's RAM organisation for the D64 (ram.c), and RAM_CLEAR/power-on pattern for the D64.
+2. ROM banking: PIA1 PB2 is an output on the D64 and selects which 16K BASIC ROM (IC17 32K-mode / IC18 64K-mode) appears at $8000-$BFFF, exactly as dragon.c does. Also the D64's other PIA differences from the D32 (PB2 RAM-size sense, etc.).
+3. MOS6551 ACIA at $FF04-$FF07, ported from XRoar mos6551.c, with no serial device attached (as XRoar's default), including its IRQ/FIRQ wiring as in dragon.c.
+4. Machine select: a `machine=d32|d64` setting in d32next.cfg plus a menu row (cold reset on change). The helper loads d64_1.rom + d64_2.rom from SD via the M5d mechanism (CRC table extended). The Dragon 32 path and its boot timing stay exactly as now. Check SRAM page use against docs/BOARD.md / fw/media.c.
+5. Optional, behind a parameter or cfg flag, default off: HS inhibited during the PAL padding lines, if XRoar models it for some D64 configuration. Only do this if XRoar has it; otherwise note it in ISSUES.
+
+Tests (sim/system and sim/board):
+- D64 cold boot to the BASIC prompt vs XRoar `-machine dragon64` (bus trace + frames).
+- Switching to 64K mode the standard way (EXEC 48000 or whatever the D64 ROM uses — check), then a 64K RAM test under map type 1 vs XRoar.
+- ACIA register access, including status after reset, vs XRoar.
+- DragonDOS 1.0 on the D64 (DIR/LOAD/SAVE) vs XRoar.
+- The machine-select flow on the board (menu → D64 → boots; back to D32 → identical to today's D32 boot).
+- Re-run ALL existing gates. Run the long ones once at the end, not repeatedly. The user's usage budget is tight until Fri 30 Oct 20:00 UK, so be economical: target tests first, the full list once.
+- Report the LUT/BRAM/depth delta (no new BRAM if at all possible; BRAM is at 87 %) and the helper code/data/bss/stack (HELPER_KB 48, stack guard ≥3 KiB).
+
+RULES:
+- XRoar wins unless there is hardware evidence.
+- Minimal changes to verified modules. Minimalist code style: no single-use helper functions.
+- GPLv3-compatible code only.
+- Commit at least every ~40 minutes. Keep docs/progress/m6.md current (state, next step, how to test, pitfalls) before every long run.
+- Keep disk use under 8 GB; gates delete their traces. At most 2 heavy sims at once; never pkill by a broad pattern.
+- Decide genuine ties yourself and note them in ISSUES.md ("M6").
+- If you hit a usage limit and get resumed, continue from progress/m6.md.
+
+Final report, concise: what changed, the gate table, deviations, open points.
+
+_(no final report: agent stopped or superseded)_
+
+---
+
+## 28. You are the investigations thread of D32Next: a cycle-exact Dragon 32 FPGA core for the ZX Spectrum Next KS3 (
+
+_started 2026-10-29T08:05:23.625Z_
+
+### Brief
+
+You are the investigations thread of D32Next: a cycle-exact Dragon 32 FPGA core for the ZX Spectrum Next KS3 (Artix-7 xc7a35t-2, csg324), verified tick for tick against XRoar 1.12.1. The Architect (me) owns the spec. This thread is light: one small test task, then written investigations. Be economical, because the user's usage budget is tight until Fri 30 Oct 20:00 UK.
+
+Work in the worktree /home/claude/inv (branch inv, from master 022e749). Don't touch /home/claude/d32next (master, frozen for the hardware test) or /home/claude/m6 (another agent's Dragon 64 work). Reference: /home/claude/ref (XRoar source, instrumented build). ROMs are in /home/claude/d32next/roms; symlink them as other branches do and never commit them. Set D32_REF=/home/claude/ref.
+
+Read first:
+- docs/ARCHITECTURE.md (rules, guards);
+- docs/ROADMAP.md: M9 (OS-9: MMU/2 MB and HD6309 investigations) and M10 (speed: items 1, 2, 3);
+- docs/ISSUES.md: the SAM/VDG/CPU sections;
+- docs/BOARD.md: timing, the multicycle/ce_excl scheme, the helper and SRAM map;
+- docs/progress/m5g.md (pitfalls: setsid nohup for runs over 2 h, logs in the worktree not /tmp, rm -rf sim/*/build after a container restart).
+
+TASKS, in this order. Commit after each.
+
+1. **M10.1: SAM rate POKEs, validation (tests only).**
+   - Add sim/system scenarios comparing with XRoar (bus trace + frames): a short BASIC program that sets R0 (POKE 65495,0), runs a timing loop and prints, then POKE 65494,0. Then R1 (POKE 65497,0, garbage picture), a loop, and POKE 65496,0 back, checking the frames come back.
+   - Add one sim/board check that HDMI/VGA stay locked through both.
+   - Don't change any RTL. If anything differs from XRoar, stop task 1 and write it up for me rather than fixing it.
+   - Run only the new scenarios plus the sim/system gates that share files you touched.
+
+2. **M9.2: MMU + 2 MB for OS-9 Level 2 (written).**
+   - Study XRoar's mooh.c (and samx8.c, nx32.c) and its Dragon/MOOH NitrOS-9 support.
+   - Settled by the user: a CoCo 3 GIME-style MMU with full 8-bit page registers ($FFA0-$FFAF, enable $FF90 b6, task $FF91 b0), 256 x 8K = 2 MB in KS3 SRAM.
+   - Answer: MOOH's ROM/cart/$FFxx/constant-page behaviour; whether the Dragon/MOOH NitrOS-9 build sizes RAM beyond 512K or has a cap (look for what XRoar's docs and source say about it; you can't fetch NitrOS-9 here, so say what needs checking); where it sits in our design (SAM bypass? CPU address path, SRAM arbiter bandwidth and latency vs the cycle-exact SAM timing); the LUT/timing cost; and how to verify it against XRoar's MOOH at 512K first, then 2 MB.
+   - Deliverable: docs/investigations/mmu-2mb.md with a recommendation and an effort estimate.
+
+3. **M9.3: HD6309 (written).**
+   - Use XRoar's mc6809/hd6309.c against our rtl/mc6809i.v.
+   - Cover: native mode, the new registers and instructions, cycle-count differences, the extra traps; extend vs a separate core; LUT/timing; a verification plan in the style of the cputest generator; NitrOS-9 6309 builds.
+   - Deliverable: docs/investigations/hd6309.md.
+
+4. **M10.2 + M10.3: turbo and CPU clock headroom (written, plus one prepared Vivado measurement).**
+   - Analyse how a CPU-only turbo could work (extra E/Q cycles between SAM cycles, RAM through the BRAM's other port, auto-drop to 1x while the tape motor or FDC is active) and what 1x exactness requires.
+   - For the fmax question, prepare a standalone Vivado script, tools/vivado/fmax_cpu.tcl. It synthesises/implements rtl/mc6809i.v alone (and optionally the CPU+SAM cone) for xc7a35tcsg324-2 at a tight clock and writes the achieved WNS, giving fmax and the top critical paths. The user runs it on his Mac, so make it self-contained, non-project mode, default directives, and quick. Document how to run it (the GUI's Tcl console `source` works; the user can't set environment variables in the GUI).
+   - Also use yosys locally (`make synth`/`depth` infrastructure in sim/board) for a logic-depth estimate of the CPU alone.
+   - Deliverable: docs/investigations/speed.md with options, achievable MHz estimates (to be confirmed by the Vivado run), cost, and which 7/14/28 MHz steps are realistic.
+
+5. **Block RAM headroom (written).** BRAM is at 87% (43.5/50 tiles on the last Vivado build), mostly the helper's 48 KiB. Assess options before M7 CoCo: trim the firmware; move code to SRAM with a small I-cache, or XIP from SRAM; shrink buffers; or put the 8K font/T1 font and other ROMs in distributed RAM or SRAM. Give the savings and risks of each.
+   - Deliverable: docs/investigations/bram.md.
+
+For the written tasks, be concrete: file and line references into XRoar and our RTL, numbers, and effort in agent-hours. There's no need for long prose.
+
+RULES:
+- XRoar wins.
+- No RTL changes in this thread.
+- GPLv3-compatible code only; no ROMs.
+- Commit after each task. Keep docs/progress/inv.md current.
+- Keep disk use under 4 GB. At most 1 heavy sim at a time, because the other agent is using the machine. Never pkill broadly.
+
+Final report: one short paragraph per task, with the key recommendation and numbers, and how to run the Vivado script.
+
+### Report (2026-10-29T09:51:39.166Z)
+
+All five tasks are done on branch `inv`, one commit each (c79306f, 675fdd2, e000a88, 97a9d90, a34aad7). No RTL was changed, and the progress file is `docs/progress/inv.md`. Nothing differed from XRoar in task 1. The Vivado fmax script has not been run, since there is no Vivado here.
+
+**1. M10.1 SAM rate POKEs (tests only).**
+- **sim/system `make rate`** (new target; `RATES='r0 r1'` selects; ~10 min) compares bus trace and frames with XRoar:
+  - **r0:** POKE 65495,0, a 99-iteration loop timed with TIMER and printed, then POKE 65494,0. Over 420 frames the bus trace (7.52M cycles) and frames are identical. XRoar's trace has cycles of 8, 15, 17 and 25 ticks, so the slow/fast switching really happened. The program prints 5 and 6.
+  - **r1:** POKE 65497,0, the loop, then POKE 65496,0. Over 400 frames the bus trace (7.19M cycles) is identical. Frames are identical outside the masked fast-rate lines (the known XRoar lazy-fetch difference), and the picture comes back after the return to slow.
+- **sim/board `make rate`** (not in `all`; ~45 min) types the same POKEs over PS/2. Over 640 frames the genlock was acquired once and never lost, 639 output frames were checked, the ce-check was clean, and the result is PASS.
+- My first board run had a test-script bug: the PS/2 typing doesn't wait for BASIC, so the R0 line lost a key. I added a wait between the lines and reran.
+- The sim/system `make cmp` gate passes after the Makefile change.
+
+**2. M9.2 MMU + 2 MB (`docs/investigations/mmu-2mb.md`).**
+- **Recommendation:** MOOH behaviour from XRoar's `mooh.c`, with all 8 bits of the page registers kept. It goes in `dragon_core` as glue with one new top-priority SRAM port. The SAM, VDG, CPU and internal BRAM are unchanged.
+- **Finding:** XRoar 1.12.1 already has a 2 MB GIME-style MMU, iMMUnity (`dragon/immunity.c`, `-ram 2048`), which is a ready 2 MB reference. Its behaviour on the bus differs from MOOH's:
+  - In MOOH the SAM always sees the logical address, and every RAM write also lands in the motherboard 64K, so the VDG shows it.
+  - In iMMUnity the SAM is fed a read of $FFFF for its own SRAM cycles, and pages $38-$3F are the motherboard RAM.
+- **MOOH details documented with line references:** block $3F falls through to the motherboard below $E000; the constant page maps to block $3F +$1F00; vectors come from there when CRM is on; $FF90/$FF91 can't be read back; the cart ROM is banked at $FF64; the SD card is a 65SPI/B at $FF6C.
+- **Timing:** an SRAM read finishes within 11 clk_sys clocks, against 15 available in the shortest (8-tick) cycle, so cycle exactness holds.
+- **Cost:** about 200-300 LUT and no BRAM.
+- **SRAM conflict:** the 2 MB at pages 128-255 leaves room for only one 720K drive, or two 360K drives, while the MMU is on.
+- **Still to check in NitrOS-9 (not available here):** the MOOH Level 2 port's boot device (SD only, or also a DragonDOS floppy driver); its memory-probe limit and constants; its constant-page assumption; whether an iMMUnity build exists.
+- **Effort:** 12-16 agent-hours, plus 8-12 if NitrOS-9 must boot from SD through an emulated 65SPI/B.
+
+**3. M9.3 HD6309 (`docs/investigations/hd6309.md`).**
+- **Recommendation:** extend Greg's core behind a parameter `H6309` (default 0), so the existing cputest/cmp/m2 gates keep proving the 6809 unchanged. A separate core would be 50-70 h.
+- XRoar labels its 6309 "UNVERIFIED" and has open TODOs, so we follow it as written.
+- **What's new:** E/F/W/Q/V/MD registers, native mode (38 places with fewer dead cycles), FIRQ save-all mode, illegal-opcode and divide-by-zero traps to $FFF0, about 200 new opcode/mode combinations, interruptible TFM, and DIVD/DIVQ with data-dependent cycle counts.
+- **Cost:** +1.5-2.5k LUT on today's 2.65k LUT / 229 FF CPU, plus 1 DSP48. Depth goes from 14 to about 20 levels, which doesn't affect 1x timing.
+- **Verification:** XRoar with `-machine-cpu 6309`, a gen.py `--cpu 6309` mode, a `make cputest6309` target and a mutation check.
+- **Effort:** 30-45 agent-hours.
+
+**4. M10.2/M10.3 turbo and clock headroom (`docs/investigations/speed.md`, `tools/vivado/fmax_cpu.tcl`).**
+- **The CPU is not the bottleneck.** In yosys, mc6809i alone is only 14 logic levels register to register. The 80-level path in the machine is the CPU into the SAM's register-write logic, and that only applies to real SAM cycles, which stay at 1x.
+- **Turbo up to 16x works at today's 28.4 MHz clock with no new constraints.** The CPU gets an extra clock enable every 2, 4, 8 or 16 clk_sys clocks, and RAM/ROM/cart come from BRAM port A. I/O waits for the next real SAM cycle, and turbo drops to 1x automatically while the tape motor runs or the FDC is busy. The memory paths this needs are already single-cycle and met in the current build.
+- **Realistic steps:** 1.8, 3.6, 7.1 and 14.2 MHz.
+- **28 MHz is not recommended.** It needs a second 56.9 MHz clock for the CPU and BRAM, and the CPU address-to-BRAM path (about 28 ns today) won't fit in 17.6 ns.
+- **1x stays exact:** with turbo off, the CPU clock enable is the SAM's own `e_fall`.
+- **Cost:** about 150 LUT; 8-12 agent-hours.
+
+**How to run the Vivado script on the Mac:**
+- Terminal: `cd <repo> && vivado -mode batch -source tools/vivado/fmax_cpu.tcl`
+- GUI with no project open: Tools > Run Tcl Script, or `source /abs/path/repo/tools/vivado/fmax_cpu.tcl` in the Tcl console.
+- Options are Tcl variables set in the console first, or the `gui()` lines at the top of the script: `set FMAX_TARGETS cpu` (default "cpu cone"), `set FMAX_CPU_NS 6.0` (default 8), `FMAX_CONE_NS` (default 20), `FMAX_OUT` (default `build/fmax`).
+- It runs out-of-context on xc7a35tcsg324-2 with default directives, about 5 minutes, for two targets: the CPU alone, and the CPU with the SAM. Both have registers on every input and output.
+- It writes `build/fmax/fmax_summary.txt`: WNS, fmax, LUT/FF, the 10 worst paths, and the worst path per group. Please send that file back.
+- Expected: 70-100 MHz for the CPU alone, and about 30-35 ns for the CPU+SAM path.
+
+**5. BRAM headroom (`docs/investigations/bram.md`).**
+- My tile breakdown from the RTL adds up to about 40.5 of the 43.5 tiles. Running `report_utilization -hierarchical` on the friday-cp2 `post_route.dcp` would show where the other ~3 go; the commands are in the doc.
+- **Recommendation:** serve the BASIC ROM and cart ROM from SRAM, through the same CPU-cycle SRAM port the MMU needs. That saves 8 tiles now, and the Dragon 64 and CoCo ROMs then cost no BRAM, so BRAM is about 71% after M6. The risk is SRAM bandwidth in frame-buffer builds at fast rate.
+- **Next options:**
+  - Trim the firmware to 40 KiB by moving the 5 KB menu entry list and the 4 KB media buffer to SRAM and setting FF_FS_TINY: saves 1-2 tiles. Firmware today is text 29,684, data 44, bss 16,072 bytes of 48 KiB.
+  - Move small ROMs and fonts to LUTs: saves about 1.5-2 tiles for 500-700 LUT.
+  - Run helper code from SRAM with a small cache (about 5.5 tiles) or without one (7.5 tiles, but 5-8x slower): only if the firmware outgrows 48 KiB.
+
+**For memory:** the D32Next investigations are on branch `inv` (latest commit a34aad7), with docs in `docs/investigations/`. The two leading recommendations are: one top-priority CPU-cycle SRAM port shared by the MMU and the ROMs, and CPU-only turbo up to 16x at the current clock.
+
+---
+
+## 29. You are an investigation agent for D32Next: a cycle-exact Dragon 32/64 FPGA core for the ZX Spectrum Next KS3 
+
+_started 2026-10-29T10:23:44.420Z_
+
+### Brief
+
+You are an investigation agent for D32Next: a cycle-exact Dragon 32/64 FPGA core for the ZX Spectrum Next KS3 (Artix-7 xc7a35t-2), verified against XRoar, licensed GPLv3. The Architect (me) wants a written assessment. Don't change any code, and be economical: the usage budget is tight until Fri 30 Oct 20:00 UK.
+
+CONTEXT: Phoebus Dokos (one of the Next's creators) told the user that the Next team reuses a set of shared components that "all cores should share", and that their "not for commercial use" terms only mean "don't resell". His list: "a FAT32 module inside the core that can load disk images up, a default HDMI module, VGA and Scart output, the ability to load tapes from the Pi0, virtually as well as physically and allow debugging of the CPU from the Pi0 as well. It also has internet access via the ESP component, printer emulation via image and text file generation."
+
+Source available, read-only:
+- /home/claude/ref/nextcores/"QL Core" — the Next QL core, KS2 version; HDL is under "QL Core KS2/QL Core KS2.srcs/sources_1/".
+- /home/claude/ref/nextcores/"BBC B and Master Core" — Hoglet's BeebFPGA, with Next support and AtomBusMon, a CPU debugger.
+- /home/claude/ref/next/ZX_Spectrum_Next_FPGA-master — the official Spectrum Next core.
+- Possibly also /home/claude/ref/next/tbblue-master, the firmware.
+
+Our design: /home/claude/d32next (master). Read docs/ARCHITECTURE.md, docs/BOARD.md, docs/MEDIA.md, docs/ROADMAP.md (M8 = Pi Zero back end), docs/investigations/bram.md, and rtl/board/ (hdmi_tx.v, sd_dac.v, ks3_board.v, helper/). Earlier decisions:
+- We wrote our own GPLv3 HDMI/TMDS encoder and our own sigma-delta DAC, because dac.vhd had no licence.
+- We use a PicoRV32 helper with FatFs for SD, rather than the Next's SD library, because of the "non-commercial" licence conflict with GPLv3. This is noted in docs/ISSUES.md and BOARD.md.
+
+Last Vivado build of our core: 13,001 LUT (62.5 %), 6,610 FF, BRAM 43.5/50 tiles (87 %), timing met with WNS +3.25 ns.
+
+For EACH component in Phoebus's list, find the actual implementation in these sources. Grep widely: fat, sd, spi, hdmi, tmds, vga, scart, csync, scandoubler, pi, uart, i2s, tape, esp, wifi, printer, debug, busmon. Report:
+1. **Where it is.** Files and which core(s). If a component isn't in any of these sources (e.g. the in-core FAT32 module, Pi0 tape, printer), say so plainly, and say what would need to be requested from the Next team.
+2. **Licence.** Quote the actual header or licence text, verbatim and short. Is it GPLv3-compatible as written? A "non-commercial" clause is not GPL-compatible however it is meant, so explain what written statement or relicensing from the copyright holder would make it usable in a GPLv3 release.
+3. **Fit.** The resource estimate (LUT/FF/BRAM/DSP): use yosys if quick (`yosys -p "read_verilog ...; synth_xilinx -top X"`, or ghdl-yosys if available for VHDL; otherwise estimate from the code). Clock and interface needs (e.g. a 28 MHz or 50 MHz domain, a pixel clock, SPI to the Pi, an ESP UART). Does it fit alongside our core within the xc7a35t, given today's 62.5 % LUT / 87 % BRAM?
+4. **Functionality vs ours.** What we would gain, what we would lose. For example: does their HDMI do audio, 50 Hz or 576p, and genlock with no frame buffer the way ours does? Does their FAT module support FAT12/16/32, LFN, writes and 2 slots like our helper with FatFs? Does their VGA/Scart do 15 kHz csync like ours? Also note any feature we don't have at all: Pi0 tape, CPU debug, ESP, printer.
+5. **Quality.** Is ours better, worse or equivalent, judged on real evidence (testbenches, features, standards compliance)? Our components are verified in sim/board and sim/hdmi; check what verification theirs has.
+
+Then give a recommendation table, one row per component: **adopt / adopt-later / keep ours / not available**, with the reason. Also say how a core can stay "Next-standard" for users (same menus and hotkeys, same SD layout, same Pi protocol) without adopting HDL that blocks a GPLv3 release.
+
+Write it to /home/claude/d32next/docs/investigations/next-components.md and commit only that file on master in /home/claude/d32next. Master may have other commits, so don't touch other files. Use the commit message "investigations: Next shared components", with these trailers:
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01FWEato7TnMcsT7vqTJybhH
+
+Use git -C /home/claude/d32next. The worktree /home/claude/m6 is another agent's: don't touch it.
+
+Final report: the table plus 5-8 lines of key findings, including the licence texts found.
+
+### Report (2026-10-29T10:31:02.046Z)
+
+I wrote the assessment to /home/claude/d32next/docs/investigations/next-components.md and committed only that file on master as 97eae8d ("investigations: Next shared components", with both trailers). No code was changed. Three of Phoebus's seven components — the in-core FAT32 module, Pi0 CPU debug and the printer — aren't in any of these sources. The only one that is present and clearly affected by "non-commercial" is the HDMI module, and ours already does what it does.
+
+The sources are incomplete in two ways. The official Next tree is partial: `zxnext.vhd`, which holds the Pi GPIO/I2S/UART, SD and tape logic, is missing. tbblue isn't present at all: `ref/x.tgz` is a GitHub "access not enabled" JSON error, not an archive.
+
+| component | decision | reason |
+|---|---|---|
+| In-core FAT32 module | **not available** (keep ours) | It isn't in any source. The QL and BBC cores only have a raw SPI byte port and do FAT in guest-CPU software (QL-SD driver, MMFS ROM); the Next does it in NextZXOS/esxDOS. Our PicoRV32 + FatFs helper (FAT12/16/32, LFN, writes, 2 cards) is complete and tested. Ask the Next team which core has it, for its source, and for its licence. |
+| Default HDMI (Spirkov) | **keep ours** | Its licence is incompatible with GPLv3 unless Spirkov relicenses it. Features match ours: audio, ACR/AVI/Audio InfoFrames, 576p50, genlock in the Next and BBC cores. It has no self-checking test, while ours has the `sim/hdmi` sink model. It is ~400 LUT smaller (yosys: ~233 LUT/61 FF against ours at ~607 LUT/669 FF), which isn't worth it. |
+| Next `hdmi_frame` | **keep ours** | GPLv3 (Albrecht) and usable, but it duplicates our genlock line buffer and costs 2 BRAM. |
+| VGA / Scart / 15 kHz csync | **keep ours** | Ours behaves the same as the official top: 31 kHz copy, or 15 kHz with csync on hsync. `scan_convert.vhd` is GPLv3 if we ever need it. The QL core has no 15 kHz output. |
+| Pi0 tape | **adopt-later** (M8, our own RTL) | Only a GPLv3 hook exists: `ear_port_i xor not zxn_pi_fe_ear` (`zxnext_top_issue5.vhd:716`). What drives it is in the missing `zxnext.vhd`. Request that section and the NextPi protocol. |
+| CPU debug (AtomBusMon) | **adopt-later**, firmware and ideas only | It is GPLv3 and has a real 6809 variant (`MC6809CpuMon.vhd`). But it costs ~6 BRAM (estimate), replaces the CPU with `cpu09l`, which isn't cycle-exact, and talks over a UART on joystick pin 9, not the Pi. Better: ~300 LUT of comparators in the board, the helper as the monitor, and AtomBusMon's GPLv3 `dis6809.c` and `regs6809.c` in our firmware. |
+| Pi0 CPU debug | **not available** | No HDL or protocol in any source. Request it. |
+| ESP internet | **adopt-later** (M6 onwards) | It's just a UART on `esp_rx_i`/`esp_tx_o`; the QL's `uart.vhd` is GPLv3, or we write our own at ~150 LUT. The natural use is the Dragon 64's 6551 ACIA. |
+| Printer emulation | **not available** | Not in any source. Request it, or build it ourselves: watch the printer port in the helper and write .txt files to SD. |
+| SD SPI / `dac.vhd` | **keep ours** | Ours are equivalent and GPLv3. `dac.vhd` has no licence notice at all. |
+
+Key findings:
+- **Spirkov's HDMI header** (identical in the QL, BBC and official Next trees): "(c) 2016 Alexey Spirkov — I am happy for anyone to use this for non-commercial use. If my verilog/vhdl/c files are used commercially or otherwise sold, please contact me for explicit permission at me _at_ alsp.net. This applies for source and binary form and derived works."
+- **BeebFPGA's top and core** (Mike Stirling / David Banks) say: "License is granted for non-commercial use only. A fee may not be charged for redistributions as source code or in synthesized/hardware form without specific prior written agreement from the author." That also rules out reusing its HDL.
+- **Why it can't go in a GPLv3 release:** GPLv3 lets anyone charge for copies and forbids added restrictions, so even a "don't resell" condition blocks it. Phoebus isn't the copyright holder, so his reading doesn't change anything. What would work is a written relicence from Spirkov (or Stirling and Banks) to GPLv3-or-later or MIT/BSD, with no non-commercial clause, kept in the repo. A permission covering only D32Next isn't enough, because anyone downstream must also be free to sell.
+- **Usable as written:**
+  - GPLv3: QL `spi.vhd`/`uart.vhd` (Liontakis), Next `hdmi_frame.vhd` and the top, `scan_convert.vhd`, `mist_scandoubler.vhd`, AtomBusMon (its `LICENSE.txt` is GPLv3; file headers carry only "Copyright (c) David Banks") and `cpu09l` (John Kent).
+  - Other licences: `rgb2vga_scandoubler.vhd` is LGPLv3 and `hdmi_out_xilinx*.vhd` (Jadrijevic) is BSD-2.
+  - No notice at all: `dac.vhd`, BBC `spi.vhd`, `retimer.vhd`, and the AVR8 core inside AtomBusMon ("Designed by Ruslan Lepetenok", no licence line), which would need confirming before use.
+- **Fit:** LUT isn't the constraint, since everything above together adds no more than ~3k (about 77 % of the device). BRAM is: AtomBusMon would take us to ~49.5/50 tiles, so it fits only after option D in `bram.md` (ROMs served from SRAM, -8 tiles).
+- **Staying Next-standard** doesn't need their HDL; match the conventions with our own code. That means:
+  - the same SD layout (`/machines/dragon/core.cfg` with `resource=` lines, which we already have);
+  - the existing hotkeys (NMI + digit, F1 or RESET held to reboot to the Next, F2, F7, F11);
+  - NextPi's GPIO, UART, EAR and I2S protocol;
+  - the ESP pins.
+
+  The doc also lists five things to request from the Next team.
+
+Two things to note:
+- The AtomBusMon and Pi-mailbox resource figures are estimates from the code, not synthesis runs.
+- The doc gives AtomBusMon's link speed as 57600 baud, taken from a `bbc_micro_core.vhd` comment, but the BBC Next top's comment mentions 115200, so it may be wrong.
+
+Possible memory note: D32Next keeps its own GPLv3 HDMI, DAC and FatFs helper. Spirkov's HDMI and BeebFPGA are blocked by non-commercial clauses. Pi0 tape, debug, ESP and printer are planned as our own RTL, matched to the Next's conventions.
+
+---
+
+## 30. Update the D32Next chat archive. Follow /home/claude/d32next/docs/archive/HOWTO.md exactly; it is self-contain
+
+_started 2026-10-29T12:12:03.367Z_
+
+### Brief
+
+Update the D32Next chat archive. Follow /home/claude/d32next/docs/archive/HOWTO.md exactly; it is self-contained. Read STATE, page the chat from next_page_token, append the new turns, check, update STATE, and commit only docs/archive in /home/claude/d32next on master.
+
+Re-read the last archived turn and replace only that section if needed. A page ending in `<truncated/>` whose last turn reads complete is not a cut-off turn; add the cut-off note only if the text is visibly incomplete. User attachments (images, files) get one italic line each.
+
+Then run, from /home/claude/d32next:
+
+`python3 tools/archive_agents.py /tmp/claude-0/-home-claude/3329d2a9-4c5e-5b8c-b009-5d86c763870f/tasks docs/archive/agent-reports.md`
+
+Check that the file only grew, commit it, then copy docs/archive/*.md and docs/archive/STATE into /mnt/user-data/outputs/archive/ (create the directory if needed).
+
+Keep it brief, since the usage budget is tight. Report the turns added and the file sizes.
 
 _(no final report: agent stopped or superseded)_
 
