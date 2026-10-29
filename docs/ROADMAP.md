@@ -41,7 +41,7 @@ M5e (disk formatting), M5f (tape recording to .CAS).
 | M6 | Dragon 64 | 64K mode, ROM banking (PIA1 PB2), MOS6551 ACIA (XRoar mos6551.c), HS inhibit in padding, machine select |
 | M7 | CoCo 1/2 | NTSC timing + 60 Hz output, CoCo keyboard, RS-DOS (WD1793 CoCo FDC), composite artefact colours |
 | M9 | **OS-9 validation + investigations** (after M7, before M8) | see below |
-| M10 | **Speed: SAM fast modes + turbo** (investigation; not critical) | see below |
+| M10 | **Speed: SAM fast modes, turbo, CPU clock headroom** (investigations; not critical) | see below |
 | M8 | Pi Zero back end | block protocol over KS3 SPI |
 | R | release | docs, package, offer to the Next team; requires M9 OS-9 tests green |
 
@@ -100,6 +100,17 @@ M5e (disk formatting), M5f (tape recording to .CAS).
    multicycle-2 at 14.2 MHz ce) — 2x-4x looks reachable, 14/28 MHz unlikely
    without CPU pipelining. Deliverable: recommendation, LUT/timing cost,
    which software benefits.
+3. **CPU clock-speed headroom — investigation (user, 29 Oct).** How fast the 6809
+   core itself can be clocked on the xc7a35t-2, which sets the ceiling for any
+   turbo (today the CPU/SAM path is ~80 logic levels and only meets timing as a
+   multicycle-2 path at the 14.2 MHz tick rate). Measure mc6809i's fmax on its own
+   in Vivado; find the critical paths (ALU/flags, effective address, the
+   microsequencer); assess retiming/pipelining and running the CPU on its own
+   faster clock (e.g. 2x/4x clk_sys via the MMCM) with a clean crossing to the
+   SAM/RAM; compare with the HD6309 investigation (M9) since both touch the CPU
+   core. Hard rule: 1x mode must stay bit- and cycle-exact (all gates). Deliverable:
+   achievable MHz per option, LUT/timing cost, and whether 7/14/28 MHz turbo
+   steps are realistic. Effort: ~3-5 agent hours, one or two Vivado runs on the Mac.
 
 ## Validation extras (any time; need material from the user)
 
