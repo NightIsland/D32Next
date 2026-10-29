@@ -148,7 +148,11 @@ M5e (disk formatting), M5f (tape recording to .CAS).
    LUT/BRAM saved per variant and what that headroom would allow (e.g. turbo,
    MMU, debug unit, 6309); cost in builds, test matrix and packaging; user
    experience (switching via the Next's core menu vs our F11 menu); risks for
-   timing closure. Deliverable: recommendation + numbers, before M7 starts.
+   timing closure; test cost (a change local to one family only needs that
+   family's gates; shared modules still need both). Also size the headroom
+   against a possible much-later SuperSprite-FM+ cartridge (V9958 VDP, YM2149,
+   YM2413; dragonpluselectronics.com). Deliverable: recommendation + numbers,
+   before M7 starts.
 
 ## Follow-ups from M6 (29 Oct)
 
@@ -167,4 +171,6 @@ M5e (disk formatting), M5f (tape recording to .CAS).
 DOSPlus 4.9b / SuperDOS checks; exFAT; PAL composite colour rendering;
 machine switch without reboot; hardware-evidence loop (Julian's SAM/VDG
 captures); WAV tapes (via Pi); Dragon Professional (Alpha) and CoCo 3 are out
-of scope unless requested.
+of scope unless requested. Much later: SuperSprite-FM+ cartridge (V9958 VDP +
+VRAM, YM2149, YM2413; some of its software needs a 6309), which needs a
+reference model to check against first (MAME has a Dragon MSX2-style cart).
