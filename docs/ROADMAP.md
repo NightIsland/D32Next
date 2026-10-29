@@ -173,4 +173,8 @@ machine switch without reboot; hardware-evidence loop (Julian's SAM/VDG
 captures); WAV tapes (via Pi); Dragon Professional (Alpha) and CoCo 3 are out
 of scope unless requested. Much later: SuperSprite-FM+ cartridge (V9958 VDP +
 VRAM, YM2149, YM2413; some of its software needs a 6309), which needs a
-reference model to check against first (MAME has a Dragon MSX2-style cart).
+reference model to check against first. MAME's `bus/coco/dragon_msx2.cpp` IS
+this board under another name (user, 29 Oct), but is said to have some known
+problems, so it is a starting reference only: list its known issues (forum /
+MAME tracker / hardware owners) before using it as ground truth, and get
+hardware captures for the doubtful parts.
