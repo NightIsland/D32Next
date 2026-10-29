@@ -61,6 +61,7 @@ module ks3_board #(
     parameter [13:0] CFG_OFFSET = 14'd0,
     parameter        CART_AUTORUN = 1,      // CART line toggled as XRoar's autorun ROM cart
     parameter [6:0]  DOS_PAGE   = 7'd13,    // resource=ddos10.rom,13 (8 KiB)
+    parameter [6:0]  ROM2_PAGE  = 7'd15,    // Dragon 64 IC18 (64K BASIC), loaded by the helper (M6)
     parameter        DOS_LOAD   = 0,        // 1: no cartridge selected -> DragonDOS ROM into the cartridge port
     parameter        STANDALONE = 0,        // 1: ROMs from BRAM (ROM_HEX, DOS_HEX), not SRAM
     parameter        ROM_HEX    = "",       // $readmemh image of the 16 KiB BASIC ROM
@@ -156,18 +157,24 @@ wire por = !(&por_cnt);
 // loaded ROM (rom_rel, or rom_go), it traps, or 2^27 clks (4.7 s) pass.
 // STANDALONE: the ROMs come from BRAM (one byte every other clk), not SRAM,
 // and nothing waits for the helper.
+// M6: rom_go with rom_d64 makes the machine a Dragon 64 (dragon_core d64)
+// until the next rom_go or power-on: the ROM step then copies 32 KiB, the
+// ROM page (IC17) and ROM2_PAGE (IC18); ROMCRC covers both.  Not in
+// STANDALONE builds (dragon_core D64 = 0, no room for the ROM images).
 // ===========================================================================
 
 localparam LD_CFG = 2'd0, LD_ROM = 2'd1, LD_CART = 2'd2, LD_DONE = 2'd3;
 localparam DOS_GO = DOS_LOAD != 0 && (STANDALONE == 0 || DOS_HEX != "");
 reg  [1:0]  ld = LD_CFG;
-reg  [13:0] lc = 14'd0;
+reg  [14:0] lc = 15'd0;                       // byte counter (bit 14: D64 IC18 half)
 reg         cfg_ok = 1'b1, cfg_sd = 1'b1, cfg_hsnd = 1'b1;
 reg         cart_on = 1'b0, dos_on = 1'b0;    // ROM cartridge / DragonDOS in the cartridge port
 reg  [21:0] cart_src = 22'd0;                 // SRAM byte address of the ROM cartridge
 wire        h_cart_go, h_cart_rom;            // helper: change the cartridge
 wire [21:0] h_cart_base;
 wire        h_rom_go, h_rom_nodos, h_rom_rel; // helper: reload the ROMs / release the core (M5d)
+wire        h_rom_d64;                        // with h_rom_go: the machine is a Dragon 64 (M6)
+reg         m64 = 1'b0;                       // dragon_core d64
 wire        h_trap;                           // helper CPU halted (sim/board watches it too)
 reg         hold = 1'b0, no_dos = 1'b0;       // core waits for the helper; DOS not wanted
 reg  [26:0] hold_t = 27'd0;
@@ -176,9 +183,9 @@ reg  [1:0]  cfg_scan = 2'd0;
 wire        ld_ack;
 wire [7:0]  ld_data;
 
-wire [21:0] ld_addr = ld == LD_CFG ? {1'b0, CFG_PAGE, CFG_OFFSET + lc} :
-                      ld == LD_ROM ? {1'b0, ROM_PAGE, lc} :
-                      cart_on      ? cart_src + {8'd0, lc} : {1'b0, DOS_PAGE, 1'b0, lc[12:0]};
+wire [21:0] ld_addr = ld == LD_CFG ? {1'b0, CFG_PAGE, CFG_OFFSET + lc[13:0]} :
+                      ld == LD_ROM ? {1'b0, lc[14] ? ROM2_PAGE : ROM_PAGE, lc[13:0]} :
+                      cart_on      ? cart_src + {8'd0, lc[13:0]} : {1'b0, DOS_PAGE, 1'b0, lc[12:0]};
 wire        ld_bram = STANDALONE != 0 && (ld == LD_ROM || (ld == LD_CART && !cart_on));
 
 // "/MACHINES/" at +32: the firmware writes it, so it marks a valid block
@@ -201,7 +208,7 @@ function [31:0] crc8;
 endfunction
 
 reg rom_we = 1'b0, cart_we = 1'b0;
-reg [13:0] rom_addr = 14'd0;            // ROM and cartridge load address
+reg [14:0] rom_addr = 15'd0;            // ROM and cartridge load address
 reg [7:0]  rom_din = 8'd0;
 reg [31:0] rom_crc = 32'hffffffff, cart_crc = 32'hffffffff;
 
@@ -211,17 +218,17 @@ always @(posedge clk_sys) begin
     if (rom_we)  rom_crc  <= crc8(rom_crc, rom_din);
     if (cart_we) cart_crc <= crc8(cart_crc, rom_din);
     if (por) begin
-        ld <= LD_CFG; lc <= 14'd0; cfg_ok <= 1'b1; dos_on <= 1'b0; cart_on <= 1'b0; no_dos <= 1'b0;
+        ld <= LD_CFG; lc <= 15'd0; cfg_ok <= 1'b1; dos_on <= 1'b0; cart_on <= 1'b0; no_dos <= 1'b0; m64 <= 1'b0;
         rom_crc <= 32'hffffffff; cart_crc <= 32'hffffffff;
     end else if (h_rom_go && ld == LD_DONE) begin
-        ld <= LD_ROM; lc <= 14'd0; dos_on <= 1'b0; no_dos <= h_rom_nodos;
+        ld <= LD_ROM; lc <= 15'd0; dos_on <= 1'b0; no_dos <= h_rom_nodos; m64 <= h_rom_d64 && STANDALONE == 0;
         rom_crc <= 32'hffffffff; cart_crc <= 32'hffffffff;
     end else if (h_cart_go && ld == LD_DONE) begin
-        ld <= h_cart_rom || dos_go ? LD_CART : LD_DONE; lc <= 14'd0;
+        ld <= h_cart_rom || dos_go ? LD_CART : LD_DONE; lc <= 15'd0;
         cart_on <= h_cart_rom; dos_on <= !h_cart_rom && dos_go; cart_src <= h_cart_base;
         cart_crc <= 32'hffffffff;
     end else if (ld_ack) begin
-        lc <= lc + 14'd1;
+        lc <= lc + 15'd1;
         case (ld)
         LD_CFG: begin
             case (lc[5:0])
@@ -232,7 +239,7 @@ always @(posedge clk_sys) begin
             endcase
             if (lc[5:0] >= 6'd32 && lc[5:0] < 6'd42 && ld_data != cfg_magic) cfg_ok <= 1'b0;
             if (lc[5:0] == 6'd41) begin
-                ld <= LD_ROM; lc <= 14'd0;
+                ld <= LD_ROM; lc <= 15'd0;
                 if (!cfg_ok || ld_data != "/") begin   // no firmware block: defaults
                     cfg_sd <= 1'b1; cfg_scan <= 2'd0; cfg_hsnd <= 1'b1;
                 end
@@ -240,14 +247,14 @@ always @(posedge clk_sys) begin
         end
         LD_ROM: begin
             rom_we <= 1'b1; rom_addr <= lc; rom_din <= ld_data;
-            if (&lc) begin
-                ld <= cart_on || dos_go ? LD_CART : LD_DONE;
+            if (&lc[13:0] && (lc[14] || !m64)) begin
+                ld <= cart_on || dos_go ? LD_CART : LD_DONE; lc <= 15'd0;
                 dos_on <= !cart_on && dos_go;
             end
         end
         default: begin                                     // LD_CART: cartridge or DOS
             cart_we <= 1'b1; rom_addr <= lc; rom_din <= ld_data;
-            if (&lc) ld <= LD_DONE;
+            if (&lc[13:0]) ld <= LD_DONE;
         end
         endcase
     end
@@ -268,7 +275,7 @@ always @(posedge clk_sys) bt <= ld_bram && !por && !bt;
 generate if (STANDALONE != 0) begin : g_sa
     reg [7:0] sa_rom [0:16383];
     initial $readmemh(ROM_HEX, sa_rom);
-    always @(posedge clk_sys) sa_qr <= sa_rom[lc];
+    always @(posedge clk_sys) sa_qr <= sa_rom[lc[13:0]];
     if (DOS_HEX != "") begin : g_dos
         reg [7:0] sa_dos [0:8191];
         initial $readmemh(DOS_HEX, sa_dos);
@@ -687,16 +694,16 @@ wire [1:0] scan_w = cfg_scan + scan_t;
 // ===========================================================================
 
 // Cold reset: power-on, loading and the helper's hold; >= 33791 clks from
-// the request (the core clears its RAM meanwhile: RAM_CLEAR, XRoar's hard
-// reset) and 1023 after the loader.  The Dragon reset (RESET button short
+// the request (D64: 66559, the core clears its RAM meanwhile: RAM_CLEAR,
+// XRoar's hard reset) and 1023 after the loader.  The Dragon reset (RESET button short
 // press, F4/F12, NMI+4) is the core's warm reset (XRoar soft reset: RAM kept,
 // BASIC warm-starts); held keys keep the CPU in its reset sequence.
-reg  [15:0] rst_cnt = 16'd0;
+reg  [16:0] rst_cnt = 17'd0;
 always @(posedge clk_sys)
-    if (por || h_cart_go || h_rom_go) rst_cnt <= 16'd33791;
-    else if (loading) rst_cnt <= rst_cnt > 16'd1023 ? rst_cnt - 16'd1 : 16'd1023;
-    else if (rst_cnt != 16'd0) rst_cnt <= rst_cnt - 16'd1;
-wire core_reset = rst_cnt != 16'd0 || hold;   // released synchronously
+    if (por || h_cart_go || h_rom_go) rst_cnt <= (h_rom_go ? h_rom_d64 : m64 && !por) ? 17'd66559 : 17'd33791;
+    else if (loading) rst_cnt <= rst_cnt > 17'd1023 ? rst_cnt - 17'd1 : 17'd1023;
+    else if (rst_cnt != 17'd0) rst_cnt <= rst_cnt - 17'd1;
+wire core_reset = rst_cnt != 17'd0 || hold;   // released synchronously
 wire warm_reset = btn_reset_rq | fk[2];
 
 // Joysticks: Next left connector -> Dragon right joystick (port 0, fire PA0),
@@ -748,13 +755,13 @@ wire [31:0] h_mr_wdata, h_mr_rdata;
 reg         c_pause = 1'b0;                   // dragon_core pause (below: video write side)
 
 /* verilator lint_off PINCONNECTEMPTY */
-dragon_core #(.RAM_INIT(RAM_INIT), .RAM_CLEAR(1)) core (
+dragon_core #(.RAM_INIT(RAM_INIT), .RAM_CLEAR(1), .D64(STANDALONE == 0)) core (
     .clk(clk_sys), .ce(ce), .reset(core_reset), .reset_warm(warm_reset),
     .rom_we(rom_we), .rom_addr(rom_addr), .rom_din(rom_din),
-    .cart_we(cart_we), .cart_addr(rom_addr), .cart_din(rom_din),
+    .cart_we(cart_we), .cart_addr(rom_addr[13:0]), .cart_din(rom_din),
     .cart_present(cart_on | dos_on), .cart_autorun(CART_AUTORUN != 0 && !dos_on),
     // media: SRAM port through the arbiter, register port from the helper
-    .cart_dos(dos_on), .pause(c_pause),
+    .cart_dos(dos_on), .d64(m64), .pause(c_pause),
     .med_req(c_dsk_req), .med_we(c_dsk_we), .med_addr(c_dsk_addr), .med_wdata(c_dsk_wdata),
     .med_rdata(dsk_rdata), .med_ack(dsk_ack),
     .mr_req(h_mr_req), .mr_we(h_mr_we), .mr_addr(h_mr_addr), .mr_wdata(h_mr_wdata),
@@ -986,8 +993,8 @@ helper #(.MEM_KB(HELPER_KB), .FW_HEX(FW_HEX)) hlp (
     .mr_req(h_mr_req), .mr_we(h_mr_we), .mr_addr(h_mr_addr), .mr_wdata(h_mr_wdata),
     .mr_ack(h_mr_ack), .mr_rdata(h_mr_rdata),
     .cart_base(h_cart_base), .cart_go(h_cart_go), .cart_rom(h_cart_rom), .loading(loading),
-    .rom_st({no_dos, DOS_GO != 0, STANDALONE != 0, hold}), .rom_crc(~rom_crc), .cart_crc(~cart_crc),
-    .rom_go(h_rom_go), .rom_nodos(h_rom_nodos), .rom_rel(h_rom_rel),
+    .rom_st({m64, no_dos, DOS_GO != 0, STANDALONE != 0, hold}), .rom_crc(~rom_crc), .cart_crc(~cart_crc),
+    .rom_go(h_rom_go), .rom_nodos(h_rom_nodos), .rom_rel(h_rom_rel), .rom_d64(h_rom_d64),
     .reboot_rq(key_reboot | btn_reboot), .reboot(h_reboot), .trap(h_trap));
 
 // ===========================================================================

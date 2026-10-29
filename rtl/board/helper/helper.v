@@ -48,11 +48,14 @@
 //   0x2C ROM     (M5d) R [0] the core waits for the helper after the power-on
 //                load (hold), [1] board loader busy, [2] STANDALONE build
 //                (ROMs in BRAM), [3] DragonDOS built in (DOS_LOAD), [4] no
-//                DOS chosen.  W [0] = 1: release the core; [1] = 1: load the
-//                ROMs again (BASIC from the ROM page, then the DOS page,
-//                unless [2] = 1: no DOS, or the ROM cartridge) and cold-reset
-//                the core (RAM cleared); also releases it
+//                DOS chosen, [5] (M6) the core is a Dragon 64.  W [0] = 1:
+//                release the core; [1] = 1: load the ROMs again (BASIC from
+//                the ROM page, with [3] = 1 a Dragon 64: IC17 from the ROM
+//                page and IC18 from ROM2_PAGE; then the DOS page, unless
+//                [2] = 1: no DOS, or the ROM cartridge) and cold-reset the
+//                core (RAM cleared); also releases it
 //   0x30 ROMCRC  R CRC-32 of the BASIC ROM as last loaded into the core
+//                (D64: of the 32 KiB IC17 + IC18)
 //   0x34 CARTCRC R CRC-32 of the 16 KiB cartridge port image as last loaded
 //                (0 = nothing loaded)
 // Unmapped addresses read 0 and ignore writes.
@@ -101,11 +104,12 @@ module helper #(
     output reg         cart_go = 1'b0,  // 1 clk: change the cartridge (CART)
     output reg         cart_rom = 1'b0, // with cart_go: ROM cartridge / none
     input  wire        loading,         // board loader busy
-    input  wire [3:0]  rom_st,          // {no DOS, DOS built in, STANDALONE, hold}
+    input  wire [4:0]  rom_st,          // {Dragon 64, no DOS, DOS built in, STANDALONE, hold}
     input  wire [31:0] rom_crc,         // CRC-32 of the ROMs as loaded
     input  wire [31:0] cart_crc,
     output reg         rom_go = 1'b0,   // 1 clk: reload the ROMs, cold reset (ROM)
     output reg         rom_nodos = 1'b0,// with rom_go: no DOS
+    output reg         rom_d64 = 1'b0,  // with rom_go: Dragon 64 (M6)
     output reg         rom_rel = 1'b0,  // 1 clk: release the core
     input  wire        reboot_rq,       // reboot to the Next requested
     output reg         reboot = 1'b0,   // reboot now
@@ -277,8 +281,8 @@ always @(posedge clk) begin
         6'h09: begin io_q <= {10'd0, cart_base}; if (wr) cart_base <= mem_wdata[21:0]; end
         6'h0a: begin io_q <= {31'd0, reboot_rq}; if (wr) reboot <= mem_wdata[0]; end
         6'h0b: begin
-                   io_q <= {27'd0, rom_st[3:1], loading, rom_st[0]};
-                   if (wr) begin rom_rel <= mem_wdata[0]; rom_go <= mem_wdata[1]; rom_nodos <= mem_wdata[2]; end
+                   io_q <= {26'd0, rom_st[4:1], loading, rom_st[0]};
+                   if (wr) begin rom_rel <= mem_wdata[0]; rom_go <= mem_wdata[1]; rom_nodos <= mem_wdata[2]; rom_d64 <= mem_wdata[3]; end
                end
         6'h0c: io_q <= rom_crc;
         6'h0d: io_q <= cart_crc;

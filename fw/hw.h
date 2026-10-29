@@ -14,7 +14,7 @@
 #define HW_CART     REG(0x20)   // W [0] change cartridge, [1] ROM from CARTBASE; R [0] loading
 #define HW_CARTBASE REG(0x24)
 #define HW_REBOOT   REG(0x28)   // R [0] reboot requested; W [0] reboot now
-#define HW_ROM      REG(0x2c)   // R ROM_* below; W [0] release the core, [1] reload ROMs + cold reset, [2] no DOS
+#define HW_ROM      REG(0x2c)   // R ROM_* below; W [0] release the core, [1] reload ROMs + cold reset, [2] no DOS, [3] Dragon 64
 #define HW_ROMCRC   REG(0x30)   // R CRC-32 of the BASIC ROM as loaded
 #define HW_CARTCRC  REG(0x34)   // R CRC-32 of the 16 KiB cartridge port image (0 = none)
 #define ROM_HOLD    1           // the core waits for the helper (power-on)
@@ -22,6 +22,7 @@
 #define ROM_SA      4           // STANDALONE build: ROMs in the bitstream
 #define ROM_DOS     8           // DragonDOS built in (DOS_LOAD)
 #define ROM_NODOS   16          // no DOS chosen
+#define ROM_D64     32          // the core is a Dragon 64 (M6)
 
 // dragon_core media register port (map: dragon_core.v header)
 #define MR(i)       (*(volatile uint32_t *)(0x30000000u + 4u * (i)))

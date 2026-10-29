@@ -7,7 +7,8 @@
 //   page     3     recorder work: CUE list, pulses     0x00C000-0x00FFFF
 //   pages   4-11   the .CAS being recorded, <= 128 KiB 0x010000-0x02FFFF
 //   pages  12-13   machine ROMs: the firmware's resources, or loaded here (M5d)
-//   pages  14-15   Next firmware config page - not used here
+//   page   14      Next firmware config page - not used here
+//   page   15      Dragon 64 IC18 ROM (M6; page 12: IC17)
 //   pages  16-21   Next firmware pages - not used
 //   pages  22-46   tape image + its CUE table, <= 400 KiB  0x058000-0x0BBFFF
 //   page   47      cartridge image, 16 KiB             0x0BC000-0x0BFFFF
@@ -72,7 +73,7 @@ static int paused(void) { return (HW_PAUSE >> 1) & 1; }
 static void cfg_save(void)
 {
     char *t = (char *)buf, *p = t;           // (the transfer buffer is free here)
-    p = cpy(cpy(cpy(cpy(cpy(p, "rom="), rom_name), "\ndos="), dos_name), "\n");
+    p = cpy(cpy(cpy(cpy(cpy(cpy(cpy(p, "machine="), machine64 ? "d64" : "d32"), "\nrom="), rom_name), "\ndos="), dos_name), "\n");
     for (int s = 0; s < M_SLOTS; s++) {
         p = cpy(p, slot_key[s]);
         *p++ = '=';
@@ -89,7 +90,7 @@ static void cfg_save(void)
 void media_init(void)
 {
     static char l[176];                        // one settings line (<= 167 bytes)
-    for (int pass = 0; pass < 2; pass++) {     // rom=, dos= first: the ROMs before the media
+    for (int pass = 0; pass < 2; pass++) {     // machine=, rom=, dos= first: the ROMs before the media
         for (uint32_t o = 0;;) {
             int h = bd_open(BOARD_CFG_PATH, BD_READ), n = h < 0 ? 0 : bd_read(h, o, l, sizeof l - 1);
             if (h >= 0) bd_close(h);
@@ -100,6 +101,7 @@ void media_init(void)
             o += e ? (uint32_t)(e - l) + 1 : (uint32_t)n;
             if (!v) continue;
             *v++ = 0;
+            if (!pass && !strcmp(l, "machine")) machine64 = !strncmp(v, "d64", 3);
             for (int k = 0; k < 2 && !pass; k++)
                 if (!strcmp(l, k ? "dos" : "rom")) {
                     char *d = k ? dos_name : rom_name;
@@ -469,20 +471,30 @@ int media_mount(int s, const char *path, const char *name, int save)
 // missing or has the wrong size: the loaded ROM is kept if it is a known
 // one, else BASIC -> error message on the OSD (the core runs whatever is in
 // its ROM), DOS -> none.  Unknown CRCs are used, with a warning.
+// M6: machine=d64 (settings, menu row "Machine") makes the Dragon a Dragon
+// 64: d64_1.rom (IC17, 32K-mode BASIC) to page 12 and d64_2.rom (IC18,
+// 64K-mode BASIC) to page 15, the board loads both (HW_ROM [3]).  If either
+// is missing or has the wrong size, the Dragon stays (or becomes) a Dragon
+// 32 with rom= and the menu says why.
 
-#define PG_ROM 0x030000u                       // page 12 (ks3_board ROM_PAGE)
-#define PG_DOS 0x034000u                       // page 13 (DOS_PAGE), 8 KiB
+#define PG_ROM  0x030000u                      // page 12 (ks3_board ROM_PAGE)
+#define PG_DOS  0x034000u                      // page 13 (DOS_PAGE), 8 KiB
+#define PG_ROM2 0x03C000u                      // page 15 (ROM2_PAGE): Dragon 64 IC18
 char rom_name[13] = "d32.rom", dos_name[13] = "ddos10.rom";
 char rom_msg[48];
-uint8_t rom_err;
+uint8_t rom_err, machine64;
 
-int rom_known(uint32_t crc, int kb)
+int rom_known(uint32_t crc, int kind)
 {
-    static const uint32_t k[] = {              // XRoar 1.12.1: crclist d32 (xroar.c); its DragonDOS cartridge ROMs (rom.c)
-        0xe3879310, 0xff7bf41e, 0x9c7eed69, 0,                                                  // 16 KiB BASIC
+    static const uint32_t k[] = {              // XRoar 1.12.1: crclist d32, d64_1, d64_2 (xroar.c); its DragonDOS cartridge ROMs (rom.c)
+        0xe3879310, 0xff7bf41e, 0x9c7eed69, 0,                                                  // D32 BASIC
+        0x84f68bf9, 0x60a4634c, 0xee33ae92, 0,                                                  // D64 IC17
+        0x17893a42, 0x1660ae35, 0,                                                              // D64 IC18
         0xb44536f6, 0xd4041f0a /* DragonDOS 1.2a */, 0x67bd6e27, 0x0d1b492c, 0x14f4c54a, 0x16d25658,
         0x6bb0b4bb, 0xd4d954a0, 0x7c6dfca8, 0x8023c1c8, 0x460b703a, 0x8c1d6c45, 0 };          // 8 KiB DOS
-    for (const uint32_t *p = kb == 16 ? k : k + 4; *p; p++) if (*p == crc) return 1;
+    const uint32_t *p = k;
+    for (; kind; p++) if (!*p) kind--;
+    for (; *p; p++) if (*p == crc) return 1;
     return 0;
 }
 
@@ -492,24 +504,37 @@ int media_roms(int force)                      // force: the menu changed the ch
         0x4db26158, 0x5005713c, 0xedb88320, 0xf00f9344, 0xd6d6a3e8, 0xcb61b38c, 0x9b64c2b0, 0x86d3d2d4,
         0xa00ae278, 0xbdbdf21c };             // CRC-32 (zlib), a nibble at a time
     static char path[32];
-    uint32_t st = HW_ROM, lcrc[2] = { HW_ROMCRC, HW_CARTCRC };
+    uint32_t st = HW_ROM, lcrc[2] = { HW_ROMCRC, HW_CARTCRC }, c = ~0u, cc = 0;
     if (st & ROM_SA) return 0;                 // standalone: the ROMs are in the bitstream
     if (force) cfg_save();
-    int fw = rom_known(lcrc[0], 16), dos = (st & ROM_DOS) && strcmp(dos_name, "none"), reload = force;
+    int fw = (st & ROM_D64) || rom_known(lcrc[0], 0), dos = (st & ROM_DOS) && strcmp(dos_name, "none"), reload = force;
+    int d64 = machine64;
     rom_msg[0] = 0;
     rom_err = 0;
-    for (int k = 0; k < 1 + dos; k++) {
-        const char *nm = k ? dos_name : rom_name, *why = 0;
-        uint32_t n = k ? 8192 : 16384, base = k ? PG_DOS : PG_ROM, c = ~0u, fc = 0;
+    for (int k = 0; d64 && k < 2; k++) {       // both Dragon 64 ROMs there? else a Dragon 32
+        cpy(cpy(path, ROM_DIR), k ? "d64_2.rom" : "d64_1.rom");
+        int h = bd_open(path, BD_READ), bad = h < 0 || bd_size(h) != 16384;
+        if (h >= 0) bd_close(h);
+        if (bad) { cpy(cpy(cpy(rom_msg, path + sizeof ROM_DIR - 1), h < 0 ? ": missing" : ": wrong size"), ", D32"); d64 = 0; }
+    }
+    for (int k = 0; k < 3; k++) {              // BASIC (D64: IC17), D64 IC18, DOS
+        if ((k == 1 && !d64) || (k == 2 && !dos)) continue;
+        const char *nm = k == 2 ? dos_name : k ? "d64_2.rom" : d64 ? "d64_1.rom" : rom_name, *why = 0;
+        uint32_t n = k == 2 ? 8192 : 16384, base = k == 2 ? PG_DOS : k ? PG_ROM2 : PG_ROM, fc = 0;
+        cc = c;                                // D64 IC18: cc goes on over IC17 + IC18 (the board's ROMCRC)
+        c = ~0u;
         cpy(cpy(path, ROM_DIR), nm);
         int h = bd_open(path, BD_READ);
         if (h < 0) why = "missing";
         else if (bd_size(h) != n) why = "wrong size";
-        for (int ps = 0; ps <= k && !why; ps++)        // a DOS twice: its CRC as loaded (mirrored)
+        for (int ps = 0; ps <= (k == 2) && !why; ps++)  // a DOS twice: its CRC as loaded (mirrored)
             for (uint32_t o = 0; o < n; o += sizeof buf) {
                 if (bd_read(h, o, buf, sizeof buf) != sizeof buf) { why = "read error"; break; }
                 for (int i = 0; i < 1024; i++) SRAMW[(base + o) / 4 + i] = buf[i];
-                for (int i = 0; i < 4096; i++) { c ^= ((uint8_t *)buf)[i]; c = c >> 4 ^ nt[c & 15]; c = c >> 4 ^ nt[c & 15]; }
+                for (int i = 0; i < 4096; i++) {
+                    c ^= ((uint8_t *)buf)[i]; c = c >> 4 ^ nt[c & 15]; c = c >> 4 ^ nt[c & 15];
+                    if (k == 1) { cc ^= ((uint8_t *)buf)[i]; cc = cc >> 4 ^ nt[cc & 15]; cc = cc >> 4 ^ nt[cc & 15]; }
+                }
                 if (!ps) fc = ~c;
             }
         if (h >= 0) bd_close(h);
@@ -520,17 +545,18 @@ int media_roms(int force)                      // force: the menu changed the ch
         con_putc('\n');
         char *p = rom_msg[0] ? 0 : rom_msg;    // the first issue is shown
         if (why) {
-            if (p) cpy(cpy(cpy(cpy(p, nm), ": "), why), fw ? ", firmware's kept" : k ? ", no DOS" : "");
-            if (!fw) { if (k) dos = 0; else rom_err = 1; }
+            if (p) cpy(cpy(cpy(cpy(p, nm), ": "), why), fw ? ", firmware's kept" : k == 2 ? ", no DOS" : "");
+            if (!fw) { if (k == 2) dos = 0; else rom_err = 1; }
             else if (why[0] == 'r') reload = -1;       // a page is half written: no reload now
+            if (k == 0) d64 = 0;
             continue;
         }
-        if (p && !rom_known(fc, n >> 10)) {
+        if (p && !rom_known(fc, k == 2 ? 3 : k ? 2 : d64)) {
             p = cpy(cpy(p, nm), ": unknown CRC ");
             for (int i = 7; i >= 0; i--) *p++ = "0123456789ABCDEF"[fc >> 4 * i & 15];
             *p = 0;
         }
-        if (~c != lcrc[k] || (k && (st & ROM_NODOS))) reload |= 1;
+        if ((k == 2 && (~c != lcrc[1] || (st & ROM_NODOS))) || (k == d64 && ~(k ? cc : c) != lcrc[0])) reload |= 1;
     }
     if (rom_err) {                             // no BASIC ROM: say so on the OSD (the core runs whatever it has)
         HW_ROM = 1;
@@ -539,7 +565,7 @@ int media_roms(int force)                      // force: the menu changed the ch
     }
     if ((st & ROM_DOS) && !dos && !(st & ROM_NODOS)) reload |= 1;
     if (reload > 0) {
-        HW_ROM = 2 | !dos << 2;                // pages -> core, cold reset (RAM cleared); releases the core
+        HW_ROM = 2 | !dos << 2 | d64 << 3;     // pages -> core, cold reset (RAM cleared); releases the core
         while (HW_ROM & ROM_BUSY) ;
         con_puts("rom: loaded, reset\n");
     } else HW_ROM = 1;                         // release (if still held)
