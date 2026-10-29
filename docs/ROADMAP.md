@@ -138,6 +138,17 @@ M5e (disk formatting), M5f (tape recording to .CAS).
 5. **Disk hygiene:** every gate deletes its traces as it goes.
 6. **Vivado confirmation build** with util_hier.rpt: real BRAM/LUT/timing
    before M7.
+7. **Investigation: one core or two (Dragon / CoCo)?** (user, 29 Oct; flexible.)
+   Compare a single core with a machine select (D32/D64/CoCo 1/2) against two
+   bitstreams on the Next's multicore slots (Dragon 32/64; CoCo 1/2) sharing all
+   source with build parameters, as the standalone/FB variants already do.
+   Questions: what is machine-specific (PAL vs NTSC timing and 50/60 Hz video,
+   VDG padding, SAM '783 vs '785, keyboard matrix, DragonDOS WD2797 vs RS-DOS
+   WD1793 cartridge, D64 ACIA and ROM pair, CoCo artefact colours, ROM sets);
+   LUT/BRAM saved per variant and what that headroom would allow (e.g. turbo,
+   MMU, debug unit, 6309); cost in builds, test matrix and packaging; user
+   experience (switching via the Next's core menu vs our F11 menu); risks for
+   timing closure. Deliverable: recommendation + numbers, before M7 starts.
 
 ## Follow-ups from M6 (29 Oct)
 
