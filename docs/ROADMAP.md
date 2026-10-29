@@ -115,10 +115,10 @@ M5e (disk formatting), M5f (tape recording to .CAS).
 ## Investigation results (29 Oct; docs/investigations/)
 
 * **M10.1 rate POKEs: done** — sim/system `make rate` (R0, R1) identical to XRoar; sim/board `make rate` stays locked.
-* **Turbo (speed.md):** the 6809 alone is only ~14 levels; the 80-level path is CPU->SAM register logic, real SAM cycles only. CPU-only turbo 1.8/3.6/7.1/14.2 MHz works at today's clock (~150 LUT, 8-12 agent-h); 28 MHz not recommended. Pending: the user's run of tools/vivado/fmax_cpu.tcl.
+* **Turbo (speed.md):** the 6809 alone is only ~14 levels; the 80-level path is CPU->SAM register logic, real SAM cycles only. CPU-only turbo 1.8/3.6/7.1/14.2 MHz works at today's clock (~150 LUT, 8-12 agent-h); 28 MHz not recommended. Measured (29 Oct, Vivado): mc6809i alone 117 MHz (8.53 ns, 14 levels, 3068 LUT); CPU+SAM cone 30.6 MHz (32.7 ns, 56 levels, into sam.b15). So the CPU core is not the limit for 7/14 MHz turbo, and 28 MHz via a ~57 MHz CPU domain is plausible for the CPU logic (the BRAM round trip remains the question).
 * **MMU 2 MB (mmu-2mb.md):** MOOH semantics with 8-bit pages via one new CPU-cycle SRAM port; XRoar's iMMUnity (`-ram 2048`) is a ready 2 MB reference. ~200-300 LUT, 12-16 agent-h (+8-12 for SD boot via 65SPI/B). While on, SRAM leaves room for one 720K drive.
 * **HD6309 (hd6309.md):** extend mc6809i behind `H6309`, +1.5-2.5k LUT + 1 DSP, 30-45 agent-h; XRoar's 6309 is marked unverified.
-* **BRAM (bram.md):** serve BASIC/cart ROMs from SRAM through the same CPU-cycle SRAM port: -8 tiles (to ~71 % after M6). Pending: tools/vivado/bram_hier.tcl on the cp2 build.
+* **BRAM (bram.md):** serve BASIC/cart ROMs from SRAM through the same CPU-cycle SRAM port: -8 tiles (to ~71 % after M6). Pending: per-module BRAM figures (bram_hier.tcl crashed Vivado on opening the checkpoint; build.tcl now writes util_hier.rpt with every build).
 
 ## Validation extras (any time; need material from the user)
 
