@@ -131,6 +131,7 @@ write_checkpoint -force $out/post_route.dcp
 
 report_timing_summary -max_paths 20 -file $out/timing.rpt
 report_utilization -file $out/utilization.rpt
+report_utilization -hierarchical -hierarchical_depth 4 -file $out/util_hier.rpt
 report_clocks -file $out/clocks.rpt
 report_clock_interaction -file $out/clock_interaction.rpt
 report_drc -file $out/drc.rpt
