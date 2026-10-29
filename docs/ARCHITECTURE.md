@@ -296,6 +296,15 @@ write-back, 4 drives, run-time OSD menu with core pause, Pi back end later.
   (sd_dac.v) replaces the unlicensed dac.vhd. Media arbitration: tape_present
   selects the CAS player, else the WD2797, on the single dsk_* port.
 
+## Decision: Next shared components (29 Oct, user agreed)
+
+Be "Next-standard" in behaviour, not in code: same SD layout, hotkeys/menus,
+NextPi protocol and ESP pins, implemented in our own GPLv3 RTL/firmware. Keep our
+HDMI, VGA/Scart, DAC and FatFs helper. Spirkov's HDMI and BeebFPGA files are
+non-commercial-only and stay out unless their authors relicense in writing.
+Pi0 tape/debug, ESP and printer: our own implementations when their milestones
+come (M8, M6+). Details: docs/investigations/next-components.md.
+
 ## Friday test package (built 27 Oct, user's Vivado 2026.1, from 40855a8)
 
 | build | dir | c1_sys WNS | WHS | LUT | BRAM |
