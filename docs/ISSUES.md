@@ -1036,4 +1036,8 @@ font (the page's screenshots are emulator/monitor captures, not silicon).
     slower card falls back to the old restart).  sim/board tb: keys/buttons start after the
     core's first start (they used the loader's end), the NMI-at-power-on diagnostics check waits
     3 frames after the release instead of 2 (fbslow shows an older input frame, and the start
-    moved), and the "within 1023 clks" check is now "within the 1.5 s cap".
+    moved), and the "within 1023 clks" check is now "within the 1.5 s cap".  Helper memory: the
+    change cost ~150 B code (stack 3 224 -> 3 080 B, 8 B above link.ld's 3 KiB guard), so
+    media.c's transfer buffer is now 2 KiB (write-back chunks of up to 8 dirty 256-byte blocks
+    instead of 16; a VDK header is kept up to 2 KiB on a grown-image rewrite, real ones are 12+
+    bytes): text 32 588, data 76, bss 11 376, stack 5 112 B.

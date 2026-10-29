@@ -699,7 +699,8 @@ is committed and read by `$readmemh`; build.tcl passes it as `D32_FW_HEX`).
   Next's cards are FAT anyway). Firmware (M5c): 21.0 KiB code, 16.7 KiB
   data/bss (FatFs, 4 KiB transfer buffer, slot table), ~9.4 KiB left for the
   stack, so `HELPER_KB = 48` (12 RAMB36; fw/Makefile `MEM_KB`).  M5f: 29.0 KiB
-  code + data, 16.2 KiB bss, 3.5 KiB stack (link.ld asserts >= 3 KiB; the
+  code + data, 16.2 KiB bss, 3.5 KiB stack (M6: text 32 588, data 76, bss 11 376,
+  stack 5 112 B with the transfer buffer cut to 2 KiB; link.ld asserts >= 3 KiB; the
   deepest call chains use < 1 KiB); the recorder's large buffers live in
   SRAM page 3, its float arithmetic is integer code (no soft-float).
   M5d: 31.0 KiB code + data, 13.1 KiB bss, 4.0 KiB stack: FatFs
