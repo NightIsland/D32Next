@@ -404,7 +404,9 @@ wire       rom_s  = s_cyc == 3'd1 || s_cyc == 3'd2;
 // ROM / cartridge data at e_fall.  XROM = 0: BRAM read every clk.  XROM = 1
 // (M5h): the xm_* request goes out in the clk after cycle_start (xm_go),
 // when s_cyc is known and the CPU address and ROM select hold until e_fall;
-// the answer is kept in rom_q and cart_q.
+// the answer is kept in rom_q and cart_q.  Only for real cycles: while the
+// SAM is held (reset, tick 0) it strobes cycle_start every tick, which
+// would keep the port busy and starve the board's loader.
 reg [7:0] rom [0:(1 << RAW) - 1];             // XROM = 0 only
 reg [7:0] cart [0:16383];
 reg [7:0] rom_q = 8'd0, cart_q = 8'd0;
@@ -416,7 +418,7 @@ always @(posedge clk)
         cart_q <= cart[a[13:0]];
         if (cart_we) cart[cart_addr] <= cart_din;
     end else begin
-        xm_go <= cycle_start;
+        xm_go <= cycle_start && started && !reset;   // (the SAM held in reset strobes cycle_start every tick)
         if (xm_ack) begin xm_req <= 1'b0; rom_q <= xm_rdata; cart_q <= xm_rdata; end
         if (xm_go && (rom_s || cart_s)) begin
             xm_req <= 1'b1;
