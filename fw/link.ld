@@ -15,6 +15,6 @@ SECTIONS {
     } > ram
     __stack_top = ORIGIN(ram) + LENGTH(ram);
     __stack_size = __stack_top - __bss_end;
-    ASSERT(__stack_size >= 3072, "helper firmware: less than 3 KiB left for the stack")
+    ASSERT(__stack_size >= 6144, "helper firmware: less than 6 KiB left for the stack")
     /DISCARD/ : { *(.comment) *(.riscv.attributes) *(.eh_frame*) }
 }

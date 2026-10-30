@@ -7,7 +7,9 @@
 //   page     3     recorder work: CUE list, pulses     0x00C000-0x00FFFF
 //   pages   4-11   the .CAS being recorded, <= 128 KiB 0x010000-0x02FFFF
 //   pages  12-13   machine ROMs: the firmware's resources, or loaded here (M5d)
-//   page   14      Next firmware config page - not used here
+//   page   14      Next firmware config page (256 B at 0, read by the board at
+//                  power-on); from 0x800 the helper's buffers (M5h, media.h):
+//                  transfer buffer 0x038800, menu entries 0x039000-0x03BFFF
 //   page   15      Dragon 64 IC18 ROM (M6; page 12: IC17)
 //   pages  16-21   Next firmware pages - not used
 //   pages  22-46   tape image + its CUE table, <= 400 KiB  0x058000-0x0BBFFF
@@ -57,7 +59,7 @@ static uint32_t ctrl;                      // CTRL shadow
 static uint8_t tape_unseen;                // tape ejected, the core hasn't run since
 static uint8_t tape_pend;                  // insert the tape once it has
 static uint32_t wb_sig, wb_t, poll_t;
-static uint32_t buf[512];                  // 2 KiB transfer buffer
+#define buf ((uint32_t *)(SRAM + SLOT_HBUF))   // transfer buffer (HBUF_SIZE)
 static uint32_t nz_end[4] = { DRV_MAX, DRV_MAX, DRV_MAX, DRV_MAX };   // slot bytes >= this are 0
 static const char *slot_key[M_SLOTS] = { "drive1", "drive2", "drive3", "drive4", "tape", "cart", "record" };
 static uint32_t rec_rp, rec_flen, rec_t;   // ring read offset, file length on the card, last record
@@ -161,7 +163,7 @@ static void flush(int d, const char *why)  // why: shown on the console
         else if (im[0] == 'd' && im[1] == 'k') {
             static const uint8_t t[12] = { 'd', 'k', 0, 0, 0x10, 0x10, 'X', 0 };
             hs = im[2] | im[3] << 8;
-            for (k = 0; k < hs && k < sizeof buf; k++) b[k] = k < 12 ? t[k] : im[k];
+            for (k = 0; k < hs && k < HBUF_SIZE; k++) b[k] = k < 12 ? t[k] : im[k];
             b[2] = hs; b[3] = hs >> 8; b[8] = nc; b[9] = nh; b[11] = im[11] & 0xf8;
         } else {
             hs = mslot[d].hsize;
@@ -173,7 +175,7 @@ static void flush(int d, const char *why)  // why: shown on the console
                 uint32_t a = hs + (split && s ? 368640 + c * 4608 : (c * (split ? 1 : nh) + s) * 4608);
                 for (uint32_t i = 0; i < 4608 && !bad; i++) {
                     b[k++] = c < nc ? im[a + i] : 0;
-                    if (k == sizeof buf) { bad = bd_write(h, o, b, k) != (int)k; o += k; k = 0; }
+                    if (k == HBUF_SIZE) { bad = bd_write(h, o, b, k) != (int)k; o += k; k = 0; }
                 }
             }
         if (!bad && k) { bad = bd_write(h, o, b, k) != (int)k; o += k; }
@@ -196,7 +198,7 @@ static void flush(int d, const char *why)  // why: shown on the console
         for (int i = 0; i < 32; ) {
             if (!(bits >> i & 1)) { i++; continue; }
             int j = i;
-            while (j < 32 && (bits >> j & 1) && j - i < (int)sizeof buf / 256) j++;
+            while (j < 32 && (bits >> j & 1) && j - i < (int)HBUF_SIZE / 256) j++;
             uint32_t a = (w * 32 + i) << 8, z = (w * 32 + j) << 8;
             if (a < base) a = base;
             if (z > end) z = end;
@@ -281,8 +283,8 @@ static void rec_flush(const char *why)
     uint32_t lo = trunc ? 0 : cw_lo;
     int h = bd_open(mslot[M_REC].path, BD_WRITE | (trunc ? BD_CREATE : 0));
     if (h < 0) bad = 1;
-    for (uint32_t o = lo; o < cw_len && !bad; o += sizeof buf) {
-        uint32_t k = cw_len - o < sizeof buf ? cw_len - o : sizeof buf;
+    for (uint32_t o = lo; o < cw_len && !bad; o += HBUF_SIZE) {
+        uint32_t k = cw_len - o < HBUF_SIZE ? cw_len - o : HBUF_SIZE;
         for (uint32_t i = 0; i < k; i++) ((uint8_t *)buf)[i] = SRAM[SLOT_RIMG + o + i];
         bad = bd_write(h, o, buf, k) != (int)k;
     }
@@ -326,14 +328,9 @@ void media_poll(void)
 // ---- mount / eject -------------------------------------------------------------
 
 // copy n bytes of file h to SRAM at a (word aligned)
-static int load(int h, uint32_t a, uint32_t n)
+static int load(int h, uint32_t a, uint32_t n)   // straight into SRAM
 {
-    for (uint32_t o = 0; o < n; o += sizeof buf) {
-        uint32_t k = n - o < sizeof buf ? n - o : sizeof buf;
-        if (bd_read(h, o, buf, k) != (int)k) return -1;
-        for (uint32_t i = 0; i < (k + 3) / 4; i++) SRAMW[(a + o) / 4 + i] = buf[i];
-    }
-    return 0;
+    return bd_read(h, 0, (uint8_t *)(SRAM + a), n) == (int)n ? 0 : -1;
 }
 
 void media_eject(int s, int save)
@@ -539,11 +536,11 @@ int media_roms(int force)                      // force: the menu changed the ch
         if (h < 0) why = "missing";
         else if (bd_size(h) != n) why = "wrong size";
         for (int ps = 0; ps <= (k == 2) && !why; ps++)  // a DOS twice: its CRC as loaded (mirrored)
-            for (uint32_t o = 0; o < n; o += sizeof buf) {
-                if (bd_read(h, o, buf, sizeof buf) != sizeof buf) { why = "read error"; break; }
-                for (uint32_t i = 0; i < sizeof buf / 4; i++)   // (a running core reads the pages: stop it first)
+            for (uint32_t o = 0; o < n; o += HBUF_SIZE) {
+                if (bd_read(h, o, buf, HBUF_SIZE) != HBUF_SIZE) { why = "read error"; break; }
+                for (uint32_t i = 0; i < HBUF_SIZE / 4; i++)   // (a running core reads the pages: stop it first)
                     if (SRAMW[(base + o) / 4 + i] != buf[i]) { if (pz > 1) pz = core_stop(); SRAMW[(base + o) / 4 + i] = buf[i]; }
-                for (uint32_t i = 0; i < sizeof buf; i++) {
+                for (uint32_t i = 0; i < HBUF_SIZE; i++) {
                     c ^= ((uint8_t *)buf)[i]; c = c >> 4 ^ nt[c & 15]; c = c >> 4 ^ nt[c & 15];
                     if (k == 1) { cc ^= ((uint8_t *)buf)[i]; cc = cc >> 4 ^ nt[cc & 15]; cc = cc >> 4 ^ nt[cc & 15]; }
                 }
@@ -600,12 +597,12 @@ int media_new(int d, const char *name, int tracks, int sides)
     if ((h = bd_open(path, BD_WRITE | BD_CREATE)) < 0) { media_msg = "Cannot create file"; return -1; }
     uint8_t *b = (uint8_t *)buf;                // XRoar's VDK header, data all 0
     static const uint8_t hd[12] = { 'd', 'k', 12, 0, 0x10, 0x10, 'X', 0 };
-    memset(buf, 0, sizeof buf);
+    memset(buf, 0, HBUF_SIZE);
     memcpy(b, hd, 12);
     b[8] = tracks; b[9] = sides;
     uint32_t n = 12 + (uint32_t)tracks * sides * 4608, bad = 0;
-    for (uint32_t o = 0; o < n && !bad; o += sizeof buf) {
-        uint32_t k = n - o < sizeof buf ? n - o : sizeof buf;
+    for (uint32_t o = 0; o < n && !bad; o += HBUF_SIZE) {
+        uint32_t k = n - o < HBUF_SIZE ? n - o : HBUF_SIZE;
         bad = bd_write(h, o, b, k) != (int)k;
         if (!o) memset(b, 0, 12);
     }

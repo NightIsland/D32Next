@@ -17,6 +17,10 @@ struct mslot {
     uint8_t ro;             // never written back (read-only file / VDK flag)
 };
 extern struct mslot mslot[M_SLOTS];
+// helper buffers in SRAM page 14 (M5h; the config block is its first 256 B)
+#define SLOT_HBUF   0x038800u          // media transfer buffer, 2 KiB
+#define HBUF_SIZE   2048u
+#define SLOT_ENTS   0x039000u          // menu entry list (menu.c), < 7 KiB
 extern const char *media_msg;          // result of the last mount/eject (for the menu)
 
 void media_init(int pass);             // settings file: 0 the machine ROMs (starts the core), 1 remount the media
