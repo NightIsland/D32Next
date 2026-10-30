@@ -14,6 +14,12 @@
 // --machine dragon64 (D32Next M6; as xroar-ref run.sh --machine): d64 = 1,
 // --rom is the IC17 "32K BASIC" (ROM 0), --altbas the IC18 "64K BASIC"
 // (ROM 1, default roms/d64_2.rom next to --rom), loaded at ROM 16384.
+// ROMs (D32Next M5h, dragon_core XROM = 1): BASIC at page 12 (D64 ROM 1:
+// page 15), the cartridge (or DOS, mirrored to 16 KiB) at page 47 of a
+// second SRAM model behind the xm_* port, which acks each request after a
+// random 1..5 clks (5 = the latest that ce = 1 allows for an 8-tick cycle);
+// any request still open at its cycle's e_fall fails the run.  The ROM
+// load port writes are kept (ignored by the core) so the reset is as long.
 // Media (D32Next M5b): a 4 MiB SRAM model behind dragon_core's med_* port
 // that acks each request after a random 1..63 clks (seed --dsk-seed, or
 // --tape-seed with a tape); the images are placed in it and the descriptors
@@ -360,6 +366,15 @@ int main(int argc, char **argv) {
 	top->med_ack = 0;
 	top->med_rdata = 0;
 	top->mr_req = 0;
+	top->xm_rom0 = 12; top->xm_rom1 = 15; top->xm_cart = 47; top->xm_cart8k = 0;
+	top->xm_ack = 0;
+	std::vector<uint8_t> xs(1 << 22, 0xff);  // ROM port SRAM model
+	std::copy(rom.begin(), rom.begin() + 16384, xs.begin() + 12 * 16384);
+	if (d64) std::copy(rom.begin() + 16384, rom.end(), xs.begin() + 15 * 16384);
+	std::copy(cart.begin(), cart.end(), xs.begin() + 47 * 16384);
+	int xm_cnt = 0;
+	uint32_t xm_rng = 1, xm_a = 0;
+	uint64_t xm_n = 0;
 	int dsk_cnt = 0;                          // clks to the ack of the request in flight
 	uint32_t dsk_a = 0;
 	uint64_t dsk_nreq = 0, dsk_nwr = 0;
@@ -384,11 +399,22 @@ int main(int argc, char **argv) {
 		dsk_cnt = 1 + rand() % 63;
 		dsk_nreq++;
 	};
+	auto xm_ack = [&]() {
+		top->xm_ack = 0;
+		if (xm_cnt > 0 && --xm_cnt == 0) { top->xm_ack = 1; top->xm_rdata = xs[xm_a]; }
+	};
+	auto xm_req = [&]() {
+		if (!top->xm_req || xm_cnt) return;
+		xm_a = top->xm_addr;
+		xm_rng = xm_rng * 1103515245u + 12345u;
+		xm_cnt = 1 + (xm_rng >> 16) % 5;
+		xm_n++;
+	};
 	auto clock = [&]() {
 		top->clk = 0; top->eval();
-		media_ack();
+		media_ack(); xm_ack();
 		top->clk = 1; top->eval();
-		media_req();
+		media_req(); xm_req();
 		clk_n++;
 	};
 	// register port: one access, waiting for mr_ack
@@ -587,10 +613,10 @@ int main(int argc, char **argv) {
 			if (fev && top->firq != prev_firq) fprintf(fev, "%llu FIRQ %d\n", (unsigned long long)t, top->firq);
 			prev_irq = top->irq; prev_firq = top->firq;
 		}
-		media_ack();
+		media_ack(); xm_ack();
 		top->clk = 1;
 		top->eval();
-		media_req();
+		media_req(); xm_req();
 		clk_n++;
 		t++;
 		if (t > (frames + 20) * 284544ull + 100000000ull) die("runaway");
@@ -660,6 +686,9 @@ int main(int argc, char **argv) {
 	}
 	if (dsk_nreq) printf("tb: %llu media port requests (%llu writes), dirty bitmap OK (%u blocks)\n",
 	                     (unsigned long long)dsk_nreq, (unsigned long long)dsk_nwr, ndirty);
+	printf("tb: %llu ROM port reads, latency <= %d clks from cycle start\n", (unsigned long long)xm_n,
+	       (int)top->rootp->dragon_core__DOT__xm_lmax);
+	if (top->rootp->dragon_core__DOT__xm_late) { fprintf(stderr, "tb: %u ROM port reads late\n", top->rootp->dragon_core__DOT__xm_late); return 1; }
 	if (npause) printf("tb: %zu pauses, %llu clks paused\n", pauses.size(), (unsigned long long)paused_clks);
 	printf("tb: %llu ticks, %llu cycles, %llu lines, %ld frames in %.2f s (%.2f Mticks/s, %.2fx real time)\n",
 	       (unsigned long long)t, (unsigned long long)ncyc, (unsigned long long)nlines, frames_seen - 1,

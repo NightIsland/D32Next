@@ -36,8 +36,10 @@
 // Port A (CPU) reads every clk with the SAM's held Zrow/Zcol (data ready by
 // e_fall, cycles are >= 8 ticks) and writes at e_fall; port B is addressed
 // by Vrow/Vcol in the vdg_fetch clk, data in the next clk.  BASIC ROM (D32:
-// 16 KiB; D64: 2 x 16 KiB, below) and 16 KiB cartridge ROM, each with a
-// load port.  RAM_CLEAR = 1 (the KS3 board): a cold reset held >= 32768 clks
+// 16 KiB; D64: 2 x 16 KiB, below) and 16 KiB cartridge ROM: XROM = 0, in
+// BRAM, each with a load port; XROM = 1 (D32Next M5h, the KS3 board's
+// firmware builds), read from the board's SRAM through the xm_* port
+// (below).  RAM_CLEAR = 1 (the KS3 board): a cold reset held >= 32768 clks
 // (D64: 65536) also fills the RAM with XRoar's power-on pattern, so every
 // cold reset is XRoar's hard reset (M5d).
 //
@@ -57,12 +59,32 @@
 // Parameter D64 = 0 drops the Dragon 64 (16 KiB ROM array, d64 ignored).
 //
 // Ports
-//   rom_we/rom_addr/rom_din  ROM loader (any time; BASIC at $8000-$BFFF;
-//                 D64: ROM 0 at 0-16383, ROM 1 at 16384-32767)
+//   rom_we/rom_addr/rom_din  ROM loader (XROM = 0; any time; BASIC at
+//                 $8000-$BFFF; D64: ROM 0 at 0-16383, ROM 1 at 16384-32767)
 //   d64           Dragon 64 (see above); 0 = Dragon 32
-//   cart_we/cart_addr/cart_din  cartridge ROM loader (any time; $C000-$FEFF
-//                 via S=3, A13..0; an 8 KiB image must be loaded twice, as
-//                 XRoar mirrors it)
+//   cart_we/cart_addr/cart_din  cartridge ROM loader (XROM = 0; any time;
+//                 $C000-$FEFF via S=3, A13..0; an 8 KiB image must be loaded
+//                 twice, as XRoar mirrors it)
+//   xm_*          XROM = 1 (M5h): ROM/cartridge reads from external memory
+//                 (the board's SRAM), one request per cycle with S = 1, 2 or
+//                 3 (3: with cart_present), reads and writes alike (a D32
+//                 write puts the ROM byte on the bus).  In the clk after
+//                 cycle_start the core raises xm_req with xm_addr (SRAM byte
+//                 address) and holds both until xm_ack (one clk, with
+//                 xm_rdata); xm_req drops after the ack clk.  The ack must
+//                 come before the cycle's e_fall clk: with ce every other clk
+//                 (the board) and the shortest cycle (8 ticks), <= 12 clks
+//                 after xm_req is first seen; ce = 1 (sim/system): <= 4.
+//                 The byte is then the one the BRAM would give at e_fall:
+//                 the CPU address and the D64 ROM select are stable from the
+//                 clk after cycle_start to e_fall.  xm_addr: ROM {xm_rom0
+//                 (D64 ROM 1: xm_rom1), A13..0}; cartridge {xm_cart, A13..0}
+//                 with A13 = 0 when xm_cart8k (an 8 KiB ROM mirrored, the
+//                 DragonDOS page).  Pages are 16 KiB SRAM pages; they may
+//                 change only while reset is held.  Not reset by `reset` (a
+//                 request in flight completes).  The board serves it at top
+//                 priority (ks3_board.v "SRAM arbiter"); the MMU (M9) is to
+//                 use the same port (adding a write).
 //   cart_present  a ROM cartridge is fitted (XRoar cart type "rom"; EXTMEM
 //                 never asserted, P2/S=6 not decoded)
 //   cart_autorun  its CART line drives PIA1 CB1 as XRoar's autorun model: set
@@ -186,20 +208,29 @@ module dragon_core #(
     parameter RAM_INIT = "",           // sim: $readmemh image of the 32K bank (loaded to both halves)
     parameter RAM_CLEAR = 0,           // 1: reset clears the RAM as XRoar's hard reset (below)
     parameter D64 = 1,                 // 1: Dragon 64 available (input d64)
-    parameter D64_HS_INHIBIT = 1       // D64: no HS in PAL padding (XRoar dragon64); 0: HS as the D32
+    parameter D64_HS_INHIBIT = 1,      // D64: no HS in PAL padding (XRoar dragon64); 0: HS as the D32
+    parameter XROM = 1                 // 1: ROM/cartridge via xm_* (external memory); 0: BRAM + load ports
 ) (
     input  wire        clk,
     input  wire        ce,
     input  wire        reset,
     input  wire        reset_warm,
-    input  wire        rom_we,
     /* verilator lint_off UNUSEDSIGNAL */
+    input  wire        rom_we,         // (XROM = 0 only)
     input  wire [14:0] rom_addr,       // (bit 14 unused with D64 = 0)
-    /* verilator lint_on UNUSEDSIGNAL */
     input  wire [7:0]  rom_din,
     input  wire        cart_we,
     input  wire [13:0] cart_addr,
     input  wire [7:0]  cart_din,
+    input  wire [7:0]  xm_rom0,        // (XROM = 1 only)
+    input  wire [7:0]  xm_rom1,
+    input  wire [7:0]  xm_cart,
+    input  wire        xm_cart8k,
+    /* verilator lint_on UNUSEDSIGNAL */
+    output reg         xm_req = 1'b0,
+    output reg  [21:0] xm_addr = 22'd0,
+    input  wire [7:0]  xm_rdata,
+    input  wire        xm_ack,
     input  wire        cart_present,
     input  wire        cart_autorun,
     input  wire        cart_dos,
@@ -358,9 +389,7 @@ sam6883 sam (
 
 reg [7:0] ram [0:65535];
 localparam RAW = D64 != 0 ? 15 : 14;         // ROM address bits
-reg [7:0] rom [0:(1 << RAW) - 1];
-reg [7:0] cart [0:16383];
-reg [7:0] ram_q, vdata, rom_q, cart_q;
+reg [7:0] ram_q, vdata;
 initial if (RAM_INIT != "") begin
     $readmemh(RAM_INIT, ram, 0, 32767);
     $readmemh(RAM_INIT, ram, 32768, 65535);   // XRoar's 64K pattern = the 32K one twice
@@ -371,7 +400,42 @@ wire [14:0] rom_ra = {rom_hi, a[13:0]};       // (bit 14 unused with D64 = 0)
 /* verilator lint_on UNUSEDSIGNAL */
 
 wire       cart_s = s_cyc == 3'd3 && cart_present;
-wire [7:0] xfer = m64 ? dout_cyc : (s_cyc == 3'd1 || s_cyc == 3'd2) ? rom_q : cart_s ? cart_q : dout_cyc;   // write cycle bus value
+wire       rom_s  = s_cyc == 3'd1 || s_cyc == 3'd2;
+// ROM / cartridge data at e_fall.  XROM = 0: BRAM read every clk.  XROM = 1
+// (M5h): the xm_* request goes out in the clk after cycle_start (xm_go),
+// when s_cyc is known and the CPU address and ROM select hold until e_fall;
+// the answer is kept in rom_q and cart_q.
+reg [7:0] rom [0:(1 << RAW) - 1];             // XROM = 0 only
+reg [7:0] cart [0:16383];
+reg [7:0] rom_q = 8'd0, cart_q = 8'd0;
+reg       xm_go = 1'b0;
+always @(posedge clk)
+    if (XROM == 0) begin
+        rom_q <= rom[rom_ra[RAW-1:0]];
+        if (rom_we) rom[rom_addr[RAW-1:0]] <= rom_din;
+        cart_q <= cart[a[13:0]];
+        if (cart_we) cart[cart_addr] <= cart_din;
+    end else begin
+        xm_go <= cycle_start;
+        if (xm_ack) begin xm_req <= 1'b0; rom_q <= xm_rdata; cart_q <= xm_rdata; end
+        if (xm_go && (rom_s || cart_s)) begin
+            xm_req <= 1'b1;
+            xm_addr <= rom_s ? {rom_hi ? xm_rom1 : xm_rom0, a[13:0]} : {xm_cart, a[13] & ~xm_cart8k, a[12:0]};
+        end
+    end
+wire [7:0] xfer = m64 ? dout_cyc : rom_s ? rom_q : cart_s ? cart_q : dout_cyc;   // write cycle bus value
+`ifdef VERILATOR
+// sim check (XROM = 1): xm_late counts requests still open at their cycle's
+// e_fall (must stay 0); xm_lmax = the most clks from cycle_start to an ack
+reg [31:0] xm_late /*verilator public_flat_rd*/ = 32'd0;
+reg [7:0]  xm_lmax /*verilator public_flat_rd*/ = 8'd0;
+reg [7:0]  xm_lat = 8'd0;
+always @(posedge clk) begin
+    xm_lat <= cycle_start ? 8'd1 : xm_lat + {7'd0, xm_lat != 8'hff};
+    if (xm_ack && xm_lat > xm_lmax) xm_lmax <= xm_lat;
+    if (XROM != 0 && e_fall && (xm_req || xm_go) && (rom_s || cart_s)) xm_late <= xm_late + 32'd1;
+end
+`endif
 
 // RAM_CLEAR (D32Next M5d): a cold reset is XRoar's hard reset, which clears
 // the RAM (dragon_reset -> ram_clear, ram_init "pattern": 4-byte groups of
@@ -389,10 +453,6 @@ always @(posedge clk) begin
     vdata <= ram[{vcol[7] & m64, vcol[6:0], vrow}];
     if (rclr) ram[ra] <= {8{rclr_a[8] ^ (|rclr_a[7:2] & ~rclr_a[2])}};
     else if (e_fall && !ram_we_n && ras0) ram[ra] <= xfer;
-    rom_q <= rom[rom_ra[RAW-1:0]];
-    if (rom_we) rom[rom_addr[RAW-1:0]] <= rom_din;
-    cart_q <= cart[a[13:0]];
-    if (cart_we) cart[cart_addr] <= cart_din;
 end
 
 // CART line (XRoar cart_rom_attach/do_firq, autorun): a toggle every
