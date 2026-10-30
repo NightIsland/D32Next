@@ -2719,7 +2719,65 @@ RULES:
 
 Final report, concise: what changed, the gate table, deviations, open points.
 
-_(no final report: agent stopped or superseded)_
+### Report (2026-10-29T14:59:11.388Z)
+
+M6 (Dragon 64) is finished in simulation. It's on branch m6 in /home/claude/m6, latest commit 573497f, and every gate passes. Your restart-safety request is done too (see Gates). Nothing has been through Vivado yet.
+
+**What changed**
+- **rtl/dragon_core.v**: new input `d64`, which is static and changes only under a cold reset. Two new parameters: `D64` (default 1; 0 means Dragon 32 only with a 16 KiB ROM, used by STANDALONE builds) and `D64_HS_INHIBIT` (default 1). All of it follows XRoar's dragon64.c and mos6551.c:
+  - **RAM**: all 64K is used as XRoar's single 64Kx1 bank (index {Zcol, Zrow}). XRoar's 64K power-on pattern is the 32K one twice; I checked that against XRoar's dump. The RAM_CLEAR counter is now 16 bits; on the D32 it still wraps at 32K.
+  - **ROM**: the array is 32 KiB. IC17 (32K-mode BASIC) is at 0–16383, IC18 (64K-mode BASIC) at 16384–32767. Which one appears follows PIA1 PB2 at every moment, with PB2 pulled up; on the D32 PB2 stays tied low as the RAM-size sense.
+  - **PIA decode**: PIA0/PIA1 only answer with A2 = 0, and that also applies to the tape motor and recorder hooks. On the D64, writes to $8000–$FEFF leave the CPU's byte on the bus, as XRoar.
+  - **ACIA**: $FF04–$FF07, mirrored. It is XRoar's stub: status reads $10, command and control read back, a write to $FF05 is a programmed reset, and every hard or soft reset clears it. XRoar never connects its IRQ, so the core doesn't either.
+- **Board (ks3_board.v, helper.v)**: the ROM register gets bit [3] "Dragon 64" (written with the reload) and read-back bit [5]. For a D64 the loader copies 32 KiB: page 12 (IC17) then page 15 (IC18, new parameter `ROM2_PAGE`). ROMCRC covers both halves. A D64 cold reset is held 66 559 clks so the 64K RAM is cleared; the D32 keeps 33 791.
+- **Firmware**: `machine=d32|d64` in d32next.cfg, saved first. New menu row "Machine" (row 14): Enter switches to the other machine with a cold reset. The helper loads d64_1.rom and d64_2.rom. The CRC table now includes XRoar's d64_1 and d64_2 lists. If either D64 file is missing or the wrong size, the machine stays a Dragon 32 and the menu shows "<file>: missing, D32".
+- **Tests**:
+  - sim/system: tb options `--machine dragon64 --altbas`, new target `make d64`.
+  - sim/board: new `rom64` test, now part of `make roms`. tb.cpp handles 32 KiB ROM loads.
+  - `mkcards.py --d64` puts the D64 ROMs on the test card.
+- **Packaging**: package.sh copies the D64 ROM pair if present and documents it in README.txt; core.cfg comments updated.
+- **Docs**: BOARD.md (page 15, Dragon 64 loading), ISSUES.md "M6" items 1–9, docs/progress/m6.md.
+
+**Gates (all PASS)**
+- New, sim/system `make d64`, each compared with XRoar `-machine dragon64`:
+  - boot: 100 frames
+  - m64: `EXEC` with no address boots 64K mode (verified). Then a RAM test across the upper 32K and the picture shown from $8400; 17.1M cycles, 960 frames
+  - acia: register reads after reset, writes, programmed reset, the $FF24 hole; 18.9M cycles
+  - warm: warm reset in 64K mode, which comes back up in 64K mode
+  - warmp: warm reset inside a padding block; bus trace only
+  - dos: DragonDOS 1.0 DIR/LOAD/RUN/SAVE/DIR; 16.0M cycles, disk image identical
+- New, sim/board `rom64`: the menu switches D32 → D64 → D32. The bus trace after each switch matches XRoar (dragon64 + ddos10, then d32 + ddos10) for 1.97M cycles, and d32next.cfg ends with `machine=d32`.
+- Existing, re-run once: sim/system cmp, m2, cart, warm, ghost, cputest, tape, dos, media, rec, cue; sim/board all, e2e, rec, roms (romfw romsd rom12a romnone rom64), ce-mutant, depth; sim/vdg test, sim/hdmi, sim/pia test, sim/sam test.
+- In the first full run `sim/board all` failed only in its last step, `helper`. That was my doing: putting the D64 ROMs on every test card shifted the menu.script file listing. I made them opt-in (`--d64`) and the re-run passed.
+- Not re-run, to save budget: the two disk-formatting gates (sim/system fmt about 1.5 h, sim/board fmt about 3 h). The WD2797 isn't touched and the D32 path is the same logic.
+- Restart-safety: tools/gates_m6.sh now skips any gate already recorded as PASS in sim/gates/summary.txt. It writes each result line as soon as that gate finishes. I used it to resume for the `sim/board all` re-run. After a container restart: `rm -rf sim/*/build`, then re-run the script. progress/m6.md lists the passed gates.
+
+**Size and helper**
+| | before (m5d) | now | change |
+|---|---|---|---|
+| LUT (yosys) | 14 689 | 14 762 | +73 |
+| FF | 6 851 | 6 873 | +22 |
+| RAMB36 | 36 | 40 | **+4** |
+| RAMB18 | 6 | 6 | 0 |
+| depth sam.b15 | 79.75 | 77.95 | — |
+| depth RAM address | 43 | 44.25 | +1.25 |
+| depth helper | 11.4 | 11.2 | — |
+| helper text | 31 552 | 32 432 | +880 |
+| helper data / bss | 76 / 13 420 | 76 / 13 420 | 0 |
+| stack left (HELPER_KB 48) | 4 104 B | 3 224 B | guard is 3 072 |
+
+**Deviations — please confirm or overrule**
+1. **New BRAM: +4 RAMB36**, about 47.5 of 50 on Vivado's M5c count. I couldn't avoid it. Both D64 ROMs are in use while a program runs (the 64K boot switches between them while executing), so neither can be reloaded on demand. Serving one from SRAM would put a hard 16-clk read on the shared SRAM arbiter. STANDALONE builds use `D64 = 0`, so they keep the 16 KiB ROM and get no D64.
+2. **HS inhibit during padding is on for the D64 by default, not off** as the brief asked. XRoar turns it on for every PAL dragon64, so "off" would not be XRoar-exact. `D64_HS_INHIBIT = 0` gives the D32 behaviour. With it off, the D64 cold boot is still identical to XRoar, so our tests can't tell the two apart.
+3. **Choosing machine=d64 costs one extra restart at power-on.** The firmware's resource lines always start a Dragon 32, which then restarts as a Dragon 64 once the helper has read the card (the same as choosing a non-default DOS today). The Dragon 32 boot itself is unchanged.
+
+**Open points**
+- One known difference from XRoar after a warm reset inside a padding block. XRoar's padding HS rise counts as a CA1 "call" even though the pin never moved; the RTL only reacts to pin changes. The warmp bus trace is still identical. Fixing it would need a strobe from the VDG into pia6821.
+- A warm reset inside padding also gives one line fewer in the frame dump. The Dragon 32 does exactly the same, so it predates M6 (the known "line cut short" VDG note). That's why warmp compares the bus trace only.
+- The tested IC17 image (60A4634C) is accepted by XRoar but labelled "[bad]" in its rom.c. Your alpha-basic.rom on the Mac (84F68BF9) is XRoar's preferred dump and is worth a `make d64` re-check.
+- Still needed: a Vivado build to confirm BRAM and timing, the hardware test of the Machine row, and the merge (after m5d).
+
+Saved in docs/progress/m6.md: the D64 enters 64K mode with `EXEC` (no address), and gate runs resume via tools/gates_m6.sh.
 
 ---
 
@@ -2939,6 +2997,217 @@ Then run, from /home/claude/d32next:
 Check that the file only grew, commit it, then copy docs/archive/*.md and docs/archive/STATE into /mnt/user-data/outputs/archive/ (create the directory if needed).
 
 Keep it brief, since the usage budget is tight. Report the turns added and the file sizes.
+
+### Report (2026-10-29T12:14:49.771Z)
+
+I added turns 176–204 (29 turns) to the chat archive and committed it on master in /home/claude/d32next.
+
+- **Last archived turn:** I re-read turn 175 and it was already complete, so I left it as it was. No turn was cut off.
+- **Checks:** the section numbers run continuously from 175 to 204, and no HTML entities (`&lt;`, `&gt;`, `&amp;`) are left. No turns had user attachments.
+- **STATE:** `last_turn_archived=204`, `next_page_token=t205`, `source_updated_at=2026-10-29T12:12:11Z`, `archived_at=2026-10-29`.
+- **Commits:** 483bccf "Chat archive: turns 176-204", then 9d94738 for the agent reports.
+- **Agent reports:** I re-ran `tools/archive_agents.py` (30 agents, 27 reports) and the file grew. The one line it dropped was the M5d agent's "no final report" note, which its actual final report now replaces.
+- **Outputs:** `docs/archive/*.md` and `STATE` are copied into /mnt/user-data/outputs/archive/.
+
+| File | Size |
+|---|---|
+| /home/claude/d32next/docs/archive/chat-2026-10-25_27.md | 223,380 bytes (was 192,573) |
+| /home/claude/d32next/docs/archive/agent-reports.md | 269,634 bytes (was 232,050) |
+| /home/claude/d32next/docs/archive/STATE | 268 bytes |
+| /home/claude/d32next/docs/archive/HOWTO.md | 4,881 bytes (unchanged) |
+
+The chat archive is still under the HOWTO's 300 KB limit, so no new archive file was needed.
+
+---
+
+## 31. Small task in D32Next (cycle-exact Dragon 32/64 FPGA core for the ZX Spectrum Next KS3, verified against XRoar
+
+_started 2026-10-29T15:39:25.634Z_
+
+### Brief
+
+Small task in D32Next (cycle-exact Dragon 32/64 FPGA core for the ZX Spectrum Next KS3, verified against XRoar 1.12.1). Work on branch m6 in the worktree /home/claude/m6. Don't touch /home/claude/d32next (master). Be economical: the user's usage budget is tight until Fri 30 Oct 20:00 UK.
+
+PROBLEM: at power-on the board holds the core in reset until the helper releases it (rtl/board/ks3_board.v around lines 150-270: `hold`, a 2^27-clk timeout, and a trap release). But fw/main.c (around line 148) releases it at once if the firmware-loaded ROM's CRC is known (`if (rom_known(HW_ROMCRC, 0)) HW_ROM = 1;`). Only afterwards does the helper read d32next.cfg and, if `machine=d64` or a non-default `dos=`/`rom=` is chosen, reload and cold-reset again. So the user sees a Dragon 32 start, then a second restart.
+
+GOAL: exactly one cold start at power-on, already in the configuration chosen in d32next.cfg, for both the Dragon 32 and the Dragon 64.
+- Keep the core held until the helper has mounted the internal card, read d32next.cfg, and (if the choice differs from what the firmware loaded) loaded the right ROMs into pages 12/13/15. Then set the machine/DOS bits and release once.
+- No cfg, or a cfg that already matches the firmware ROMs: release as soon as that's known.
+- Robustness stays as now: the hardware timeout and trap release still guarantee a boot. Also add a firmware-side cap of about 1.5 s from helper start (use the existing timer). If the card or the cfg isn't ready by then, release with the firmware ROMs and fall back to today's behaviour (reload later). Make sure a missing or slow card can never delay boot by more than that.
+- The release must leave the core starting exactly as a normal cold start: the same bus trace from reset as today's romfw/romsd/rom12a/rom64 references. Only the start time moves.
+- Read docs/progress/m6.md and m5d.md first, plus the ISSUES M5d/M6 sections. Restart-safety: tools/gates_m6.sh skips passed gates; after a container restart run `rm -rf sim/*/build` first.
+
+TESTS:
+- Update sim/board `make roms` (romfw, romsd, rom12a, romnone, rom64) so they assert exactly ONE cold reset at power-on in each case: rom12a starts directly in DOS 1.2a, and rom64 has a cfg with machine=d64 and starts directly as a Dragon 64. The bus trace from that single reset must equal the XRoar reference.
+- Report the release delay in clks and ms that the sim shows. The sim SD model isn't real timing, so give a hardware estimate too.
+- Re-run only what the change can affect: sim/board all, roms, e2e, rec, ce-mutant, synth, depth. sim/system is unaffected if no core RTL changes.
+- Report the helper code, data, bss and stack (stack guard ≥ 3 KiB).
+
+RULES:
+- Minimal change, preferably firmware only.
+- Minimalist code: no single-use helper functions.
+- GPLv3.
+- Never commit ROMs.
+- Commit when done; update docs/progress/m6.md, ISSUES M6 (supersede the "extra restart" deviation), BOARD.md and TESTPLAN §18 if their text mentions the double restart.
+- Disk use under 5 GB.
+- Never pkill broadly.
+
+Final report: a short paragraph with the gate table and the boot delay figures.
+
+### Report (2026-10-30T20:12:38.234Z)
+
+The core now cold-starts exactly once at power-on, already in the d32next.cfg configuration, for both the Dragon 32 and the Dragon 64. Every gate the change can affect passes. Committed on m6 as ac37447. The change is firmware plus test harness only; the core RTL is unchanged, so sim/system was not re-run.
+
+**What changed**
+- **fw/main.c:** the helper no longer releases the core as soon as it sees a known ROM CRC. It first mounts the internal card and runs `media_init(0)`, which reads machine=/rom=/dos=. Then it mounts the external card and runs `media_init(1)` to remount the media.
+- **fw/media.c `media_roms`:** with the default choice (d32, d32.rom, ddos10.rom) and a known firmware BASIC, it releases the core at once. Any other choice is loaded into pages 12/13/15 first, and the loader's `rom_go` gives the single cold start.
+- **fw/sd.c 1.5 s cap:** with a known firmware ROM, `HOLD_CAP` (1.5 s from helper start) is checked on every SPI byte, so a hanging card or a stuck timeout loop cannot overrun it. If the cap is hit, the core starts with the firmware ROMs and the old reload follows later. The hardware 2^27-clk timeout and the trap release are unchanged.
+
+**Tests**
+`make roms` now asserts exactly one power-on start in each case (no further bus segment before the menu's own resets):
+- romfw and romsd match XRoar d32 + DragonDOS 1.0.
+- rom12a starts directly in DOS 1.2a and matches XRoar ddos12a.
+- rom64 has a cfg with machine=d64 and starts directly as a Dragon 64, matching XRoar dragon64.
+- Each of these comparisons covers 1,972,599 cycles.
+- romnone still opens the OSD message.
+
+**Test harness fixes (no firmware involved)**
+The start moved later, so three timing assumptions in tb.cpp had to follow it:
+1. Key and button stimuli now begin at the core's start, not at the end of the loader.
+2. The NMI diagnostics check waits 3 frames instead of 2 (needed for fbslow).
+3. Frames are skipped for as long as a later cold reset lasts, plus 3. e2e's power cycle now holds the core while the helper reads the card. That was the e2e failure: 6 frames straight after the restart.
+
+The "starts within 1023 clks" check became "starts within the 1.5 s cap".
+
+| Gate | Result |
+|---|---|
+| sim/board all | PASS |
+| roms | PASS |
+| e2e | PASS |
+| rec | PASS |
+| helper | PASS |
+| ce-mutant | PASS |
+| synth | PASS |
+| depth | PASS (sam.b15 77.95) |
+
+synth, depth and ce-mutant ran before the transfer-buffer change; the RTL is identical since.
+
+**Boot delay from the end of the loader**
+The helper CPU is cycle-exact in sim, but the SD model answers instantly, so these are lower bounds:
+
+| Case | Sim (clks) | Sim (ms) | Hardware estimate |
+|---|---|---|---|
+| romfw (defaults) | 964,062 | 34 | ~0.05–0.15 s |
+| romnone | 1,334,021 | 47 | — |
+| romsd | 10,240,816 | 360 | — |
+| rom12a (other DOS) | 11,840,413 | 416 | ~0.45–0.6 s |
+| rom64 (Dragon 64) | 19,111,178 | 672 | ~0.75–0.9 s |
+
+The hardware estimates add card init (~10–100 ms) and ~0.2–1 ms per 512-byte block. All are under the 1.5 s cap.
+
+**Helper memory**
+The change cost ~150 B of code and left the stack only 8 B above the 3 KiB guard. To free room I cut media.c's transfer buffer from 4 KiB to 2 KiB. Disk write-back now writes chunks of up to 8 dirty blocks instead of 16. Final helper firmware: text 32,588, data 76, bss 11,376, stack 5,112 B (guard is 3 KiB).
+
+**Docs**
+Updated BOARD.md, TESTPLAN §18 (step c now expects a single start), MEDIA.md, progress/m6.md, and ISSUES:
+- New M6 #10 describes the single start.
+- The restart deviation in M6 #6 and M5d #1 is marked as superseded.
+
+**Other notes**
+- The gate script I used is outside the repo, at `/tmp/claude-0/-home-claude/3329d2a9-4c5e-5b8c-b009-5d86c763870f/scratchpad/gates_final.sh`.
+- Results are in `sim/gates/summary_boot.txt` and `sim/gates/summary_final.txt`. summary_boot.txt still shows FAIL lines for `all` and `e2e` from the runs before the harness fixes; summary_final.txt has the passing reruns.
+- The container restarted after the last gate run. `sim/board/build` exists but may be stale, so run `rm -rf sim/*/build` before the next run.
+
+---
+
+## 32. You are the M5h feature thread of D32Next: a cycle-exact Dragon 32/64 FPGA core for the ZX Spectrum Next KS3 (
+
+_started 2026-10-30T20:13:38.403Z_
+
+### Brief
+
+You are the M5h feature thread of D32Next: a cycle-exact Dragon 32/64 FPGA core for the ZX Spectrum Next KS3 (Artix-7 xc7a35t-2), verified tick for tick against XRoar 1.12.1. The Architect (me) owns the spec; you implement and verify.
+
+Work in the worktree /home/claude/m5h, branch m5h, created from m6 at ac37447 (which includes M5d ROMs-from-SD, M6 Dragon 64 and the single-cold-start boot). Don't touch /home/claude/d32next (master; frozen at friday-cp2 for RTL) or /home/claude/m6.
+
+References and setup:
+- /home/claude/ref holds the XRoar source and the instrumented build. Set D32_REF=/home/claude/ref.
+- ROMs are symlinked from /home/claude/d32next/roms, as on m6. Never commit ROMs.
+- The container has restarted since the last builds, so start with `rm -rf sim/*/build`.
+
+Read first:
+- docs/ROADMAP.md, section **M5h** (items 1-7). That is your spec.
+- docs/investigations/bram.md (option D, the tile table), docs/investigations/speed.md, docs/investigations/mmu-2mb.md (the shared CPU-cycle SRAM port).
+- docs/ARCHITECTURE.md rules; docs/BOARD.md (SRAM map, arbiter, helper, multicycle/ce_excl).
+- docs/progress/m6.md, m5d.md, m5g.md for pitfalls: run anything over 2 h with `setsid nohup`, keep logs inside the worktree, and tools/gates_m6.sh is restart-safe (it skips gates already passed).
+- docs/ISSUES.md, M6 section.
+
+TASKS, in this order. Commit after each.
+
+1. **BASIC and cartridge ROMs from SRAM** (bram.md option D).
+   - Serve the CPU's ROM and cart reads from SRAM through a new top-priority CPU-cycle SRAM port, designed so the MMU (M9) can reuse it.
+   - Keep it cycle-exact: the read must complete within the shortest SAM cycle (8 ticks = 16 clk_sys at ce/2; bram.md and mmu-2mb.md say 11 clks is achievable). Check that against the arbiter's worst case with media, frame buffer and helper traffic, including FB builds at the fast SAM rate.
+   - The D64 ROM pair comes from SRAM pages 12/15, and DOS/cart from page 13 or the cart region.
+   - STANDALONE builds (ROMs in BRAM) can stay as they are.
+   - Target: free ~8+ RAMB36 (M6 is at 40 RAMB36 + 6 RAMB18 in yosys).
+
+2. **Helper memory, stack and code.**
+   - Move the large buffers (the menu entry list ~5 KB; anything else large) to SRAM if access is simple, or shrink them.
+   - Add -ffunction-sections/-fdata-sections with --gc-sections, and try -flto.
+   - Measure the real worst-case stack in sim: fill the stack with a pattern at boot, then report the high-water mark at the end of e2e/rec/roms.
+   - Target: HELPER_KB 40 with at least 6 KiB of stack, if achievable without slowing the menu noticeably.
+
+3. **Timing headroom.** Bring the fdc.hr and mp_rbw single-cycle paths (~32 levels) back under ~28 levels by registering or restructuring them, without changing behaviour.
+
+4. **Test-suite speed.**
+   - Use Verilator threads where they help.
+   - Remove -march=native everywhere.
+   - Shorten long scenarios only where the extra frames add no coverage, and justify each one in the commit message.
+   - Report before/after wall times for the full gate list.
+
+5. **Disk hygiene.** Every gate deletes its large traces as it goes, and the full gate list leaves less than 2 GB behind.
+
+6. **Vivado confirmation build: prepare only.** The user runs Vivado on his Mac. Check that tools/vivado/build.tcl builds this tree (main build, D32_FB=0) and writes util_hier.rpt. I'll copy the source over and ask him to run it.
+
+7. **Investigation, written only: one core or two (Dragon / CoCo)?** See ROADMAP M5h item 7, including test cost and headroom for a possible later SuperSprite-FM+. Deliverable: docs/investigations/split.md with a recommendation and numbers.
+
+GATES: run the full list once at the end with a restart-safe script (copy tools/gates_m6.sh), including sim/system fmt, because items 1/3 touch the memory and FDC paths. Report the gate table, the LUT/FF/BRAM/depth before→after, the helper text/data/bss/stack before→after with the measured stack high-water mark, and the test wall times before→after.
+
+RULES:
+- XRoar wins.
+- Every existing gate must stay identical. Optimisations must not change behaviour.
+- Minimalist code style: no single-use helper functions.
+- GPLv3-compatible code only.
+- Commit at least every ~40 min, and keep docs/progress/m5h.md current before every long run.
+- Disk use under 8 GB. At most 2 heavy sims at once. Never pkill broadly.
+- Decide genuine ties yourself and note them in ISSUES.md (M5h).
+
+Final report, concise: what changed, the numbers, the gate table, deviations, and open points.
+
+_(no final report: agent stopped or superseded)_
+
+---
+
+## 33. Update the D32Next chat archive. Follow /home/claude/d32next/docs/archive/HOWTO.md exactly; it is self-contain
+
+_started 2026-10-30T22:14:57.574Z_
+
+### Brief
+
+Update the D32Next chat archive. Follow /home/claude/d32next/docs/archive/HOWTO.md exactly; it is self-contained. Read STATE, page the chat from next_page_token, append the new turns, check the result, update STATE, and commit only docs/archive in /home/claude/d32next on master.
+
+- Re-read the last archived turn and replace only that section if needed.
+- A page ending in `<truncated/>` whose last turn reads as complete is not a cut-off turn; add the cut-off note only when the text is visibly incomplete.
+- Give each user attachment (image or file) one italic line.
+- The archive file is getting close to the HOWTO's 300 KB limit. If it would pass that, start a new file named chat-2026-10-28_<last date>.md with the same title and preface style, and point archive_file in STATE at it.
+
+Then, from /home/claude/d32next, run:
+
+`python3 tools/archive_agents.py /tmp/claude-0/-home-claude/3329d2a9-4c5e-5b8c-b009-5d86c763870f/tasks docs/archive/agent-reports.md`
+
+Check that the file only grew, and commit it. Then copy docs/archive/*.md and docs/archive/STATE into /mnt/user-data/outputs/archive/.
+
+Be brief. Report the turns added, the file names and their sizes.
 
 _(no final report: agent stopped or superseded)_
 
