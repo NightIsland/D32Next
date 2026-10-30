@@ -120,7 +120,7 @@ M5e (disk formatting), M5f (tape recording to .CAS).
 * **HD6309 (hd6309.md):** extend mc6809i behind `H6309`, +1.5-2.5k LUT + 1 DSP, 30-45 agent-h; XRoar's 6309 is marked unverified.
 * **BRAM (bram.md):** serve BASIC/cart ROMs from SRAM through the same CPU-cycle SRAM port: -8 tiles (to ~71 % after M6). Pending: per-module BRAM figures (bram_hier.tcl crashed Vivado on opening the checkpoint; build.tcl now writes util_hier.rpt with every build).
 
-## M5h — Optimisation pass (agreed 29 Oct; start after the usage reset Fri 30 Oct 20:00, on top of branch m6)
+## M5h — Optimisation pass (agreed 29 Oct; started 30 Oct evening on branch m5h, from m6 ac37447)
 
 1. **BRAM: ROMs from SRAM** (bram.md option D): BASIC + cart ROMs through a new
    top-priority CPU-cycle SRAM port (also the MMU's port later). ~-8 tiles
@@ -158,6 +158,7 @@ M5e (disk formatting), M5f (tape recording to .CAS).
 
 * BRAM: M6 adds 4 RAMB36 (D64 ROM pair) -> ~47.5/50 tiles (95 %), unconfirmed in Vivado. **Done in M5h item 1, before M7 CoCo.**
 * Re-run `make d64` with the user's alpha-basic.rom (CRC 84F68BF9, XRoar's preferred IC17 dump); the tested 60A4634C is labelled "[bad]" in XRoar's rom.c.
+* Single cold start at power-on, in the d32next.cfg choice (D32, other DOS, D64): done on m6 (ac37447), 1.5 s cap.
 * D64 HS inhibit during padding is ON by default (XRoar does so for every PAL dragon64).
 
 ## Validation extras (any time; need material from the user)
