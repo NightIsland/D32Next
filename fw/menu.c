@@ -32,7 +32,10 @@
 #define MAX_DEPTH 8
 
 struct ent { char name[NAME_W + 1]; char sfn[13]; uint8_t dir; uint32_t size; };
-static struct ent ents[MAX_ENT];
+#define ents ((struct ent *)(SRAM + SLOT_ENTS))   // in SRAM (M5h), in reading order;
+static uint8_t ord[MAX_ENT];                 // the list order (sorted): ents[ord[i]]
+#define ENT(i) (&ents[ord[i]])
+_Static_assert(MAX_ENT * sizeof(struct ent) <= 0x3000, "menu entries exceed their SRAM area");
 static int n_ent, sel, top, more;
 static int vol = -1;                         // -1: card list
 static char path[MAX_PATH];                  // "<vol>:/SFN/SFN" (opens)
@@ -72,17 +75,17 @@ static int add(void *ctx, const char *name, const char *sfn, uint32_t size, int 
     (void)ctx;
     if (slot == S_DOS && (isdir || size != 8192)) return 0;
     if (n_ent == MAX_ENT) { more = 1; return 1; }
-    struct ent e;
-    strncpy(e.name, name, NAME_W);
-    e.name[NAME_W] = 0;
-    if (strlen(name) > NAME_W) e.name[NAME_W - 1] = '~';
-    strncpy(e.sfn, sfn, 12);
-    e.sfn[12] = 0;
-    e.dir = isdir;
-    e.size = size;
-    int i = n_ent++;                         // insertion sort
-    while (i > (depth || slot == S_DOS ? 1 : 0) && before(&e, &ents[i - 1])) { ents[i] = ents[i - 1]; i--; }
-    ents[i] = e;
+    int i = n_ent++, k = i;
+    struct ent *e = &ents[k];
+    strncpy(e->name, name, NAME_W);
+    e->name[NAME_W] = 0;
+    if (strlen(name) > NAME_W) e->name[NAME_W - 1] = '~';
+    strncpy(e->sfn, sfn, 12);
+    e->sfn[12] = 0;
+    e->dir = isdir;
+    e->size = size;
+    while (i > (depth || slot == S_DOS ? 1 : 0) && before(e, ENT(i - 1))) { ord[i] = ord[i - 1]; i--; }   // insertion sort
+    ord[i] = k;
     return 0;
 }
 
@@ -92,7 +95,9 @@ static void load(void)
     if (vol < 0) {
         for (int v = 0; v < BOARD_VOLUMES; v++)
             if (mounted[v]) {
-                struct ent *e = &ents[n_ent++];
+                struct ent *e = &ents[n_ent];
+                ord[n_ent] = n_ent;
+                n_ent++;
                 strcpy(e->name, board_vols[v].label);
                 e->sfn[0] = '0' + v;
                 e->dir = 1; e->size = 0;
@@ -104,6 +109,7 @@ static void load(void)
         ents[0].dir = depth != 0;
         ents[0].sfn[0] = 0;
         ents[0].size = 0;
+        ord[0] = 0;
         n_ent = 1;
     }
     if (bd_list(path, add, 0) < 0) status = "Cannot read directory";
@@ -198,7 +204,7 @@ void menu_draw(void)
     for (int r = 0; r < ROWS; r++) {
         int i = top + r;
         if (i >= n_ent) break;
-        const struct ent *e = &ents[i];
+        const struct ent *e = ENT(i);
         uint8_t a = i == sel ? A_CUR : e->dir ? A_DIR : A_BG;
         char b[NAME_W + 2];
         strcpy(b, e->name);
@@ -217,7 +223,7 @@ void menu_draw(void)
 static void enter(void)
 {
     if (sel >= n_ent) return;
-    struct ent *e = &ents[sel];
+    struct ent *e = ENT(sel);
     status = "";
     if (vol < 0) {                           // a card
         stack[0].sel = sel; stack[0].top = top;

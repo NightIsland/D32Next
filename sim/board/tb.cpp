@@ -30,7 +30,7 @@
 //            which equal the stimulus (ROM CRC-32, membrane, PS/2, joysticks);
 //            test tone periods; F10 leaves it
 //   type   : (--type, --expect) keys typed over PS/2 ('~' = wait 30
-//            frames); at the end the text must be in the Dragon's RAM (screen
+//            frames, '^' = F10); at the end the text must be in the Dragon's RAM (screen
 //            codes).  Media come from the helper (SD cards, --script)
 //   pause  : the board's write-side stream (wr/e_ls/e_fs) is captured, so the
 //            frames shown while the helper pauses the core are checked too
@@ -59,7 +59,9 @@
 #include <vector>
 #include <map>
 #include <algorithm>
+#ifndef NO_CE                                // builds for --no-ce runs only (sim/board Makefile)
 #include "ce_check.h"
+#endif
 #include "diag_ref.h"
 #include "sdcard.h"
 
@@ -182,7 +184,7 @@ int main(int argc, char **argv) {
 		else if (a == "--fb") fb = true;
 		else if (a == "--nmi") nmi_start = true;
 		else if (a == "--media") media_n = atol(argv[++i]);
-		else if (a == "--want") want = argv[++i];        // fb: "rep" or "drop" must occur
+		else if (a == "--want") want = argv[++i];        // fb: "rep" or "drop" must occur, "any": either may
 		else if (a == "--expect") expect = argv[++i];
 		else if (a == "--halfs") { sh = atol(argv[++i]); ph = atol(argv[++i]); }
 		else if (a == "--sd0" || a == "--sd1") {         // SD card image [":sdsc"]
@@ -235,7 +237,9 @@ int main(int argc, char **argv) {
 
 	top = new Vks3_board;
 	top->eval();
+#ifndef NO_CE
 	ce_vars = CE_VARS(R);
+#endif
 	for (auto &v : ce_vars) ce_snap.emplace_back((const uint8_t *)v.p, (const uint8_t *)v.p + v.n);
 	ce_nonce.assign(ce_vars.size(), 0);
 	bool ce_pre = false, rst_pre = true;
@@ -294,6 +298,7 @@ int main(int argc, char **argv) {
 		if (c >= 'A' && c <= 'Z') return (uint8_t)L[c - 'A'];
 		if (c >= '0' && c <= '9') return (uint8_t)Dg[c - '0'];
 		if (c == ' ') return 0x29; if (c == ',') return 0x41; if (c == '=') return 0x55; if (c == '\n' || c == '|') return 0x5a;
+		if (c == '^') return 0x09;                // F10: diagnostics screen on/off (every frame distinct)
 		return -1;
 	};
 	long audio_checked = 0;
@@ -1201,6 +1206,16 @@ done:
 	if (R->ks3_board__DOT__core__DOT__xm_late) FAIL("rom port: %u reads late", R->ks3_board__DOT__core__DOT__xm_late);
 	if (fb) printf("fb: writer FIFO high-water mark %d of 32\n", ff_max);
 	printf("sam: R1 R0 = %d%d at the end\n", R->ks3_board__DOT__core__DOT__sam__DOT__cr_q >> 12 & 1, R->ks3_board__DOT__core__DOT__sam__DOT__cr_q >> 11 & 1);
+	{	// helper stack high-water mark (M5h): fw/crt0.S paints bss end .. top with "STCK"
+		const uint32_t *hm = &R->ks3_board__DOT__hlp__DOT__ram[0];
+		size_t nw = sizeof(R->ks3_board__DOT__hlp__DOT__ram) / 4, p = 0, k = 0, h;
+		for (; p < nw && k < 16; p++) k = hm[p] == 0x4b435453 ? k + 1 : 0;
+		if (k == 16) {
+			p -= 16;
+			for (h = p; h < nw && hm[h] == 0x4b435453; h++) ;
+			printf("helper: stack high-water %zu of %zu bytes\n", (nw - h) * 4, (nw - p) * 4);
+		}
+	}
 	printf(fails ? "RESULT: FAIL (%d)\n" : "RESULT: PASS\n", fails);
 	delete top;
 	return fails ? 1 : 0;

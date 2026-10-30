@@ -74,7 +74,7 @@ module ks3_board #(
     parameter [6:0]  LONG_PRESS = 7'd108,   // reset button long press (DB periods, ~1 s)
     parameter [25:0] DIAG_WIN   = 26'd56875000, // NMI held this long after power-on: diagnostics (2 s)
     parameter        FW_HEX     = "",       // helper firmware ($readmemh, 32-bit words; fw/Makefile)
-    parameter        HELPER_KB  = 48,       // helper BRAM (code + data; fw/Makefile MEM_KB)
+    parameter        HELPER_KB  = 40,       // helper BRAM (code + data + stack; fw/Makefile MEM_KB)
     parameter        RAM_INIT   = ""        // sim only: passed to dragon_core
 ) (
     input  wire        clk_sys,
@@ -654,10 +654,17 @@ function [8:0] mem_map;
 endfunction
 
 wire        pc_shift = p_down[8'h12] | p_down[8'h59];
-wire        mem_sym  = mem_keys[36];
+// membrane and joysticks, registered once more (ks3_top's scanners give
+// clk_sys registers already): no input-to-logic paths, and the simulator
+// evaluates the key and joystick logic on clk edges only
+reg  [39:0] mem_k = 40'd0;
+reg  [15:0] mem_x = 16'd0;
+reg  [11:0] joy_lq = 12'd0, joy_rq = 12'd0;
+always @(posedge clk_sys) begin mem_k <= mem_keys; mem_x <= mem_ext; joy_lq <= joy_l; joy_rq <= joy_r; end
+wire        mem_sym  = mem_k[36];
 // NMI button held: the digit rows (A11, A12 = indices 15..24) are function keys,
 // and M (37) is the menu hotkey
-wire [55:0] mem_eff  = {mem_ext, mem_keys} & ~({46'd0, {10{bmf}}} << 15) & ~{18'd0, bmf, 37'd0};
+wire [55:0] mem_eff  = {mem_x, mem_k} & ~({46'd0, {10{bmf}}} << 15) & ~{18'd0, bmf, 37'd0};
 
 reg  [8:0]  ks = 9'd0;
 reg  [55:0] k_acc = 56'd0, keys = 56'd0;
@@ -668,7 +675,7 @@ always @(posedge clk_sys) begin
     if (ks == 9'd312) begin                   // 0..255 PS/2, 256..311 membrane, 312 publish
         ks <= 9'd0;
         keys <= k_acc;
-        keys[K_SHIFT] <= k_on | (!k_off & (pc_shift | mem_keys[0]));
+        keys[K_SHIFT] <= k_on | (!k_off & (pc_shift | mem_k[0]));
         k_acc <= 56'd0; k_on <= 1'b0; k_off <= 1'b0;
     end else ks <= ks + 9'd1;
     if (ks != 9'd312 && k_prs && k_ent[8]) begin
@@ -680,10 +687,10 @@ end
 
 // Function keys (press edge): F1 reboot to Next, F2 VGA scandoubler,
 // F4/F12 Dragon reset, F7 scanline weight.  Membrane: NMI button + digit.
-wire [3:0] fk = {p_down[8'h02] | (bmf & mem_keys[23]),                  // F7 / NMI+7
-                 p_down[8'h0c] | p_down[8'h07] | (bmf & mem_keys[18]),  // F4, F12 / NMI+4
-                 p_down[8'h06] | (bmf & mem_keys[16]),                  // F2 / NMI+2
-                 p_down[8'h05] | (bmf & mem_keys[15])};                 // F1 / NMI+1
+wire [3:0] fk = {p_down[8'h02] | (bmf & mem_k[23]),                  // F7 / NMI+7
+                 p_down[8'h0c] | p_down[8'h07] | (bmf & mem_k[18]),  // F4, F12 / NMI+4
+                 p_down[8'h06] | (bmf & mem_k[16]),                  // F2 / NMI+2
+                 p_down[8'h05] | (bmf & mem_k[15])};                 // F1 / NMI+1
 /* verilator lint_off UNUSEDSIGNAL */
 reg  [3:0] fk_q = 4'd0;                    // [2] unused: reset is level
 /* verilator lint_on UNUSEDSIGNAL */
@@ -728,9 +735,9 @@ function [15:0] axis;
     input lo, hi;
     axis = lo ? 16'd0 : hi ? 16'd65535 : 16'd32767;
 endfunction
-wire [63:0] joy_axis = {axis(joy_r[3], joy_r[2]), axis(joy_r[1], joy_r[0]),
-                        axis(joy_l[3], joy_l[2]), axis(joy_l[1], joy_l[0])};
-wire [1:0]  joy_fire = {|joy_r[6:4], |joy_l[6:4]};    // A, C or B
+wire [63:0] joy_axis = {axis(joy_rq[3], joy_rq[2]), axis(joy_rq[1], joy_rq[0]),
+                        axis(joy_lq[3], joy_lq[2]), axis(joy_lq[1], joy_lq[0])};
+wire [1:0]  joy_fire = {|joy_rq[6:4], |joy_lq[6:4]};    // A, C or B
 
 // Tape in: the official issue 5 top's EAR conditioning (zxnext_top_issue5.vhd,
 // debounce.vhd and symmetric_relaxation.vhd by Alvin Albrecht, GPLv3):
@@ -879,7 +886,7 @@ always @(posedge clk_sys) begin
     if (por) dg_win <= 26'd0;
     else if (dg_win != DIAG_WIN) dg_win <= dg_win + 26'd1;
     if (!por && dg_win != DIAG_WIN && bmf) diag <= 1'b1;   // NMI held at start
-    dg_q <= {p_down[8'h09], bmf & mem_keys[7], dg_q[3:2]};
+    dg_q <= {p_down[8'h09], bmf & mem_k[7], dg_q[3:2]};
     if ((dg_q[3] & ~dg_q[1]) | (dg_q[2] & ~dg_q[0])) diag <= ~diag;   // F10, NMI+D
     of_s <= {of_s[1:0], of_tog};
     if (of_s[2] ^ of_s[1]) out_fr <= out_fr + 16'd1;
@@ -892,7 +899,7 @@ wire [511:0] diag_hv = {320'd0, 3'b000, mr_ctrl[4], 3'b000, cfg_hsnd, 2'b00, cfg
                         mr_ctrl[3:0], 3'b000, cart_on, 3'b000, cfg_ok, relocks, out_fr, in_fr,
                         p_hist, ~cart_crc, ~rom_crc};
 wire [127:0] diag_bv = {40'd0, ~btn_drive_n, bmf, brst, cas_motor, mic, cas_in, ear_x, ear_s[1],
-                        joy_r, joy_l, mem_ext, mem_keys};
+                        joy_rq, joy_lq, mem_x, mem_k};
 
 // Pause (helper menu, dragon_core `pause`): the core's ticks stop, so its
 // pixel stream stops (its outputs hold).  The write side then runs on by
@@ -1009,8 +1016,8 @@ helper #(.MEM_KB(HELPER_KB), .FW_HEX(FW_HEX)) hlp (
     .sd_sclk(sd_sclk), .sd_mosi(sd_mosi), .sd_miso(sd_miso), .sd_cs0_n(sd_cs0_n), .sd_cs1_n(sd_cs1_n),
     .s_req(h_req), .s_we(h_we), .s_wide(h_wide), .s_addr(h_addr), .s_wdata(h_wdata),
     .s_ack(h_ack), .s_rdata(s_rdata),
-    .ps2_stb(p_stb), .ps2_byte(p_hist[7:0]), .mem_keys({mem_ext, mem_keys}),
-    .hotkey(p_down[8'h78] | (bmf & mem_keys[37])),
+    .ps2_stb(p_stb), .ps2_byte(p_hist[7:0]), .mem_keys({mem_x, mem_k}),
+    .hotkey(p_down[8'h78] | (bmf & mem_k[37])),
     .osd_re(wr), .osd_ra(o_ra), .osd_rq(o_rq), .menu(menu),
     .pause(h_pause), .paused(c_pause),
     .mr_req(h_mr_req), .mr_we(h_mr_we), .mr_addr(h_mr_addr), .mr_wdata(h_mr_wdata),

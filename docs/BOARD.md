@@ -297,7 +297,11 @@ PS/2 keyboard is decoded by a small receiver in `ks3_board.v` (device→host
 only: no LED or typematic commands). Both map onto the Dragon matrix
 `keys[r*8+c]` = XRoar DSCAN code. Mapping is **symbolic**, as XRoar's
 translated keyboard: a key may force Dragon SHIFT on or off. SHIFT is then
-the forced value if any pressed key forces it, else the physical shift.
+the forced value if any pressed key forces it, else the physical shift. The
+membrane and joystick inputs (`mem_keys`, `mem_ext`, `joy_l`, `joy_r`) are
+registered once more in `ks3_board` (M5h): one clk_sys of latency on a human
+input, and in Verilator the key-map and joystick logic is no longer
+re-evaluated as input logic at every eval (sim/board ~1.6x faster).
 A sequential scan builds the matrix every 313 clks (11 µs).
 
 **PS/2 (UK legends by default, `PS2_US = 1` for US):**
@@ -459,7 +463,7 @@ regions below while the Dragon runs ("Helper SoC and OSD menu").
 | 4–11 | the .CAS file being recorded (≤ 128 KiB) | helper | `fw/caswr.c`, written back to the SD card |
 | 12 | Dragon 32 ROM `d32.rom` (16 KiB, BASIC at $8000) | `resource=d32.rom,12` (optional), or the helper (`rom=`) | the core's ROM port (read in place, M5h); loader CRC (STANDALONE: none, BRAM) |
 | 13 | DragonDOS ROM `ddos10.rom` (8 KiB) | `resource=ddos10.rom,13` (optional), or the helper (`dos=`) | the core's ROM port (mirrored) when no cartridge is loaded (`DOS_LOAD`); loader CRC |
-| 14 | config block (256 B at offset 0) | `config=14,0` | loader |
+| 14 | config block (256 B at offset 0); from 0x800 the helper's buffers (M5h: transfer buffer 2 KiB at 0x038800, menu entries at 0x039000-0x03BFFF) | `config=14,0`; helper (`fw/media.h`) | loader (power-on only); helper |
 | 15 | Dragon 64 IC18 ROM `d64_2.rom` (16 KiB, M6; IC17 `d64_1.rom` goes to page 12) | the helper (`machine=d64`) | the core's ROM port (ROM 1); loader CRC |
 | 22–46 | tape image (.CAS) + its CUE table (M5g), ≤ 400 KiB | helper (`fw/media.c`) | the core's tape player (`med_*`) |
 | 47 | cartridge image (16 KiB; 8 KiB images written twice) | helper | the core's ROM port (CART register); loader CRC |
@@ -580,8 +584,8 @@ is committed and read by `$readmemh`; build.tcl passes it as `D32_FW_HEX`).
   helper is I/O-bound (SPI bytes, FatFs bookkeeping); C saves ~25 % of code
   BRAM, and the few divides go to libgcc. M (PCPI mul + div) would add
   ~1k LUT for no visible gain. Illegal/misaligned accesses trap (halt).
-* **Memory map**: BRAM `0x0000_0000` (`HELPER_KB`, 48 KiB = 12 RAMB36, code +
-  data + stack); registers `0x1000_0000` (console, timer = clk counter, SPI
+* **Memory map**: BRAM `0x0000_0000` (`HELPER_KB`, 40 KiB = 10 RAMB36 since
+  M5h, code + data + stack); registers `0x1000_0000` (console, timer = clk counter, SPI
   data/control, key FIFO, menu, pause, cartridge, reboot, test); OSD buffer
   `0x2000_0000`; dragon_core media register port `0x3000_0000` (word i =
   `mr_addr` i); SRAM window `0x4000_0000` (4 MiB, byte address, through the
@@ -721,6 +725,14 @@ is committed and read by `$readmemh`; build.tcl passes it as `D32_FW_HEX`).
   stack 5 112 B with the transfer buffer cut to 2 KiB; link.ld asserts >= 3 KiB; the
   deepest call chains use < 1 KiB); the recorder's large buffers live in
   SRAM page 3, its float arithmetic is integer code (no soft-float).
+  **M5h: `HELPER_KB = 40`** (-2 RAMB36): `-flto -msave-restore` (text 32 768 ->
+  29 858 B), the menu's entry list (5 KiB, sorted through a 96-byte index)
+  and the 2 KiB transfer buffer in SRAM page 14 (`fw/media.h`; disk, tape and
+  cartridge images are read from the card straight into their SRAM slots):
+  text 29 858, data 76, bss 4 436, **stack 6 588 B** (link.ld now asserts
+  >= 6 KiB).  crt0.S paints the stack area at start-up and sim/board prints
+  its high-water mark at the end of every run (`helper: stack high-water`):
+  see docs/progress/m5h.md for e2e/rec/roms.
   M5d: 31.0 KiB code + data, 13.1 KiB bss, 4.0 KiB stack: FatFs
   `FF_FS_TINY` (the files share the volume's sector buffer: -1 KiB) and
   d32next.cfg read a line at a time (-1 KiB) pay for the ROM code.

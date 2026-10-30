@@ -8,11 +8,11 @@
 # rv32ic multilib: our code is rv32ic, libgcc/picolibc come from rv32i.
 CROSS  ?= riscv64-unknown-elf-
 CC     := $(CROSS)gcc
-MEM_KB ?= 48
+MEM_KB ?= 40
 B      := build
 PICO   ?= /usr/lib/picolibc/riscv64-unknown-elf
 ARCH   := -march=rv32ic -mabi=ilp32
-CFLAGS := $(ARCH) -Os -std=c11 -Wall -Wextra -ffreestanding -ffunction-sections -fdata-sections \
+CFLAGS := $(ARCH) -Os -flto -msave-restore -std=c11 -Wall -Wextra -ffreestanding -ffunction-sections -fdata-sections \
           -fno-common -I. -Ifatfs -isystem $(PICO)/include
 FATFS  := $(wildcard fatfs/ff.c)
 SRC    := main.c con.c osd.c sd.c menu.c media.c caswr.c \
@@ -31,7 +31,7 @@ $(B)/fatfs:
 $(B)/link.ld: link.ld Makefile | $(B)/fatfs
 	$(CC) -E -P -x c -DMEM_SIZE=$(MEM_KB)*1024 $< -o $@
 $(B)/fw.elf: $(OBJ) $(B)/link.ld
-	$(CC) $(ARCH) -nostdlib -nostartfiles -Wl,--gc-sections -Wl,-T,$(B)/link.ld -Wl,-Map,$(B)/fw.map \
+	$(CC) $(ARCH) -Os -flto -msave-restore -nostdlib -nostartfiles -Wl,--gc-sections -Wl,-T,$(B)/link.ld -Wl,-Map,$(B)/fw.map \
 	  -Wl,--no-warn-rwx-segments $(OBJ) $(LIBS) -o $@
 	$(CROSS)size $@
 helper_fw.hex: $(B)/fw.elf
