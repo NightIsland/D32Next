@@ -1081,3 +1081,18 @@ font (the page's screenshots are emulator/monitor captures, not silicon).
    (CPU -> fdc.hr, both in the set; its worst single-cycle path is ~25); the real single-cycle
    hot spot was CPU -> recorder (mp_rpt/rov/rfw/rff 30.75) via the SAM's `e_fall`, which
    depended structurally on the CPU address (see item 5).
+5. **SAM e_fall without the CPU address (task 3).**  `sam6883.v` derived `e_fall`, `q_fall`,
+   `e`, `q` and the position wrap from `n_eff = at_start ? n_new : n_q`, so every e_fall-gated
+   path (PIA/ACIA writes, RAM write enable, the tape recorder, the FDC registers) started
+   structurally at the CPU state: CPU -> address decode -> n_new -> e_fall.  It never is a real
+   path: in the cycle-start tick pos = 0, and none of these terms can be true there for any
+   length >= 8 (n_q and n_new are always 8, 15, 16, 17 or 25).  They now use n_q only; same
+   behaviour by that argument (sim/sam lockstep with mc6883.c, all gates).  Effects: yosys
+   single-cycle depth (new `--xdc` mode) CPU -> mp_rpt/rov/rfw/rff 30.75 -> gone from the top
+   30 (<= 23), everything single-cycle except the pre-existing `ce` -> sam.b15/vin cone <= 26.5
+   (fdc.ev_*/p* from fdc.lay_done; fdc.hr 25 -> 23.5); the Verilator UNOPTFLAT false loop
+   (lint.vlt waivers for dragon_core cyc_end / sam is_*) is gone, waivers removed.
+   **Open (Vivado to confirm):** yosys shows a 44.5-level single-cycle path from the board's
+   `ce` flop (a toggle, not in the multicycle set) into `sam.b15` / `sam.vin` at the baseline
+   too (now 45.5 / 29); Vivado met timing on friday-cp2, so its path is shorter or absent, but
+   timing_cpu_to_sam.rpt should be checked for `ce_reg` sources in the M5h build.

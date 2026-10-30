@@ -87,7 +87,7 @@ RTL     := $(ROOT)/rtl/board/ks3_board.v $(ROOT)/rtl/board/sram_ctl.v $(ROOT)/rt
 # sim timing: short debounce / long press, and a 100 ms NMI-at-start diagnostics
 # window (hardware: 2 s) so that the helper test's NMI+M is not taken for it
 VFLAGS  := -O3 --x-assign fast --x-initial fast --noassert -Wno-fatal \
-           -CFLAGS "-O2 -march=native -I$(abspath $(B))" $(ROOT)/rtl/lint.vlt public.vlt $(B)/ce_check.vlt \
+           -CFLAGS "-O2 -I$(abspath $(B))" $(ROOT)/rtl/lint.vlt public.vlt $(B)/ce_check.vlt \
            -GDB_PERIOD=19\'d255 -GLONG_PRESS=7\'d10 -GDIAG_WIN=26\'d2843750 $(CORE_DEFS)
 
 .PHONY: roms romfw romsd rom12a romnone rom64 helper all video scan nocfg keys buttons sound media fb fbfast fbslow fbrate standalone sados diag dos cas e2e fmt rec tape dac synth depth build lint clean ce-mutant
@@ -233,10 +233,10 @@ e2e: $(B)/dos/Vks3_board
 	echo "e2e: NEW, NEW2, NEW3 on the card's TEST.DSK; d32next.cfg; fsck.fat -n clean on both cards"
 	# XRoar with the same disk and commands: the same image, the same WD2797 accesses
 	python3 $(ROOT)/tools/dos/mkdisk.py out/e2e/xtest.dsk --test
-	$(ROOT)/tools/xroar-ref/run.sh --frames 1300 --dos $(DOS) --disk out/e2e/xtest.dsk --keys '$(E2E_KEYS)' --out out/e2e/x > /dev/null 2>&1
+	$(ROOT)/tools/xroar-ref/run.sh --frames 1300 --dos $(DOS) --disk out/e2e/xtest.dsk --keys '$(E2E_KEYS)' --no-frames --no-events --out out/e2e/x > /dev/null 2>&1
 	cmp out/e2e/x/disk.dsk out/e2e/TEST.DSK && echo "e2e: card image equals XRoar's after the same commands"
 	awk '$$2 ~ /^ff4[0-3]$$/ && !($$2 == "ff40" && $$3 == "R") { print $$2, $$3, $$4 }' out/e2e/x/bus.txt > out/e2e/x/fdc.txt
-	rm -f out/e2e/x/bus.txt out/e2e/x/frames.bin
+	rm -f out/e2e/x/bus.txt out/e2e/x/frames.bin out/e2e/x/events.txt
 	head -n $$(wc -l < out/e2e/x/fdc.txt) out/e2e/fdc.txt | cmp - out/e2e/x/fdc.txt && \
 	  echo "e2e: $$(wc -l < out/e2e/x/fdc.txt) WD2797 accesses equal XRoar's (status reads aside)"
 
@@ -306,7 +306,7 @@ rec: $(B)/Vks3_board
 roms: romfw romsd rom12a romnone rom64
 ROMRUN = $(B)/dos/Vks3_board --rom $(ROM) --dos $(DOS) --frames 100000 --no-ce --sd1 out/$@/external.img \
 	  --sd0 out/$@/internal.img:sdsc --bus out/$@/bus --out out/$@
-ROMLOG = > out/$@/log.txt || { tail -n 40 out/$@/log.txt; exit 1; }; grep -E "^fw: rom|^rom:|^bus|RESULT" out/$@/log.txt
+ROMLOG = > out/$@/log.txt || { tail -n 40 out/$@/log.txt; exit 1; }; grep -E "^fw: rom|^rom:|^bus|^rom port|^helper: stack|RESULT" out/$@/log.txt
 out/x%/bus.txt:
 	$(ROOT)/tools/xroar-ref/run.sh --frames 110 --dos $(ROOT)/roms/ddos$*.rom --no-frames --no-events --out out/x$* > /dev/null 2>&1
 romfw romsd: $(B)/dos/Vks3_board out/x10/bus.txt
@@ -384,6 +384,8 @@ depth:
 	sed 's|^read_verilog .*|read_verilog $(CORE)|; s|build/core_depth.json|$(B)/core_depth.json|' depth.ys > $(B)/depth.ys
 	yosys -q -l $(B)/depth.log $(B)/depth.ys
 	python3 $(ROOT)/tools/board/logic_depth.py $(B)/core_depth.json dragon_core --top 30
+	# the single-cycle paths only (into or out of the ce_excl flops, BRAM, ports)
+	python3 $(ROOT)/tools/board/logic_depth.py $(B)/core_depth.json dragon_core --top 30 --xdc $(ROOT)/rtl/board/ks3_timing.xdc
 	# helper SoC (board level, outside the multicycle set: single-cycle at clk_sys)
 	sed 's|\.\./\.\./|$(ROOT)/|g; s|build/|$(B)/|g' depth_helper.ys > $(B)/depth_helper.ys
 	yosys -q -l $(B)/depth_helper.log $(B)/depth_helper.ys
