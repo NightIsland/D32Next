@@ -1096,3 +1096,32 @@ font (the page's screenshots are emulator/monitor captures, not silicon).
    `ce` flop (a toggle, not in the multicycle set) into `sam.b15` / `sam.vin` at the baseline
    too (now 45.5 / 29); Vivado met timing on friday-cp2, so its path is shorter or absent, but
    timing_cpu_to_sam.rpt should be checked for `ce_reg` sources in the M5h build.
+6. **Helper buffers in SRAM page 14 (task 2, decided).**  Page 14 holds the Next firmware's
+   256-byte config block, which the board reads once at power-on; the rest of the page was
+   unused.  The firmware now keeps its 2 KiB transfer buffer at 0x038800 and the menu's entry
+   list (96 x 52 B) at 0x039000 there.  The menu sorts through a 96-byte index in BRAM instead
+   of moving 52-byte entries (SRAM accesses are ~3x slower than BRAM).  Media loads read from
+   the card straight into their SRAM slot (no copy): the bytes after an image's end up to the
+   next 4-byte boundary keep their old SRAM content where the old word copy wrote buffer
+   garbage there (nothing reads them).  `-flto -msave-restore` (save/restore through libgcc
+   calls: slightly slower calls, ~2 KiB less code).  HELPER_KB 40 must match the committed
+   fw/helper_fw.hex (fw/Makefile MEM_KB): a 48 KiB image in a 40 KiB helper puts the stack
+   outside the BRAM, the helper hangs and the board's hold cap starts the core after 4.7 s.
+7. **Board inputs registered (task 4, decided).**  `mem_keys`, `mem_ext`, `joy_l`, `joy_r`
+   get one more clk_sys register in ks3_board.  They come from ks3_top's scanners (already
+   clk_sys registers), so this only adds 35 ns of latency to a human input; the machine's
+   behaviour for any input sequence is the same shifted by one clk.  Reason: Verilator
+   evaluates all logic that depends combinationally on a top-level input in its "ico" phase
+   at every eval() (6 per clk_sys period in sim/board); the key map functions and the PIA
+   joystick comparators were 56 % of the board model's time.  sim/board 1.6x faster.
+   sim/system has the same effect (49 % of its time is ico: the FDC's next-state and the
+   keyboard ghosting logic depend on the core's inputs), but there the inputs are the
+   tick-exact stimulus; tying `ce` to a constant gained nothing, so it is left as is.
+8. **Verilator threads (task 4).**  `--threads 2` on this two-core container: 10 frames of
+   sim/system 23.9 s vs 4.2 s single-threaded (second core idle), so it is not used.
+9. **fbrate gate (task 1).**  The frame buffer's repeat/drop count can't be checked on a
+   static BASIC screen (identical input frames match each other), so fbrate types the POKE,
+   then F10 (diagnostics: every frame distinct) and runs with `--want any`; whole frames in
+   order, the ROM port latency and the FIFO are checked (fb keeps the repeat/drop check).
+   With R1 and media traffic: ROM port <= 10 clks after cycle_start (bound 11, e_fall at 14),
+   writer FIFO high-water 16 of 32 (the threshold where the writer gets priority).
