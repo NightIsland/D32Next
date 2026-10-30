@@ -9,12 +9,5 @@ lint_off -rule UNOPTFLAT -file "*/mc6809i.v"
 lint_off -file "*/picorv32.v"
 // mc6809i.v carries `timescale (upstream); the rest of the RTL has none.
 lint_off -rule TIMESCALEMOD
-// False loop: SAM e_fall is structurally a function of the CPU address at
-// cycle start (cycle length), and e_fall enables CPU registers.  No real
-// combinational path exists (e_fall is never high in the cycle-start tick of
-// a cycle >= 8 ticks); costs a little sim speed only.
-lint_off -rule UNOPTFLAT -file "*/dragon_core.v" -match "*cyc_end*"
-// The same false loop seen through the warm reset: e_fall -> warm -> PIA reset
-// -> (pia6821_side's single always block, dout doesn't really depend on reset)
-// -> CPU D -> CPU address -> SAM decode -> cycle length -> e_fall.
-lint_off -rule UNOPTFLAT -file "*/sam6883.v" -match "*.sam.is_*"
+// (M5h: the false e_fall loop through the SAM's cycle-length decode is gone:
+// e_fall now uses the length latched at cycle start, sam6883.v.)
