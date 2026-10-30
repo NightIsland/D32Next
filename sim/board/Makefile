@@ -19,8 +19,11 @@
 #                   so frames are repeated / dropped (never torn);
 #                   fbrate (M5h): the frame buffer with the SAM at the fast
 #                   rate (POKE 65497,0: R1, every cycle 8 ticks, so the most
-#                   ROM port reads) and media accesses: frames, the ROM port
-#                   latency (< e_fall) and the writer FIFO
+#                   ROM port reads), then F10 (diagnostics: every frame
+#                   distinct) and media accesses: whole frames in order, the
+#                   ROM port latency (< e_fall) and the writer FIFO (repeats
+#                   and drops are not counted: the BASIC screen before F10
+#                   repeats itself; fb checks them)
 #   make standalone STANDALONE build (ROM in BRAM, none in SRAM): boot vs golden
 #   make sados      STANDALONE with DragonDOS in BRAM: loader check
 #   make e2e        end to end media service (DOS_LOAD build, e2e.script; slow,
@@ -86,9 +89,12 @@ HELPER  := $(ROOT)/rtl/board/helper/helper.v $(ROOT)/rtl/board/helper/picorv32.v
 RTL     := $(ROOT)/rtl/board/ks3_board.v $(ROOT)/rtl/board/sram_ctl.v $(ROOT)/rtl/board/diag_rom.v $(HELPER) $(CORE)
 # sim timing: short debounce / long press, and a 100 ms NMI-at-start diagnostics
 # window (hardware: 2 s) so that the helper test's NMI+M is not taken for it
-VFLAGS  := -O3 --x-assign fast --x-initial fast --noassert -Wno-fatal \
-           -CFLAGS "-O2 -I$(abspath $(B))" $(ROOT)/rtl/lint.vlt public.vlt $(B)/ce_check.vlt \
+# VNCE: the builds of the long --no-ce runs (e2e, fmt, roms, rec) without the
+# ce check's ~500 public flip-flops, ~10 % faster (tb.cpp NO_CE)
+VBASE   := -O3 --x-assign fast --x-initial fast --noassert -Wno-fatal $(ROOT)/rtl/lint.vlt public.vlt \
            -GDB_PERIOD=19\'d255 -GLONG_PRESS=7\'d10 -GDIAG_WIN=26\'d2843750 $(CORE_DEFS)
+VFLAGS  := $(VBASE) -CFLAGS "-O2 -I$(abspath $(B))" $(B)/ce_check.vlt
+VNCE    := $(VBASE) -CFLAGS "-O2 -DNO_CE -I$(abspath $(B))"
 
 .PHONY: roms romfw romsd rom12a romnone rom64 helper all video scan nocfg keys buttons sound media fb fbfast fbslow fbrate standalone sados diag dos cas e2e fmt rec tape dac synth depth build lint clean ce-mutant
 all: video scan nocfg keys buttons sound media fb fbfast fbslow fbrate standalone sados diag tape dac helper
@@ -123,15 +129,17 @@ $(FW): $(wildcard $(ROOT)/fw/*.[chS] $(ROOT)/fw/fatfs/*.[ch]) $(ROOT)/fw/link.ld
 	$(MAKE) -C $(ROOT)/fw
 
 TBDEPS := tb.cpp sdcard.h $(FW) public.vlt $(RTL) $(ROOT)/rtl/lint.vlt $(B)/ram_init.hex $(B)/ce_check.h $(B)/diag_ref.h
-# $(call vbuild,dir,extra -G flags)
-vbuild = mkdir -p $(1)/obj && verilator --cc --exe --build -j 2 $(VFLAGS) --top-module ks3_board \
+# $(call vbuild,dir,extra -G flags[,VNCE flags])
+vbuild = mkdir -p $(1)/obj && verilator --cc --exe --build -j 2 $(or $(3),$(VFLAGS)) --top-module ks3_board \
 	  -GRAM_INIT='"$(abspath $(B)/ram_init.hex)"' -GFW_HEX='"$(FW)"' $(2) -Mdir $(1)/obj $(RTL) $(abspath tb.cpp) -o ../Vks3_board
 $(B)/Vks3_board: $(TBDEPS)
 	$(call vbuild,$(B),)
 $(B)/fb/Vks3_board: $(TBDEPS)
 	$(call vbuild,$(B)/fb,-GVIDEO_FB=1 -GDOS_LOAD=1)
 $(B)/dos/Vks3_board: $(TBDEPS)
-	$(call vbuild,$(B)/dos,-GDOS_LOAD=1)
+	$(call vbuild,$(B)/dos,-GDOS_LOAD=1,$(VNCE))
+$(B)/nce/Vks3_board: $(TBDEPS)
+	$(call vbuild,$(B)/nce,,$(VNCE))
 $(B)/sa/Vks3_board: $(TBDEPS) $(B)/d32.hex
 	$(call vbuild,$(B)/sa,-GSTANDALONE=1 -GROM_HEX='"$(abspath $(B)/d32.hex)"')
 $(B)/sados/Vks3_board: $(TBDEPS) $(B)/d32.hex $(B)/ddos10.hex
@@ -199,7 +207,7 @@ fbslow: $(B)/fb/Vks3_board
 	$(FB_RUN) --frames 30 --halfs 17582 20100 --want drop --out out/fbslow
 fbrate: $(B)/fb/Vks3_board
 	mkdir -p out/fbrate
-	$(B)/fb/Vks3_board --rom $(ROM) --dos $(DOS) --fb --media 3000 --type 110 'POKE 65497,0|' \
+	$(B)/fb/Vks3_board --rom $(ROM) --dos $(DOS) --fb --media 3000 --type 110 'POKE 65497,0|^' --want any \
 	  --frames 230 --halfs 17582 18519 --out out/fbrate > out/fbrate/log.txt || { tail -n 40 out/fbrate/log.txt; exit 1; }
 	grep -E "^(fb|rom port|sam|media|RESULT)" out/fbrate/log.txt; grep -q "^sam: R1 R0 = 10" out/fbrate/log.txt
 
@@ -263,10 +271,10 @@ export REL_MOTOR := import sys; L = [l.split() for l in open(sys.argv[1])]; \
   i = next(i for i, l in enumerate(L) if l[1] == 'TAPE'); \
   b = max(j for j in range(i) if L[j][1:] == ['MOTOR', '1']); \
   print(''.join(f'{int(l[0]) - int(L[b][0])} {l[1]} {l[2]}\n' for l in L[b:]), end='')
-rec: $(B)/Vks3_board
+rec: $(B)/nce/Vks3_board
 	rm -rf out/rec && mkdir -p out/rec
 	python3 $(ROOT)/tools/helper/mkcards.py out/rec --roms $(ROOT)/roms
-	$(B)/Vks3_board --rom $(ROM) --frames 100000 --sd0 out/rec/internal.img:sdsc \
+	$(B)/nce/Vks3_board --rom $(ROM) --frames 100000 --sd0 out/rec/internal.img:sdsc \
 	  --sd1 out/rec/external.img --script rec.script --tapelog out/rec/tape.txt --no-ce --out out/rec
 	rm -f out/rec/frames.bin
 	$(E2E_MT) mcopy -i out/rec/external.img@@1M ::/REC.CAS out/rec/REC.CAS
