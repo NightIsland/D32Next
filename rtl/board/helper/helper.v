@@ -40,9 +40,11 @@
 //   0x1C TEST    R: testbench request bits (sim/board sets them; 0 in hardware)
 //   0x20 CART    W [0] = 1: change the cartridge, [1] = 1: a ROM cartridge,
 //                16 KiB from CARTBASE in SRAM, 0: none (DragonDOS in builds
-//                that have it); the board loader copies it and cold-resets
-//                the core.  R [0] board loader busy
-//   0x24 CARTBASE  SRAM byte address of the cartridge image
+//                that have it); the board loader reads it (CRC) and
+//                cold-resets the core, which then reads it in place (M5h;
+//                STANDALONE: copies it).  R [0] board loader busy
+//   0x24 CARTBASE  SRAM byte address of the cartridge image (16 KiB aligned:
+//                bits 13..0 are ignored)
 //   0x28 REBOOT  R [0] reboot to the Next requested (RESET long press, F1);
 //                W [0] = 1: reboot now (the firmware flushes media first)
 //   0x2C ROM     (M5d) R [0] the core waits for the helper after the power-on

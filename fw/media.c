@@ -67,6 +67,16 @@ static uint8_t rec_full;
 static char *cpy(char *d, const char *s) { while ((*d = *s++)) d++; return d; }
 static void set_ctrl(uint32_t v) { ctrl = v; MR_CTRL = v; }
 static int paused(void) { return (HW_PAUSE >> 1) & 1; }
+// Stop the Dragon (pause: its time stands still) unless the board holds it;
+// returns the PAUSE request to restore.  M5h: the core reads its ROMs and
+// cartridge from SRAM in place, so a page it runs from is only rewritten
+// while it is stopped (then reset by the reload).
+static uint32_t core_stop(void)
+{
+    uint32_t p = HW_PAUSE & 1;
+    if (!(HW_ROM & ROM_HOLD)) { HW_PAUSE = 1; while (!paused()) ; }
+    return p;
+}
 
 // ---- settings file ----------------------------------------------------------
 
@@ -257,9 +267,7 @@ static void rec_drain(void)
 static void rec_stop(void)
 {
     if (!(ctrl & 0x20)) return;
-    uint32_t p = HW_PAUSE & 1;
-    HW_PAUSE = 1;
-    while (!paused()) ;
+    uint32_t p = core_stop();
     set_ctrl(ctrl & ~0x20u);
     while (MR_STAT & 0x90000) ;                 // busy or still armed
     rec_drain();
@@ -390,9 +398,10 @@ int media_mount(int s, const char *path, const char *name, int save)
 
     if (s != M_CART) media_eject(s, 0);         // (a cartridge is simply replaced)
     uint32_t base = s < 4 ? SLOT_DRV(s) : s == M_TAPE ? SLOT_TAPE : s == M_REC ? SLOT_RIMG : SLOT_CART;
+    uint32_t pz = s == M_CART && mslot[M_CART].path[0] ? core_stop() : 2;   // the core runs the old one from there
     if (load(h, base, n) || (s == M_CART && n == 8192 && load(h, base + 8192, n))) err = "Read error";
     bd_close(h);
-    if (err) { media_msg = err; return -1; }
+    if (err) { if (pz < 2) HW_PAUSE = pz; media_msg = err; return -1; }
     if (s < 4) {                                // the rest of the slot 0 (room to grow)
         for (uint32_t a = base + n; a < base + nz_end[s]; a++) {
             if (!(a & 3) && a + 4 <= base + nz_end[s]) { SRAMW[a / 4] = 0; a += 3; }
@@ -439,6 +448,7 @@ int media_mount(int s, const char *path, const char *name, int save)
         HW_CARTBASE = base;
         HW_CART = 3;                            // ROM cartridge, reset
         while (HW_CART & 1) ;
+        if (pz < 2) HW_PAUSE = pz;
         media_msg = "Cartridge loaded, reset";
     }
     strncpy(mslot[s].path, path, sizeof mslot[s].path - 1);
@@ -458,13 +468,14 @@ int media_mount(int s, const char *path, const char *name, int save)
 // ---- machine ROMs (M5d) -----------------------------------------------------------
 //
 // The Next firmware may have loaded d32.rom / ddos10.rom into the ROM pages
-// already (core.cfg resource=).  The board copies the pages into the core at
-// power-on and then holds it until main() has looked at the BASIC ROM's CRC:
-// a known one starts the Dragon at once, as fast as before.  media_init then
-// loads the chosen files (settings rom=, dos=) from ROM_DIR into the pages;
-// when they differ from what the core runs, the board copies them in and
-// cold-resets the core (a hard reset with the RAM cleared, as XRoar's after
-// a ROM change: one more reset ~0.2 s after boot).  Without firmware ROMs
+// already (core.cfg resource=).  The core runs the ROMs in place from the
+// pages (M5h; the board reads them at power-on for the CRCs) and is held
+// until main() has looked at the BASIC ROM's CRC: a known one starts the
+// Dragon at once, as fast as before.  media_init then loads the chosen files
+// (settings rom=, dos=) from ROM_DIR into the pages; when they differ from
+// what the core runs, the core is paused before the first changed word is
+// written and then cold-reset (a hard reset with the RAM cleared, as XRoar's
+// after a ROM change: one more reset ~0.2 s after boot).  Without firmware ROMs
 // the core is still held, so that is its first start.  A file that is
 // missing or has the wrong size: the loaded ROM is kept if it is a known
 // one, else BASIC -> error message on the OSD (the core runs whatever is in
@@ -502,7 +513,7 @@ int media_roms(int force)                      // force: the menu changed the ch
         0x4db26158, 0x5005713c, 0xedb88320, 0xf00f9344, 0xd6d6a3e8, 0xcb61b38c, 0x9b64c2b0, 0x86d3d2d4,
         0xa00ae278, 0xbdbdf21c };             // CRC-32 (zlib), a nibble at a time
     static char path[32];
-    uint32_t st = HW_ROM, lcrc[2] = { HW_ROMCRC, HW_CARTCRC }, c = ~0u, cc = 0;
+    uint32_t st = HW_ROM, lcrc[2] = { HW_ROMCRC, HW_CARTCRC }, c = ~0u, cc = 0, pz = 2;
     if (st & ROM_SA) return 0;                 // standalone: the ROMs are in the bitstream
     if (force) cfg_save();
     int fw = (st & ROM_D64) || rom_known(lcrc[0], 0), dos = (st & ROM_DOS) && strcmp(dos_name, "none"), reload = force;
@@ -530,7 +541,8 @@ int media_roms(int force)                      // force: the menu changed the ch
         for (int ps = 0; ps <= (k == 2) && !why; ps++)  // a DOS twice: its CRC as loaded (mirrored)
             for (uint32_t o = 0; o < n; o += sizeof buf) {
                 if (bd_read(h, o, buf, sizeof buf) != sizeof buf) { why = "read error"; break; }
-                for (uint32_t i = 0; i < sizeof buf / 4; i++) SRAMW[(base + o) / 4 + i] = buf[i];
+                for (uint32_t i = 0; i < sizeof buf / 4; i++)   // (a running core reads the pages: stop it first)
+                    if (SRAMW[(base + o) / 4 + i] != buf[i]) { if (pz > 1) pz = core_stop(); SRAMW[(base + o) / 4 + i] = buf[i]; }
                 for (uint32_t i = 0; i < sizeof buf; i++) {
                     c ^= ((uint8_t *)buf)[i]; c = c >> 4 ^ nt[c & 15]; c = c >> 4 ^ nt[c & 15];
                     if (k == 1) { cc ^= ((uint8_t *)buf)[i]; cc = cc >> 4 ^ nt[cc & 15]; cc = cc >> 4 ^ nt[cc & 15]; }
@@ -560,6 +572,7 @@ int media_roms(int force)                      // force: the menu changed the ch
     }
     if (rom_err) {                             // no BASIC ROM: say so on the OSD (the core runs whatever it has)
         HW_ROM = 1;
+        if (pz < 2) HW_PAUSE = pz;
         HW_MENU = 1;
         return -1;
     }
@@ -569,6 +582,7 @@ int media_roms(int force)                      // force: the menu changed the ch
         while (HW_ROM & ROM_BUSY) ;
         con_puts("rom: loaded, reset\n");
     } else HW_ROM = 1;                         // release (if still held)
+    if (pz < 2) HW_PAUSE = pz;
     return 0;
 }
 

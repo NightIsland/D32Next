@@ -169,7 +169,9 @@ reg  [1:0]  ld = LD_CFG;
 reg  [14:0] lc = 15'd0;                       // byte counter (bit 14: D64 IC18 half)
 reg         cfg_ok = 1'b1, cfg_sd = 1'b1, cfg_hsnd = 1'b1;
 reg         cart_on = 1'b0, dos_on = 1'b0;    // ROM cartridge / DragonDOS in the cartridge port
-reg  [21:0] cart_src = 22'd0;                 // SRAM byte address of the ROM cartridge
+/* verilator lint_off UNUSEDSIGNAL */
+reg  [21:0] cart_src = 22'd0;                 // SRAM byte address of the ROM cartridge (16 KiB aligned)
+/* verilator lint_on UNUSEDSIGNAL */
 wire        h_cart_go, h_cart_rom;            // helper: change the cartridge
 wire [21:0] h_cart_base;
 wire        h_rom_go, h_rom_nodos, h_rom_rel; // helper: reload the ROMs / release the core (M5d)
@@ -185,7 +187,7 @@ wire [7:0]  ld_data;
 
 wire [21:0] ld_addr = ld == LD_CFG ? {1'b0, CFG_PAGE, CFG_OFFSET + lc[13:0]} :
                       ld == LD_ROM ? {1'b0, lc[14] ? ROM2_PAGE : ROM_PAGE, lc[13:0]} :
-                      cart_on      ? cart_src + {8'd0, lc[13:0]} : {1'b0, DOS_PAGE, 1'b0, lc[12:0]};
+                      cart_on      ? {cart_src[21:14], lc[13:0]} : {1'b0, DOS_PAGE, 1'b0, lc[12:0]};
 wire        ld_bram = STANDALONE != 0 && (ld == LD_ROM || (ld == LD_CART && !cart_on));
 
 // "/MACHINES/" at +32: the firmware writes it, so it marks a valid block
@@ -284,13 +286,22 @@ generate if (STANDALONE != 0) begin : g_sa
 end endgenerate
 
 // ===========================================================================
-// SRAM arbiter: the core's media port (disk / tape image, byte access; in
-// every state, also while loading: the core reads disk headers at any time),
-// then the loader while loading, else the frame buffer writer when its
-// FIFO is half full or the reader is idle, then the frame buffer reader.
-// sram_ctl takes one request at a time; a read occupies it for 4 clks, a
-// write for 6, so the frame buffer needs < 50 % and a media request waits
-// at most one frame buffer access (latency < 16 clks).
+// SRAM arbiter: the core's ROM port (xm_*, M5h: BASIC and cartridge ROM
+// reads, at most one per CPU cycle) first, then its media port (disk / tape
+// image, byte access; in every state, also while loading: the core reads
+// disk headers at any time), then the loader while loading, else the frame
+// buffer writer when its FIFO is half full or the reader is idle, then the
+// frame buffer reader, then the helper.  sram_ctl takes one request at a
+// time; a read occupies it for 4 clks (grant clk to ack clk), a write for 6.
+// ROM port latency: xm_req is first seen in clk C+2 (C = the cycle_start
+// clk); at worst a write was granted in C+1 (ack in C+6), the ROM read is
+// granted in C+7 and acked in C+10, so the data is in the core from C+11;
+// the shortest CPU cycle (8 ticks) ends at e_fall = C+14.  This holds
+// whatever the other traffic (one access in flight at most), and also for
+// a ROM-port write (ack in C+12), which the MMU (M9) would add.  Load at
+// the fast SAM rate: <= one read per 16 clks (25 %) during ROM cycles.  A
+// media request waits at most one other access plus one ROM read (< 20
+// clks); the frame buffer needs < 50 %.
 // ===========================================================================
 
 // media port (dragon_core med_*: drives and tape; SRAM byte address)
@@ -315,7 +326,9 @@ reg  [6:0]  fr_x = 7'd0;
 wire [33:0] ff_q = ff_mem[ff_rp];
 
 reg        busy = 1'b0;
-reg  [2:0] gnt = 3'd0;                           // 0 loader, 1 media, 2 fb write, 3 fb read, 4 helper
+reg  [2:0] gnt = 3'd0;                           // 0 loader, 1 media, 2 fb write, 3 fb read, 4 helper, 5 ROM port
+wire       xm_req;
+wire [21:0] xm_addr;
 wire       h_req, h_we, h_wide;
 wire [21:0] h_addr;
 wire [15:0] h_wdata;
@@ -328,7 +341,8 @@ always @(posedge clk_sys)
         if (s_ack) busy <= 1'b0;
     end else begin
         busy <= 1'b1;
-        if (dk_pend) gnt <= 3'd1;
+        if (xm_req) gnt <= 3'd5;
+        else if (dk_pend) gnt <= 3'd1;
         else if (loading) begin gnt <= 3'd0; busy <= !ld_bram; end
         else if (ff_n >= 6'd16 || (ff_n != 6'd0 && !fr_on)) gnt <= 3'd2;
         else if (fr_on) gnt <= 3'd3;
@@ -345,6 +359,7 @@ always @* case (gnt)
     3'd1:    s_addr = dk_addr;
     3'd2:    s_addr = {FB_BASE + {3'd0, ff_q[33:32], ff_q[31:16]}, 1'b0};
     3'd3:    s_addr = {FB_BASE + {3'd0, fr_b, fr_j, fr_x}, 1'b0};
+    3'd5:    s_addr = xm_addr;
     default: s_addr = h_addr;
 endcase
 
@@ -755,10 +770,18 @@ wire [31:0] h_mr_wdata, h_mr_rdata;
 reg         c_pause = 1'b0;                   // dragon_core pause (below: video write side)
 
 /* verilator lint_off PINCONNECTEMPTY */
-dragon_core #(.RAM_INIT(RAM_INIT), .RAM_CLEAR(1), .D64(STANDALONE == 0)) core (
+// ROMs: STANDALONE in the core's BRAM (the loader copies them); else read
+// from SRAM through the ROM port (M5h): BASIC from ROM_PAGE (D64 ROM 1:
+// ROM2_PAGE), the cartridge from its page (cart_src, 16 KiB aligned) or
+// DragonDOS from DOS_PAGE (8 KiB, mirrored).  The loader still reads them
+// at each load for the CRCs (and the same core start time).
+dragon_core #(.RAM_INIT(RAM_INIT), .RAM_CLEAR(1), .D64(STANDALONE == 0), .XROM(STANDALONE == 0)) core (
     .clk(clk_sys), .ce(ce), .reset(core_reset), .reset_warm(warm_reset),
     .rom_we(rom_we), .rom_addr(rom_addr), .rom_din(rom_din),
     .cart_we(cart_we), .cart_addr(rom_addr[13:0]), .cart_din(rom_din),
+    .xm_rom0({1'b0, ROM_PAGE}), .xm_rom1({1'b0, ROM2_PAGE}),
+    .xm_cart(cart_on ? cart_src[21:14] : {1'b0, DOS_PAGE}), .xm_cart8k(!cart_on),
+    .xm_req(xm_req), .xm_addr(xm_addr), .xm_rdata(s_rdata[7:0]), .xm_ack(s_done && gnt == 3'd5),
     .cart_present(cart_on | dos_on), .cart_autorun(CART_AUTORUN != 0 && !dos_on),
     // media: SRAM port through the arbiter, register port from the helper
     .cart_dos(dos_on), .d64(m64), .pause(c_pause),

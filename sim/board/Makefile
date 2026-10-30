@@ -16,7 +16,11 @@
 #                   async clocks at the nominal ratio, diagnostics screen on
 #                   (every frame distinct), DragonDOS loaded from page 13,
 #                   media accesses meanwhile; fbfast/fbslow: clk_pix +8 %/-8 %
-#                   so frames are repeated / dropped (never torn)
+#                   so frames are repeated / dropped (never torn);
+#                   fbrate (M5h): the frame buffer with the SAM at the fast
+#                   rate (POKE 65497,0: R1, every cycle 8 ticks, so the most
+#                   ROM port reads) and media accesses: frames, the ROM port
+#                   latency (< e_fall) and the writer FIFO
 #   make standalone STANDALONE build (ROM in BRAM, none in SRAM): boot vs golden
 #   make sados      STANDALONE with DragonDOS in BRAM: loader check
 #   make e2e        end to end media service (DOS_LOAD build, e2e.script; slow,
@@ -86,8 +90,8 @@ VFLAGS  := -O3 --x-assign fast --x-initial fast --noassert -Wno-fatal \
            -CFLAGS "-O2 -march=native -I$(abspath $(B))" $(ROOT)/rtl/lint.vlt public.vlt $(B)/ce_check.vlt \
            -GDB_PERIOD=19\'d255 -GLONG_PRESS=7\'d10 -GDIAG_WIN=26\'d2843750 $(CORE_DEFS)
 
-.PHONY: roms romfw romsd rom12a romnone rom64 helper all video scan nocfg keys buttons sound media fb fbfast fbslow standalone sados diag dos cas e2e fmt rec tape dac synth depth build lint clean ce-mutant
-all: video scan nocfg keys buttons sound media fb fbfast fbslow standalone sados diag tape dac helper
+.PHONY: roms romfw romsd rom12a romnone rom64 helper all video scan nocfg keys buttons sound media fb fbfast fbslow fbrate standalone sados diag dos cas e2e fmt rec tape dac synth depth build lint clean ce-mutant
+all: video scan nocfg keys buttons sound media fb fbfast fbslow fbrate standalone sados diag tape dac helper
 
 # $(call same_bus,A,B,N): bus traces A and B (plain or .gz) agree over the
 # shorter one's length, which must be >= N cycles
@@ -193,6 +197,11 @@ fbfast: $(B)/fb/Vks3_board
 fbslow: $(B)/fb/Vks3_board
 	mkdir -p out/fbslow
 	$(FB_RUN) --frames 30 --halfs 17582 20100 --want drop --out out/fbslow
+fbrate: $(B)/fb/Vks3_board
+	mkdir -p out/fbrate
+	$(B)/fb/Vks3_board --rom $(ROM) --dos $(DOS) --fb --media 3000 --type 110 'POKE 65497,0|' \
+	  --frames 230 --halfs 17582 18519 --out out/fbrate > out/fbrate/log.txt || { tail -n 40 out/fbrate/log.txt; exit 1; }
+	grep -E "^(fb|rom port|sam|media|RESULT)" out/fbrate/log.txt; grep -q "^sam: R1 R0 = 10" out/fbrate/log.txt
 
 standalone: $(B)/sa/Vks3_board
 	mkdir -p out/standalone

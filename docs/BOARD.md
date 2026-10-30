@@ -127,7 +127,8 @@ every FD* cell under `board/core` (CPU, SAM, PIAs, VDG and glue) except the
 |---|---|
 | `kin`, `r_low`, `c_low`, `row_lo`, `col_lo`, `col_src` | keyboard ghosting matrix, one step per clk |
 | `warm_req` | follows the board's `reset_warm` in any clk |
-| `ram_q`, `vdata`, `rom_q`, `cart_q` | RAM/ROM read registers, read every clk (BRAM output registers); `vdata` is captured in the clk after the SAM's VDG fetch |
+| `ram_q`, `vdata`, `rom_q`, `cart_q` | RAM/ROM read registers, read every clk (BRAM output registers; with the ROM port, M5h, `rom_q`/`cart_q` take its answer); `vdata` is captured in the clk after the SAM's VDG fetch |
+| `xm_*` | ROM port (M5h): the request goes out in the clk after `cycle_start`, the answer comes in any clk |
 | `vdg/fv`, `vdg/vram` | VDG fetch capture, written in the clk after `vdg_fetch` |
 | `pia*/side_*/{data,control}_postwrite` | one-clk hook strobes (unused, removed by synthesis) |
 | `fdc/{dsk_*, q_st, h, h_i, h_pres, h_rem, f_q, f_done, g_*}` | wd2797's disk-port sequencer, which runs every clk against the board's media port |
@@ -456,12 +457,12 @@ regions below while the Dragon runs ("Helper SoC and OSD menu").
 | 0–2 | tape recorder ring (48 KiB, 4-byte records) | helper (`fw/media.c`) | written by the core's recorder (`med_*`), drained by the helper (M5f) |
 | 3 | recorder work area: CUE list (512 entries), pulse buffers | helper | `fw/caswr.c` |
 | 4–11 | the .CAS file being recorded (≤ 128 KiB) | helper | `fw/caswr.c`, written back to the SD card |
-| 12 | Dragon 32 ROM `d32.rom` (16 KiB, BASIC at $8000) | `resource=d32.rom,12` (optional), or the helper (`rom=`) | loader → dragon_core ROM BRAM |
-| 13 | DragonDOS ROM `ddos10.rom` (8 KiB) | `resource=ddos10.rom,13` (optional), or the helper (`dos=`) | loader → cartridge BRAM (mirrored) when no cartridge is loaded (`DOS_LOAD`) |
+| 12 | Dragon 32 ROM `d32.rom` (16 KiB, BASIC at $8000) | `resource=d32.rom,12` (optional), or the helper (`rom=`) | the core's ROM port (read in place, M5h); loader CRC (STANDALONE: none, BRAM) |
+| 13 | DragonDOS ROM `ddos10.rom` (8 KiB) | `resource=ddos10.rom,13` (optional), or the helper (`dos=`) | the core's ROM port (mirrored) when no cartridge is loaded (`DOS_LOAD`); loader CRC |
 | 14 | config block (256 B at offset 0) | `config=14,0` | loader |
-| 15 | Dragon 64 IC18 ROM `d64_2.rom` (16 KiB, M6; IC17 `d64_1.rom` goes to page 12) | the helper (`machine=d64`) | loader → dragon_core ROM BRAM (upper 16 KiB) |
+| 15 | Dragon 64 IC18 ROM `d64_2.rom` (16 KiB, M6; IC17 `d64_1.rom` goes to page 12) | the helper (`machine=d64`) | the core's ROM port (ROM 1); loader CRC |
 | 22–46 | tape image (.CAS) + its CUE table (M5g), ≤ 400 KiB | helper (`fw/media.c`) | the core's tape player (`med_*`) |
-| 47 | cartridge image (16 KiB; 8 KiB images written twice) | helper | loader → cartridge BRAM (CART register) |
+| 47 | cartridge image (16 KiB; 8 KiB images written twice) | helper | the core's ROM port (CART register); loader CRC |
 | 48–71 | frame buffer (VIDEO_FB builds) | ks3_board | video |
 | 72–255 | drives 1–4: 46 pages (736 KiB) each from page 72 + 46 d | helper | the core's WD2797 (`med_*`), written back by the helper |
 
@@ -489,14 +490,31 @@ loading** (the core reads disk headers at any time): a one-clk `med_req`
 with `med_we`, `med_addr[21:0]` (SRAM byte address = medium base + offset,
 added in the core) and `med_wdata` is latched, goes through the arbiter
 (media first) and `sram_ctl` as a byte access, and is answered by a one-clk
-`med_ack` with `med_rdata`, 4..9 clks later (one request at a time; < 64
-required). The core's register port `mr_*` (per-medium CTRL/STAT/BASE/SIZE,
+`med_ack` with `med_rdata`, 4..13 clks later (one request at a time; < 64
+required).
+
+**ROM port (M5h).** In firmware builds (not STANDALONE) the core has no ROM
+BRAM: it reads BASIC (page 12; Dragon 64 ROM 1: page 15) and the cartridge
+(page 47 = CARTBASE, 16 KiB aligned) or DragonDOS (page 13, 8 KiB
+mirrored) from SRAM in place, one byte per CPU cycle with S = 1-3
+(`dragon_core` `xm_*`, XROM = 1). The request goes out in the clk after
+`cycle_start` and is the arbiter's top priority: at most one access is in
+flight before it, so the byte arrives <= 11 clks after `cycle_start`,
+3 clks before the `e_fall` of the shortest (8-tick) cycle, whatever the
+media, frame buffer and helper traffic (sim/board checks every read:
+`rom port: ... 0 late`; `make fbrate` with the SAM at R1 and the frame
+buffer). The loader still reads the pages at each load for ROMCRC/CARTCRC,
+so the core starts at the same time as before. The helper rewrites a page
+the core runs from only with the core paused (`fw/media.c` `core_stop`),
+then reloads it (cold reset); an unchanged file (the firmware's own ROM)
+is not rewritten. This frees the 12 RAMB36 of the ROM and cartridge BRAMs. The core's register port `mr_*` (per-medium CTRL/STAT/BASE/SIZE,
 dirty bitmap) belongs to the helper.
 
 **DragonDOS.** With `DOS_LOAD` (default in Vivado builds once the core has the
-DragonDOS ports), when no cartridge is loaded the loader copies page 13
-(8 KiB, read twice so it mirrors at $E000 as on the real cartridge) into the
-core's cartridge BRAM and sets `cart_present`, `cart_dos` and no autorun. A
+DragonDOS ports), when no cartridge is loaded the core reads page 13 as its
+cartridge (8 KiB, mirrored at $E000 as on the real cartridge; STANDALONE:
+the loader copies it into the core's cartridge BRAM) and the board sets
+`cart_present`, `cart_dos` and no autorun. A
 cartridge loaded from the menu replaces the DOS (the drives then look empty
 to the core, as in XRoar); removing it brings the DOS back. "No DOS" (M5d,
 `dos=none`): the loader leaves the cartridge port empty instead.
@@ -527,11 +545,11 @@ clks (64K RAM clear); ROM bit 5 reads it back.  Power-on is always a Dragon 32
 (the firmware's resource ROM); a Dragon 64 choice is a reload, as a DOS
 choice is.  STANDALONE: dragon_core D64 = 0.
 
-**Cartridge.** `dragon_core` holds the cartridge in its own 16 KiB BRAM
-(S=3, $C000–$FEFF, A13..0). The helper writes the image to page 47 and
-strobes the CART register: the loader copies 16 KiB from there (or, for
-"none", the DragonDOS ROM) into the cartridge port while it holds the core in
-reset, so a cartridge change is a cold reset, as in XRoar. It behaves as
+**Cartridge.** `dragon_core` reads the cartridge (S=3, $C000–$FEFF, A13..0)
+from page 47 through the ROM port (M5h; STANDALONE: its own 16 KiB BRAM).
+The helper writes the image to page 47 and strobes the CART register: the
+loader reads 16 KiB from there (CARTCRC; STANDALONE: copies them) while it
+holds the core in reset, so a cartridge change is a cold reset, as in XRoar. It behaves as
 XRoar's plain ROM cartridge: S=3 reads return the ROM, S=3 writes put the ROM
 byte on the bus (unexpanded Dragon 32), P2/S=6 is not decoded and EXTMEM is
 never asserted. `CART_AUTORUN = 1` (default): the CART line on PIA1 CB1

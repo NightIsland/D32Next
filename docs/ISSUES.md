@@ -1044,3 +1044,40 @@ font (the page's screenshots are emulator/monitor captures, not silicon).
     media.c's transfer buffer is now 2 KiB (write-back chunks of up to 8 dirty 256-byte blocks
     instead of 16; a VDK header is kept up to 2 KiB on a grown-image rewrite, real ones are 12+
     bytes): text 32 588, data 76, bss 11 376, stack 5 112 B.
+
+## 2026-10-30 — M5h optimisation pass (branch m5h, from m6 ac37447)
+
+1. **ROMs from SRAM (bram.md option D), decisions.**  `dragon_core` XROM = 1 (KS3 firmware
+   builds; STANDALONE keeps XROM = 0 with the BRAMs and the copy).  The core raises `xm_req`
+   in the clk after `cycle_start` (not at it): the CPU address can still change in the
+   cycle_start clk (warm reset: the extra CPU strobe there), the D64 ROM select can change at
+   the end of it (a PIA reset deferred by a read, `pia_late`), and `s_cyc` is known only
+   then; from that clk to `e_fall` all three hold, so the byte is the one the BRAM read at
+   e_fall gives.  The request costs one more clk of the 15-clk budget (worst case ack at
+   C+10, data used at C+14).  Pages are 16 KiB aligned: CARTBASE bits 13..0 are now ignored
+   (the firmware always used page 47); the loader's CRC pass uses the same aligned address.
+   The board loader keeps its read pass (ROMCRC/CARTCRC, the diagnostics values, the same core
+   start time), only without the BRAM writes.
+2. **Rewriting a page the core runs from.**  With the BRAMs the core kept running its copy
+   while the helper overwrote pages 12/13/15/47; now it would see the new bytes at once.  The
+   firmware pauses the core (`core_stop`, PAUSE register; not while the board holds it, which
+   never starts a pause) before the first word that differs (`media_roms`) or before loading
+   a cartridge over a mounted one (`media_mount`), and restores the pause after the reload's
+   cold reset.  An identical file (the firmware's own resource ROM, the usual case) is not
+   rewritten and the core is never paused.  Left as is (tie, decided): a read error half-way
+   through a changed ROM or cartridge leaves the core (after the pause) running the
+   half-written page, where it used to keep the old copy; with BRAMs a read error kept a
+   working machine.  The menu already shows the error; a power cycle reloads.
+3. **sim/system**: the ROM port is modelled with a random 1..5-clk ack (5 = the latest that
+   ce = 1 allows for an 8-tick cycle) and the core counts late answers (`xm_late`, must be
+   0); the ROM load-port writes are kept so the reset lasts as long as before.  sim/board
+   prints the worst latency (`rom port: latency <= N clks from cycle start, 0 late`) and the
+   frame buffer FIFO high-water mark; new gate `make fbrate` (in `all`): VIDEO_FB build,
+   media traffic, SAM at R1 (POKE 65497,0).
+4. **Depth tool** (`tools/board/logic_depth.py`): LUTRAM writes are synchronous now (only
+   the address pins lead to the outputs; the old count ran CPU -> mp_rff write data ->
+   mp_rbw through the RAM64M as if it were a wire), and `--xdc` lists the single-cycle paths
+   only (`make depth` prints both).  With it: fdc.hr's 31-32 levels are a multicycle path
+   (CPU -> fdc.hr, both in the set; its worst single-cycle path is ~25); the real single-cycle
+   hot spot was CPU -> recorder (mp_rpt/rov/rfw/rff 30.75) via the SAM's `e_fall`, which
+   depended structurally on the CPU address (see item 5).

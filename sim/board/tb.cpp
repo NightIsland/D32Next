@@ -66,6 +66,7 @@
 static Vks3_board *top;
 static std::vector<uint16_t> sram(1 << 21, 0xa5a5);
 static int fails = 0;
+static int ff_max = 0;                       // frame buffer writer FIFO high-water mark
 #define FAIL(...) do { fprintf(stderr, "FAIL: " __VA_ARGS__); fputc('\n', stderr); if (++fails > 20) exit(1); } while (0)
 #define R (top->rootp)
 
@@ -583,6 +584,7 @@ int main(int argc, char **argv) {
 				}
 				ce_pre = R->ks3_board__DOT__ce;
 				rst_pre = R->ks3_board__DOT__core_reset;
+				ff_max = std::max(ff_max, (int)R->ks3_board__DOT__ff_n);
 				if (R->ks3_board__DOT__rom_we) {
 					int a = R->ks3_board__DOT__rom_addr, e = a < 16384 ? page_byte(12, a) : page_byte(15, a - 16384);
 					if (R->ks3_board__DOT__rom_din != e) FAIL("ROM byte %04x: loaded %02x want %02x", a, R->ks3_board__DOT__rom_din, e);
@@ -1193,6 +1195,12 @@ done:
 			if (sdc[i].bad_crc) FAIL("sd%d: %ld commands with a bad CRC7", i, sdc[i].bad_crc);
 			sdc[i].save();
 		}
+	// ROM port (M5h): every ROM/cartridge read answered before its cycle's e_fall
+	printf("rom port: latency <= %d clks from cycle start, %u late%s\n", (int)R->ks3_board__DOT__core__DOT__xm_lmax,
+	       R->ks3_board__DOT__core__DOT__xm_late, standalone ? " (standalone: BRAM)" : "");
+	if (R->ks3_board__DOT__core__DOT__xm_late) FAIL("rom port: %u reads late", R->ks3_board__DOT__core__DOT__xm_late);
+	if (fb) printf("fb: writer FIFO high-water mark %d of 32\n", ff_max);
+	printf("sam: R1 R0 = %d%d at the end\n", R->ks3_board__DOT__core__DOT__sam__DOT__cr_q >> 12 & 1, R->ks3_board__DOT__core__DOT__sam__DOT__cr_q >> 11 & 1);
 	printf(fails ? "RESULT: FAIL (%d)\n" : "RESULT: PASS\n", fails);
 	delete top;
 	return fails ? 1 : 0;
