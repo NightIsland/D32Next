@@ -292,8 +292,23 @@ write-back, 4 drives, run-time OSD menu with core pause, Pi back end later.
   (`D32Next/backup/d32next.bundle`) after every milestone and on each watchdog.
 * Watchdog: a `send_later` check-in every 120 min (self-rescheduling) runs the
   backup and resumes agents stopped by limits/restarts.
-* Every agent keeps `docs/progress/<name>.md` (≤60 lines: done/in progress/next
-  steps/how to test/pitfalls) and commits at least every ~40 min, WIP allowed.
+* **Default for every agent thread (user, 31 Oct).** Each agent brief carries the
+  block below, and the Architect checks it is in place soon after launch:
+  1. `docs/progress/<name>.md` exists from the first commit (≤60 lines). It
+     starts with a "Resume after interruption" checklist: `rm -rf sim/*/build`,
+     check the summary files and the last commit, restart remaining runs. Then:
+     done / in progress / next / exact re-run commands / gates passed / pitfalls.
+     Update it before any run longer than ~20 min.
+  2. Commit at least every 30-40 min; WIP commits allowed.
+  3. Runs longer than ~2 h use `setsid nohup ... &`; logs stay in the worktree
+     (sim/gates/ or sim/*/out_*), never /tmp.
+  4. Gate scripts are restart-safe: skip what is already PASS in a summary file
+     and write each result as soon as it is known.
+  5. When resumed, read the progress note first and continue; don't redo
+     finished work.
+  The Architect also adds the agent to the watchdog prompt (name, ID,
+  worktree, progress note) and runs `tools/backup.sh` + copies the bundle to
+  the Mac when the agent starts and at each milestone.
 * Chat archive: `docs/archive/` (procedure in `docs/archive/HOWTO.md`,
   position in `STATE`). Append new turns at each milestone and at least daily,
   via a short-lived agent; copy the archive to the Mac with the backup.
