@@ -12,7 +12,7 @@ shared with the M7 agent: run ours one at a time (J=1).
    sim/system/out_os9/*.log (scenario results, one per scenario).
 3. Restart what is missing, e.g.
    `cd sim/system && setsid nohup make J=1 os9 OS9S='nitro b09' > out_os9/run.log 2>&1 &`
-   or the gate run `setsid nohup sh tools/gates_os9.sh > sim/gates/run.log 2>&1 &`
+   or the gate run `GFMT=1 setsid nohup sh tools/gates_os9.sh > sim/gates/run.log 2>&1 &`
    (skips gates already PASS).
 
 ## Disks ($D32_REF/os9; LSN0 / boot track / module scan)
@@ -41,7 +41,7 @@ DragonDOS 1.0 has no `DOS` command; `BOOT` reads T0 S3-18 to $2600, checks "OS".
   (cfg machine=d64), BOOT, TIME, COPY STARTUP X, DIR, idle write-back; card
   image vs XRoar after the same commands; WD2797 accesses. tb: `vbase <hex>`
   (OS-9 screen at $B800), PS/2 '/' and '.'.
-- tools/gates_os9.sh: every gate + os9, one lane; FMT=1 adds fmt gates.
+- tools/gates_os9.sh: every gate + os9, one lane; GFMT=1 adds fmt gates (not FMT: make's fmt list).
 
 ## Results
 | scenario | frames | cycles | RTL time | result |
@@ -57,7 +57,7 @@ DragonDOS 1.0 has no `DOS` command; `BOOT` reads T0 S3-18 to $2600, checks "OS".
 | b09 (fixed) | 2490 | 44 298 519 | 1134 s | PASS (both images unchanged: OS-9 V1.2 + BASIC09 LOAD/run/DIR/MEM/$DIR/BYE) |
 | flex (fixed) | 1700 | 30 249 159 | 723 s | PASS |
 | sim/board os9 | 2440 | | ~48 min | PASS: card image written back = XRoar's, 44 000 WD2797 accesses = XRoar's |
-| gate run | | | | tools/gates_os9.sh FMT=1 started 19:25 (sim/gates/summary.txt) |
+| gate run | | | | tools/gates_os9.sh started 19:25 (sim/gates/summary.txt); its sim/system fmt FAILed in 0 s (FMT=1 leaked into make's FMT list: now GFMT=1); re-run the script with GFMT=1 after it ends |
 
 ## Bug 1 (fixed in c7242f4, being verified): event chain visible to a status read
 XRoar runs T11 -> V1 -> done (or T11 -> T12 -> T13) zero-time at the event

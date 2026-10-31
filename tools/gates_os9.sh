@@ -3,7 +3,7 @@
 # lane (logs in sim/gates/): at most one heavy sim of ours at a time, since the
 # 2-sim limit is shared with another agent.  From gates_pkg2.sh/gates_m5h.sh.
 #   setsid nohup sh tools/gates_os9.sh > sim/gates/run.log 2>&1 &
-# FMT=1 adds both fmt gates (needed when wd2797 or the media arbiter changes).
+# GFMT=1 adds both fmt gates (needed when wd2797 or the media arbiter changes).
 # Every gate deletes its large traces itself (Makefiles); the lane also removes
 # what a gate left in its output directories.  RESULT lines:
 # sim/gates/summary.txt, one per gate as soon as it finishes, with its wall
@@ -25,7 +25,7 @@ gate() { d=$1; t=$2; l=$G/$(basename "$d")_$t.log; s=$(date +%s)
     grep -q "^PASS $d $t " "$G/summary.txt" && return 0
     if (cd "$R/$d" && make J=1 $t) > "$l" 2>&1; then r=PASS; else r=FAIL; fi
     echo "$r $d $t $(( $(date +%s) - s ))s" >> "$G/summary.txt"; }
-F=; [ "${FMT:-0}" = 1 ] && F=fmt
+F=; [ "${GFMT:-0}" = 1 ] && F=fmt; unset FMT
 s0=$(date +%s)
 for t in cmp m2 cart warm ghost cputest tape dos media $F rec cue rate d64 os9; do
     gate sim/system $t
