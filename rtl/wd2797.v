@@ -898,7 +898,9 @@ always @* begin
 end
 
 assign nmi = access ? nmi_cpu : nmi_q;
-assign halt = RSDOS != 0 && (access ? halt_cpu : hen && !drq);
+// (a write track's first byte, the chain step WT2B -> WT3 at the index, runs
+// one clk after its tick: its DRQ is the CPU's view at that tick already)
+assign halt = RSDOS != 0 && (access ? halt_cpu : hen && !drq && !(m_v && m_st == S_WT3));
 assign dout_en = fsel;
 always @* begin
     case (a[1:0])
