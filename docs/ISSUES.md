@@ -1285,3 +1285,15 @@ ships it; tests should switch to it).
 11. **Board**: `m64` never set in CoCo builds; the cold reset is the 64K-clear length; chain
    A (Dragon 64) stays instantiated in the CoCo bitstream but is never selected (it still
    gives clk_icap); the helper VIDEO register (0x38) is new.
+12. **RS-DOS HALT and the write-track chain**: at the index the WT2B -> WT3 zero-time chain
+   step (first track byte, DRQ set) runs one clk after its tick; the HALT seen by the CPU
+   counts a pending WT3 step as DRQ set (else the CPU left HALT one cycle late: dskini,
+   35 x 1 tracks, found and fixed; now bus-identical over 38.8M cycles).
+13. **Diagnostics screen on the NTSC CoCo**: the 36-row template is cut to the 30 rows of
+   the 240-line window (tape pins, buttons and the tone line are below it).  Left as is
+   (a hardware-test aid; the PAL CoCo and the Dragon show all rows).
+14. **Not run at board level for the CoCo**: the SD-card e2e (menu -> RS-DOS disk ->
+   write-back), roms (CoCo ROM loading from the card), rec/fmt through the helper.  The
+   paths are shared with the Dragon (gated there) and RS-DOS/tape/cartridge are gated in
+   sim/system against XRoar; the firmware's CoCo branches (ROM pair load, .DSK New disk,
+   Artefacts row) are exercised only by `make coco` (firmware ROM known, card missing).
