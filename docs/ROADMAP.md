@@ -157,6 +157,19 @@ Results: BRAM 43 -> 29 tiles (yosys), helper 40 KiB with 6.6 KiB stack (high-wat
    YM2413; dragonpluselectronics.com). Deliverable: recommendation + numbers,
    before M7 starts.
 
+## M7 video standard plan (proposed 31 Oct, pending user OK)
+
+* Dragon variant: PAL only. CoCo variant: NTSC default, PAL CoCo as a build
+  option. Artefact colours: pixel-pair decode display option (CoCo on, Dragon off).
+* **PAL CoCo 2 hardware (user's board photo, 31 Oct):** main crystal X1 =
+  **14.237534 MHz** (not 14.31818 nor the Dragon's 14.218) -> E 0.8898 MHz, line
+  15.611 kHz, 312 lines = 50.04 Hz; separate 4.433618 MHz PAL subcarrier crystal
+  X2 (subcarrier not locked to pixels -> no stable artefact colours); padding by a
+  Hitachi HD61J204P "TCC1000" custom chip; SN74LS785 SAM, MC6847P (not T1),
+  TMS4464 x2 (64K), RP2D129 ROM. XRoar ticks all machines at 14.31818 MHz and
+  uses CoCo PAL padding 16/24 + 256/26 lines; we follow XRoar's padding and use
+  the real crystal for the PAL CoCo clock (as for the Dragon).
+
 ## Follow-ups from M6 (29 Oct)
 
 * BRAM: M6 adds 4 RAMB36 (D64 ROM pair) -> ~47.5/50 tiles (95 %), unconfirmed in Vivado. **Done in M5h item 1, before M7 CoCo.**
