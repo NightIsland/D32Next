@@ -198,18 +198,19 @@ Results: BRAM 43 -> 29 tiles (yosys), helper 40 KiB with 6.6 KiB stack (high-wat
   NOP/SYNC/RTS/ABX) for M9.3; iMMUnity fix "only the $FFxx page of block $3F is
   internal RAM" for the 2 MB MMU reference; `cocosdc` cart stub (nothing
   implemented yet).
-* **Crystal question (open):** Ciaran's Dragon hardware page says the Dragon uses
-  a 14.31818 MHz crystal and only *some* Dragon 64s have 14.218 MHz. Our board
-  clock is 2 x 14.21875 MHz for every Dragon. To settle: the crystal marking on
-  the user's own Dragon 32 (and 64). If 14.31818 for the D32, the Dragon tick
-  becomes 14.31818 (clk_sys 28.636 MHz, 50.29 Hz output; MMCM chain to redo).
-  User's PAL Dragon 64 (photo 31 Oct): board "P/N CD41505 Issue 3, (C) Dragon
-  Data 1983"; main crystal XL3 next to the SN74LS783 starts "14" but the rest is
-  too faded to read in the photo (asked the user to read it by eye); XL2 =
-  4.433619 MHz PAL subcarrier (Showa) beside the LM1889N; XL1 = 1.8432 MHz
-  (Nymph) for the SY6551 ACIA; 8 x M3764 (64K), HD6809EP, MC6847P.
-  Our 31 Oct email to Ciaran said "PAL Dragon 32/64: 14.218 MHz": send a
-  correction once checked.
+* **Crystal question: settled by the user's boards (31 Oct).**
+  - PAL Dragon 32 (board "Side 2 Issue 2", 1982): main crystal XL2 = **14.31818
+    MHz** (TEC), separate 4.4336 MHz subcarrier XL1, LM1889N, SN74LS783N.
+  - PAL Dragon 64 (CD41505 Issue 3, 1983): XL3 = **14.218 MHz** (user read it by
+    eye; photo shows "14.21..").
+  - PAL CoCo 2: 14.237534 MHz.
+  So Ciaran's page is right (D32 14.31818; some D64s 14.218), and our board
+  clock (2 x 14.21875 MHz for every Dragon) is right for the D64 only. **To do
+  (after the M5h merge):** per-machine tick. D32 = 14.31818 (clk_sys 28.636,
+  50.29 Hz out), D64 = 14.218, PAL CoCo = 14.237534. D32/D64 share a bitstream,
+  so switch the MMCM via DRP at the machine-change cold reset (video re-locks)
+  and recompute the genlock ratio; check HDMI/VGA accept 50.29 Hz.
+  Correction to our 31 Oct email to Ciaran drafted (D32 14.31818, D64 14.218).
 * asm6809 2.17 (GPL) is in Resources/XRoar: use it for hand-written test ROMs.
 
 ## Validation extras (any time; need material from the user)
