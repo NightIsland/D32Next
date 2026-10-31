@@ -53,6 +53,7 @@ M5e (disk formatting), M5f (tape recording to .CAS).
 | M7 | CoCo 1/2 | NTSC timing + 60 Hz output, CoCo keyboard, RS-DOS (WD1793 CoCo FDC), composite artefact colours |
 | M9 | **OS-9 validation + investigations** (after M7, before M8) | see below |
 | M10 | **Speed: SAM fast modes, turbo, CPU clock headroom** (investigations; not critical) | see below |
+| M11 | **CPU debug monitor** (investigation 31 Oct; Phoebus wants CPU debugging in every core) | regs/mem/dis/asm, breakpoints, step, save/load blocks; outside Dragon memory (helper OSD first, Pi front end later); see docs/investigations/debug-monitor.md |
 | M8 | Pi Zero back end | block protocol over KS3 SPI |
 | R | release | docs, package, offer to the Next team; requires M9 OS-9 tests green |
 
