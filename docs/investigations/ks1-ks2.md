@@ -1,5 +1,7 @@
 # Investigation: KS1 and KS2 boards (31 Oct 2026)
 
+**Timing (user, 31 Oct): after the KS3 release, and only if still wanted then.**
+
 **Decision (user, 31 Oct):** KS1 is dropped: there's no usable toolchain, so we
 can't build or provide the bitstream. Stay on Artix-7. KS2 gets one separate,
 basic **Dragon 64** build: tape, disk, cartridge and SD access (helper + media
