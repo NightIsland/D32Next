@@ -1,18 +1,23 @@
 # ks3_timing.xdc - D32Next timing constraints for ks3_top (Vivado).
 #
-# 50 MHz in; Vivado derives every MMCM output (rtl/board/ks3_top.v):
-#   mmcm1/CLKOUT0 clk_sys    28.4375 MHz   core, loader, keyboard, audio
-#   mmcm1/CLKOUT1 clk_x     284.375  MHz   MMCM2 input only
-#   mmcm1/CLKOUT2 clk_icap   14.21875 MHz  ICAPE2 (flashboot)
-#   mmcm2/CLKOUT0 clk_pix5  134.704  MHz   TMDS serialiser
-#   mmcm2/CLKOUT1 clk_pix    26.9408 MHz   video timing, HDMI encoder, VGA
-#   mmcm2/CLKOUT2 clk_pix_ph 26.9408 MHz   +3.05 ns, VGA RGB ODDRs
-#   (VIDEO_FB build: mmcm2 from the 50 MHz input, 135 / 27.000 / 27.000 MHz)
+# 50 MHz in; Vivado derives every MMCM output (rtl/board/ks3_top.v).  Two
+# chains, both always running; BUFGMUX_CTRLs select one by machine (pkg2):
+#   chain A, Dragon 64              chain B, Dragon 32
+#   mmcm1/CLKOUT0 28.4375 MHz      mmcm3/CLKOUT0 28.637566 MHz  clk_sys: core, board, helper
+#   mmcm1/CLKOUT1 284.375 MHz      mmcm3/CLKOUT1 71.217 MHz     clk_x: video MMCM input only
+#   mmcm1/CLKOUT2 14.21875 MHz     -                            clk_icap: ICAPE2 (both)
+#   mmcm2/CLKOUT0 134.704 MHz      mmcm4/CLKOUT0 135.652 MHz    clk_pix5: TMDS serialiser
+#   mmcm2/CLKOUT1 26.9408 MHz      mmcm4/CLKOUT1 27.1303 MHz    clk_pix: video, HDMI, VGA
+#   mmcm2/CLKOUT2 26.9408 +3.05 ns mmcm4/CLKOUT2 27.1303 +3.03  clk_pix_ph: VGA RGB ODDRs
+#   (VIDEO_FB build: mmcm2 from the 50 MHz input, 135 / 27.000 / 27.000 MHz,
+#   for both machines; no mmcm4.  mmcm4 is in a generate block, hence the
+#   name filter.)  Both chains are timed; chain B (28.64 MHz) is the tighter.
 create_clock -period 20.000 -name clk50 [get_ports clock_50_i]
 
-set clk_sys  [get_clocks -of_objects [get_pins mmcm1/CLKOUT0]]
+set m4 {NAME =~ *mmcm4/CLKOUT0 || NAME =~ *mmcm4/CLKOUT1 || NAME =~ *mmcm4/CLKOUT2}
+set clk_sys  [get_clocks -of_objects [get_pins {mmcm1/CLKOUT0 mmcm3/CLKOUT0}]]
 set clk_icap [get_clocks -of_objects [get_pins mmcm1/CLKOUT2]]
-set clk_vid  [get_clocks -of_objects [get_pins {mmcm2/CLKOUT0 mmcm2/CLKOUT1 mmcm2/CLKOUT2}]]
+set clk_vid  [get_clocks -of_objects [get_pins -hierarchical -filter "NAME =~ mmcm2/CLKOUT0 || NAME =~ mmcm2/CLKOUT1 || NAME =~ mmcm2/CLKOUT2 || $m4"]]
 
 # clk_pix is exactly 18/19 of clk_sys, but the domains only meet through
 # the dual-clock line buffers, a frame-start toggle (2-FF sync), an audio
@@ -20,6 +25,17 @@ set clk_vid  [get_clocks -of_objects [get_pins {mmcm2/CLKOUT0 mmcm2/CLKOUT1 mmcm
 # treated as asynchronous.  The video clocks stay timed among themselves
 # (pix -> pix5 serialiser load, pix falling edge -> pix_ph ODDRs).
 set_clock_groups -asynchronous -group $clk_sys -group $clk_icap -group $clk_vid
+
+# The chains meet only in the BUFGMUX_CTRLs (glitch-free: a switch stretches
+# one low phase), so no path runs from one chain's clock to the other's.
+# (VIDEO_FB: the shared video clocks sit in group A; they are asynchronous to
+# both clk_sys clocks anyway.)
+set_clock_groups -logically_exclusive \
+    -group [get_clocks -of_objects [get_pins {mmcm1/CLKOUT0 mmcm2/CLKOUT0 mmcm2/CLKOUT1 mmcm2/CLKOUT2}]] \
+    -group [get_clocks -of_objects [get_pins -hierarchical -filter "NAME =~ mmcm3/CLKOUT0 || $m4"]]
+# The select (ks3_board clk_d64, a clk_sys flop) may change at any time: the
+# BUFGMUX_CTRL S pins resynchronise it to each input clock.
+set_false_path -to [get_pins -hierarchical -filter {NAME =~ *bufg_*/S0 || NAME =~ *bufg_*/S1 || NAME =~ *bufg_*/S}]
 
 # Asynchronous inputs: synchronised / debounced in the fabric
 set_false_path -from [get_ports {btn_reset_n_i btn_multiface_n_i btn_divmmc_n_i}]
