@@ -23,7 +23,8 @@ M5e (disk formatting), M5f (tape recording to .CAS).
 (D32 chain, c3_sys 34.919 ns) / +3.309 ns (D64 chain), WHS +0.070; 13 167 LUT (63 %);
 **BRAM 29.5/50 (59 %)**, helper 10 RAMB36 + 1 RAMB18 as intended; clocks as designed
 (c3_sys 28.638 MHz, c4_pix 27.130 MHz); chain A/B clock pairs "Exclusive Groups";
-DRC warnings only (DSP pipelining, IO buffering). FB build (D32_FB=1) not yet run.
+DRC warnings only (DSP pipelining, IO buffering). FB build (D32_FB=1): WNS +4.155 (D32) / +4.404 (D64), WHS +0.036, BRAM 29 (58 %), clk_pix 27.000 MHz.
+**Tester package 2** (Mac `D32Next/D32Next-KS3-pkg2.zip` = `SDcard-pkg2/`): cores "Dragon 32/64" (genlock) and "Dragon HDMI-FB", ROMs incl. D64 pair (IC17 84F68BF9) and ddos12a, test media, TESTPLAN with 18f.
 
 ## Checkpoint and Friday plan (historical)
 
