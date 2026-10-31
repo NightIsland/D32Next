@@ -54,6 +54,7 @@ M5e (disk formatting), M5f (tape recording to .CAS).
 | M9 | **OS-9 validation + investigations** (after M7, before M8) | see below |
 | M10 | **Speed: SAM fast modes, turbo, CPU clock headroom** (investigations; not critical) | see below |
 | M11 | **CPU debug monitor** (investigation 31 Oct; Phoebus wants CPU debugging in every core) | regs/mem/dis/asm, breakpoints, step, save/load blocks; outside Dragon memory (helper OSD first, Pi front end later); see docs/investigations/debug-monitor.md |
+| M12 | **Hotspot/JIT CPU + ROM flag-liveness markup** (investigation, much later; user 31 Oct) | see "M12" below |
 | M8 | Pi Zero back end | block protocol over KS3 SPI |
 | R | release | docs, package, offer to the Next team; requires M9 OS-9 tests green |
 
@@ -238,6 +239,26 @@ diag ROM 1 RAMB18. **Follow-up (small):** pack the helper RAM as 10 explicit
   MC6847 (user, 31 Oct), so no T1 hardware to check against.
   Correction sent to Ciaran 31 Oct (D32 14.31818; D64 and D200 14.218; PAL CoCo 2 14.237534).
 * asm6809 2.17 (GPL) is in Resources/XRoar: use it for hand-written test ROMs.
+
+## M12 — Hotspot/JIT CPU and ROM flag markup (investigation, when suitable)
+
+User's idea (31 Oct): a hotspot/JIT CPU for turbo, and marking up the ROMs where
+an instruction's flag results are never used, so cheaper forms can run.
+Architect's first view, to test in the investigation:
+* In the FPGA, flag logic is parallel and nearly free, so skipping flags saves no
+  time; the limits are cycles per instruction and memory latency. The hardware
+  analogue of a JIT is a faster micro-architecture for turbo (pipelining,
+  prefetch/instruction buffer, single-cycle BRAM access, fused common sequences,
+  6309-style shorter cycle counts) behind the M10 turbo switch, with 1x untouched.
+* Flag-liveness markup and dynamic translation pay off in software, i.e. a 6809
+  JIT on the Pi Zero (M8), but the Dragon's RAM, ROM and I/O live in the FPGA,
+  so SPI latency rules out transparent offload; it would need a Tube-style
+  co-processor model (software that knows it runs elsewhere).
+* Static ROM analysis (flag liveness, hot loops in BASIC/DOS) is still useful as
+  data: which routines dominate, and what a turbo micro-architecture should
+  speed up first. Needs care: self-modifying code, and RAM copies of ROM (D64).
+Deliverable: options, expected speedups vs plain turbo, cost, and whether any
+of it is worth doing. Prerequisites: M10 turbo, M9.3 (6309) findings.
 
 ## Validation extras (any time; need material from the user)
 
