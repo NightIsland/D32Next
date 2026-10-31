@@ -326,7 +326,7 @@ through SRAM:
   (output 0.06 % faster): one frame is shown twice about every 34 s (a 20 ms
   hiccup in motion, never a tear); Dragon 32 (core 0.64 % faster): one frame
   is dropped about every 3.1 s. sim/board covers both directions (`fbfast`:
-  repeats, `fbslow`, `fb`, `fbrate`: drops at the Dragon 32 rate).
+  repeats, `fbslow`, `fbrate`: drops, `fb` / `fb64`: both nominal rates).
 * *Reader.* For output line pair j (input line j of the window), clk_pix asks
   (toggle + line number) two line pairs ahead; clk_sys reads the 90 words into
   a 4-line read buffer (one RAMB18), which clk_pix reads like the line buffer.
@@ -656,7 +656,9 @@ is committed and read by `$readmemh`; build.tcl passes it as `D32_FW_HEX`).
   BRAM, and the few divides go to libgcc. M (PCPI mul + div) would add
   ~1k LUT for no visible gain. Illegal/misaligned accesses trap (halt).
 * **Memory map**: BRAM `0x0000_0000` (`HELPER_KB`, 40 KiB = 10 RAMB36 since
-  M5h, code + data + stack); registers `0x1000_0000` (console, timer = clk counter, SPI
+  M5h, code + data + stack; pkg2: ten explicit 1K x 32 banks, as Vivado made
+  16 RAMB36 of one 10K-word array; `FW_HEX_bb.hex` per bank, split from
+  `fw/helper_fw.hex` by build.tcl / sim/board); registers `0x1000_0000` (console, timer = clk counter, SPI
   data/control, key FIFO, menu, pause, cartridge, reboot, test); OSD buffer
   `0x2000_0000`; dragon_core media register port `0x3000_0000` (word i =
   `mr_addr` i); SRAM window `0x4000_0000` (4 MiB, byte address, through the
@@ -891,11 +893,12 @@ diagnostics screen shows them, and MIC = DAC bit 5.
   latency 1..63 clks (max 6); at the end the SRAM equals the model there and
   is unchanged everywhere else. In every run, each core media request
   (DragonDOS, tape) must return / write the SRAM model's byte.
-* `fb`, `fbfast`, `fbslow` (VIDEO_FB build, DragonDOS loaded from page 13,
+* `fb`, `fb64`, `fbfast`, `fbslow` (VIDEO_FB build, DragonDOS loaded from page 13,
   diagnostics screen on so that every input frame differs, 3 000 media
   accesses meanwhile): 625-line timing; **every output frame equals one whole
-  complete input frame, in order**; at the nominal clocks no frame is
-  repeated or dropped over the run; with clk_pix 8 % fast / slow, frames are
+  complete input frame, in order**; at the nominal clocks (`fb`: Dragon 32
+  chain, `fb64`: Dragon 64 rate, pkg2) no frame is repeated or dropped over
+  the run; with clk_pix 8 % fast / slow, frames are
   repeated / dropped (2 each in 30 frames) and still never torn. Media
   latency max 9 clks. A mutant that reads the buffer being written (tearing)
   fails the check at the first frame.

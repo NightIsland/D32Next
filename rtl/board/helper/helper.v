@@ -22,7 +22,8 @@
 //                The CPU waits for the arbiter (typically 3-20 clks a half).
 // Registers (offset from 0x1000_0000):
 //   0x00 CON     W: console byte (sim/board prints it)
-//   0x04 TIMER   R: clk_sys counter (28.4375 MHz)
+//   0x04 TIMER   R: clk_sys counter (28.6376 MHz Dragon 32, 28.4375 MHz
+//                Dragon 64; fw/hw.h TIMER_HZ assumes the latter, 0.7 % off)
 //   0x08 SPI     W: send a byte (waits if busy); R: waits for the transfer to
 //                end, returns the byte received
 //   0x0C SPICTL  [0] CS0 asserted, [1] CS1 asserted, [15:8] divider:
