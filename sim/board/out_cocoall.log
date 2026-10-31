@@ -1,0 +1,3 @@
+mkdir -p out/coco && rm -f out/coco/*.ppm
+/home/claude/m7/tools/xroar-ref/run.sh --machine cocous --frames 40 --out out/coco/x > /dev/null 2>&1
+build/coco/Vks3_board --coco --rom build/coco.rom --frames 40 --out out/coco --ppm -1 --bus out/coco/bus
