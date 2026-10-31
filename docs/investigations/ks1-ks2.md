@@ -1,5 +1,13 @@
 # Investigation: KS1 and KS2 boards (31 Oct 2026)
 
+**Decision (user, 31 Oct):** KS1 is dropped: there's no usable toolchain, so we
+can't build or provide the bitstream. Stay on Artix-7. KS2 gets one separate,
+basic **Dragon 64** build: tape, disk, cartridge and SD access (helper + media
+menu) and nothing else. No CoCo, no D32 clock chain, no debug monitor, turbo,
+MMU, 6309 or JIT. Every later feature is a build parameter that is off for KS2.
+See "KS2 plan" at the end; sections C and Recommendation 3 are kept only as
+the record of why KS1 was dropped.
+
 Question (user): what, if anything, would be needed to run the core on KS1 and
 KS2 Nexts?
 
@@ -150,3 +158,28 @@ the constraints and the build scripts differ per board.
 
 M8 (Pi): KS1/KS2 reach the Pi through the accelerator GPIO header rather than
 KS3's SPI link, so the M8 transport would need a variant.
+
+## KS2 plan (after the decision)
+
+* Build `BOARD=ks2` (issue 4 top/pins, 3:3:3 VGA, 2 MB SRAM map) with
+  `MACHINE=d64`. One MMCM chain (14.218 MHz tick); the FB variant only if it fits.
+* Budget: ≤ ~9.4k LUT (90 % of 10 400; above that, routing on the -1 part gets
+  unreliable) and ≤ ~22 BRAM36.
+* Expected:
+  - BRAM fits after A1 (~13.5).
+  - LUTs need about −3.8k from today's 13.2k. That would come from the WD2797
+    diet (−1.5 to −1.9k), a minimal PicoRV32 configuration (about −0.7k), a SAM
+    slim-down (about −0.5k), board glue (about −0.2k), and dropping the D32
+    chain and the clock mux (small).
+  - That gives about 9.5-9.9k, borderline. So the first step is measurement, not
+    porting.
+* Steps:
+  1. After the M7 merge, the user runs one Vivado synthesis of the D64-only
+     config targeting xc7a15tcsg324-1 for a real per-block LUT figure.
+  2. Groundwork A1-A4 with the full XRoar gates (A1, A4 and the WD2797 diet
+     benefit KS3 too).
+  3. KS2 board top, SRAM map, package.
+  4. Vivado by the user; a KS2 tester for hardware.
+* Fallback if the LUTs still don't fit: drop the disk-formatting path (Write
+  Track) and/or tape recording from the KS2 build only. Playback, disks,
+  cartridges and SD browsing stay.
