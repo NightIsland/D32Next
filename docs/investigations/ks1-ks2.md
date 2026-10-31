@@ -183,3 +183,29 @@ KS3's SPI link, so the M8 transport would need a variant.
 * Fallback if the LUTs still don't fit: drop the disk-formatting path (Write
   Track) and/or tape recording from the KS2 build only. Playback, disks,
   cartridges and SD browsing stay.
+
+## Option: Pi Zero as the KS2 media manager (user question, 31 Oct)
+
+* On issue 4 (and 5), all 28 Pi GPIO lines go straight to the FPGA
+  (`accel_io[27:0]`; the Next core drives them as `pi_gpio_o/en`). So we can
+  define our own fast parallel or SPI-like link on them, instead of the Next's
+  UART.
+* Replace the helper (PicoRV32 1.5k LUT + bus 0.3k + 10.5 BRAM36 + SD SPI,
+  FatFs) with a small Pi port: Pi writes and reads SRAM; mount, pause and
+  dirty-sector registers; OSD text in, key events out. About 300 LUT, no BRAM.
+  - The net saving is about −1.5k LUT and −10.5 BRAM.
+  - With the WD2797 diet that puts KS2 at about 9.3k LUT: it fits without
+    dropping formatting or recording.
+* Pi side: our M8 back end, the same media logic as fw/media.c (FatFs → Linux
+  files). Media come from the Pi's own SD card; the Next's card could be read
+  via the FPGA too if wanted. Speed is not an issue: images live in SRAM, and the
+  Pi only loads them and writes them back (720 KiB in under 1 s even with GPIO
+  bit-banging).
+* Costs and limits:
+  - every KS2 user then needs a Pi Zero fitted (Accelerated editions, or added);
+  - boot time (Linux on a Pi0 takes several seconds; a bare-metal Circle build
+    takes about 1 s);
+  - it moves M8 earlier and changes its transport from KS3 SPI to GPIO;
+  - hardware tests need a KS2 with a Pi.
+* Verification: a C model of the Pi side in the Verilator board sim, as the
+  helper firmware is tested today.
