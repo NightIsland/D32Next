@@ -311,7 +311,7 @@ int main(int argc, char **argv) {
 		const char *Dg = "\x45\x16\x1e\x26\x25\x2e\x36\x3d\x3e\x46";
 		if (c >= 'A' && c <= 'Z') return (uint8_t)L[c - 'A'];
 		if (c >= '0' && c <= '9') return (uint8_t)Dg[c - '0'];
-		if (c == ' ') return 0x29; if (c == ',') return 0x41; if (c == '=') return 0x55; if (c == '\n' || c == '|') return 0x5a;
+		if (c == ' ') return 0x29; if (c == ',') return 0x41; if (c == '/') return 0x4a; if (c == '.') return 0x49; if (c == '=') return 0x55; if (c == '\n' || c == '|') return 0x5a;
 		if (c == '^') return 0x09;                // F10: diagnostics screen on/off (every frame distinct)
 		return -1;
 	};
@@ -506,6 +506,7 @@ int main(int argc, char **argv) {
 	}
 	size_t sp = 0;
 	uint64_t s_until = 0, s_deadline = 0, restart_t = 0, s_scr_ms = 8000;   // screen/ram wait (timeout <ms>)
+	unsigned s_vbase = 0x400;                    // screen window (vbase <hex>)
 	int restarts = 0, cold_resets = 0, relock_ok = 0;
 	uint64_t last_dwrite = 0;                    // last core disk write (script diskidle)
 	bool s_end = false, h_trap = false;
@@ -812,6 +813,7 @@ int main(int argc, char **argv) {
 				} else if (c == "nmi") top->btn_mf_n = !atoi(arg.c_str());
 				else if (c == "sleep") s_until = sys_clks + atol(arg.c_str()) * MS;
 				else if (c == "timeout") s_scr_ms = atol(arg.c_str());   // timeout <ms>: later screen/ram waits
+				else if (c == "vbase") s_vbase = strtoul(arg.c_str(), nullptr, 16) & 0xfe00;   // vbase <hex>: screen window (OS-9: B800)
 				else if (c == "test") R->ks3_board__DOT__hlp__DOT__tb_test = atoi(arg.c_str());
 				else if (c == "osd") {                 // osd <row> <text>: row text, trailing spaces trimmed
 					int r = atoi(arg.c_str());
@@ -846,13 +848,13 @@ int main(int argc, char **argv) {
 					if (type_pos < 2 * type_str.size()) break;
 					type_str.clear(); type_pos = 0;
 				} else if (c == "screen" || c == "ram") {   // screen <text>: wait until it is on the text screen
-					// ($0400-$05FF, VDG codes); ram <text>: until it is anywhere in RAM (ASCII)
+					// ($0400-$05FF or vbase's, VDG codes); ram <text>: until it is anywhere in RAM (ASCII)
 					if (!s_deadline) s_deadline = sys_clks + s_scr_ms * MS;
 					if (sys_clks % 4096 && sys_clks <= s_deadline) break;   // RAM search: every 4096 clks
 					std::string sc;
 					for (char ch : arg) sc += c == "ram" ? ch : (char)(ch == ' ' ? 0x60 : (ch & 0x3f) | 0x40);
 					const uint8_t *ram = &R->ks3_board__DOT__core__DOT__ram[0];
-					const uint8_t *r0 = c == "ram" ? ram : ram + 0x400, *r1 = c == "ram" ? ram + 65536 : ram + 0x600;
+					const uint8_t *r0 = c == "ram" ? ram : ram + s_vbase, *r1 = c == "ram" ? ram + 65536 : ram + s_vbase + 0x200;
 					// screen: characters compared without the inverse/semigraphics bits
 					auto eq = [&](uint8_t a, char b) { return c == "ram" ? a == (uint8_t)b : (a & 0x3f) == ((uint8_t)b & 0x3f); };
 					if (std::search(r0, r1, sc.begin(), sc.end(), eq) == r1) {

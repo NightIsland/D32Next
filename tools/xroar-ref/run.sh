@@ -38,6 +38,8 @@
 #   --frames-from-reset   frame dump also contains the lines before frame 0
 #   --no-bus, --no-events, --no-frames   skip that output
 #   --gzip             gzip bus.txt, events.txt and frames.bin afterwards
+#   --gzip-live        write them gzip-compressed while XRoar runs (FIFOs into
+#                      gzip -1; long runs, e.g. OS-9, never hold the raw traces)
 #   --ppm              write last_frame.ppm (cropped, line-doubled) too
 #   --xroar PATH       binary (default $XROAR, else $D32_REF/xroar-build/src/xroar, D32_REF default ../ref beside the repo)
 #
@@ -51,7 +53,7 @@ MACHINE=dragon32
 ROM= ALTBAS= OUT= FRAMES=10 TICKS= RAMINIT=pattern KEYS= HOLD=3 GAP=3
 SIRQ= SFIRQ= SNMI= SHALT=
 DOS= DISK= DISK1= DISK2= DISK3= CART= CARTAUTO=0 SRESET= SRVDG=1 KEYDOWN= TAPE= TAPEW=
-FROMRESET=0 BUS=1 EVENTS=1 DUMP=1 GZIP=0 PPM=0
+FROMRESET=0 BUS=1 EVENTS=1 DUMP=1 GZIP=0 GZLIVE=0 PPM=0
 
 while [ $# -gt 0 ]; do
 	case $1 in
@@ -85,6 +87,7 @@ while [ $# -gt 0 ]; do
 	--no-events) EVENTS=0 ;;
 	--no-frames) DUMP=0 ;;
 	--gzip) GZIP=1 ;;
+	--gzip-live) GZLIVE=1 ;;
 	--ppm) PPM=1 ;;
 	--out) OUT=$2; shift ;;
 	--xroar) XROAR=$2; shift ;;
@@ -168,6 +171,13 @@ fi
 
 if [ -n "$TICKS" ]; then STOPF=; else STOPF=$FRAMES; fi
 env_set() { [ "$2" = 1 ] && echo "$OUT/$1" || echo ""; }
+GZP=
+if [ "$GZLIVE" = 1 ]; then
+	for f in bus.txt:$BUS events.txt:$EVENTS frames.bin:$DUMP; do
+		[ "${f#*:}" = 1 ] || continue; f=${f%:*}
+		mkfifo "$OUT/$f"; gzip -1n < "$OUT/$f" > "$OUT/$f.gz" & GZP="$GZP $!"
+	done
+fi
 XREF_BUS=$(env_set bus.txt $BUS) \
 XREF_EVENTS=$(env_set events.txt $EVENTS) \
 XREF_FRAMES=$(env_set frames.bin $DUMP) \
@@ -178,7 +188,12 @@ XREF_STOP_TICKS=$TICKS \
 XREF_KEYS=$KEYS XREF_KEY_HOLD=$HOLD XREF_KEY_GAP=$GAP \
 XREF_IRQ=$SIRQ XREF_FIRQ=$SFIRQ XREF_NMI=$SNMI XREF_HALT=$SHALT \
 XREF_SOFT_RESET=$SRESET XREF_SOFT_RESET_VDG=$SRVDG XREF_KEYDOWN=$KEYDOWN \
-	"$XROAR" "$@"
+	"$XROAR" "$@" || XRC=$?
+if [ -n "$GZP" ]; then
+	if [ -n "${XRC:-}" ]; then kill $GZP 2> /dev/null || :; fi
+	wait $GZP || :; rm -f "$OUT/bus.txt" "$OUT/events.txt" "$OUT/frames.bin"
+fi
+[ -z "${XRC:-}" ] || exit "$XRC"
 
 {
 	echo "# xroar-ref run.sh"
