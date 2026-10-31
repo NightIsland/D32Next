@@ -25,50 +25,116 @@ and `rtl/dragon_core.v`. Owner: board agent. Spec: ARCHITECTURE.md.
 ## Architecture
 
 ```
- 50 MHz ─ MMCM1 ─┬─ clk_sys 28.4375 ──┬─ dragon_core (ce = clk/2 = 14.21875 MHz tick)
-                 │                    ├─ SRAM loader ─┐
-                 │                    ├─ media port ──┼─ arbiter ─ sram_ctl ─ SRAM pins
-                 │                    ├─ frame buffer ┘ (VIDEO_FB: writer FIFO, line reader)
-                 │                    ├─ membrane.vhd ─┐
-                 │                    ├─ PS/2 rx ──────┼─ key map ─ keys[55:0]
-                 │                    ├─ md6 joystick ─┴─ joy_axis/joy_fire
-                 │                    ├─ sound.c mixer ─ sd_dac.v ─ audio pins
-                 │                    ├─ EAR conditioning ─ cas_in; DAC bit ─ MIC
-                 │                    ├─ diagnostics screen (replaces the pixel stream)
-                 │                    └─ line buffers (write: 4 lines x 1024 x 4 bit, x2)
-                 ├─ 284.375 ─ MMCM2 ─┬─ clk_pix 26.9408 ── 864x624 timing, genlock,
-                 │                   │                     read pipes, palette, scanlines
-                 │                   │      ├─ hdmi_tx.v (+audio) ─ 4 x OSERDESE2 10:1 ─ TMDS
-                 │                   │      └─ VGA: 31 kHz copy or 15 kHz + csync ─ ODDR
-                 │                   ├─ clk_pix5 134.70 (OSERDESE2 CLK, DDR)
-                 │                   └─ clk_pix_ph (+3.05 ns, ADV7125 RGB ODDRs)
-                 └─ 14.21875 ─ flashboot_256 (ICAPE2 IPROG → slot 1)
+ 50 MHz ─ MMCM1 (D64) ─┬─ 28.4375 ──┐
+        ─ MMCM3 (D32) ─┼─ 28.6376 ──┴ BUFGMUX_CTRL (clk_d64) ─ clk_sys ─┬─ dragon_core (ce = clk/2 = one tick)
+                       │                                               ├─ SRAM loader ─┐
+                       │                                               ├─ media port ──┼─ arbiter ─ sram_ctl ─ SRAM pins
+                       │                                               ├─ frame buffer ┘ (VIDEO_FB: writer FIFO, line reader)
+                       │                                               ├─ helper SoC (PicoRV32, SD, OSD)
+                       │                                               ├─ membrane.vhd ─┐
+                       │                                               ├─ PS/2 rx ──────┼─ key map ─ keys[55:0]
+                       │                                               ├─ md6 joystick ─┴─ joy_axis/joy_fire
+                       │                                               ├─ sound.c mixer ─ sd_dac.v ─ audio pins
+                       │                                               ├─ EAR conditioning ─ cas_in; DAC bit ─ MIC
+                       │                                               ├─ diagnostics screen (replaces the pixel stream)
+                       │                                               └─ line buffers (write: 4 lines x 1024 x 4 bit, x2)
+                       ├─ 284.375 ─ MMCM2 (D64) ─┐ 3 x BUFGMUX_CTRL (clk_d64)
+                       ├─ 71.217  ─ MMCM4 (D32) ─┴─┬─ clk_pix 26.9408 / 27.1303 ── 864x624 timing, genlock,
+                       │                           │                     read pipes, palette, scanlines
+                       │                           │      ├─ hdmi_tx.v (+audio) ─ 4 x OSERDESE2 10:1 ─ TMDS
+                       │                           │      └─ VGA: 31 kHz copy or 15 kHz + csync ─ ODDR
+                       │                           ├─ clk_pix5 = 5 x clk_pix (OSERDESE2 CLK, DDR)
+                       │                           └─ clk_pix_ph (+3.0 ns, ADV7125 RGB ODDRs)
+                       └─ 14.21875 (MMCM1) ─ flashboot_256 (ICAPE2 IPROG → slot 1)
 ```
 
 ## Clocking
 
 The constraint is an exact rational relation between the pixel clock and the
 core clock (no drift), a 5× TMDS clock, and a core clock close to 2 × the
-PAL Dragon crystal (14.218 MHz). One MMCM can't produce all three: 18/19
-needs a VCO of 28.436 × 36 MHz, and 5× then needs a /7.6 divider. So
-the parameters were brute-forced over a two-MMCM chain under the
-xc7a35t-2 limits: MMCM VCO 600–1440 MHz, PFD 10–450 MHz, M ≤ 64 in
-steps of 0.125, fractional divide only on CLKOUT0.
+machine's crystal. The user's boards (31 Oct, docs/ROADMAP.md "XRoar
+upstream check"): **Dragon 32 14.31818 MHz**, **Dragon 64 and Dragon 200
+14.218 MHz** (PAL CoCo 2 14.237534 MHz, for M7). One MMCM can't produce all
+three: 18/19 needs a VCO of 28.436 × 36 MHz, and 5× then needs a /7.6
+divider. So the parameters were brute-forced over a two-MMCM chain under the
+xc7a35t-2 limits: MMCM VCO 600–1440 MHz, PFD 10–450 MHz, M ≤ 64 in steps of
+0.125, fractional divide only on CLKOUT0. There are two such chains, one per
+crystal (pkg2):
 
-| | value | check |
+| Chain A, **Dragon 64** (M3..M6 chain) | value | check |
 |---|---|---|
 | MMCM1 | 50 MHz × 22.750 / 1 → **VCO 1137.5 MHz** | PFD 50 MHz |
 | clk_sys | VCO / 40 = **28.4375 MHz**; tick = 14.21875 MHz | **+52.8 ppm** vs 2 × 14.218 MHz (best of all chains searched) |
 | clk_x | VCO / 4 = 284.375 MHz → MMCM2 | BUFG ≤ 628 MHz |
-| clk_icap | VCO / 80 = 14.21875 MHz | ICAPE2 < 20 MHz |
+| clk_icap | VCO / 80 = 14.21875 MHz (both machines) | ICAPE2 < 20 MHz |
 | MMCM2 | 284.375 / 19 × 63 → **VCO 942.93 MHz** | PFD 14.97 MHz |
 | clk_pix5 | VCO / 7 = 134.704 MHz | OSERDESE2 CLK: TMDS 269.4 Mb/s per lane (DDR, 10:1 with CLKDIV = clk_pix) |
 | clk_pix | VCO / 35 = **26.940789 MHz** = clk_sys × **18/19 exactly** | −0.219 % vs CEA 27 MHz (±0.5 % allowed) |
 | clk_pix_ph | VCO / 35, phase 29.571° = +3.05 ns | as the official `CLK_28_PH` |
 
-The Dragon frame is 284 544 ticks, i.e. 49.9684 Hz instead of 49.9701 Hz,
-the same +52.8 ppm. The output frame period equals the Dragon frame period
-exactly (below).
+| Chain B, **Dragon 32** (pkg2) | value | check |
+|---|---|---|
+| MMCM3 | 50 MHz × 54.125 / 2 → **VCO 1353.125 MHz** | PFD 25 MHz |
+| clk_sys | VCO / 47.25 = **28.637566 MHz**; tick = 14.318783 MHz | **+42.0 ppm** vs 2 × 14.31818 MHz (best of all chains searched, below) |
+| clk_x | VCO / 19 = 71.217 MHz → MMCM4 | |
+| MMCM4 | 71.217 / 3 × 40 → **VCO 949.561 MHz** | PFD 23.74 MHz |
+| clk_pix5 | VCO / 7 = 135.652 MHz | TMDS 271.3 Mb/s per lane |
+| clk_pix | VCO / 35 = **27.130326 MHz** = clk_sys × **18/19 exactly** | **+0.483 %** vs CEA 27 MHz (±0.5 % allowed: 0.017 % margin) |
+| clk_pix_ph | VCO / 35, phase 29.571° = +3.03 ns | |
+
+The Dragon frame is 284 544 ticks: Dragon 64 49.9703 Hz (crystal: 49.9677
+Hz, the same +52.8 ppm), Dragon 32 **50.3218 Hz** (crystal 50.3197 Hz,
++42 ppm). The output frame period equals the Dragon frame period exactly
+(below). Search for chain B: 10 parameter sets within 60 ppm, all with
+MMCM3 M = 54.125 and +42.0 ppm (they differ in VCO and in where the 18/19 is
+taken); the chosen one has the highest MMCM3 VCO and a low clk_x. A chain
+whose MMCM2 is shared with chain A (same 63/19, /7, /35) would need clk_x =
+10 × clk_sys from MMCM3, which leaves ≥ 1240 ppm. 
+
+**Machine switch (pkg2).** Both chains run all the time (4 of the 5
+MMCMs; VIDEO_FB: 3, MMCM2 is its 27 MHz one and there is no MMCM4). Four
+`BUFGMUX_CTRL`s (clk_sys, clk_pix5, clk_pix, clk_pix_ph; VIDEO_FB only
+clk_sys) select a chain with ks3_board's `clk_d64` (0 = Dragon 32 = I0 =
+power-on). BUFGMUX_CTRL switches on its S pins, which it resynchronises to
+each input, so S may change at any time and the output never glitches: it
+stays low until the new clock's next low phase (one stretched low phase). So
+the board, the helper and the SRAM controller keep running through a switch;
+the helper is the one that triggers it and notices nothing. `clk_d64`
+follows `m64` (dragon_core `d64`), which changes only at the helper's ROM
+reload (rom_go), i.e. inside the cold reset that changes the machine:
+
+* `ck_t` counts 512 clks from the change of `m64`; `clk_d64` takes `m64` at
+  63; `vid_hold` covers the whole count (genlock builds), `core_reset` too
+  (the loader already holds it far longer: a 32 KiB ROM copy).
+* `vid_hold` holds the TMDS serialisers in reset (ks3_top `ser_rst`, 16
+  clk_pix after its release): their CLK and CLKDIV muxes switch at different
+  instants. Nothing else needs a reset: the clk_pix logic is free-running and
+  the genlock re-acquires at the first frame start after the cold reset, as
+  after any cold reset (the HDMI sink sees a new 50.32 / 49.97 Hz signal and
+  re-syncs; VGA likewise).
+* Power-on: Dragon 32 clocks (BUFGMUX_CTRL I0; the loader's power-on
+  default). If d32next.cfg says `machine=d64`, the helper's reload before the
+  core's release switches to chain A, and the core still starts once (M6
+  single cold start); `por` returns `m64` and so the clocks to the Dragon 32.
+* Why not MMCM DRP: reprogramming the chain stops clk_sys for the relock
+  (~100 µs incl. MMCM2), so the helper (the one triggering it) would need its
+  own clock or a stop/resume, plus a DRP state machine with hand-computed
+  lock/filter tables (XAPP888) that only hardware could check. A second
+  chain costs 2 MMCMs (5 available, nothing else uses them) and lets Vivado
+  compute and check every parameter. Details: ISSUES.md pkg2.
+
+**Timing.** `ks3_timing.xdc` keeps clk_sys, clk_icap and the video clocks
+asynchronous groups; chain A and chain B clocks are logically exclusive (they
+meet only in the muxes); the BUFGMUX_CTRL S pins are false paths. Vivado
+times both chains; chain B (34.92 ns clk_sys, multicycle 69.8 ns) is the
+tighter one. The ce multicycle set is cell-based and applies to both.
+build.tcl writes `timing_d32.rpt` / `timing_d64.rpt` (clk_sys of each chain).
+
+**HDMI audio.** `hdmi_tx` keeps CTS = 26941 for both genlock chains: it takes
+a sample every 128·CTS/N pixel clocks, so 128·fs·CTS = f_pix·N stays exact
+and the sink's regenerated clock matches the samples, but on a Dragon 32 fs
+is 48.32 kHz (+0.70 %) against the 48 kHz in the channel status. Board audio
+is resampled to it (snapshot every 512 clk_sys), so only the rate changes.
 
 ## Build variants
 
@@ -171,10 +237,10 @@ exactly one pair of output lines. A frame is 312 × 2 = **624 output lines**,
 not the CEA 625: one back-porch line is dropped. This is deliberate. With
 625 lines the line pairs would slide against the input and need a frame
 buffer, or a pixel clock that is not a small rational of the core clock.
-With 624 the output frame period is *identical* to the Dragon's (49.968 Hz):
-no frame is ever dropped or repeated and the latency is fixed. The cost is a
-576p signal with 624 lines and a 26.94 MHz pixel clock. Line rate is
-31.18 kHz (CEA: 31.25 kHz). Most HDMI sinks accept this; some strict ones
+With 624 the output frame period is *identical* to the Dragon's (Dragon 32
+50.32 Hz, Dragon 64 49.97 Hz): no frame is ever dropped or repeated and the
+latency is fixed. The cost is a 576p signal with 624 lines and a 27.13 /
+26.94 MHz pixel clock. Line rate is 31.40 / 31.18 kHz (CEA: 31.25 kHz). Most HDMI sinks accept this; some strict ones
 might not. Only hardware will tell.
 
 **Timing.** hsync hc 12..75 (64 px), active hc 144..863 (720), vsync vc 5..9,
@@ -182,7 +248,8 @@ active vc 48..623 (576). Both syncs are negative, as CEA 576p. The AVI
 InfoFrame says VIC 17 (4:3), RGB, full range. Audio is sent in HDMI data
 islands at 48 kHz with N = 6144 and CTS = 26941: `hdmi_tx` takes a sample
 every 128·CTS/N pixel clocks (an accumulator), so 128·fs·CTS = f_pix·N
-holds exactly and fs = 47 999.6 Hz.
+holds exactly and fs = 47 999.6 Hz (Dragon 64; Dragon 32: 48.34 kHz, see
+"Clocking").
 
 **HDMI encoder (`hdmi_tx.v`).** Video, syncs and audio go through a 10-clk
 delay, so the video preamble (8 clks, CTL0..3 = 1,0,0,0) and guard band (2)
@@ -242,7 +309,8 @@ look brighter.)
 26.94 MHz signal, this build sends standard CEA 720×576p50 (VIC 17): 864 ×
 **625** lines (front porch 5, sync 5, back porch 39, active vc 49..624) at
 **exactly 27.000 MHz** from its own MMCM setting (50 MHz × 27 / 50), so the
-output is not locked to the core (50.000 Hz against 49.968 Hz). Frames go
+output is not locked to the core (50.000 Hz against 50.32 Hz from a Dragon
+32, 49.97 Hz from a Dragon 64; only clk_sys switches with the machine). Frames go
 through SRAM:
 
 * *Writer (clk_sys).* The visible window (288 lines × 720 ticks) is stored at
@@ -254,9 +322,11 @@ through SRAM:
   48..71, outside everything the firmware uses). At each input frame start W
   becomes the newest complete frame L and the writer moves to the buffer that
   is neither L nor R, the one being shown. When the output starts a frame it
-  takes R = L. So the output always shows one whole input frame. With the
-  output 0.064 % faster, one frame is shown twice about every 31 s (a 20 ms
-  hiccup in motion, never a tear); a faster core would drop one instead.
+  takes R = L. So the output always shows one whole input frame. Dragon 64
+  (output 0.06 % faster): one frame is shown twice about every 34 s (a 20 ms
+  hiccup in motion, never a tear); Dragon 32 (core 0.64 % faster): one frame
+  is dropped about every 3.1 s. sim/board covers both directions (`fbfast`:
+  repeats, `fbslow`, `fb`, `fbrate`: drops at the Dragon 32 rate).
 * *Reader.* For output line pair j (input line j of the window), clk_pix asks
   (toggle + line number) two line pairs ahead; clk_sys reads the 90 words into
   a 4-line read buffer (one RAMB18), which clk_pix reads like the line buffer.
@@ -267,7 +337,7 @@ through SRAM:
   one frame-buffer access (latency 9 clks max in sim).
 * *Trade-offs.* A line-locked scheme with only BRAM can't work here: the
   output and input frame periods differ, so the output's lag behind the input
-  drifts through a whole frame every 31 s and a small line ring would run
+  drifts through a whole frame every 3-34 s and a small line ring would run
   dry; you need a frame of storage (or a pixel clock locked to the core,
   which is what the default build is). Costs: about one frame more latency
   (20-40 ms instead of ~1 line), an occasional repeated frame, no 15 kHz VGA
@@ -401,7 +471,8 @@ green (0) / yellow (1). Contents:
   (8 = BLACK is the background colour, 1 and 11 look the same);
 * MMCM lock, video lock (genlock, or frame buffer valid) and its loss
   counter; input and output frame counters (both must count; in the
-  fallback build OUT gains on IN by one frame every 31 s);
+  fallback build OUT gains on IN by one frame every 34 s on a Dragon 64 and
+  loses one every 3.1 s on a Dragon 32);
 * loader: config block found, cartridge / DragonDOS / disk / tape flags,
   **CRC-32 of the ROM as loaded** (E3879310 = Dragon 32 BASIC) and of the
   16 KiB cartridge-port image (DragonDOS 1.0 mirrored twice = 6DB4B13A; a
@@ -783,8 +854,12 @@ core reboot); or use a standalone build.
 ## Verification
 
 `sim/board` (Verilator, `make`; about 25 minutes in all on an idle
-machine). The two clocks run at exactly 18:19 (fallback tests: 28.4375 and
-27.000 MHz, unrelated), and a behavioural SRAM is preloaded the way the
+machine). The two clocks run at exactly 18:19 (fallback tests: 28.4375 or
+28.6376 and 27.000 MHz, unrelated); the machine clock switch is modelled
+(tb.cpp "Machine clocks": Dragon 32 periods at power-on, Dragon 64 periods
+while `clk_d64`, both clocks' next edges delayed at unrelated instants; the
+tb fails a switch outside a core reset or, genlocked, without `vid_hold`,
+and prints `clock: N machine clock switches`), and a behavioural SRAM is preloaded the way the
 firmware does it. `make CORE_REV=<commit>` builds against the machine RTL of
 that commit instead of the working tree (for gates while another agent edits
 the core). Every run also checks the loader's CRC-32 and flags as the
@@ -916,7 +991,7 @@ the default `abc` mapper did not finish on the `dragon_core` glue partition
 | FF | 4 240 (10 %) | 1 770 (incl. hdmi_tx 670) | 41 600 |
 | BRAM36 equiv. | 26 = 24 RAMB36 + 4 RAMB18 (52 %) | 1.5 = 3 RAMB18 (line buffers, diagnostics template) | 50 |
 | DSP48 | 1 (audio gain; wd2797 uses adds) | 1 | 90 |
-| MMCM / BUFG | 2 / 6 | | 5 / 32 |
+| MMCM / BUFG | 4 / 8 (pkg2: 2 chains; 4 of the 8 are BUFGMUX_CTRL; VIDEO_FB 3 / 6) | | 5 / 32 |
 | OSERDESE2 | 8 (4 lanes x master/slave) | 8 | 150 |
 
 Variants add: HDMI fallback 1 RAMB18 (read buffer), a 32 x 34 LUTRAM FIFO
@@ -935,7 +1010,7 @@ core at 28.4 MHz, and the clk_pix5 serialiser), MMCM lock with these
 parameters (and the fallback's 27 MHz setting), Vivado's elaboration of the
 official VHDL and of the build-variant defines/`$readmemh`, the SRAM pin
 timing (now also 16-bit frame-buffer words), ADV7125 colour/sync alignment,
-HDMI sink acceptance of a 624-line 576p at 26.94 MHz and of our encoder
+HDMI sink acceptance of a 624-line 576p at 26.94 / 27.13 MHz (50.32 Hz) and of our encoder
 (data-island details are checked only against our reading of the HDMI 1.3
 spec), PS/2 keyboards that need host commands, the membrane row/column
 polarity, the firmware loading protocol on KS3 (pages, userfiles 1/2,

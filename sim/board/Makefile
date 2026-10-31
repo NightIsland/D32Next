@@ -324,11 +324,13 @@ rec: $(B)/nce/Vks3_board
 #   rom64   (M6) firmware ROMs, d32next.cfg machine=d64: the core starts as a
 #           Dragon 64 (bus trace = XRoar dragon64 + DragonDOS 1.0); menu
 #           Machine -> Dragon 32 (= XRoar d32 + DragonDOS 1.0, as romfw);
-#           d32next.cfg ends with machine=d32
+#           d32next.cfg ends with machine=d32; pkg2: two machine clock
+#           switches (Dragon 64 chain before the first start, Dragon 32 for
+#           the menu change), the genlock re-acquired once after the change
 roms: romfw romsd rom12a romnone rom64
 ROMRUN = $(B)/dos/Vks3_board --rom $(ROM) --dos $(DOS) --frames 100000 --no-ce --sd1 out/$@/external.img \
 	  --sd0 out/$@/internal.img:sdsc --bus out/$@/bus --out out/$@
-ROMLOG = > out/$@/log.txt || { tail -n 40 out/$@/log.txt; exit 1; }; grep -E "^fw: rom|^rom:|^bus|^rom port|^helper: stack|RESULT" out/$@/log.txt
+ROMLOG = > out/$@/log.txt || { tail -n 40 out/$@/log.txt; exit 1; }; grep -E "^fw: rom|^rom:|^bus|^rom port|^helper: stack|^clock|^video: [0-9]|RESULT" out/$@/log.txt
 out/x%/bus.txt:
 	$(ROOT)/tools/xroar-ref/run.sh --frames 110 --dos $(ROOT)/roms/ddos$*.rom --no-frames --no-events --out out/x$* > /dev/null 2>&1
 romfw romsd: $(B)/dos/Vks3_board out/x10/bus.txt
@@ -366,6 +368,10 @@ rom64: $(B)/dos/Vks3_board out/x64/bus.txt out/x10/bus.txt
 	printf 'machine=d64\nrom=d32.rom\ndos=ddos10.rom\n' > out/$@/cfg
 	$(E2E_MT) mcopy -o -i out/$@/internal.img out/$@/cfg ::/machines/dragon/d32next.cfg
 	$(ROMRUN) --script rom64.script $(ROMLOG)
+	# pkg2: Dragon 64 clocks before the first start, Dragon 32 clocks for the
+	# menu's machine change; the picture re-locks once (after that cold reset)
+	grep -q '^clock: 2 machine clock switches' out/$@/log.txt
+	grep -q 'lock acquired 2 time(s), lost 0' out/$@/log.txt
 	$(call same_bus,out/x64/bus.txt,out/$@/bus.0.txt,1800000)
 	$(call same_bus,out/x10/bus.txt,out/$@/bus.1.txt,1800000)
 	test ! -e out/$@/bus.2.txt
