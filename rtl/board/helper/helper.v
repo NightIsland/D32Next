@@ -3,8 +3,9 @@
 // entirely in the board layer, never in the core's timing path.
 //
 // Memory map (PicoRV32 native bus, 32-bit words):
-//   0x0000_0000  BRAM, MEM_KB KiB, code + data ($readmemh FW_HEX, one 32-bit
-//                word per line), reset vector 0
+//   0x0000_0000  BRAM, MEM_KB KiB (a multiple of 4), code + data, reset
+//                vector 0: MEM_KB / 4 banks of 1K words, bank b from
+//                $readmemh FW_HEX_bb.hex (one 32-bit word per line)
 //   0x1000_0000  registers (below)
 //   0x2000_0000  OSD text buffer: 1024 cells x 16 bits at word addresses
 //                (cell = addr[11:2], 40 x 24 used, row-major): [6:0] char,
@@ -149,18 +150,33 @@ wire [3:0] rgn  = mem_addr[31:28];
 wire       wr   = |mem_wstrb;
 
 // --- BRAM (byte-write enables) and OSD buffer -------------------------------
-reg [31:0] ram [0:WORDS-1];
-initial if (FW_HEX != "") $readmemh(FW_HEX, ram);
-reg [31:0] ram_q = 32'd0;
+// MEM_KB / 4 explicit banks of 1K x 32, one RAMB36 each (Vivado packed the
+// single 10240-word array into 16; pkg2).  Bank b is initialised from
+// FW_HEX_bb.hex (two decimal digits; build.tcl / sim/board split the image).
+// Same 1-clk read latency: the bank outputs and the bank number are
+// registered, the mux follows them.
+localparam NB = WORDS / 1024;
 wire [AW-1:0] ra = mem_addr[AW+1:2];
-always @(posedge clk)
-    if (req && rgn == 4'h0) begin
-        if (mem_wstrb[0]) ram[ra][7:0]   <= mem_wdata[7:0];
-        if (mem_wstrb[1]) ram[ra][15:8]  <= mem_wdata[15:8];
-        if (mem_wstrb[2]) ram[ra][23:16] <= mem_wdata[23:16];
-        if (mem_wstrb[3]) ram[ra][31:24] <= mem_wdata[31:24];
-        ram_q <= ram[ra];
-    end
+reg  [AW-11:0] rbank = 0;
+wire [31:0] bank_q [0:NB-1];
+always @(posedge clk) if (req && rgn == 4'h0) rbank <= ra[AW-1:10];
+genvar gb;
+generate for (gb = 0; gb < NB; gb = gb + 1) begin : bank
+    localparam [7:0] D1 = 8'd48 + gb / 10, D0 = 8'd48 + gb % 10;
+    reg [31:0] m [0:1023];
+    reg [31:0] q = 32'd0;
+    initial if (FW_HEX != "") $readmemh({FW_HEX, "_", D1, D0, ".hex"}, m);
+    always @(posedge clk)
+        if (req && rgn == 4'h0 && ra[AW-1:10] == gb) begin
+            if (mem_wstrb[0]) m[ra[9:0]][7:0]   <= mem_wdata[7:0];
+            if (mem_wstrb[1]) m[ra[9:0]][15:8]  <= mem_wdata[15:8];
+            if (mem_wstrb[2]) m[ra[9:0]][23:16] <= mem_wdata[23:16];
+            if (mem_wstrb[3]) m[ra[9:0]][31:24] <= mem_wdata[31:24];
+            q <= m[ra[9:0]];
+        end
+    assign bank_q[gb] = q;
+end endgenerate
+wire [31:0] ram_q = bank_q[rbank];
 
 reg [15:0] osd [0:1023];
 integer i;

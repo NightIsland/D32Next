@@ -73,7 +73,7 @@ module ks3_board #(
     parameter [18:0] DB_PERIOD  = 19'd262143, // debounce sample period (clk_sys clks, 9.2 ms)
     parameter [6:0]  LONG_PRESS = 7'd108,   // reset button long press (DB periods, ~1 s)
     parameter [25:0] DIAG_WIN   = 26'd56875000, // NMI held this long after power-on: diagnostics (2 s)
-    parameter        FW_HEX     = "",       // helper firmware ($readmemh, 32-bit words; fw/Makefile)
+    parameter        FW_HEX     = "",       // helper firmware: bank files FW_HEX_bb.hex (helper.v; build.tcl)
     parameter        HELPER_KB  = 40,       // helper BRAM (code + data + stack; fw/Makefile MEM_KB)
     parameter        RAM_INIT   = ""        // sim only: passed to dragon_core
 ) (
