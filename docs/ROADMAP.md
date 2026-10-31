@@ -216,7 +216,8 @@ Results: BRAM 43 -> 29 tiles (yosys), helper 40 KiB with 6.6 KiB stack (high-wat
   and recompute the genlock ratio; check HDMI/VGA accept 50.29 Hz.
   The user also has an NTSC CoCo 2 and a CoCo 3 (photos/captures on request;
   useful at M7 for the NTSC CoCo 2: crystal, MC6847 vs 6847T1, SAM variant, the
-  hi-res burst-swap circuit behind artefact colour sets).
+  hi-res burst-swap circuit behind artefact colour sets). Its VDG is the plain
+  MC6847 (user, 31 Oct), so no T1 hardware to check against.
   Correction sent to Ciaran 31 Oct (D32 14.31818; D64 and D200 14.218; PAL CoCo 2 14.237534).
 * asm6809 2.17 (GPL) is in Resources/XRoar: use it for hand-written test ROMs.
 
