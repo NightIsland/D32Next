@@ -106,7 +106,7 @@
 //   cart_autorun  its CART line drives PIA1 CB1 as XRoar's autorun model: set
 //                 to 0, 1, 0, 1, ... at ticks k*1431818 (k >= 1, EVENT_MS(100))
 //                 counted from the cold reset; else CART stays low
-//   cart_dos      the cartridge is a DragonDOS cartridge (XRoar cart type
+//   cart_dos      the cartridge is a DragonDOS cartridge (COCO: RS-DOS) (XRoar cart type
 //                 "dragondos", needs cart_present and the DOS ROM in the cart
 //                 port; cart_autorun must be 0, as XRoar's default for it):
 //                 WD2797 + latch on P2 (S=6, $FF40-$FF5F), INTRQ -> NMI (gated
@@ -392,7 +392,7 @@ mc6809i cpu (
     .D(rnw_cyc ? rd : dout_cyc), .DOut(cpu_dout), .ADDR(a), .RnW(rnw),
     .clk(clk), .e_fall(e_fall | reset | ((ce & (~started | warm_d)) & ~pause)), .q_fall(q_fall),
     .BS(), .BA(), .nIRQ(~(irq | tst_lines[0])), .nFIRQ(~(firq | tst_lines[1])), .nNMI(~(tst_lines[2] | dos_nmi)),
-    .AVMA(), .BUSY(), .LIC(), .nHALT(~tst_lines[3]), .nRESET(~(reset | warm)), .nDMABREQ(1'b1),
+    .AVMA(), .BUSY(), .LIC(), .nHALT(~(tst_lines[3] | (dos_halt & cart_dos))), .nRESET(~(reset | warm)), .nDMABREQ(1'b1),
     .RegData());
 
 sam6883 sam (
@@ -629,12 +629,13 @@ always @(posedge clk) begin
 end
 
 // DragonDOS cartridge (XRoar dragondos.c): FDC + latch on P2, drives 0-3.
-wire       dos_nmi, dos_drq, dos_den;
+// CoCo (M7): the RS-DOS cartridge (rsdos.c, WD2793): DRQ/INTRQ drive HALT.
+wire       dos_nmi, dos_drq, dos_den, dos_halt;
 wire [7:0] dos_dout;
-wd2797 fdc (
+wd2797 #(.RSDOS(COCO)) fdc (
     .clk(clk), .ce(cep), .reset(reset), .soft_reset(warm & cart_dos),
     .access(e_fall && s_cyc == 3'd6 && cart_dos), .rnw(rnw_cyc), .a(a_cyc), .din(dout_cyc),
-    .dout(dos_dout), .dout_en(dos_den), .nmi(dos_nmi), .drq(dos_drq),
+    .dout(dos_dout), .dout_en(dos_den), .nmi(dos_nmi), .drq(dos_drq), .halt(dos_halt),
     .dsk_req(fdc_req), .dsk_we(fdc_we), .dsk_drv(fdc_drv), .dsk_addr(fdc_addr), .dsk_wdata(fdc_wdata),
     .dsk_rdata(med_rdata), .dsk_ack(med_ack && mp_own == 2'd0),
     .dsk_present(mp_dp & {4{cart_dos}}), .dsk_wp(mp_wp), .dsk_size(mp_size[87:0]),
@@ -686,7 +687,7 @@ pia6821 pia1 (
     .pa_in_sink({7'h7f, ~(cas_in & tape_level)}), .pa_out_sink(p1_pa_out_sink),
     .pb_in_source(p1_pb_in_source), .pb_in_sink(p1_pb_in_sink),
     .pb_out_source(p1_pb_out_source), .pb_out_sink(p1_pb_out_sink),
-    .ca1(1'b0), .cb1(cart_dos ? dos_drq : cart_firq),   // printer ACK: none; CART
+    .ca1(1'b0), .cb1(cart_dos && COCO == 0 ? dos_drq : cart_firq),   // printer ACK: none; CART
     .ca2_in_sink(1'b1), .cb2_in_source(1'b0), .cb2_in_sink(1'b1),
     .ca2_out_sink(), .cb2_out_source(p1_cb2_src), .cb2_out_sink(p1_cb2_snk),
     .irqa(p1_irqa), .irqb(p1_irqb),

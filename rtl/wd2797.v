@@ -105,10 +105,27 @@
 //   the selected drive with a disk, taken at every update_signals (insert,
 //   eject, drive select, side select, step, DOS reset); a dsk_wp change shows
 //   at the next of those, as XRoar's UI write-enable toggle.
+//
+// RS-DOS (parameter RSDOS = 1, D32Next M7; XRoar rsdos.c and the WD2793
+// variant of wd279x.c): registers at $FF48-$FF4B (A3 = 1, mirrored at
+// $FF4C-$FF4F); writes with A3 = 0 go to the latch: D0/D1/D2/D6 drive
+// select 0/1/2/3 (the first set bit; none = 0), D6 side (SSO; not when it
+// selects drive 3), D5 double density and NMI enable (rsdos.c inverts it),
+// D7 HALT enable, D3 motor and D4 precomp ignored; reads with A3 = 0 leave
+// the bus unchanged.  WD2793: no SSO (the side comes from the latch; the
+// command's S bit is only an ID compare with C set, not modelled: RS-DOS
+// doesn't use it), no sector length flag (always 256 bytes).  HALT
+// (halt, to the CPU, combinational like nmi) = HALT enable & !DRQ; the
+// enable is taken at a latch write (D7 & !INTRQ) and cleared when INTRQ
+// rises; a latch write enabling NMI with INTRQ set raises NMI.  DRQ does not
+// drive CART.  Sectors are laid out with XRoar's CoCo interleave 5 (slot s
+// holds sector (11 s mod 18) + 1).  The reset (rsdos_reset) leaves single
+// density, drive 0, side 0, NMI and HALT disabled.
 `default_nettype none
 
 module wd2797 #(
-    parameter [22:0] DRV_MAX = 23'd753664     // bytes per drive image (fw/media.c DRV_MAX)
+    parameter [22:0] DRV_MAX = 23'd753664,    // bytes per drive image (fw/media.c DRV_MAX)
+    parameter        RSDOS   = 0              // 1: RS-DOS cartridge, WD2793 (M7, above)
 ) (
     input  wire        clk,
     input  wire        ce,
@@ -121,7 +138,8 @@ module wd2797 #(
     output reg  [7:0]  dout,
     output wire        dout_en,        // the read drives the bus (FF40-FF43)
     output wire        nmi,            // to the CPU (combinational, see above)
-    output reg         drq = 1'b0,     // CART (PIA1 CB1)
+    output reg         drq = 1'b0,     // CART (PIA1 CB1; DragonDOS)
+    output wire        halt,           // RS-DOS: to the CPU's HALT (combinational, see above)
     output reg         dsk_req = 1'b0,
     output reg         dsk_we = 1'b0,
     output reg  [1:0]  dsk_drv = 2'd0,
@@ -187,6 +205,7 @@ reg [8:0]  rrem = 9'd0;
 reg [31:0] cyls = 32'd0;                  // head cylinder of drives {3, 2, 1, 0}
 reg [1:0]  sel = 2'd0;
 reg        nmi_en = 1'b0, wps = 1'b0;
+reg        hen = 1'b0, iq = 1'b0;          // RS-DOS: HALT enable, INTRQ (M7)
 reg [3:0]  pres = 4'd0;                    // drives with a disk, as the FDC sees them
 // disk port, ce side: request (toggle) and its parameters
 reg        f_tog = 1'b0, f_we = 1'b0;
@@ -246,7 +265,7 @@ reg        n_ev_q, n_dir, n_side, n_dden, n_type1, n_int_idx, n_int_imm, n_is_st
 reg [1:0]  n_sdel, n_sel;
 reg [9:0]  n_bl;
 reg [2:0]  n_holes;
-reg        n_nmi, n_drq, n_idx_st, n_idx_q, n_ridx_q, n_fdc_first, n_nmi_en, n_wps;
+reg        n_nmi, n_drq, n_idx_st, n_idx_q, n_ridx_q, n_fdc_first, n_nmi_en, n_wps, n_hen, n_iq;
 reg [3:0]  n_pres;
 reg        n_m_v, n_fr_go, n_fr_we;
 reg [4:0]  n_fr_k;  reg [8:0] n_fr_r;
@@ -260,7 +279,7 @@ reg [18:1] n_wt_seen, n_wt_got;
 reg        n_fr_wt;  reg [4:0] n_fr_sec;  reg [7:0] n_fr_j;
 reg        n_gr, n_lay, n_z;
 reg [7:0]  n_lay_wd;
-reg        nmi_cpu;
+reg        nmi_cpu, halt_cpu;
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -274,12 +293,18 @@ function [15:0] crc_b(input [15:0] c, input [7:0] v);   // crc16_ccitt_byte
     end
 endfunction
 
-// sector number in slot k-1 (interleave 2)
+// sector number in slot k-1 (interleave 2; RS-DOS: 5, slot s = sector 11 s mod 18 + 1)
 function [4:0] secno(input [4:0] k);
     reg [4:0] s;
+    reg [7:0] m;
     begin
         s = k - 5'd1;
-        secno = s[0] ? {1'b0, s[4:1]} + 5'd10 : {1'b0, s[4:1]} + 5'd1;
+        m = {3'd0, s} * 8'd11;
+        m = m >= 8'd144 ? m - 8'd144 : m;
+        m = m >= 8'd72 ? m - 8'd72 : m;
+        m = m >= 8'd36 ? m - 8'd36 : m;
+        m = m >= 8'd18 ? m - 8'd18 : m;
+        secno = RSDOS != 0 ? m[4:0] + 5'd1 : s[0] ? {1'b0, s[4:1]} + 5'd10 : {1'b0, s[4:1]} + 5'd1;
     end
 endfunction
 
@@ -307,6 +332,7 @@ endfunction
 //   request.
 
 wire [31:0] tick1 = tick + 32'd1;
+wire        fsel = RSDOS != 0 ? a[3] : a[3:2] == 2'b00;   // FDC registers (else the latch)
 // the selected drive (D32Next M5b)
 wire [7:0]  cyl = cyls[{sel, 3'd0} +: 8];
 wire [7:0]  c_ncyl = g_ncyl[{sel, 3'd0} +: 8];
@@ -347,9 +373,11 @@ reg  [9:0]  t_d;                   // ttni: rotation minus the shift
 reg  [7:0]  wv, sh;
 reg  [12:0] t_s;
 
-// SET_INTRQ (dragondos set_intrq -> CPU NMI if the latch enables it)
+// SET_INTRQ (dragondos set_intrq -> CPU NMI if the latch enables it;
+// rsdos set_intrq also disables HALT)
 task set_intrq;
     begin
+        n_iq = 1'b1; n_hen = 1'b0;
         if (n_nmi_en) begin
             if (n_nmi) warn_retrig = 1'b1;
             n_nmi = 1'b1;
@@ -553,6 +581,7 @@ always @* begin
     n_int_idx = int_idx; n_int_imm = int_imm; n_is_step = is_step; n_sdel = sdel; n_sel = sel;
     n_bl = bl; n_holes = holes; n_nmi = nmi_q; n_drq = drq; n_idx_st = idx_st; n_idx_q = idx_q;
     n_ridx_q = ridx_q; n_fdc_first = fdc_first; n_nmi_en = nmi_en; n_pres = pres; n_wps = wps;
+    n_hen = hen; n_iq = iq;
     n_m_v = 1'b0; n_m_st = m_st; n_m_rk = m_rk; n_m_rr = m_rr;
     n_fr_go = 1'b0; n_fr_we = fr_we; n_fr_k = fr_k; n_fr_r = fr_r; n_fr_wd = fr_wd;
     rz = 1'b0; nw = m_v ? m_now : tick1;
@@ -572,11 +601,11 @@ always @* begin
     // ---- A: the CPU access at t ----
     if (access) begin
         if (m_v) warn_order = 1'b1;                       // the CPU sees a chain step
-        if (a[3:2] == 2'b00) begin
+        if (fsel) begin
             a_dr = a[1:0] == 2'd3;
             if (rnw) begin
                 if (a[1:0] == 2'd0) begin                // status
-                    if (!int_imm) n_nmi = 1'b0;
+                    if (!int_imm) begin n_nmi = 1'b0; n_iq = 1'b0; end
                     n_st[7] = 1'b0;                      // READY tied high
                     if (type1) begin n_st[2] = tr00; n_st[1] = idx_st; end
                 end
@@ -593,7 +622,7 @@ always @* begin
                     if (din[3]) set_intrq;
                 end else if (!st[0]) begin               // accepted: the chain starts next clk
                     n_m_v = 1'b1; n_m_st = 5'd0; n_m_now = tick; n_m_rk = rk; n_m_rr = rr;
-                    if (!int_imm) n_nmi = 1'b0;
+                    if (!int_imm) begin n_nmi = 1'b0; n_iq = 1'b0; end
                     imm_set = (din[7:4] == 4'h1 && dr == tr && !din[2]) ||
                               (din[7:6] == 2'b10 && !din[2] && din[5] && wps) ||
                               ((din & 8'hf9) == 8'he0 && !din[2]) ||
@@ -605,18 +634,30 @@ always @* begin
             2'd3: n_dr = din;
             endcase
             if (a_dr) begin n_st[1] = 1'b0; n_drq = 1'b0; end   // RESET_DRQ
-        end else if (a[3] && !rnw) begin                  // latch
+        end else if (!rnw && (RSDOS != 0 || a[3])) begin  // latch
             a_latch = 1'b1;
-            n_sel = din[1:0]; n_dden = !din[3]; n_nmi_en = din[5];   // set_drive: next clk
+            if (RSDOS == 0) begin
+                n_sel = din[1:0]; n_dden = !din[3]; n_nmi_en = din[5];   // set_drive: next clk
+            end else begin                                // rsdos.c latch_write (D5 inverted)
+                n_sel = din[0] ? 2'd0 : din[1] ? 2'd1 : din[2] ? 2'd2 : din[6] ? 2'd3 : 2'd0;
+                n_side = din[6] && din[2:0] != 3'd0;      // set_sso, update_signals: next clk
+                n_dden = din[5]; n_nmi_en = din[5];
+                n_hen = din[7] && !iq;
+                if (din[5] && iq) n_nmi = 1'b1;
+            end
         end
     end
     nmi_cpu = n_nmi | (imm_set & nmi_en);
+    // RS-DOS HALT as the CPU sees it after this access; a command that sets
+    // INTRQ (imm_set) or DRQ (write track, no E) at once does so in its access
+    halt_cpu = n_hen && !n_drq && !imm_set && !((din & 8'hf9) == 8'hf0 && fsel && a[1:0] == 2'd0 && !rnw && !st[0]);
     if (lw_d) upd(tick - 32'd1, rdy, c_wp);                     // latch written at t-1: update_signals
     if (sr_d) begin                                       // dragondos_reset (at t-1)
         n_ev_q = 1'b0; n_m_v = 1'b0;
         n_st = 8'd0; n_tr = 8'd0; n_sr = 8'd0; n_dr = 8'd0; n_cr = 8'd0;
         n_dir = 1'b0; n_side = 1'b0;
-        n_sel = 2'd0; n_dden = 1'b1; n_nmi_en = 1'b0;
+        n_sel = 2'd0; n_dden = RSDOS == 0; n_nmi_en = 1'b0;   // rsdos_reset: latch_write(0), single density
+        n_hen = 1'b0; n_iq = 1'b0;
         upd(tick - 32'd1, pres[0], dsk_wp[0] | g_wp[0]);
         n_nmi = 1'b0;                                     // mc6809_reset clears cpu->nmi
     end
@@ -655,8 +696,10 @@ always @* begin
             n_st[2] = 1'b0; n_st[4] = 1'b0; n_st[5] = 1'b0;
             if (cr[7:6] == 2'b10) n_st[6] = 1'b0;
             if (cr[7:6] == 2'b10 || cr[7:4] == 4'hf) begin n_st[1] = 1'b0; n_drq = 1'b0; end
-            n_side = cr[1];                               // SET_SIDE -> update_signals
-            upd(m_now, rdy, c_wp);
+            if (RSDOS == 0) begin                         // SET_SIDE -> update_signals (WD2793: no SSO)
+                n_side = cr[1];
+                upd(m_now, rdy, c_wp);
+            end
             if (cr[2]) begin sk = K_DT; sk_dt = MS30; n_state = cr[6] ? S_T31 : S_T21; end
             else cont(cr[6] ? S_T31 : S_T21);
         end
@@ -855,7 +898,8 @@ always @* begin
 end
 
 assign nmi = access ? nmi_cpu : nmi_q;
-assign dout_en = a[3:2] == 2'b00;
+assign halt = RSDOS != 0 && (access ? halt_cpu : hen && !drq);
+assign dout_en = fsel;
 always @* begin
     case (a[1:0])
     2'd0: dout = {1'b0, st[6:3], type1 ? {tr00, idx_st} : st[2:1], st[0]};
@@ -883,7 +927,8 @@ always @(posedge clk)
         st <= 8'd0; tr <= 8'd0; sr <= 8'd0; dr <= 8'd0; cr <= 8'd0; tmp <= 8'd0;
         state <= 5'd0; ev_q <= 1'b0; ev_at <= 32'd0; ev_rdy <= 1'b0;
         p1 <= 1'b0; p2 <= 1'b0; p3 <= 1'b0; ev_dr <= 1'b0; idx_dr <= 1'b0; ridx_dr <= 1'b0;
-        dir <= 1'b0; side <= 1'b0; dden <= 1'b1; type1 <= 1'b0; int_idx <= 1'b0; int_imm <= 1'b0;
+        dir <= 1'b0; side <= 1'b0; dden <= RSDOS == 0; type1 <= 1'b0; int_idx <= 1'b0; int_imm <= 1'b0;
+        hen <= 1'b0; iq <= 1'b0;
         is_step <= 1'b0; sdel <= 2'd0; bl <= 10'd0; holes <= 3'd0;
         nmi_q <= 1'b0; drq <= 1'b0; idx_st <= 1'b0; idx_q <= 1'b0; ridx_q <= 1'b0; fdc_first <= 1'b0;
         idx_at <= 32'd0; ridx_at <= 32'd0; tstart <= 32'd0;
@@ -903,7 +948,7 @@ always @(posedge clk)
         idx_at <= n_idx_at; ridx_at <= n_ridx_at; tstart <= n_tstart;
         hk <= n_hk; hr <= n_hr; rk <= n_rk; rr <= n_rr; rrem <= n_rrem;
         for (di = 0; di < 4; di = di + 1) if (sel == di[1:0]) cyls[di*8 +: 8] <= n_cyl;
-        sel <= n_sel; nmi_en <= n_nmi_en; pres <= n_pres; wps <= n_wps;
+        sel <= n_sel; nmi_en <= n_nmi_en; pres <= n_pres; wps <= n_wps; hen <= n_hen; iq <= n_iq;
         m_v <= n_m_v; m_st <= n_m_st; m_now <= n_m_now; m_rk <= n_m_rk; m_rr <= n_m_rr;
         // events due at the tick after next (their times are final by then)
         ev_dr <= ev_at == tick + 32'd2 && ev_rdy;
