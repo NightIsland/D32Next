@@ -59,7 +59,7 @@ RTL     := $(addprefix $(ROOT)/rtl/,dragon_core.v mc6809i.v sam6883.v vdg6847.v 
 VFLAGS  := -O3 --x-assign fast --x-initial fast --noassert -Wno-fatal \
            -CFLAGS "-O2" $(ROOT)/rtl/lint.vlt
 
-.PHONY: all build run cmp lint clean m2 cart warm ghost tape media fmt rec cue rate d64
+.PHONY: all build run cmp lint clean m2 cart warm ghost tape media fmt rec cue rate d64 os9
 all: cmp
 
 $(B)/ram_init.hex: $(GOLDEN)/ram_init.bin
@@ -94,7 +94,7 @@ m2:
 	rm -f out_m2/*/bus.txt out_m2/*/events.txt out_m2/*/frames.bin
 
 clean:
-	rm -rf $(B) out out_m2 out_cpu out_cart out_warm out_ghost out_dos out_tape out_media out_fmt out_rec out_cue out_rate out_d64
+	rm -rf $(B) out out_m2 out_cpu out_cart out_warm out_ghost out_dos out_tape out_media out_fmt out_rec out_cue out_rate out_d64 out_os9
 
 # Cartridges: name, frames, keys, cart args (run.sh and tb take the same ones)
 CA := out_cart
@@ -568,3 +568,71 @@ d64: $(B)/Vdragon_core
 	  wait $$p1 || fail=1; cat $(D6)/$$a.log; \
 	  if [ -n "$$p2" ]; then wait $$p2 || fail=1; cat $(D6)/$$b.log; fi; \
 	done; exit $$fail
+
+# M9.1 OS-9 (D32Next): the user's OS-9 disks (never committed; $(OS9D), the
+# Architect's copy in $D32_REF/os9) booted with DragonDOS 1.0's BOOT on XRoar
+# -machine dragon64 and the RTL; the shell script typed with the screen idle
+# (keys typed during disk I/O are lost on both, as on hardware: IRQ masked).
+# Bus trace, frames (HAZARD mask) and the disk images after the run (data
+# after any header) compared.  Traces are written gzip-compressed through
+# FIFOs (run.sh --gzip-live; the tb the same here): an OS-9 run is ~1.2 MB
+# per frame raw.
+#   v12     OS9-1.DSK, OS-9 Level One V1.2 (Dragon Data): TIME, DIR, MDIR, FREE,
+#           COPY STARTUP X, DIR, LIST X, PROCS
+#   nitro   NITR09.DSK, NitrOS-9/6809 Level 1 V03.02.05, 32 columns (40T DS
+#           360K headerless): TIME, DIR, MDIR, FREE, COPY STARTUP X, DIR,
+#           LIST X, PROCS
+#   nitro51 NITR0951.DSK, the same with the 51-column graphics screen (co51):
+#           TIME, DIR, FREE, COPY STARTUP X, DIR, PROCS
+#   b09     v12 + BASIC09.DSK in drive 1: LOAD /D1/CMDS/BASIC09, BASIC09,
+#           DIR, MEM, $DIR /D1, BYE (both images compared)
+#   flex    FLEXV132.DSK, Compusense FLEX 1.2.0 for the Dragon 64 (a BOOT disk,
+#           not OS-9): date, the welcome pages
+# OS9S='...' selects; J as above.  ~1 h each on the RTL: not in any gate list
+# but tools/gates_os9.sh.
+O9 := out_os9
+OS9D ?= $(or $(D32_REF),$(ROOT)/../ref)/os9
+OS9S ?= v12 nitro nitro51 b09 flex
+K9V := 130:BOOT\n;1089:86/10/31 12:00:00\n;1224:DIR\n;1477:MDIR\n;1674:FREE\n;1923:COPY STARTUP X\n;2437:DIR\n;2679:LIST X\n;2945:PROCS\n
+K9N := 130:BOOT\n;1114:2004/11/28 12:00:00\n;1450:DIR\n;1730:MDIR\n;1942:FREE\n;2218:COPY STARTUP X\n;2987:DIR\n;3286:LIST X\n;3582:PROCS\n
+K9M := 130:BOOT\n;1111:2004/11/28 12:00:00\n;1454:DIR\n;1750:FREE\n;2013:COPY STARTUP X\n;2797:DIR\n;3106:PROCS\n
+K9B := 130:BOOT\n;1089:86/10/31 12:00:00\n;1224:LOAD /D1/CMDS/BASIC09\n;1965:BASIC09\n;2045:DIR\n;2095:MEM\n;2145:$$DIR /D1\n;2436:BYE\n
+K9F := 130:BOOT\n;420:10,31,86\n;1050:\n
+os9: $(B)/Vdragon_core
+	@mkdir -p $(O9); for f in OS9-1 NITR09 NITR0951 BASIC09 FLEXV132; do \
+	  [ -f $(OS9D)/$$f.DSK ] || { echo "os9: $(OS9D)/$$f.DSK missing"; exit 1; }; \
+	  cp $(OS9D)/$$f.DSK $(O9)/$$f.dsk; chmod 644 $(O9)/$$f.dsk; done; \
+	one() { n=$$1; fr=$$2; k=$$3; d0=$$4; d1=$$5; \
+	  $(ROOT)/tools/xroar-ref/run.sh $(D64R) --dos $(ROOT)/roms/ddos10.rom --frames $$fr --keys "$$k" --gzip-live \
+	    --disk $(O9)/$$d0.dsk $${d1:+--disk1 $(O9)/$$d1.dsk} --out $(O9)/x$$n > /dev/null 2>&1 || { echo "$$n: xroar failed"; return 1; }; \
+	  r=$(O9)/r$$n; rm -rf $$r; mkdir -p $$r; for f in bus.txt frames.bin; do mkfifo $$r/$$f; gzip -1n < $$r/$$f > $$r/$$f.gz & done; \
+	  s=$$(date +%s); $(B)/Vdragon_core $(D64R) --dos $(ROOT)/roms/ddos10.rom --frames $$fr --keys "$$k" \
+	    --disk $(O9)/$$d0.dsk --disk-out $$r/disk.dsk $${d1:+--disk1 $(O9)/$$d1.dsk --disk1-out $$r/disk1.dsk} --out $$r > $$r/tb.log 2>&1 \
+	    || { tail -2 $$r/tb.log; kill $$(jobs -p) 2> /dev/null; return 1; }; \
+	  wait; rm -f $$r/bus.txt $$r/frames.bin; \
+	  python3 $(ROOT)/tools/tracediff --bus $(O9)/x$$n/bus.txt.gz $$r/bus.txt.gz \
+	    --frames $(O9)/x$$n/frames.bin.gz $$r/frames.bin.gz --events $(O9)/x$$n/events.txt.gz > $$r/diff.txt; e=$$?; \
+	  for d in "" 1; do [ -f $$r/disk$$d.dsk ] || continue; \
+	    if python3 -c "import sys; a=open(sys.argv[1],'rb').read(); b=open(sys.argv[2],'rb').read(); sys.exit(a[len(a)%256:]!=b[len(b)%256:])" $(O9)/x$$n/disk$$d.dsk $$r/disk$$d.dsk; \
+	    then echo "drive $${d:-0} image: IDENTICAL$$(cmp -s $(O9)/$$( [ -z "$$d" ] && echo $$d0 || echo $$d1).dsk $$r/disk$$d.dsk && echo ', unchanged' || echo ', written')" >> $$r/diff.txt; \
+	    else echo "drive $${d:-0} image: DIFFERENT" >> $$r/diff.txt; e=1; fi; done; \
+	  echo "$$n ($$d0$${d1:+ + $$d1}, $$fr frames, RTL $$(( $$(date +%s) - s )) s): $$(zgrep -c ' ff4[0-3] [RW]' $(O9)/x$$n/bus.txt.gz) FDC accesses," \
+	    "$$(zgrep -c ' fffc R' $(O9)/x$$n/bus.txt.gz) NMIs, $$(zgrep -c ' fff8 R' $(O9)/x$$n/bus.txt.gz) IRQs, $$(zgrep -c ' fff6 R' $(O9)/x$$n/bus.txt.gz) FIRQs"; \
+	  sed 's/^/    /' $$r/diff.txt; grep -h 'wd2797' $$r/tb.log | sort | uniq -c | sed 's/^/    /'; \
+	  zcat $(O9)/x$$n/frames.bin.gz | tail -c 284544 > $(O9)/x$$n/last.bin; \
+	  python3 $(ROOT)/tools/xroar-ref/frame2ppm.py $(O9)/x$$n/last.bin $(O9)/$$n --last --crop --ydouble > /dev/null 2>&1; \
+	  rm -f $(O9)/[xr]$$n/*.gz $(O9)/x$$n/last.bin; return $$e; }; \
+	sc() { case $$1 in \
+	  v12)     one v12 3160 '$(K9V)' OS9-1 ;; \
+	  nitro)   one nitro 3835 '$(K9N)' NITR09 ;; \
+	  nitro51) one nitro51 3340 '$(K9M)' NITR0951 ;; \
+	  b09)     one b09 2490 '$(K9B)' OS9-1 BASIC09 ;; \
+	  flex)    one flex 1700 '$(K9F)' FLEXV132 ;; \
+	  *) echo "os9: unknown scenario $$1"; false ;; esac; }; \
+	fail=0; set -- $(OS9S); \
+	while [ $$# -gt 0 ]; do \
+	  sc $$1 > $(O9)/$$1.log 2>&1 & p1=$$!; a=$$1; shift; \
+	  if [ $(J) -gt 1 ] && [ $$# -gt 0 ]; then sc $$1 > $(O9)/$$1.log 2>&1 & p2=$$!; b=$$1; shift; else p2=; b=; fi; \
+	  wait $$p1 || fail=1; cat $(O9)/$$a.log; \
+	  if [ -n "$$p2" ]; then wait $$p2 || fail=1; cat $(O9)/$$b.log; fi; \
+	done; rm -f $(O9)/*.dsk; exit $$fail

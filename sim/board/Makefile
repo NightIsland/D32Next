@@ -50,6 +50,9 @@
 #   make rate       M10.1: SAM rate pokes typed over PS/2 (R1=1 loop then back,
 #                   R0=1 loop then back): genlock/576p/output frames must hold
 #                   (not in all; 640 frames, ~45 min)
+#   make os9        M9.1: OS-9 Level One V1.2 (the user's OS9-1.DSK) booted via
+#                   the menu on the Dragon 64, COPY, write-back; card image and
+#                   WD2797 accesses vs XRoar (os9.script; slow, not in all)
 #   make roms       machine ROMs from the SD card (M5d; DOS_LOAD build, slow, not
 #                   in all): romfw romsd rom12a romnone rom64 (below)
 #   make tape       EAR pin conditioning -> cas_in (square wave, glitch, relaxation)
@@ -99,7 +102,7 @@ VBASE   := -O3 --x-assign fast --x-initial fast --noassert -Wno-fatal $(ROOT)/rt
 VFLAGS  := $(VBASE) -CFLAGS "-O2 -I$(abspath $(B))" $(B)/ce_check.vlt
 VNCE    := $(VBASE) -CFLAGS "-O2 -DNO_CE -I$(abspath $(B))"
 
-.PHONY: roms romfw romsd rom12a romnone rom64 helper all video scan nocfg keys buttons sound media fb fb64 fbfast fbslow fbrate standalone sados diag dos cas e2e fmt rec tape dac synth depth build lint clean ce-mutant rate
+.PHONY: os9 roms romfw romsd rom12a romnone rom64 helper all video scan nocfg keys buttons sound media fb fb64 fbfast fbslow fbrate standalone sados diag dos cas e2e fmt rec tape dac synth depth build lint clean ce-mutant rate
 all: video scan nocfg keys buttons sound media fb fb64 fbfast fbslow fbrate standalone sados diag tape dac helper
 
 # $(call same_bus,A,B,N): bus traces A and B (plain or .gz) agree over the
@@ -284,6 +287,32 @@ fmt: $(B)/dos/Vks3_board
 	awk '$$2 ~ /^ff4[0-3]$$/ && !($$2 == "ff40" && $$3 == "R") { print $$2, $$3, $$4 }' out/fmt/x/bus.txt > out/fmt/x/fdc.txt
 	rm -f out/fmt/x/bus.txt
 	head -n $$(wc -l < out/fmt/x/fdc.txt) out/fmt/fdc.txt | cmp - out/fmt/x/fdc.txt && echo "fmt: $$(wc -l < out/fmt/x/fdc.txt) WD2797 accesses equal XRoar's (status reads aside)"
+
+# M9.1: OS-9 Level One V1.2 booted through the menu on the Dragon 64 (os9.script):
+# the user's OS9-1.DSK (never committed; $(OS9D)) as the card's TEST.DSK
+OS9D ?= $(or $(D32_REF),$(ROOT)/../ref)/os9
+OS9_KEYS := 130:BOOT\n;1089:86/10/31 12:00:00\n;1224:COPY STARTUP X\n
+os9: $(B)/dos/Vks3_board
+	rm -rf out/os9 && mkdir -p out/os9
+	python3 $(ROOT)/tools/helper/mkcards.py out/os9 --roms $(ROOT)/roms --d64
+	printf 'machine=d64\nrom=d32.rom\ndos=ddos10.rom\n' > out/os9/cfg
+	$(E2E_MT) mcopy -o -i out/os9/internal.img out/os9/cfg ::/machines/dragon/d32next.cfg
+	cp $(OS9D)/OS9-1.DSK out/os9/os9.dsk && chmod 644 out/os9/os9.dsk
+	$(E2E_MT) mcopy -o -i out/os9/external.img@@1M out/os9/os9.dsk ::/disks/TEST.DSK
+	$(B)/dos/Vks3_board --rom $(ROM) --dos $(DOS) --frames 100000 --sd0 out/os9/internal.img:sdsc \
+	  --sd1 out/os9/external.img --script os9.script --fdc out/os9/fdc.txt --no-ce --out out/os9 > out/os9/log.txt \
+	  || { tail -n 40 out/os9/log.txt; exit 1; }
+	rm -f out/os9/frames.bin
+	$(E2E_MT) mcopy -i out/os9/external.img@@1M ::/disks/TEST.DSK out/os9/TEST.DSK
+	! cmp -s out/os9/os9.dsk out/os9/TEST.DSK && echo "os9: the card's image was written back"
+	$(ROOT)/tools/xroar-ref/run.sh --machine dragon64 --rom $(ROOT)/roms/d64_1.rom --altbas $(ROOT)/roms/d64_2.rom \
+	  --frames 1900 --dos $(DOS) --disk out/os9/os9.dsk --keys '$(OS9_KEYS)' --no-frames --no-events --out out/os9/x > /dev/null 2>&1
+	cmp out/os9/x/disk.dsk out/os9/TEST.DSK && echo "os9: card image equals XRoar's after the same commands"
+	awk '$$2 ~ /^ff4[0-3]$$/ && !($$2 == "ff40" && $$3 == "R") { print $$2, $$3, $$4 }' out/os9/x/bus.txt > out/os9/x/fdc.txt
+	rm -f out/os9/x/bus.txt
+	head -n $$(wc -l < out/os9/x/fdc.txt) out/os9/fdc.txt | cmp - out/os9/x/fdc.txt && \
+	  echo "os9: $$(wc -l < out/os9/x/fdc.txt) WD2797 accesses equal XRoar's (status reads aside)"
+	rm -f out/os9/*.img out/os9/os9.dsk
 
 # MOTOR/TAPE events from the motor-on before the first TAPE event, ticks relative to it
 export REL_MOTOR := import sys; L = [l.split() for l in open(sys.argv[1])]; \
