@@ -157,7 +157,7 @@ Results: BRAM 43 -> 29 tiles (yosys), helper 40 KiB with 6.6 KiB stack (high-wat
    YM2413; dragonpluselectronics.com). Deliverable: recommendation + numbers,
    before M7 starts.
 
-## M7 video standard plan (proposed 31 Oct, pending user OK)
+## M7 video standard plan (agreed with the user 31 Oct)
 
 * Dragon variant: PAL only. CoCo variant: NTSC default, PAL CoCo as a build
   option. Artefact colours: pixel-pair decode display option (CoCo on, Dragon off).
