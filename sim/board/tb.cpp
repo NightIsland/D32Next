@@ -1,7 +1,8 @@
 // sim/board/tb.cpp - D32Next KS3 board-logic testbench (ks3_board + dragon_core).
 //
-// Two clocks with exactly the hardware ratio: clk_sys period 36 units,
-// clk_pix 38 units (f_pix = 18/19 f_sys).  A behavioural 2M x 16 SRAM is
+// Two clocks with exactly the hardware ratio (f_pix = 18/19 f_sys), with the
+// machine clock switch of ks3_top modelled (pkg2: Dragon 32 / 64 periods,
+// see "Machine clocks" below).  A behavioural 2M x 16 SRAM is
 // preloaded the way the Next firmware would (16 KiB pages through the
 // nextreg 0x04 window: byte S = page*16384 + offset -> word S>>1, lane S&1).
 //
@@ -152,7 +153,7 @@ int main(int argc, char **argv) {
 	bool standalone = false, fb = false, nmi_start = false;
 	long media_n = 0;
 	std::string want, expect;
-	uint64_t sh = 18, ph = 19;                     // clk half periods (time units)
+	uint64_t sh = 0, ph = 0;                       // --halfs: clk half periods (ps, VIDEO_FB build)
 	std::string out = "out";
 	long frames = 8;
 	int cfg = 1, cfg_sd = 1, cfg_scan = 0, cfg_hsnd = 1, phase = 7;
@@ -224,6 +225,19 @@ int main(int argc, char **argv) {
 	bool keytest = !strcmp(test, "keys"), btntest = !strcmp(test, "buttons"), diagtest = !strcmp(test, "diag");
 	bool tapetest = !strcmp(test, "tape");
 	if (diagtest) nmi_start = true;
+	// Machine clocks (pkg2): ks3_top's BUFGMUX_CTRLs, modelled.  Genlock: clk_sys
+	// / clk_pix = 19/18 exactly in both chains; half periods 18k / 19k units with
+	// k = 970 (Dragon 32, 28.64 MHz at 1 unit = 1 ps) or 977 (Dragon 64, 28.43
+	// MHz).  VIDEO_FB (--halfs S P): clk_sys half S for the Dragon 64, S x 970 /
+	// 977 for the Dragon 32; clk_pix fixed at P.  Power-on: Dragon 32.  On a
+	// change of the board's clk_d64 the next edges of both clocks come later, at
+	// unrelated instants, as from a mux switching on the new clock's edge.
+	const bool vfb_halfs = sh != 0;
+	const uint64_t sh64 = vfb_halfs ? sh : 18 * 977, ph64 = vfb_halfs ? ph : 19 * 977;
+	const uint64_t sh32 = vfb_halfs ? sh * 970 / 977 : 18 * 970, ph32 = vfb_halfs ? ph : 19 * 970;
+	sh = sh32; ph = ph32;
+	if (!vfb_halfs) phase *= 970;
+	int clk64 = 0, clk_switches = 0;
 	const uint64_t CLKU = 2 * sh;                  // one clk_sys in time units
 	const int VLINES = fb ? 625 : 624;
 	// expected cartridge-port content at start-up: DragonDOS (mirrored); later
@@ -267,7 +281,7 @@ int main(int argc, char **argv) {
 	FILE *ffr = fopen((out + "/frames.bin").c_str(), "wb");
 	if (!ffr) { perror("frames.bin"); return 2; }
 
-	// time in units; clk_sys half period 18, clk_pix half period 19
+	// time in units (above)
 	uint64_t now = 0, nsys = sh, npix = ph + phase;
 	uint64_t sys_clks = 0, pix_clks = 0;
 
@@ -636,6 +650,15 @@ int main(int argc, char **argv) {
 			top->eval();
 			if (!top->clk_sys) continue;
 			if (!no_ce) ce_check(ce_pre, rst_pre);
+			if (top->clk_d64 != clk64) {               // machine clock switch (BUFGMUX_CTRL model)
+				clk64 = top->clk_d64; clk_switches++;
+				printf("clock: Dragon %d chain from clk_sys %llu (core reset %d, vid_hold %d)\n", clk64 ? 64 : 32,
+				       (unsigned long long)sys_clks, (int)R->ks3_board__DOT__core_reset, (int)top->vid_hold);
+				if (!R->ks3_board__DOT__core_reset) FAIL("clock switch outside a core reset");
+				if (!fb && !top->vid_hold) FAIL("clock switch without vid_hold");
+				sh = clk64 ? sh64 : sh32; ph = clk64 ? ph64 : ph32;
+				nsys += sh; npix += ph + ph * 3 / 7;
+			}
 			// ---- helper: SD cards on the SPI pins, console, trap
 			top->sd_miso = sdc[0].pins(top->sd_cs0_n, top->sd_sclk, top->sd_mosi) &
 			               sdc[1].pins(top->sd_cs1_n, top->sd_sclk, top->sd_mosi);
@@ -1132,6 +1155,7 @@ done:
 	if (ffdc) fclose(ffdc);
 	if (fbus) fclose(fbus);
 	if (ftape) fclose(ftape);
+	printf("clock: %d machine clock switches\n", clk_switches);
 	printf("clk_sys %llu, clk_pix %llu (ratio %.6f, want %.6f)\n", (unsigned long long)sys_clks,
 	       (unsigned long long)pix_clks, (double)pix_clks / sys_clks, (double)sh / ph);
 	if (!keytest && !btntest && !diagtest && !tapetest) {
