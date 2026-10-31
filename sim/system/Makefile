@@ -591,7 +591,9 @@ d64: $(B)/Vdragon_core
 #   seek    regression for ISSUES M9.1 (no user disk): tools/dos/mkdisk.py
 #           --seekpoll, BOOTed: 34 seeks polled every 17 cycles at all phases,
 #           status and track reads at the ticks of stepping and final events
-# OS9S='...' selects; J as above.  ~1 h each on the RTL: not in any gate list
+# OS9S='...' selects; J as above.  Restart-safe: a scenario whose
+# out_os9/<name>.log already says PASS (an interrupted run) is not run again
+# (make clean or rm -rf out_os9 for a fresh run; the gate scripts do).  ~1 h each on the RTL: not in any gate list
 # but tools/gates_os9.sh.
 O9 := out_os9
 OS9D ?= $(or $(D32_REF),$(ROOT)/../ref)/os9
@@ -635,9 +637,11 @@ os9: $(B)/Vdragon_core
 	  seek)    one seek 540 '130:BOOT\n' SEEK ;; \
 	  *) echo "os9: unknown scenario $$1"; false ;; esac; }; \
 	fail=0; set -- $(OS9S); \
+	ok() { grep -q 'tracediff: PASS' $(O9)/$$1.log 2> /dev/null && ! grep -q DIFFERENT $(O9)/$$1.log; }; \
 	while [ $$# -gt 0 ]; do \
+	  if ok $$1; then echo "$$1: PASS kept from an interrupted run (out_os9/$$1.log)"; cat $(O9)/$$1.log; shift; continue; fi; \
 	  sc $$1 > $(O9)/$$1.log 2>&1 & p1=$$!; a=$$1; shift; \
-	  if [ $(J) -gt 1 ] && [ $$# -gt 0 ]; then sc $$1 > $(O9)/$$1.log 2>&1 & p2=$$!; b=$$1; shift; else p2=; b=; fi; \
+	  if [ $(J) -gt 1 ] && [ $$# -gt 0 ] && ! ok $$1; then sc $$1 > $(O9)/$$1.log 2>&1 & p2=$$!; b=$$1; shift; else p2=; b=; fi; \
 	  wait $$p1 || fail=1; cat $(O9)/$$a.log; \
 	  if [ -n "$$p2" ]; then wait $$p2 || fail=1; cat $(O9)/$$b.log; fi; \
 	done; rm -f $(O9)/*.dsk; exit $$fail

@@ -9,7 +9,8 @@ shared with the M7 agent: run ours one at a time (J=1).
 ## Resume after interruption
 1. `rm -rf sim/*/build` (container restart: -march=native objects).
 2. `git log --oneline -3`; read sim/gates/summary.txt (gate run) and
-   sim/system/out_os9/*.log (scenario results, one per scenario).
+   sim/system/out_os9/*.log (scenario results, one per scenario; `make os9`
+   skips scenarios whose log already says PASS; delete a partial one's log).
 3. Restart what is missing, e.g.
    `cd sim/system && setsid nohup make J=1 os9 OS9S='nitro b09' > out_os9/run.log 2>&1 &`
    or the gate run `GFMT=1 setsid nohup sh tools/gates_os9.sh > sim/gates/run.log 2>&1 &`
@@ -57,7 +58,8 @@ DragonDOS 1.0 has no `DOS` command; `BOOT` reads T0 S3-18 to $2600, checks "OS".
 | b09 (fixed) | 2490 | 44 298 519 | 1134 s | PASS (both images unchanged: OS-9 V1.2 + BASIC09 LOAD/run/DIR/MEM/$DIR/BYE) |
 | flex (fixed) | 1700 | 30 249 159 | 723 s | PASS |
 | sim/board os9 | 2440 | | ~48 min | PASS: card image written back = XRoar's, 44 000 WD2797 accesses = XRoar's |
-| gate run | | | | tools/gates_os9.sh started 19:25 (sim/gates/summary.txt); its sim/system fmt FAILed in 0 s (FMT=1 leaked into make's FMT list: now GFMT=1); re-run the script with GFMT=1 after it ends |
+| gate run 1 | | | | tools/gates_os9.sh 19:25-23:30: sim/system cmp..d64 PASS (summary.txt); fmt FAIL 0 s (FMT=1 leaked into make's FMT list: now GFMT=1); container restart during sim/system os9 (seek, v12, nitro PASS, logs kept) |
+| gate run 2 | | | | 23:45 `GFMT=1 tools/gates_os9.sh`: resumes (fmt, os9 from nitro51, sim/board, units) |
 
 ## Bug 1 (fixed in c7242f4, being verified): event chain visible to a status read
 XRoar runs T11 -> V1 -> done (or T11 -> T12 -> T13) zero-time at the event
