@@ -48,7 +48,10 @@ DragonDOS 1.0 has no `DOS` command; `BOOT` reads T0 S3-18 to $2600, checks "OS".
 |---|---|---|---|---|
 | flex | 1700 | 30 249 159 | 869 s | PASS (bus, frames, image unchanged) |
 | v12 (old wd2797) | 3160 | 56 213 799 | 1999 s | FAIL at cycle 51 142 716 (status read at a T11 event tick, below); frames + image identical |
-| nitro, nitro51, b09 | | | | nitro running with the old binary (15:35) |
+| nitro (old wd2797) | 3835 | 68 217 999 | 1664 s | FAIL at cycle 28 844 041 (1 line: status 05 vs 01, TR00 after a chain step to track 0); frames + image identical |
+| seek (old wd2797) | 540 | 9 619 719 | | FAIL at cycle 4 182 018 (TR read 09 vs 08): the regression catches bug 1 |
+| seek (fixed) | 540 | 9 619 719 | 392 s | PASS |
+| v12 nitro nitro51 b09 flex (fixed) | | | | running since 16:35 (out_os9/run.log) |
 
 ## Bug 1 (fixed in c7242f4, being verified): event chain visible to a status read
 XRoar runs T11 -> V1 -> done (or T11 -> T12 -> T13) zero-time at the event
