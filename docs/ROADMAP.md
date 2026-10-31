@@ -203,6 +203,11 @@ Results: BRAM 43 -> 29 tiles (yosys), helper 40 KiB with 6.6 KiB stack (high-wat
   clock is 2 x 14.21875 MHz for every Dragon. To settle: the crystal marking on
   the user's own Dragon 32 (and 64). If 14.31818 for the D32, the Dragon tick
   becomes 14.31818 (clk_sys 28.636 MHz, 50.29 Hz output; MMCM chain to redo).
+  User's PAL Dragon 64 (photo 31 Oct): board "P/N CD41505 Issue 3, (C) Dragon
+  Data 1983"; main crystal XL3 next to the SN74LS783 starts "14" but the rest is
+  too faded to read in the photo (asked the user to read it by eye); XL2 =
+  4.433619 MHz PAL subcarrier (Showa) beside the LM1889N; XL1 = 1.8432 MHz
+  (Nymph) for the SY6551 ACIA; 8 x M3764 (64K), HD6809EP, MC6847P.
   Our 31 Oct email to Ciaran said "PAL Dragon 32/64: 14.218 MHz": send a
   correction once checked.
 * asm6809 2.17 (GPL) is in Resources/XRoar: use it for hand-written test ROMs.
