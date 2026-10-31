@@ -85,7 +85,7 @@ if {[llength $words] > $mem_kb * 256} { error "$fw_hex: [llength $words] words >
 for {set b 0} {$b < $mem_kb / 4} {incr b} {
     set o [open [format %s/helper_fw_%02d.hex $out $b] w]
     for {set i [expr {$b * 1024}]} {$i < ($b + 1) * 1024} {incr i} {
-        puts $o [expr {$i < [llength $words] ? [lindex $words $i] : "00000000"}]
+        puts $o [if {$i < [llength $words]} { lindex $words $i } else { string repeat 0 8 }]
     }
     close $o
 }
@@ -155,6 +155,11 @@ report_timing -from [get_cells {board/core/cpu/Inst1_reg[1]}] -max_paths 3 -file
 # M5h: single-cycle paths from the board's ce toggle into the core (yosys
 # estimates ~45 levels into sam/b15; docs/ISSUES.md M5h #5)
 report_timing -from [get_cells -quiet board/ce_reg] -max_paths 5 -file $out/timing_ce.rpt
+# pkg2: clk_sys per machine chain (Dragon 32 = mmcm3, 28.64 MHz, the tighter)
+foreach {n m} {d32 mmcm3 d64 mmcm1} {
+    set c [get_clocks -of_objects [get_pins $m/CLKOUT0]]
+    report_timing -from $c -to $c -max_paths 5 -file $out/timing_$n.rpt
+}
 
 # bitstream: SPI x4 / 32-bit address / 40 MHz options come from ks3.xdc
 # (copied from the official zxnext_pins_issue5.xdc)

@@ -7,19 +7,29 @@
 // the HDMI encoder (hdmi_tx.v), the official input/DAC/flashboot blocks
 // (rtl/board/next/) and pin tie-offs; the logic is in ks3_board.v.
 //
-// Clocks (docs/BOARD.md "Clocking"):
+// Clocks (docs/BOARD.md "Clocking"): two chains, both always running; the
+// machine (ks3_board clk_d64, changed only inside a cold reset) selects one
+// with glitch-free BUFGMUX_CTRLs for clk_sys and, genlocked, the video clocks.
+//   Chain A, Dragon 64 (2 x 14.218 MHz crystal):
 //   MMCM1: 50 MHz x 22.75 = 1137.5 MHz VCO
-//          /40 = 28.4375 MHz clk_sys (2 x crystal; +52.8 ppm vs 2 x 14.218 MHz)
-//          /4  = 284.375 MHz to MMCM2,  /80 = 14.21875 MHz ICAP clock
+//          /40 = 28.4375 MHz clk_sys (+52.8 ppm vs 2 x 14.218 MHz)
+//          /4  = 284.375 MHz to MMCM2,  /80 = 14.21875 MHz ICAP clock (both machines)
 //   MMCM2: 284.375 / 19 x 63 = 942.93 MHz VCO
 //          /7  = 134.70 MHz clk_pix5 (OSERDESE2 CLK, DDR -> 269.4 Mb/s per lane)
 //          /35 = 26.940789 MHz clk_pix, and clk_pix_ph (+29.6 deg = +3.05 ns,
 //          ADV7125 hold time, as the official CLK_28_PH)
-//   clk_pix / clk_sys = 1137.5/40 ... = 18/19 exactly.
+//   Chain B, Dragon 32 (2 x 14.31818 MHz crystal):
+//   MMCM3: 50 MHz / 2 x 54.125 = 1353.125 MHz VCO
+//          /47.25 = 28.637566 MHz clk_sys (+42.0 ppm vs 2 x 14.31818 MHz)
+//          /19 = 71.217 MHz to MMCM4
+//   MMCM4: 71.217 / 3 x 40 = 949.56 MHz VCO
+//          /7 = 135.65 MHz clk_pix5, /35 = 27.130326 MHz clk_pix and clk_pix_ph
+//          (+29.6 deg = +3.03 ns)
+//   clk_pix / clk_sys = 18/19 exactly in both chains.
 //   VIDEO_FB = 1 (HDMI fallback): MMCM2 runs from the 50 MHz input instead,
 //          x 27 = 1350 MHz VCO, /10 = 135 MHz clk_pix5, /50 = 27.000 MHz
 //          clk_pix and clk_pix_ph (+29.7 deg = +3.06 ns): standard 576p50,
-//          not related to clk_sys.
+//          not related to clk_sys, for both machines (no MMCM4).
 //
 // Build options (tools/vivado/build.tcl writes d32_build.vh and defines
 // D32_BUILD_VH): D32_VIDEO_FB, D32_STANDALONE, D32_ROM_HEX, D32_DOS_HEX,
@@ -192,11 +202,15 @@ assign extras_o = 1'bz;     assign extras_2_io = 1'bz;  assign extras_3_io = 1'b
 // ---------------------------------------------------------------------------
 // Clocks
 
-wire clk50, fb1, fb2, c1_sys, c1_x, c1_icap, c2_pix5, c2_pix, c2_ph, lock1, lock2;
-wire clk_sys, clk_x, clk_icap, clk_pix5, clk_pix, clk_pix_ph;
+wire clk50, fb1, fb2, fb3, c1_sys, c1_x, c1_icap, c2_pix5, c2_pix, c2_ph, c3_sys, c3_x;
+wire lock1, lock2, lock3, lock4;
+wire clk_sys, clk_xa, clk_xb, clk_icap, clk_pix5, clk_pix, clk_pix_ph;
+wire clk_d64;                           // ks3_board: 1 = Dragon 64 chain (clk_sys)
+wire vid_hold;                          // ks3_board: serialisers held around a switch
 
 BUFG bufg_50 (.I(clock_50_i), .O(clk50));
 
+// Chain A, Dragon 64 (the M3..M6 chain): 2 x 14.21875 MHz
 /* verilator lint_off PINCONNECTEMPTY */
 MMCME2_BASE #(
     .BANDWIDTH("OPTIMIZED"), .CLKIN1_PERIOD(20.000), .DIVCLK_DIVIDE(1),
@@ -209,10 +223,10 @@ MMCME2_BASE #(
     .CLKOUT3(), .CLKOUT3B(), .CLKOUT4(), .CLKOUT5(), .CLKOUT6(),
     .LOCKED(lock1), .PWRDWN(1'b0), .RST(1'b0));
 
-BUFG bufg_sys  (.I(c1_sys),  .O(clk_sys));
-BUFG bufg_x    (.I(c1_x),    .O(clk_x));
+BUFG bufg_xa   (.I(c1_x),    .O(clk_xa));
 BUFG bufg_icap (.I(c1_icap), .O(clk_icap));
 
+// genlock: chain A video; VIDEO_FB: the only video MMCM (27.000 MHz, both machines)
 MMCME2_BASE #(
     .BANDWIDTH("OPTIMIZED"), .CLKIN1_PERIOD(VIDEO_FB ? 20.000 : 3.516), .DIVCLK_DIVIDE(VIDEO_FB ? 1 : 19),
     .CLKFBOUT_MULT_F(VIDEO_FB ? 27.000 : 63.000), .CLKFBOUT_PHASE(0.0),
@@ -220,17 +234,58 @@ MMCME2_BASE #(
     .CLKOUT2_DIVIDE(VIDEO_FB ? 50 : 35), .CLKOUT2_PHASE(VIDEO_FB ? 29.700 : 29.571),
     .REF_JITTER1(0.010), .STARTUP_WAIT("FALSE")
 ) mmcm2 (
-    .CLKIN1(VIDEO_FB ? clk50 : clk_x), .CLKFBIN(fb2), .CLKFBOUT(fb2), .CLKFBOUTB(),
+    .CLKIN1(VIDEO_FB ? clk50 : clk_xa), .CLKFBIN(fb2), .CLKFBOUT(fb2), .CLKFBOUTB(),
     .CLKOUT0(c2_pix5), .CLKOUT0B(), .CLKOUT1(c2_pix), .CLKOUT1B(), .CLKOUT2(c2_ph), .CLKOUT2B(),
     .CLKOUT3(), .CLKOUT3B(), .CLKOUT4(), .CLKOUT5(), .CLKOUT6(),
     .LOCKED(lock2), .PWRDWN(1'b0), .RST(!lock1));
+
+// Chain B, Dragon 32 (pkg2): 50 x 54.125 / 2 = 1353.125 MHz VCO, /47.25 =
+// 28.637566 MHz clk_sys (+42.0 ppm vs 2 x 14.31818), /19 = 71.217 MHz to mmcm4
+MMCME2_BASE #(
+    .BANDWIDTH("OPTIMIZED"), .CLKIN1_PERIOD(20.000), .DIVCLK_DIVIDE(2),
+    .CLKFBOUT_MULT_F(54.125), .CLKFBOUT_PHASE(0.0),
+    .CLKOUT0_DIVIDE_F(47.250), .CLKOUT1_DIVIDE(19),
+    .REF_JITTER1(0.010), .STARTUP_WAIT("FALSE")
+) mmcm3 (
+    .CLKIN1(clk50), .CLKFBIN(fb3), .CLKFBOUT(fb3), .CLKFBOUTB(),
+    .CLKOUT0(c3_sys), .CLKOUT0B(), .CLKOUT1(c3_x), .CLKOUT1B(), .CLKOUT2(), .CLKOUT2B(),
+    .CLKOUT3(), .CLKOUT3B(), .CLKOUT4(), .CLKOUT5(), .CLKOUT6(),
+    .LOCKED(lock3), .PWRDWN(1'b0), .RST(1'b0));
 /* verilator lint_on PINCONNECTEMPTY */
 
-BUFG bufg_pix5 (.I(c2_pix5), .O(clk_pix5));
-BUFG bufg_pix  (.I(c2_pix),  .O(clk_pix));
-BUFG bufg_ph   (.I(c2_ph),   .O(clk_pix_ph));
+// Machine select: glitch-free (BUFGMUX_CTRL switches on its S pins, which may
+// change asynchronously; both inputs always run).  I0 = Dragon 32 = power-on.
+BUFGMUX_CTRL bufg_sys (.I0(c3_sys), .I1(c1_sys), .S(clk_d64), .O(clk_sys));
 
-wire locked = lock1 & lock2;
+generate if (VIDEO_FB) begin : g_vfb
+    assign lock4 = 1'b1;
+    assign clk_xb = 1'b0;
+    BUFG bufg_pix5 (.I(c2_pix5), .O(clk_pix5));
+    BUFG bufg_pix  (.I(c2_pix),  .O(clk_pix));
+    BUFG bufg_ph   (.I(c2_ph),   .O(clk_pix_ph));
+end else begin : g_vgl
+    // chain B video: 71.217 / 3 x 40 = 949.56 MHz VCO, /7 = 135.652 MHz clk_pix5,
+    // /35 = 27.130326 MHz clk_pix = clk_sys x 18/19 exactly, clk_pix_ph +29.571 deg
+    wire fb4, c4_pix5, c4_pix, c4_ph;
+    BUFG bufg_xb (.I(c3_x), .O(clk_xb));
+    /* verilator lint_off PINCONNECTEMPTY */
+    MMCME2_BASE #(
+        .BANDWIDTH("OPTIMIZED"), .CLKIN1_PERIOD(14.042), .DIVCLK_DIVIDE(3),
+        .CLKFBOUT_MULT_F(40.000), .CLKFBOUT_PHASE(0.0),
+        .CLKOUT0_DIVIDE_F(7.000), .CLKOUT1_DIVIDE(35), .CLKOUT2_DIVIDE(35), .CLKOUT2_PHASE(29.571),
+        .REF_JITTER1(0.010), .STARTUP_WAIT("FALSE")
+    ) mmcm4 (
+        .CLKIN1(clk_xb), .CLKFBIN(fb4), .CLKFBOUT(fb4), .CLKFBOUTB(),
+        .CLKOUT0(c4_pix5), .CLKOUT0B(), .CLKOUT1(c4_pix), .CLKOUT1B(), .CLKOUT2(c4_ph), .CLKOUT2B(),
+        .CLKOUT3(), .CLKOUT3B(), .CLKOUT4(), .CLKOUT5(), .CLKOUT6(),
+        .LOCKED(lock4), .PWRDWN(1'b0), .RST(!lock3));
+    /* verilator lint_on PINCONNECTEMPTY */
+    BUFGMUX_CTRL bufg_pix5 (.I0(c4_pix5), .I1(c2_pix5), .S(clk_d64), .O(clk_pix5));
+    BUFGMUX_CTRL bufg_pix  (.I0(c4_pix),  .I1(c2_pix),  .S(clk_d64), .O(clk_pix));
+    BUFGMUX_CTRL bufg_ph   (.I0(c4_ph),   .I1(c2_ph),   .S(clk_d64), .O(clk_pix_ph));
+end endgenerate
+
+wire locked = lock1 & lock2 & lock3 & lock4;
 
 // ---------------------------------------------------------------------------
 // clk_sys enables for the official input blocks (as CLK_28_*_EN at ~28 MHz)
@@ -318,7 +373,7 @@ ks3_board #(
     .hd_r(hd_r), .hd_g(hd_g), .hd_b(hd_b), .hd_hs_n(hd_hs_n), .hd_vs_n(hd_vs_n), .hd_de(hd_de),
     .hd_audio_l(hd_audio_l), .hd_audio_r(hd_audio_r), .hd_audio_en(hd_audio_en),
     .vga_r(vga_r), .vga_g(vga_g), .vga_b(vga_b), .vga_hs_n(vga_hs_n), .vga_vs_n(vga_vs_n),
-    .vid_locked());
+    .vid_locked(), .clk_d64(clk_d64), .vid_hold(vid_hold));
 /* verilator lint_on PINCONNECTEMPTY */
 
 assign ram_addr_o  = ram_a;
@@ -353,12 +408,13 @@ hdmi_tx #(.CTS(VIDEO_FB ? 20'd27000 : 20'd26941)) hdmi_enc (
     .tmds0(tmds[0]), .tmds1(tmds[1]), .tmds2(tmds[2]));
 assign tmds[3] = 10'b0000011111;
 
-// serialiser reset: held for 16 clk_pix after both MMCMs lock, released
-// synchronously to CLKDIV (UG471: RST asserted with CLKDIV running)
+// serialiser reset: held for 16 clk_pix after the MMCMs lock and after a
+// machine clock switch (vid_hold), released synchronously to CLKDIV (UG471:
+// RST asserted with CLKDIV running)
 reg [1:0] lk_p = 2'b00;
 reg [4:0] ser_rst_cnt = 5'd0;
 always @(posedge clk_pix) begin
-    lk_p <= {lk_p[0], locked};
+    lk_p <= {lk_p[0], locked && !vid_hold};
     if (!lk_p[1]) ser_rst_cnt <= 5'd0;
     else if (!ser_rst_cnt[4]) ser_rst_cnt <= ser_rst_cnt + 5'd1;
 end
