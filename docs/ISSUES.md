@@ -1200,7 +1200,8 @@ font (the page's screenshots are emulator/monitor captures, not silicon).
    instants; VIDEO_FB tests give `--halfs` for the Dragon 64 and the tb scales clk_sys by
    970/977 for the Dragon 32.  All tests now start at the Dragon 32 period: the old 18/19
    units scaled by 970 (with the phase), so the event order is the old one.  The FB tests
-   run at the Dragon 32 rate (fb, fbrate: drops; fbfast: repeats; fbslow: drops), so both
-   directions of the triple buffer stay covered.
+   start on the Dragon 32 chain (fb: nominal, fbrate: any, fbfast: repeats, fbslow: drops);
+   new `fb64` (in `all`) runs it at the Dragon 64 rate (the pre-pkg2 fb), so both nominal
+   rates and both directions of the triple buffer are covered.
 9. **Docs**: BOARD.md had the two frame rates swapped ("49.9684 Hz instead of 49.9701 Hz"):
    chain A gives 49.9703 Hz, the 14.218 MHz crystal 49.9677 Hz.  Corrected.

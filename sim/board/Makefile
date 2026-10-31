@@ -99,8 +99,8 @@ VBASE   := -O3 --x-assign fast --x-initial fast --noassert -Wno-fatal $(ROOT)/rt
 VFLAGS  := $(VBASE) -CFLAGS "-O2 -I$(abspath $(B))" $(B)/ce_check.vlt
 VNCE    := $(VBASE) -CFLAGS "-O2 -DNO_CE -I$(abspath $(B))"
 
-.PHONY: roms romfw romsd rom12a romnone rom64 helper all video scan nocfg keys buttons sound media fb fbfast fbslow fbrate standalone sados diag dos cas e2e fmt rec tape dac synth depth build lint clean ce-mutant rate
-all: video scan nocfg keys buttons sound media fb fbfast fbslow fbrate standalone sados diag tape dac helper
+.PHONY: roms romfw romsd rom12a romnone rom64 helper all video scan nocfg keys buttons sound media fb fb64 fbfast fbslow fbrate standalone sados diag dos cas e2e fmt rec tape dac synth depth build lint clean ce-mutant rate
+all: video scan nocfg keys buttons sound media fb fb64 fbfast fbslow fbrate standalone sados diag tape dac helper
 
 # $(call same_bus,A,B,N): bus traces A and B (plain or .gz) agree over the
 # shorter one's length, which must be >= N cycles
@@ -213,6 +213,11 @@ FB_RUN = $(B)/fb/Vks3_board --rom $(ROM) --dos $(DOS) --fb --nmi --media 3000
 fb: $(B)/fb/Vks3_board
 	mkdir -p out/fb
 	$(FB_RUN) --frames 14 --halfs 17582 18519 --out out/fb --ppm 12
+# pkg2: the board starts on the Dragon 32 clocks (tb: clk_sys half x 970/977);
+# fb64 runs that chain at the Dragon 64 rate (28.4375 MHz) instead: the pre-pkg2 fb
+fb64: $(B)/fb/Vks3_board
+	mkdir -p out/fb64
+	$(FB_RUN) --frames 14 --halfs 17709 18519 --out out/fb64
 fbfast: $(B)/fb/Vks3_board
 	mkdir -p out/fbfast
 	$(FB_RUN) --frames 30 --halfs 17582 17100 --want rep --out out/fbfast

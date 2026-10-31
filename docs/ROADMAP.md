@@ -14,6 +14,10 @@ M5e (disk formatting), M5f (tape recording to .CAS).
   WNS +2.116, 13.1k LUT, BRAM 71 %.
 * Next (small, before package 2): helper RAM packing (~-6 tiles); per-machine
   tick (D32 14.31818, D64 14.218) via MMCM DRP at the machine-change cold reset.
+  **Done on branch pkg2** (docs/progress/pkg2.md, ISSUES "pkg2"): helper as ten
+  1K x 32 banks; the tick by a second MMCM chain + BUFGMUX_CTRL instead of DRP
+  (D32 28.637566 MHz, +42 ppm, clk_pix +0.483 % vs 27 MHz, 50.32 Hz). Vivado
+  confirmation build pending.
 
 ## Checkpoint and Friday plan (historical)
 
