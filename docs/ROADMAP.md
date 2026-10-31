@@ -12,8 +12,9 @@ Completed work, with its results and history, is in
 4. **M10.2** turbo.
 5. **M9.2** MMU + 2 MB, then **M9.3** HD6309.
 6. **M8** Pi Zero back end.
-7. **R** release.
-8. **M12** when suitable.
+7. **R** release (KS3).
+8. **M13** KS2 basic Dragon 64 build, after release, if wanted (on-chip media manager or Pi Zero, decided then).
+9. **M12** when suitable.
 
 ## Milestones
 
@@ -25,9 +26,9 @@ Completed work, with its results and history, is in
 | M10 | Speed: turbo | CPU-only turbo; see below |
 | M11 | CPU debug monitor | regs/mem/dis/asm, breakpoints, step, save/load blocks, kept outside the Dragon's memory (helper OSD first, Pi front end later); docs/investigations/debug-monitor.md |
 | M12 | Hotspot/JIT CPU + ROM flag markup | investigation, much later; see below |
-| M13 | KS2 basic Dragon 64 build (KS1 dropped, user 31 Oct) | separate Artix-7 XC7A15T bitstream: D64 + tape/disk/cart/SD media only, no later features; first a D64-only Vivado synthesis for real LUT numbers, then groundwork (Dragon RAM in SRAM, WD2797 diet, helper trim, multicycle CPU paths), then the issue 4 board top + 2 MB SRAM map; docs/investigations/ks1-ks2.md |
 | M8 | Pi Zero back end | block protocol over the KS3 SPI |
 | R | release | docs, package, offer to the Next team; needs M9.1 green |
+| M13 | KS2 basic Dragon 64 build, **after release, if wanted** (KS1 dropped; user 31 Oct: KS3 releases first) | separate Artix-7 XC7A15T bitstream: D64 + tape/disk/cart/SD media only, no later features; first a D64-only Vivado synthesis for real LUT numbers, then groundwork (Dragon RAM in SRAM, WD2797 diet, helper trim, multicycle CPU paths), then the issue 4 board top + 2 MB SRAM map; docs/investigations/ks1-ks2.md |
 
 ## M7 — CoCo 1/2 (in progress)
 
