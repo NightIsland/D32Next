@@ -189,7 +189,7 @@ cocoscan: $(B)/coco/Vks3_board $(COROM)
 	$(B)/coco/Vks3_board --coco --rom $(COROM) --frames 6 --scan 2 --sd 0 --out out/cocoscan --ppm 4
 cocoart: $(B)/coco/Vks3_board $(COROM)
 	mkdir -p out/cocoart && rm -f out/cocoart/*.ppm
-	$(B)/coco/Vks3_board --coco --rom $(COROM) --frames 640 --type 140 \
+	$(B)/coco/Vks3_board --coco --rom $(COROM) --frames 800 --type 135 \
 	  '10 PMODE4,1:PCLS:SCREEN1,1|20 FORI=1536TO1567:POKEI,102:NEXT|30 GOTO30|RUN|' --out out/cocoart --ppm -1
 cocofb: $(B)/cocofb/Vks3_board $(COROM)
 	mkdir -p out/cocofb
