@@ -188,6 +188,25 @@ Results: BRAM 43 -> 29 tiles (yosys), helper 40 KiB with 6.6 KiB stack (high-wat
   14.218, PAL CoCo 14.237534 MHz); our tracing patches 0001-0006; hardware
   checks of the PIA corner cases and the D64 padding HS on real machines.
 
+## XRoar upstream check (31 Oct; user's git clone in Resources/XRoar)
+
+* 53 commits since 1.12.1 (now 1.13-dev): **no behavioural change** in anything we
+  ported (SAM, VDG, PIA, WD2797/vdisk/vdrive, tape/CAS, 6809, sound, vdg_pal,
+  6551, RAM): only comments, debug/GDB, UI status reporting and the removal of
+  the ROM-CRC checks. Stay pinned to 1.12.1.
+* Relevant for later: two HD6309 native-mode timing fixes (ORCC/ANDCC;
+  NOP/SYNC/RTS/ABX) for M9.3; iMMUnity fix "only the $FFxx page of block $3F is
+  internal RAM" for the 2 MB MMU reference; `cocosdc` cart stub (nothing
+  implemented yet).
+* **Crystal question (open):** Ciaran's Dragon hardware page says the Dragon uses
+  a 14.31818 MHz crystal and only *some* Dragon 64s have 14.218 MHz. Our board
+  clock is 2 x 14.21875 MHz for every Dragon. To settle: the crystal marking on
+  the user's own Dragon 32 (and 64). If 14.31818 for the D32, the Dragon tick
+  becomes 14.31818 (clk_sys 28.636 MHz, 50.29 Hz output; MMCM chain to redo).
+  Our 31 Oct email to Ciaran said "PAL Dragon 32/64: 14.218 MHz": send a
+  correction once checked.
+* asm6809 2.17 (GPL) is in Resources/XRoar: use it for hand-written test ROMs.
+
 ## Validation extras (any time; need material from the user)
 
 * Stewart Orchard's tmgtest_v1_3 Dragon timing suite: core vs XRoar.
