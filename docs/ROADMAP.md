@@ -177,6 +177,17 @@ Results: BRAM 43 -> 29 tiles (yosys), helper 40 KiB with 6.6 KiB stack (high-wat
 * Single cold start at power-on, in the d32next.cfg choice (D32, other DOS, D64): done on m6 (ac37447), 1.5 s cap.
 * D64 HS inhibit during padding is ON by default (XRoar does so for every PAL dragon64).
 
+## Giving back to XRoar (user, 31 Oct: keen to contribute)
+
+* 31 Oct: report emailed to Ciaran Anscomb (CUE crash, PAL crystal rates, 6847 font
+  confirmed vs die photo, PIA/VDG observations, offer of tracing patches).
+* Ready on the Mac: `D32Next/xroar-contrib/xroar-cue-crash.zip` (test file,
+  one-line fix for cas_pulse_in, readme; fix verified: no crash, normal CUE tape
+  bus/events identical).
+* Possible next contributions if wanted: per-machine tick rate (PAL Dragon
+  14.218, PAL CoCo 14.237534 MHz); our tracing patches 0001-0006; hardware
+  checks of the PIA corner cases and the D64 padding HS on real machines.
+
 ## Validation extras (any time; need material from the user)
 
 * Stewart Orchard's tmgtest_v1_3 Dragon timing suite: core vs XRoar.
