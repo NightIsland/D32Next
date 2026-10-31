@@ -99,8 +99,8 @@ VBASE   := -O3 --x-assign fast --x-initial fast --noassert -Wno-fatal $(ROOT)/rt
 VFLAGS  := $(VBASE) -CFLAGS "-O2 -I$(abspath $(B))" $(B)/ce_check.vlt
 VNCE    := $(VBASE) -CFLAGS "-O2 -DNO_CE -I$(abspath $(B))"
 
-.PHONY: roms romfw romsd rom12a romnone rom64 helper all video scan nocfg keys buttons sound media fb fbfast fbslow fbrate standalone sados diag dos cas e2e fmt rec tape dac synth depth build lint clean ce-mutant rate
-all: video scan nocfg keys buttons sound media fb fbfast fbslow fbrate standalone sados diag tape dac helper
+.PHONY: roms romfw romsd rom12a romnone rom64 helper all video scan nocfg keys buttons sound media fb fb64 fbfast fbslow fbrate standalone sados diag dos cas e2e fmt rec tape dac synth depth build lint clean ce-mutant rate
+all: video scan nocfg keys buttons sound media fb fb64 fbfast fbslow fbrate standalone sados diag tape dac helper
 
 # $(call same_bus,A,B,N): bus traces A and B (plain or .gz) agree over the
 # shorter one's length, which must be >= N cycles
@@ -131,10 +131,21 @@ FW      := $(ROOT)/fw/helper_fw.hex
 $(FW): $(wildcard $(ROOT)/fw/*.[chS] $(ROOT)/fw/fatfs/*.[ch]) $(ROOT)/fw/link.ld $(ROOT)/fw/Makefile
 	$(MAKE) -C $(ROOT)/fw
 
-TBDEPS := tb.cpp sdcard.h $(FW) public.vlt $(RTL) $(ROOT)/rtl/lint.vlt $(B)/ram_init.hex $(B)/ce_check.h $(B)/diag_ref.h
+# helper.v reads it as MEM_KB / 4 banks of 1K words (FW_HEX_bb.hex, zero-padded;
+# MEM_KB from fw/Makefile, = ks3_board HELPER_KB: build.tcl checks that)
+MEM_KB  := $(shell sed -n 's/^MEM_KB ?= *//p' $(ROOT)/fw/Makefile)
+FWB     := $(B)/fw/helper_fw
+$(FWB)_00.hex: $(FW) $(ROOT)/fw/Makefile
+	mkdir -p $(B)/fw
+	awk -v p=$(FWB) -v nb=$$(( $(MEM_KB) / 4 )) '{ w[NR - 1] = $$0 } END { \
+	  if (NR > nb * 1024) { print "helper_fw.hex: " NR " words > " nb " KiW" > "/dev/stderr"; exit 1 } \
+	  for (b = 0; b < nb; b++) { f = sprintf("%s_%02d.hex", p, b); \
+	    for (i = 0; i < 1024; i++) print ((b * 1024 + i) in w ? w[b * 1024 + i] : "00000000") > f; close(f) } }' $(FW)
+
+TBDEPS := tb.cpp sdcard.h $(FWB)_00.hex public.vlt $(RTL) $(ROOT)/rtl/lint.vlt $(B)/ram_init.hex $(B)/ce_check.h $(B)/diag_ref.h
 # $(call vbuild,dir,extra -G flags[,VNCE flags])
 vbuild = mkdir -p $(1)/obj && verilator --cc --exe --build -j 2 $(or $(3),$(VFLAGS)) --top-module ks3_board \
-	  -GRAM_INIT='"$(abspath $(B)/ram_init.hex)"' -GFW_HEX='"$(FW)"' $(2) -Mdir $(1)/obj $(RTL) $(abspath tb.cpp) -o ../Vks3_board
+	  -GRAM_INIT='"$(abspath $(B)/ram_init.hex)"' -GFW_HEX='"$(abspath $(FWB))"' $(2) -Mdir $(1)/obj $(RTL) $(abspath tb.cpp) -o ../Vks3_board
 $(B)/Vks3_board: $(TBDEPS)
 	$(call vbuild,$(B),)
 $(B)/fb/Vks3_board: $(TBDEPS)
@@ -202,6 +213,11 @@ FB_RUN = $(B)/fb/Vks3_board --rom $(ROM) --dos $(DOS) --fb --nmi --media 3000
 fb: $(B)/fb/Vks3_board
 	mkdir -p out/fb
 	$(FB_RUN) --frames 14 --halfs 17582 18519 --out out/fb --ppm 12
+# pkg2: the board starts on the Dragon 32 clocks (tb: clk_sys half x 970/977);
+# fb64 runs that chain at the Dragon 64 rate (28.4375 MHz) instead: the pre-pkg2 fb
+fb64: $(B)/fb/Vks3_board
+	mkdir -p out/fb64
+	$(FB_RUN) --frames 14 --halfs 17709 18519 --out out/fb64
 fbfast: $(B)/fb/Vks3_board
 	mkdir -p out/fbfast
 	$(FB_RUN) --frames 30 --halfs 17582 17100 --want rep --out out/fbfast
@@ -313,11 +329,13 @@ rec: $(B)/nce/Vks3_board
 #   rom64   (M6) firmware ROMs, d32next.cfg machine=d64: the core starts as a
 #           Dragon 64 (bus trace = XRoar dragon64 + DragonDOS 1.0); menu
 #           Machine -> Dragon 32 (= XRoar d32 + DragonDOS 1.0, as romfw);
-#           d32next.cfg ends with machine=d32
+#           d32next.cfg ends with machine=d32; pkg2: two machine clock
+#           switches (Dragon 64 chain before the first start, Dragon 32 for
+#           the menu change), the genlock re-acquired once after the change
 roms: romfw romsd rom12a romnone rom64
 ROMRUN = $(B)/dos/Vks3_board --rom $(ROM) --dos $(DOS) --frames 100000 --no-ce --sd1 out/$@/external.img \
 	  --sd0 out/$@/internal.img:sdsc --bus out/$@/bus --out out/$@
-ROMLOG = > out/$@/log.txt || { tail -n 40 out/$@/log.txt; exit 1; }; grep -E "^fw: rom|^rom:|^bus|^rom port|^helper: stack|RESULT" out/$@/log.txt
+ROMLOG = > out/$@/log.txt || { tail -n 40 out/$@/log.txt; exit 1; }; grep -E "^fw: rom|^rom:|^bus|^rom port|^helper: stack|^clock|^video: [0-9]|RESULT" out/$@/log.txt
 out/x%/bus.txt:
 	$(ROOT)/tools/xroar-ref/run.sh --frames 110 --dos $(ROOT)/roms/ddos$*.rom --no-frames --no-events --out out/x$* > /dev/null 2>&1
 romfw romsd: $(B)/dos/Vks3_board out/x10/bus.txt
@@ -355,6 +373,10 @@ rom64: $(B)/dos/Vks3_board out/x64/bus.txt out/x10/bus.txt
 	printf 'machine=d64\nrom=d32.rom\ndos=ddos10.rom\n' > out/$@/cfg
 	$(E2E_MT) mcopy -o -i out/$@/internal.img out/$@/cfg ::/machines/dragon/d32next.cfg
 	$(ROMRUN) --script rom64.script $(ROMLOG)
+	# pkg2: Dragon 64 clocks before the first start, Dragon 32 clocks for the
+	# menu's machine change; the picture re-locks once (after that cold reset)
+	grep -q '^clock: 2 machine clock switches' out/$@/log.txt
+	grep -q 'lock acquired 2 time(s), lost 0' out/$@/log.txt
 	$(call same_bus,out/x64/bus.txt,out/$@/bus.0.txt,1800000)
 	$(call same_bus,out/x10/bus.txt,out/$@/bus.1.txt,1800000)
 	test ! -e out/$@/bus.2.txt

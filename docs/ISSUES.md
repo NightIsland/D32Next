@@ -1125,3 +1125,83 @@ font (the page's screenshots are emulator/monitor captures, not silicon).
    order, the ROM port latency and the FIFO are checked (fb keeps the repeat/drop check).
    With R1 and media traffic: ROM port <= 10 clks after cycle_start (bound 11, e_fall at 14),
    writer FIFO high-water 16 of 32 (the threshold where the writer gets priority).
+
+## 2026-10-31 — pkg2: helper RAM packing, per-machine crystal tick (branch pkg2, from master ca3ffdc)
+
+1. **Helper RAM as ten explicit banks (decided).**  Vivado (core-m5h util_hier.rpt) put the
+   10240 x 32 byte-write array into 16 RAMB36: it rounds the depth up to 16 K and uses
+   4K x 9 per byte lane.  `helper.v` now has MEM_KB / 4 banks of 1K x 32 (a generate loop,
+   one RAMB36 in 1K x 36 with four byte write enables each), the bank output registers and a
+   registered bank number feeding a 10:1 mux: the same 1-clk read latency and the same
+   read-first behaviour as before.  Attributes instead (`ram_decomp = "power"`, cascade
+   height) were not taken: they cannot be checked without Vivado and the explicit banks map
+   the same way in any tool.  `$readmemh` stays per bank: `FW_HEX` is now a path prefix and
+   bank b reads `FW_HEX_bb.hex` (1024 words, zero-padded; words past the image were zero in
+   hardware and with Verilator's x-initial before).  build.tcl writes the bank files into the
+   build directory from the committed `fw/helper_fw.hex`, and fails if the image is larger
+   than fw/Makefile's MEM_KB or if MEM_KB differs from ks3_board's HELPER_KB; sim/board's
+   Makefile does the same split (awk, MEM_KB from fw/Makefile).  The tb's stack high-water
+   check reads the ten banks (`HB(0..9)`; a HELPER_KB change needs that list changed, the
+   build fails otherwise).  yosys mapped both versions to 10 RAMB36 (it never had the
+   problem); its LUT count for the helper alone grows 1778 -> 1890 (the mux).  **Vivado to
+   confirm: util_hier `hlp` = 10 RAMB36 + 0.5 (OSD).**
+2. **Per-machine tick: second MMCM chain + BUFGMUX_CTRL, not DRP (decided).**  Dragon 32 =
+   2 x 14.31818 MHz, Dragon 64 / Dragon 200 = 2 x 14.218 MHz (the user's boards; ROADMAP).
+   DRP reconfiguration of the existing chain would stop clk_sys during the relock of both
+   MMCMs (~100 us), and the helper, which triggers the change, runs on clk_sys: it would
+   need a clock of its own or a clean stop/resume, the DRP controller would need the 50 MHz
+   clock, and the register values (XAPP888 lock and filter tables for two settings of two
+   MMCMs) would be hand-computed and checkable only on hardware.  A second complete chain
+   (MMCM3 -> MMCM4) runs beside the first; BUFGMUX_CTRLs select clk_sys, clk_pix5, clk_pix
+   and clk_pix_ph.  BUFGMUX_CTRL switches on its S pins, which are resynchronised to each
+   input inside the buffer, so the select may change asynchronously and, with both inputs
+   running, the output never glitches (one stretched low phase); everything on clk_sys,
+   helper included, simply keeps running.  Cost: 2 MMCMs (4 of 5 used; VIDEO_FB 3), 1 BUFG
+   more, ~25 LUT/FF for the sequencer; Vivado computes and DRC-checks all parameters.  The
+   PAL CoCo 2 (14.237534, M7) can't be a third chain in the same bitstream (5 MMCMs), but
+   ROADMAP's split investigation gives the CoCo its own bitstream anyway.
+3. **Chain B parameters (brute force, BOARD.md limits).**  MMCM3 50 / 2 x 54.125 = 1353.125
+   MHz, /47.25 = **28.637566 MHz (+42.0 ppm vs 2 x 14.31818)**, /19 = 71.217 MHz;
+   MMCM4 /3 x 40 = 949.561 MHz, /7 = 135.652 MHz clk_pix5, /35 = **27.130326 MHz clk_pix =
+   18/19 clk_sys exactly**, clk_pix_ph /35 at 29.571 deg (+3.03 ns).  10 sets reach < 60 ppm,
+   all +42.0 ppm with M = 54.125; this one has the highest VCO1 and a low clk_x.  clk_pix is
+   **+0.483 % vs CEA 27 MHz: inside the ±0.5 % limit, but only 0.017 % from it** (fixed by the
+   crystal and 18/19, not by the chain).  Output 50.3218 Hz (crystal: 50.3197), lines 31.40
+   kHz.  A chain sharing MMCM2's parameters would need clk_x = 10 x clk_sys: >= 1240 ppm.
+   **Vivado to confirm:** MMCM3 uses fractional M (54.125) and fractional CLKOUT0 (47.25)
+   together (chain A has fractional M with an integer CLKOUT0); I know of no rule against it,
+   but the DRC/clock report must show 28.638 MHz on mmcm3/CLKOUT0.
+4. **Switch sequence (ks3_board, clk_sys; decided).**  `clk_d64` follows `m64` 63 clks
+   after it changes; `vid_hold` (TMDS serialiser reset in ks3_top: CLK and CLKDIV come
+   through different muxes, which switch at different instants) and the core reset cover
+   all 512 clks of `ck_t` (the loader holds the core much longer anyway).  Nothing else is
+   reset: the clk_pix side free-runs and the genlock relocks at the first frame start after
+   the cold reset, as after any cold reset.  Power-on = Dragon 32 chain (BUFGMUX_CTRL I0, the
+   loader's default machine); `machine=d64` switches during the helper's reload before the
+   core's release, so the single cold start holds (sim/board rom64: 2 switches, bus traces =
+   XRoar d64 then d32, lock acquired twice, never lost).  `por` clears `m64`, so a power
+   cycle in sim returns to the Dragon 32 chain, as a real reconfiguration does.
+5. **Timing.**  Both chains are analysed (Vivado propagates both clocks through each mux);
+   chain A and chain B clocks are `-logically_exclusive`, clk_sys / clk_icap / video stay
+   asynchronous groups, the BUFGMUX_CTRL S pins are false paths.  Chain B's clk_sys (34.92
+   ns, multicycle 69.8 ns) is the tighter: -0.70 % on every clk_sys path compared with the
+   last build (WNS +2.116 ns there: expect ~+1.6..1.9 ns).  The ce multicycle set and ce_excl
+   are cell-based and unchanged.
+6. **HDMI audio CTS stays 26941 (tie, decided).**  hdmi_tx derives its sample instants from
+   CTS and the pixel clock, so the ACR stays exactly consistent with the samples, but a
+   Dragon 32 sends 48.34 kHz (+0.70 %) labelled 48 kHz.  A per-machine CTS (27130) would
+   need a run-time CTS in hdmi_tx (verified module); sinks regenerate the audio clock from
+   the ACR, so this is left as is.  **Hardware to check:** HDMI sound on a Dragon 32 (Tim).
+7. **Timers on clk_sys.**  The helper's TIMER, the SD SPI divider, debounce, the diagnostics
+   window and the reboot timeout count clk_sys: 0.70 % faster on a Dragon 32.  Nothing
+   depends on that precision.  The core's event timing is in ticks (unchanged).
+8. **sim/board clocks.**  tb.cpp models the muxes: half periods 18k / 19k units, k = 970
+   (Dragon 32) or 977 (Dragon 64), a switch delays both clocks' next edges at unrelated
+   instants; VIDEO_FB tests give `--halfs` for the Dragon 64 and the tb scales clk_sys by
+   970/977 for the Dragon 32.  All tests now start at the Dragon 32 period: the old 18/19
+   units scaled by 970 (with the phase), so the event order is the old one.  The FB tests
+   start on the Dragon 32 chain (fb: nominal, fbrate: any, fbfast: repeats, fbslow: drops);
+   new `fb64` (in `all`) runs it at the Dragon 64 rate (the pre-pkg2 fb), so both nominal
+   rates and both directions of the triple buffer are covered.
+9. **Docs**: BOARD.md had the two frame rates swapped ("49.9684 Hz instead of 49.9701 Hz"):
+   chain A gives 49.9703 Hz, the 14.218 MHz crystal 49.9677 Hz.  Corrected.

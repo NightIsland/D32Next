@@ -40,13 +40,16 @@ report (and in `docs/ISSUES.md`) rather than silently diverging.
 * **Language:** Verilog-2005 (synthesisable subset, Vivado + Verilator 5 clean,
   `default_nettype none`). No vendor primitives outside `rtl/board/`.
 * **One clock domain for the machine.** All machine logic runs on `clk` with a
-  clock-enable `ce` = one **crystal tick** (14.218 MHz PAL Dragon, 14.31818 MHz
-  NTSC CoCo). In simulation `ce` is tied high. No derived clocks, no negedge.
+  clock-enable `ce` = one **crystal tick** (Dragon 32 14.31818 MHz, Dragon 64 /
+  Dragon 200 14.218 MHz: the user's boards, 31 Oct; PAL CoCo 2 14.237534 MHz,
+  NTSC CoCo 14.31818 MHz). On the KS3 the board switches clk_sys with the
+  machine (docs/BOARD.md "Clocking"). In simulation `ce` is tied high. No derived clocks, no negedge.
   Video output (scan-doubler/HDMI) lives in its own domain behind a line buffer.
 * **Time unit = crystal tick** (XRoar's "EVENT tick"; XRoar always counts
-  14.31818 MHz ticks, PAL Dragons just run the same tick counts on a 14.218 MHz
-  crystal). 1 VDG clock = 4 ticks, 1 dot = 2 ticks, 1 slow CPU cycle = 16 ticks,
-  1 scanline = 912 ticks, PAL frame = 312 × 912 = 284 544 ticks (49.97 Hz).
+  14.31818 MHz ticks; a PAL Dragon 64 runs the same tick counts on a 14.218 MHz
+  crystal, a Dragon 32 on 14.31818). 1 VDG clock = 4 ticks, 1 dot = 2 ticks, 1
+  slow CPU cycle = 16 ticks, 1 scanline = 912 ticks, PAL frame = 312 × 912 =
+  284 544 ticks (Dragon 32 50.32 Hz, Dragon 64 49.97 Hz).
 * **Coding style:** minimalist. Don't extract single-use blocks into
   modules/functions unless it removes real duplication or complexity.
 * **Licence:** the core ports XRoar logic (GPLv3) → the project is **GPLv3**.
@@ -232,7 +235,8 @@ DAC PA2-7; single-bit sound PB1; cassette PA0/CA2; cartridge on S=3/S=6 + CB1.
 * **M2 — DONE** (`PRINT 1+1` identical, 150 frames) Keyboard input (scripted in sim) matches XRoar.
 * **M3 — DONE in sim (76b4bc7..0679de7)**, see `docs/BOARD.md`. Decisions:
   clk_sys 28.4375 MHz (+53 ppm), clk_pix = 18/19 clk_sys; output is a genlocked
-  720x576p, **624 lines**, 49.97 Hz (no frame buffer, no tearing) — accepted;
+  720x576p, **624 lines**, 49.97 Hz (no frame buffer, no tearing) — accepted
+  (pkg2: Dragon 32 on a second chain, 28.6376 MHz, +42 ppm, 50.32 Hz);
   sink compatibility is a hardware test item (fallback: 625-line output that
   absorbs the extra line in vertical blanking). **HDMI encoder: replace the
   official non-commercial-licensed files with our own GPLv3 TMDS/HDMI encoder**

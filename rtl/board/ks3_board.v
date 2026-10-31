@@ -3,11 +3,13 @@
 // blocks in ks3_top.v and the machine; pure Verilog so sim/board can run it.
 //
 // Clock domains (see docs/BOARD.md for the numbers):
-//   clk_sys 28.4375 MHz = 2 x crystal; ce = every other clk = one crystal tick.
+//   clk_sys 2 x crystal: 28.6376 MHz (Dragon 32) or 28.4375 MHz (Dragon 64),
+//     switched with the machine (clk_d64 below); ce = every other clk = one
+//     crystal tick.
 //     Core, SRAM loader and media port, keyboard, joysticks, audio, buttons.
 //   clk_pix: 720x576p timing, HDMI and VGA pixel streams.
-//     VIDEO_FB = 0 (default): 26.940789 MHz = exactly 18/19 x clk_sys, 864 x
-//       624 genlocked (below).
+//     VIDEO_FB = 0 (default): exactly 18/19 x clk_sys (27.1303 / 26.9408
+//       MHz), 864 x 624 genlocked (below).
 //     VIDEO_FB = 1 (HDMI fallback): 27.000 MHz from its own MMCM, standard
 //       864 x 625 576p50, free-running against the core; frames go through a
 //       triple buffer in SRAM (below).
@@ -18,7 +20,7 @@
 // 864 px; two output lines take 1728 px = 1824 clk_sys = 912 ticks exactly,
 // so one input line maps to one pair of output lines and an output frame is
 // 2 x 312 = 624 lines (576p has 625: we drop one back-porch line; the frame
-// period equals the Dragon's 49.97 Hz exactly, so there is no drift and
+// period equals the Dragon's (D32 50.32 Hz, D64 49.97 Hz) exactly: no drift,
 // nothing to drop or repeat).  The output counters free-run and are preset
 // once from the input frame start ("lock"); each later frame start is checked
 // against the expected position and the lock is re-acquired if it is off by
@@ -34,8 +36,9 @@
 // fills buffer W; at each input frame start W becomes the newest complete
 // frame L and writing moves to the buffer that is neither L nor the one
 // being shown, R.  The output takes R = L when it starts a frame, so it
-// always shows a whole frame: at 50.000 vs 49.968 Hz it repeats one about
-// every 31 s, never tears.  Lines are fetched two output line pairs ahead
+// always shows a whole frame, never tears: at 50.000 Hz it drops one about
+// every 3.1 s from a Dragon 32 (50.32 Hz) and repeats one every ~34 s from a
+// Dragon 64 (49.97 Hz).  Lines are fetched two output line pairs ahead
 // into a 4-line read buffer.  VGA carries the same 31 kHz stream (no 15 kHz).
 //
 // SRAM: the Next firmware loads the ROMs and the config block to 16 KiB pages
@@ -73,7 +76,7 @@ module ks3_board #(
     parameter [18:0] DB_PERIOD  = 19'd262143, // debounce sample period (clk_sys clks, 9.2 ms)
     parameter [6:0]  LONG_PRESS = 7'd108,   // reset button long press (DB periods, ~1 s)
     parameter [25:0] DIAG_WIN   = 26'd56875000, // NMI held this long after power-on: diagnostics (2 s)
-    parameter        FW_HEX     = "",       // helper firmware ($readmemh, 32-bit words; fw/Makefile)
+    parameter        FW_HEX     = "",       // helper firmware: bank files FW_HEX_bb.hex (helper.v; build.tcl)
     parameter        HELPER_KB  = 40,       // helper BRAM (code + data + stack; fw/Makefile MEM_KB)
     parameter        RAM_INIT   = ""        // sim only: passed to dragon_core
 ) (
@@ -125,7 +128,11 @@ module ks3_board #(
     // clk_pix: VGA stream (31 kHz copy of the above, or 15 kHz + csync)
     output reg  [7:0]  vga_r, vga_g, vga_b,
     output reg         vga_hs_n, vga_vs_n,
-    output wire        vid_locked       // genlock acquired / frame buffer valid (clk_pix)
+    output wire        vid_locked,      // genlock acquired / frame buffer valid (clk_pix)
+    // machine clock (pkg2; ks3_top BUFGMUX_CTRL select, clk_sys): 0 = Dragon 32
+    // chain (2 x 14.31818 MHz), 1 = Dragon 64 chain (2 x 14.218 MHz)
+    output reg         clk_d64 = 1'b0,
+    output reg         vid_hold = 1'b0  // hold the TMDS serialisers in reset (around a switch)
 );
 
 // ===========================================================================
@@ -725,7 +732,22 @@ always @(posedge clk_sys)
     if (por || h_cart_go || h_rom_go) rst_cnt <= (h_rom_go ? h_rom_d64 : m64 && !por) ? 17'd66559 : 17'd33791;
     else if (loading) rst_cnt <= rst_cnt > 17'd1023 ? rst_cnt - 17'd1 : 17'd1023;
     else if (rst_cnt != 17'd0) rst_cnt <= rst_cnt - 17'd1;
-wire core_reset = rst_cnt != 17'd0 || hold;   // released synchronously
+// Machine clock (pkg2): ks3_top takes clk_sys and, genlocked, the video
+// clocks from one of two MMCM chains through BUFGMUX_CTRLs (docs/BOARD.md
+// "Clocking").  Both chains always run, so a switch is glitch-free and the
+// board, helper included, keeps running through it.  The select follows m64,
+// i.e. it changes inside the cold reset that changes the machine (power-on:
+// Dragon 32 clocks; a Dragon 64 in d32next.cfg switches before the single
+// cold start).  vid_hold covers 64 clks before to 448 after the switch: the
+// serialisers' CLK and CLKDIV muxes switch at different instants.
+reg  [8:0]  ck_t = 9'd0;
+wire        ck_sw = ck_t != 9'd0 || clk_d64 != m64;
+always @(posedge clk_sys) begin
+    if (ck_sw) ck_t <= ck_t + 9'd1;
+    if (ck_t == 9'd63) clk_d64 <= m64;
+    vid_hold <= VIDEO_FB == 0 && ck_sw;
+end
+wire core_reset = rst_cnt != 17'd0 || hold || ck_sw;   // released synchronously
 wire warm_reset = btn_reset_rq | fk[2];
 
 // Joysticks: Next left connector -> Dragon right joystick (port 0, fire PA0),

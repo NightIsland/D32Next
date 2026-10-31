@@ -111,9 +111,10 @@ With build A, BASIC screen showing:
   ("unsupported", "no signal"), whether the picture drops out now and then
   (count per minute), colour cast. **If HDMI fails with A, repeat steps 1-3
   with build B** and note whether B works on the same monitor.
-* Build B only: by design one frame is shown twice about every 31 s (a tiny
-  hitch in moving pictures). Report anything worse: tearing lines, judder
-  every second, a picture that jumps.
+* Build B only: by design one frame is dropped about every 3 s on the
+  Dragon 32, and shown twice about every 34 s on the Dragon 64 (a tiny hitch
+  in moving pictures). Report anything worse: tearing lines, judder every
+  second, a picture that jumps.
 
 ## 4. Video on VGA (and RGB 15 kHz)
 
@@ -364,6 +365,32 @@ e. **Missing ROM:** without the resource lines (b), rename `d32.rom` on the
    `No BASIC ROM in 0:/machines/dragon/`, `d32.rom: missing`; Esc closes it
    (the Dragon screen behind may be garbage), F11 opens it again. Rename the
    file back. **Note:** anything that hangs.
+
+## 18f. Machine change: Dragon 64 and back (package 2 builds)
+
+From package 2 the board runs each machine on its own crystal: Dragon 32 at
+2 x 14.31818 MHz (output 50.32 Hz), Dragon 64 at 2 x 14.218 MHz (49.97 Hz).
+The clock switches inside the restart that changes the machine, so the
+picture has to come back by itself. Needs `d64_1.rom` and `d64_2.rom` in
+`machines/dragon/` on the card. Build A, HDMI and then VGA.
+
+a. Menu (F11), Down to `Machine`, Enter. **Success:** the Dragon restarts as
+   a Dragon 64 (the row reads `Dragon 64`); the picture goes black or the
+   monitor re-syncs for at most a few seconds, then comes back stable, with
+   no rolling, tearing or "unsupported". **Note:** how long the picture is
+   gone, what the monitor's info button now reports (refresh rate), and
+   whether the sound (beep, `SOUND 100,10`) still plays on HDMI and on the
+   jack.
+b. Enter on `Machine` again: back to a Dragon 32, same checks (the picture
+   re-locks; the monitor may report ~50.3 Hz). Repeat a-b three times.
+   **Note:** any switch after which the picture stays black or the monitor
+   says "no signal"; whether pressing Enter on `Machine` again recovers it.
+c. Leave it on Dragon 64, power off and on. **Success:** the core starts once,
+   directly as a Dragon 64 (one picture, no second restart). Set it back to
+   Dragon 32 afterwards.
+d. Build B (HDMI fallback), and with build A the 15 kHz RGB mode (F2, only
+   with a SCART TV / 15 kHz monitor): a and b once each. **Success:** as
+   above; build B always reports 50 Hz.
 
 ## Summary to send back
 
