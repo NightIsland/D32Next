@@ -214,7 +214,7 @@ Results: BRAM 43 -> 29 tiles (yosys), helper 40 KiB with 6.6 KiB stack (high-wat
   50.29 Hz out), D64 = 14.218, PAL CoCo = 14.237534. D32/D64 share a bitstream,
   so switch the MMCM via DRP at the machine-change cold reset (video re-locks)
   and recompute the genlock ratio; check HDMI/VGA accept 50.29 Hz.
-  Correction to our 31 Oct email to Ciaran drafted (D32 14.31818, D64 14.218).
+  Correction sent to Ciaran 31 Oct (D32 14.31818; D64 and D200 14.218; PAL CoCo 2 14.237534).
 * asm6809 2.17 (GPL) is in Resources/XRoar: use it for hand-written test ROMs.
 
 ## Validation extras (any time; need material from the user)
