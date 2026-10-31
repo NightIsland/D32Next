@@ -588,18 +588,22 @@ d64: $(B)/Vdragon_core
 #           DIR, MEM, $DIR /D1, BYE (both images compared)
 #   flex    FLEXV132.DSK, Compusense FLEX 1.2.0 for the Dragon 64 (a BOOT disk,
 #           not OS-9): date, the welcome pages
+#   seek    regression for ISSUES M9.1 (no user disk): tools/dos/mkdisk.py
+#           --seekpoll, BOOTed: 34 seeks polled every 17 cycles at all phases,
+#           status and track reads at the ticks of stepping and final events
 # OS9S='...' selects; J as above.  ~1 h each on the RTL: not in any gate list
 # but tools/gates_os9.sh.
 O9 := out_os9
 OS9D ?= $(or $(D32_REF),$(ROOT)/../ref)/os9
-OS9S ?= v12 nitro nitro51 b09 flex
+OS9S ?= seek v12 nitro nitro51 b09 flex
 K9V := 130:BOOT\n;1089:86/10/31 12:00:00\n;1224:DIR\n;1477:MDIR\n;1674:FREE\n;1923:COPY STARTUP X\n;2437:DIR\n;2679:LIST X\n;2945:PROCS\n
 K9N := 130:BOOT\n;1114:2004/11/28 12:00:00\n;1450:DIR\n;1730:MDIR\n;1942:FREE\n;2218:COPY STARTUP X\n;2987:DIR\n;3286:LIST X\n;3582:PROCS\n
 K9M := 130:BOOT\n;1111:2004/11/28 12:00:00\n;1454:DIR\n;1750:FREE\n;2013:COPY STARTUP X\n;2797:DIR\n;3106:PROCS\n
 K9B := 130:BOOT\n;1089:86/10/31 12:00:00\n;1224:LOAD /D1/CMDS/BASIC09\n;1965:BASIC09\n;2045:DIR\n;2095:MEM\n;2145:$$DIR /D1\n;2436:BYE\n
 K9F := 130:BOOT\n;420:10,31,86\n;1050:\n
 os9: $(B)/Vdragon_core
-	@mkdir -p $(O9); for f in OS9-1 NITR09 NITR0951 BASIC09 FLEXV132; do \
+	@mkdir -p $(O9); python3 $(ROOT)/tools/dos/mkdisk.py $(O9)/SEEK.dsk --seekpoll || exit 1; \
+	for f in OS9-1 NITR09 NITR0951 BASIC09 FLEXV132; do \
 	  [ -f $(OS9D)/$$f.DSK ] || { echo "os9: $(OS9D)/$$f.DSK missing"; exit 1; }; \
 	  cp $(OS9D)/$$f.DSK $(O9)/$$f.dsk; chmod 644 $(O9)/$$f.dsk; done; \
 	one() { n=$$1; fr=$$2; k=$$3; d0=$$4; d1=$$5; \
@@ -628,6 +632,7 @@ os9: $(B)/Vdragon_core
 	  nitro51) one nitro51 3340 '$(K9M)' NITR0951 ;; \
 	  b09)     one b09 2490 '$(K9B)' OS9-1 BASIC09 ;; \
 	  flex)    one flex 1700 '$(K9F)' FLEXV132 ;; \
+	  seek)    one seek 540 '130:BOOT\n' SEEK ;; \
 	  *) echo "os9: unknown scenario $$1"; false ;; esac; }; \
 	fail=0; set -- $(OS9S); \
 	while [ $$# -gt 0 ]; do \

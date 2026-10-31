@@ -33,6 +33,9 @@ usage:
   mkdisk.py OUT.dsk --test-ds                80T DS test disk (720K, headerless:
                                              XRoar's >= 88 cylinders rule makes it DS)
   mkdisk.py [--wp] OUT.vdk ...               --wp: VDK write-protect flag set
+  mkdisk.py OUT.dsk --seekpoll               M9.1: an empty disk whose boot sectors
+                                             (BOOT) run the seek/status-poll test
+                                             (seekpoll_code)
   mkdisk.py --selftest IMAGE                 rebuild the XRoar-made reference
                                              (HELLO.BAS at 324, PROG2.BAS at
                                              252) and compare with IMAGE
@@ -136,6 +139,45 @@ def test_disk_ds():
     return d.image()
 
 
+def seekpoll_code():
+    """M9.1 regression (ISSUES M9.1): with IRQ/FIRQ masked and NMI off, 34
+    seeks with step rate 1 (171818 ticks), alternately 0 -> 16 and 16 -> 0,
+    each polled by LDA $FF40 / LDB $FF41 every 17 cycles until BUSY clears,
+    after a delay of 5 * (p + 1) cycles (p = 0..33).  The 8th and 16th step
+    events fall on the cycle grid (16 x 171818 = 0 mod 16), and the delays move
+    the poll through all 17 phases, so status and track register reads land
+    exactly on the tick of a stepping event (T11 -> T12 -> T13) and of the
+    final one (T11 -> V1 -> done).  Loaded at $2600 by BOOT, entered at $2602."""
+    c = bytearray(b'OS')
+    c += bytes([0x1a, 0x50,             # ORCC #$50
+                0x86, 0x04,             # LDA #$04 (drive 0, motor, DD, no NMI)
+                0xb7, 0xff, 0x48,       # STA $FF48
+                0x7f, 0x27, 0x00])      # CLR $2700 (p)
+    loop = len(c)
+    c += bytes([0xb6, 0x27, 0x00,       # LDA p
+                0x44,                   # LSRA (C = p & 1)
+                0x86, 0x10,             # LDA #16
+                0x24, 0x01,             # BCC +1
+                0x4f,                   # CLRA
+                0xb7, 0xff, 0x43,       # STA $FF43 (data register: target)
+                0x86, 0x11,             # LDA #$11 (seek, rate 1, no verify)
+                0xb7, 0xff, 0x40,       # STA $FF40
+                0xf6, 0x27, 0x00,       # LDB p
+                0x5c,                   # INCB
+                0x5a, 0x26, 0xfd,       # DECB / BNE (5 cycles)
+                0xb6, 0xff, 0x40,       # poll: LDA $FF40
+                0xf6, 0xff, 0x41,       #       LDB $FF41
+                0x85, 0x01,             #       BITA #1
+                0x12,                   #       NOP
+                0x26, 0xf5,             #       BNE poll (17 cycles)
+                0x7c, 0x27, 0x00,       # INC p
+                0xb6, 0x27, 0x00,       # LDA p
+                0x81, 0x22])            # CMPA #34
+    c += bytes([0x26, (loop - (len(c) + 2)) & 0xff,   # BNE loop
+                0x20, 0xfe])            # BRA *
+    return bytes(c)
+
+
 def listing(img):
     t = lsn_of(DIR_TRACK, 3) * 256
     for i in range(160):
@@ -164,8 +206,12 @@ def main(a):
         ok = Disk().image() == ref[len(ref) % 256:]
         print('selftest-ds:', 'IDENTICAL' if ok else 'DIFFERENT', a[1])
         return 0 if ok else 1
-    if len(a) == 2 and a[1] == '--empty':
-        open(a[0], 'wb').write(Disk().image())
+    if len(a) == 2 and a[1] in ('--empty', '--seekpoll'):
+        img = bytearray(Disk().image())
+        if a[1] == '--seekpoll':
+            c = seekpoll_code()
+            img[512:512 + len(c)] = c          # track 0 sector 3: BOOT loads it at $2600
+        open(a[0], 'wb').write(img)
         return 0
     if a and a[0] == '--selftest':
         ref = open(a[1], 'rb').read()
