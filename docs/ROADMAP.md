@@ -25,6 +25,7 @@ Completed work, with its results and history, is in
 | M10 | Speed: turbo | CPU-only turbo; see below |
 | M11 | CPU debug monitor | regs/mem/dis/asm, breakpoints, step, save/load blocks, kept outside the Dragon's memory (helper OSD first, Pi front end later); docs/investigations/debug-monitor.md |
 | M12 | Hotspot/JIT CPU + ROM flag markup | investigation, much later; see below |
+| M13 | KS2 / KS1 ports | groundwork A (Dragon RAM in SRAM, WD2797 diet, helper trim, multicycle CPU paths) after M7; then KS2 (issue 4, XC7A15T); KS1 (Spartan-6, ISE) only if wanted; docs/investigations/ks1-ks2.md |
 | M8 | Pi Zero back end | block protocol over the KS3 SPI |
 | R | release | docs, package, offer to the Next team; needs M9.1 green |
 
