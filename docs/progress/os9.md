@@ -53,7 +53,8 @@ DragonDOS 1.0 has no `DOS` command; `BOOT` reads T0 S3-18 to $2600, checks "OS".
 | seek (fixed) | 540 | 9 619 719 | 392 s | PASS |
 | v12 (fixed) | 3160 | 56 213 799 | 2078 s | PASS (bus, frames, image written + identical) |
 | nitro (fixed) | 3835 | 68 217 999 | 1577 s | PASS (bus, frames, image written + identical) |
-| nitro51 b09 flex (fixed) | | | | running since 16:35 (out_os9/run.log) |
+| nitro51 (fixed) | 3340 | 59 414 919 | 1432 s | bus + image identical; frames FAIL f396 (52 bytes) = XRoar late GM0 fetch (bug 2 below); PASS with patch 0007 (frames 0-397 re-checked) |
+| b09 flex (fixed) | | | | running since 16:35 (out_os9/run.log) |
 
 ## Bug 1 (fixed in c7242f4, being verified): event chain visible to a status read
 XRoar runs T11 -> V1 -> done (or T11 -> T12 -> T13) zero-time at the event
@@ -63,6 +64,11 @@ OS-9 V1.2's driver polls $FF40 every 320 ticks during a seek.  Fix: state T11
 runs V1 / T12+T13 in its own clk (tasks t13, v1).  Regression: os9 `seek`
 (mkdisk.py --seekpoll BOOT disk).  Old binary kept in the scratchpad for the
 before/after run.
+
+## Bug 2 (XRoar artefact, masked): fetches XRoar makes late with a new GM0
+See ISSUES M9.1 #4.  xroar-ref patch 0007 tags them HAZARD gm0; built in
+$D32_REF/xroar-build-os9 (`build.sh $D32_REF/xroar-1.12.1 $D32_REF/xroar-build-os9`);
+gates_os9.sh exports XROAR to it.  Re-run nitro51 with XROAR set.
 
 ## Other changes
 - sim/board rom64.script: d64_1.rom CRC 84f68bf9 (XRoar's preferred IC17), crc line e6f290da.

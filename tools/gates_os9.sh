@@ -13,6 +13,10 @@
 # object directories are removed (the binaries stay) and the disk use of sim/
 # is recorded.
 export D32_REF=${D32_REF:-/home/claude/ref}
+# XRoar with patch 0007 (M9.1 GM0 late-fetch HAZARD tags): build it with
+#   tools/xroar-ref/build.sh $D32_REF/xroar-1.12.1 $D32_REF/xroar-build-os9
+# (the shared $D32_REF/xroar-build is left alone while other agents use it)
+[ -x "$D32_REF/xroar-build-os9/src/xroar" ] && export XROAR=${XROAR:-$D32_REF/xroar-build-os9/src/xroar}
 R=$(cd "$(dirname "$0")/.." && pwd)
 G=$R/sim/gates
 mkdir -p "$G"
