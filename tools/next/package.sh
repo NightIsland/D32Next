@@ -13,7 +13,7 @@
 #   OUTDIR     created: OUTDIR/machines/DIR/{core.bit, core2.bit, core.cfg,
 #              README.txt, d32.rom, ddos10.rom, carts/, disks/, tapes/}
 #   DIR, NAME  optional: core directory (default dragon) and menu name
-#              (default "Dragon 32"), e.g. dragonfb "Dragon 32 HDMI-FB" to
+#              (default "Dragon 32/64"), e.g. dragonfb "Dragon HDMI-FB" to
 #              keep a second build on the same card
 #   RESOURCES=0  (environment) core.cfg without the resource= lines: the
 #              core's helper loads the ROMs from the card (M5d; README.txt)
@@ -27,7 +27,7 @@
 # Copy OUTDIR/machines onto the root of the Next SD card.
 set -e
 [ $# -ge 3 ] && [ $# -le 5 ] || { sed -n '2,23p' "$0"; exit 2; }
-bit=$1; roms=$2; out=$3; dir=${4:-dragon}; name=${5:-Dragon 32}
+bit=$1; roms=$2; out=$3; dir=${4:-dragon}; name=${5:-Dragon 32/64}
 here=$(cd "$(dirname "$0")" && pwd)
 root=$here/../..
 d=$out/machines/$dir
@@ -49,7 +49,8 @@ done
 mkdir -p "$d/carts" "$d/disks" "$d/tapes"
 cp "$bit" "$d/core.bit"
 cp "$bit" "$d/core2.bit"            # name used by KS2 forked firmware (QL core)
-sed "s/^name=.*/name=$name/" "$here/core.cfg" | { [ "${RESOURCES:-1}" = 0 ] && grep -v '^resource=' || cat; } > "$d/core.cfg"
+sed "s|^name=.*|name=$name|" "$here/core.cfg" | { [ "${RESOURCES:-1}" = 0 ] && grep -v '^resource=' || cat; } > "$d/core.cfg"
+grep -q "^name=$name\$" "$d/core.cfg" || { echo "core.cfg: name line missing" >&2; exit 1; }
 python3 "$root/tools/cart/mkcart.py" auto "$d/carts/TESTAUTO.ROM"
 python3 "$root/tools/cart/mkcart.py" exec "$d/carts/TESTEXEC.ROM"
 python3 "$root/tools/dos/mkdisk.py" "$d/disks/TEST.DSK" --test
