@@ -122,7 +122,13 @@ M5e (disk formatting), M5f (tape recording to .CAS).
 
 ## M5h — Optimisation pass (done 31 Oct on branch m5h, 3bc600e; all gates pass; Vivado build pending)
 
-Results: BRAM 43 -> 29 tiles (yosys), helper 40 KiB with 6.6 KiB stack (high-water <= 1.3 KiB), single-cycle depth <= 26.5 (one ce->sam.b15 path at 45 to check in Vivado), full gate list 4.7 h incl. both fmt gates (was ~7.7 h). Split investigation (split.md): two bitstreams from one tree (MACHINE parameter), driven by PAL/NTSC clocking.
+Results: BRAM 43 -> 29 tiles (yosys), helper 40 KiB with 6.6 KiB stack (high-water <= 1.3 KiB), single-cycle depth <= 26.5 (one ce->sam.b15 path at 45 to check in Vivado), full gate list 4.7 h incl. both fmt gates (was ~7.7 h). **Vivado (31 Oct, core-m5h):** WNS +2.116 ns, WHS +0.024, 0 unconstrained;
+13 114 LUT (63 %), 6 770 FF; BRAM 35.5/50 tiles (71 %; was 87 % at M5c without the
+D64). ce -> sam.b15 path: 31 levels, met with 9.96 ns slack (2-clk budget). Per
+module (util_hier.rpt): Dragon RAM 16 RAMB36 (64 KiB), helper **16 RAMB36 for 40
+KiB** (10 would do: depth 10240 x 32 with byte writes isn't packed), VDG 1 RAMB18,
+diag ROM 1 RAMB18. **Follow-up (small):** pack the helper RAM as 10 explicit
+1K x 32 banks (or cascade attributes) -> ~-6 tiles (~59 %). Split investigation (split.md): two bitstreams from one tree (MACHINE parameter), driven by PAL/NTSC clocking.
 
 
 1. **BRAM: ROMs from SRAM** (bram.md option D): BASIC + cart ROMs through a new
