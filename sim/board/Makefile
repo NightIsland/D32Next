@@ -105,7 +105,7 @@ VBASE   := -O3 --x-assign fast --x-initial fast --noassert -Wno-fatal $(ROOT)/rt
 VFLAGS  := $(VBASE) -CFLAGS "-O2 -I$(abspath $(B))" $(B)/ce_check.vlt
 VNCE    := $(VBASE) -CFLAGS "-O2 -DNO_CE -I$(abspath $(B))"
 
-.PHONY: coco cocoscan cocoart cocofb cocopal cocoall roms romfw romsd rom12a romnone rom64 helper all video scan nocfg keys buttons sound media fb fb64 fbfast fbslow fbrate standalone sados diag dos cas e2e fmt rec tape dac synth depth build lint clean ce-mutant rate
+.PHONY: synth-coco depth-coco lint-coco coco cocoscan cocoart cocofb cocopal cocoall roms romfw romsd rom12a romnone rom64 helper all video scan nocfg keys buttons sound media fb fb64 fbfast fbslow fbrate standalone sados diag dos cas e2e fmt rec tape dac synth depth build lint clean ce-mutant rate
 all: video scan nocfg keys buttons sound media fb fb64 fbfast fbslow fbrate standalone sados diag tape dac helper
 
 # $(call same_bus,A,B,N): bus traces A and B (plain or .gz) agree over the
@@ -480,6 +480,23 @@ synth:
 	sed 's|^read_verilog \.\./\.\./rtl/mc6809i.v.*|read_verilog $(CORE)|; s|\.\./\.\./|$(ROOT)/|g; s|read_verilog synth_stubs.v|read_verilog $(abspath synth_stubs.v)|; s|-DGHDL_GENERICS|-DGHDL_GENERICS $(CORE_DEFS)|; s|build/synth_stat.txt|$(B)/synth_stat.txt|' synth.ys > $(B)/synth.ys
 	yosys -m ghdl -q -l $(B)/synth.log $(B)/synth.ys
 	cat $(B)/synth_stat.txt
+
+# M7: the CoCo bitstream's synthesis (D32_COCO=1) and core depth (COCO = 1)
+synth-coco:
+	mkdir -p $(B)/coco
+	sed 's|^read_verilog \.\./\.\./rtl/mc6809i.v.*|read_verilog $(CORE)|; s|\.\./\.\./|$(ROOT)/|g; s|read_verilog synth_stubs.v|read_verilog $(abspath synth_stubs.v)|; s|-DGHDL_GENERICS|-DGHDL_GENERICS -DD32_COCO=1 $(CORE_DEFS)|; s|build/synth_stat.txt|$(B)/coco/synth_stat.txt|' synth.ys > $(B)/coco/synth.ys
+	yosys -m ghdl -q -l $(B)/coco/synth.log $(B)/coco/synth.ys
+	cat $(B)/coco/synth_stat.txt
+depth-coco:
+	mkdir -p $(B)/coco
+	sed 's|^read_verilog .*|read_verilog $(CORE)\nchparam -set COCO 1 dragon_core|; s|build/core_depth.json|$(B)/coco/core_depth.json|' depth.ys > $(B)/coco/depth.ys
+	yosys -q -l $(B)/coco/depth.log $(B)/coco/depth.ys
+	python3 $(ROOT)/tools/board/logic_depth.py $(B)/coco/core_depth.json dragon_core --top 30
+	python3 $(ROOT)/tools/board/logic_depth.py $(B)/coco/core_depth.json dragon_core --top 30 --xdc $(ROOT)/rtl/board/ks3_timing.xdc
+lint-coco:
+	verilator --lint-only -Wall $(CORE_DEFS) $(ROOT)/rtl/lint.vlt $(RTL) --top-module ks3_board -GCOCO=1
+	verilator --lint-only -Wall $(CORE_DEFS) $(ROOT)/rtl/lint.vlt $(RTL) --top-module ks3_board -GCOCO=1 -GVIDEO_FB=1 -GDOS_LOAD=1
+	verilator --lint-only -Wall $(CORE_DEFS) $(ROOT)/rtl/lint.vlt $(RTL) --top-module ks3_board -GCOCO=1 -GCOCO_PAL=1 -GVDG_T1=1
 
 # helper SoC, SD cards, FatFs, OSD menu (menu.script); then the host checks the
 # file the firmware wrote (mtools) and both file systems (fsck.fat -n)
