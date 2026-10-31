@@ -120,7 +120,10 @@ M5e (disk formatting), M5f (tape recording to .CAS).
 * **HD6309 (hd6309.md):** extend mc6809i behind `H6309`, +1.5-2.5k LUT + 1 DSP, 30-45 agent-h; XRoar's 6309 is marked unverified.
 * **BRAM (bram.md):** serve BASIC/cart ROMs from SRAM through the same CPU-cycle SRAM port: -8 tiles (to ~71 % after M6). Pending: per-module BRAM figures (bram_hier.tcl crashed Vivado on opening the checkpoint; build.tcl now writes util_hier.rpt with every build).
 
-## M5h — Optimisation pass (agreed 29 Oct; started 30 Oct evening on branch m5h, from m6 ac37447)
+## M5h — Optimisation pass (done 31 Oct on branch m5h, 3bc600e; all gates pass; Vivado build pending)
+
+Results: BRAM 43 -> 29 tiles (yosys), helper 40 KiB with 6.6 KiB stack (high-water <= 1.3 KiB), single-cycle depth <= 26.5 (one ce->sam.b15 path at 45 to check in Vivado), full gate list 4.7 h incl. both fmt gates (was ~7.7 h). Split investigation (split.md): two bitstreams from one tree (MACHINE parameter), driven by PAL/NTSC clocking.
+
 
 1. **BRAM: ROMs from SRAM** (bram.md option D): BASIC + cart ROMs through a new
    top-priority CPU-cycle SRAM port (also the MMU's port later). ~-8 tiles
