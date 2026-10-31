@@ -4,7 +4,18 @@ Done: M1-M4 (Dragon 32, cartridges, DragonDOS, tape, KS3 board), M5a (helper
 SoC/SD/OSD), M5b (core multi-drive/pause/dirty), M5c (media manager),
 M5e (disk formatting), M5f (tape recording to .CAS).
 
-## Checkpoint and Friday plan
+## Status 31 Oct
+
+* **Tim (tester) has the 27 Oct package** (builds A/B/C, firmware-loaded media,
+  pre-menu), not friday-cp2: it tests the basics (install, boot, video, keys,
+  joystick, sound, DOS/tape via firmware). His second package will be the latest
+  code below, which is close to the Dragon release candidate.
+* Master now = m5h merged (M5d, M6 Dragon 64, single cold start, M5h). Vivado:
+  WNS +2.116, 13.1k LUT, BRAM 71 %.
+* Next (small, before package 2): helper RAM packing (~-6 tiles); per-machine
+  tick (D32 14.31818, D64 14.218) via MMCM DRP at the machine-change cold reset.
+
+## Checkpoint and Friday plan (historical)
 
 * **Checkpoint `friday-cp2`** (git tag; source on the Mac in `D32Next/core/`
   and as `D32Next/d32next-src-friday-cp2.tgz`): M5c + M5e + M5f + M5g (CUE
