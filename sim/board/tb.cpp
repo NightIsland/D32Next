@@ -6,8 +6,9 @@
 // nextreg 0x04 window: byte S = page*16384 + offset -> word S>>1, lane S&1).
 //
 // Checks (any failure -> exit 1):
-//   loader : every ROM byte written into the core equals the file; config
-//            fields parsed (or defaults when no block)
+//   loader : every ROM byte written into the core equals the ROM page (SRAM,
+//            as the firmware or later the helper filled it; standalone: the
+//            file); config fields parsed (or defaults when no block)
 //   timing : 864 px/line, 624 lines/frame, 720x576 active, sync widths,
 //            genlock acquired once and never lost
 //   frames : every output frame equals the input frame it shows (no tearing,
@@ -29,7 +30,7 @@
 //            which equal the stimulus (ROM CRC-32, membrane, PS/2, joysticks);
 //            test tone periods; F10 leaves it
 //   type   : (--type, --expect) keys typed over PS/2 ('~' = wait 30
-//            frames); at the end the text must be in the Dragon's RAM (screen
+//            frames, '^' = F10); at the end the text must be in the Dragon's RAM (screen
 //            codes).  Media come from the helper (SD cards, --script)
 //   pause  : the board's write-side stream (wr/e_ls/e_fs) is captured, so the
 //            frames shown while the helper pauses the core are checked too
@@ -41,7 +42,12 @@
 //            rtl/board/ks3_timing.xdc (build/ce_check.h, tools/board/ce_flops.py)
 //            changes only on the edge ending a ce clk (cold reset aside, if the
 //            edge after it is still in reset)
-// Outputs: frames.bin (core pixel stream, tracediff format), hdmi_fNNN.ppm.
+//   roms   : (--no-fwrom) the firmware loaded no ROMs (pages 12/13 keep the
+//            SRAM fill), so the helper must load them from the SD card (M5d)
+// Outputs: frames.bin (core pixel stream, tracediff format), hdmi_fNNN.ppm;
+// --bus P: the core's bus cycles (tick A R|W D, ticks from the reset as
+// tools/xroar-ref), one file per cold reset: P.0.txt from the first start,
+// P.1.txt from the next cold reset, ...
 #include "Vks3_board.h"
 #include "Vks3_board___024root.h"
 #include "verilated.h"
@@ -53,13 +59,16 @@
 #include <vector>
 #include <map>
 #include <algorithm>
+#ifndef NO_CE                                // builds for --no-ce runs only (sim/board Makefile)
 #include "ce_check.h"
+#endif
 #include "diag_ref.h"
 #include "sdcard.h"
 
 static Vks3_board *top;
 static std::vector<uint16_t> sram(1 << 21, 0xa5a5);
 static int fails = 0;
+static int ff_max = 0;                       // frame buffer writer FIFO high-water mark
 #define FAIL(...) do { fprintf(stderr, "FAIL: " __VA_ARGS__); fputc('\n', stderr); if (++fails > 20) exit(1); } while (0)
 #define R (top->rootp)
 
@@ -155,7 +164,8 @@ int main(int argc, char **argv) {
 	const char *script_fn = nullptr;
 	const char *fdc_fn = nullptr;                // --fdc: DragonDOS controller accesses (see below)
 	const char *tape_fn = nullptr;               // --tapelog: tape player MOTOR/TAPE events (see below)
-	bool no_ce = false;
+	const char *bus_fn = nullptr;                // --bus: bus trace since the last cold reset
+	bool no_ce = false, fwrom = true;
 	std::string type_str; long type_frame = 66;
 	for (int i = 1; i < argc; i++) {
 		std::string a = argv[i];
@@ -174,7 +184,7 @@ int main(int argc, char **argv) {
 		else if (a == "--fb") fb = true;
 		else if (a == "--nmi") nmi_start = true;
 		else if (a == "--media") media_n = atol(argv[++i]);
-		else if (a == "--want") want = argv[++i];        // fb: "rep" or "drop" must occur
+		else if (a == "--want") want = argv[++i];        // fb: "rep" or "drop" must occur, "any": either may
 		else if (a == "--expect") expect = argv[++i];
 		else if (a == "--halfs") { sh = atol(argv[++i]); ph = atol(argv[++i]); }
 		else if (a == "--sd0" || a == "--sd1") {         // SD card image [":sdsc"]
@@ -186,13 +196,21 @@ int main(int argc, char **argv) {
 		else if (a == "--fdc") fdc_fn = argv[++i];
 		else if (a == "--tapelog") tape_fn = argv[++i];
 		else if (a == "--no-ce") no_ce = true;           // skip the ce check (speed: long runs)
+		else if (a == "--bus") bus_fn = argv[++i];
+		else if (a == "--no-fwrom") fwrom = false;       // no resource= ROMs in pages 12/13
 	}
 	if (!romfn) { fprintf(stderr, "--rom required\n"); return 2; }
 	std::vector<uint8_t> rom = readfile(romfn);
 	rom.resize(16384, 0xff);
-	if (!standalone) fw_load(12, rom);             // resource=d32.rom,12 (standalone: BRAM)
+	if (!standalone && fwrom) fw_load(12, rom);    // resource=d32.rom,12 (standalone: BRAM)
 	std::vector<uint8_t> dos;
-	if (dosfn) { dos = readfile(dosfn); dos.resize(8192, 0xff); if (!standalone) fw_load(13, dos); }  // resource=ddos10.rom,13
+	if (dosfn) { dos = readfile(dosfn); dos.resize(8192, 0xff); if (!standalone && fwrom) fw_load(13, dos); }  // resource=ddos10.rom,13
+	// a byte of the ROM / DragonDOS page as the loader reads it (standalone: the BRAM image)
+	auto page_byte = [&](int page, unsigned a) -> int {
+		if (standalone) return page == 12 ? rom[a] : dos.empty() ? -1 : dos[a & 8191];
+		unsigned s = page * 16384 + (page == 13 ? a & 8191 : a);
+		return (sram[s >> 1] >> (8 * (s & 1))) & 0xff;
+	};
 	const unsigned MPAGE = 72;                     // --media: model at the drive 0 slot
 	std::vector<uint8_t> img(12 * 16384);
 	{ uint32_t r = 12345; for (auto &b : img) { r = r * 1103515245 + 12345; b = r >> 16; } }
@@ -210,14 +228,18 @@ int main(int argc, char **argv) {
 	const int VLINES = fb ? 625 : 624;
 	// expected cartridge-port content at start-up: DragonDOS (mirrored); later
 	// loads (the helper's CART register): the SRAM image at cart_src, or DOS
-	std::vector<uint8_t> cexp;
-	if (dosfn) for (int a = 0; a < 16384; a++) cexp.push_back(dos[a & 8191]);
-	long cart_loads = 0, cart_bytes = 0;
+	std::vector<uint8_t> cexp, rexp;
+	if (dosfn) for (int a = 0; a < 16384; a++) cexp.push_back(page_byte(13, a));
+	for (int a = 0; a < 16384; a++) rexp.push_back(page_byte(12, a));
+	long cart_loads = 0, cart_bytes = 0, rom_loads = 0;
+	uint64_t started_clk = 0;
 	std::vector<uint16_t> sram0 = sram;
 
 	top = new Vks3_board;
 	top->eval();
+#ifndef NO_CE
 	ce_vars = CE_VARS(R);
+#endif
 	for (auto &v : ce_vars) ce_snap.emplace_back((const uint8_t *)v.p, (const uint8_t *)v.p + v.n);
 	ce_nonce.assign(ce_vars.size(), 0);
 	bool ce_pre = false, rst_pre = true;
@@ -239,6 +261,9 @@ int main(int argc, char **argv) {
 	FILE *ftape = tape_fn ? fopen(tape_fn, "w") : nullptr;
 	uint64_t tp_t = 0;
 	int tp_tick = 0, tp_m = 0, tp_l = 1;
+	FILE *fbus = bus_fn ? fopen((std::string(bus_fn) + ".0.txt").c_str(), "w") : nullptr;
+	uint64_t b_tick = 0;
+	int b_rst = 1, b_seg = 0;
 	FILE *ffr = fopen((out + "/frames.bin").c_str(), "wb");
 	if (!ffr) { perror("frames.bin"); return 2; }
 
@@ -247,7 +272,7 @@ int main(int argc, char **argv) {
 	uint64_t sys_clks = 0, pix_clks = 0;
 
 	// loader check
-	std::vector<int> rom_seen(16384, 0), cart_seen(16384, 0);
+	std::vector<int> rom_seen(32768, 0), cart_seen(16384, 0);   // ROM: D64 (M6) loads 32 KiB, IC18 from page 15
 	bool load_done_seen = false;
 	// input frame capture (core stream at ce clks)
 	std::vector<std::vector<uint8_t>> in_fr(8, std::vector<uint8_t>(912 * 312, 0));
@@ -273,6 +298,7 @@ int main(int argc, char **argv) {
 		if (c >= 'A' && c <= 'Z') return (uint8_t)L[c - 'A'];
 		if (c >= '0' && c <= '9') return (uint8_t)Dg[c - '0'];
 		if (c == ' ') return 0x29; if (c == ',') return 0x41; if (c == '=') return 0x55; if (c == '\n' || c == '|') return 0x5a;
+		if (c == '^') return 0x09;                // F10: diagnostics screen on/off (every frame distinct)
 		return -1;
 	};
 	long audio_checked = 0;
@@ -541,6 +567,18 @@ int main(int argc, char **argv) {
 						}
 					}
 				}
+				if (fbus) {                               // the bus trace restarts at each cold reset
+					int rst = R->ks3_board__DOT__core_reset;
+					if (rst && !b_rst && ftell(fbus) > 0) fbus = freopen((std::string(bus_fn) + "." + std::to_string(++b_seg) + ".txt").c_str(), "w", fbus);
+					if (rst) b_tick = 0;
+					else if (R->ks3_board__DOT__ce && !R->ks3_board__DOT__c_pause) {
+						if (R->ks3_board__DOT__core__DOT__cyc_end)
+							fprintf(fbus, "%llu %04x %c %02x\n", (unsigned long long)b_tick, R->ks3_board__DOT__core__DOT__cyc_addr,
+							        R->ks3_board__DOT__core__DOT__cyc_rnw ? 'R' : 'W', R->ks3_board__DOT__core__DOT__cyc_data);
+						b_tick++;
+					}
+					b_rst = rst;
+				}
 				if (ftape) {
 					if (tp_tick) tp_t++;
 					tp_tick = R->ks3_board__DOT__ce && !R->ks3_board__DOT__c_pause;
@@ -551,10 +589,12 @@ int main(int argc, char **argv) {
 				}
 				ce_pre = R->ks3_board__DOT__ce;
 				rst_pre = R->ks3_board__DOT__core_reset;
+				ff_max = std::max(ff_max, (int)R->ks3_board__DOT__ff_n);
 				if (R->ks3_board__DOT__rom_we) {
-					int a = R->ks3_board__DOT__rom_addr;
-					if (R->ks3_board__DOT__rom_din != rom[a]) FAIL("ROM byte %04x: loaded %02x want %02x", a, R->ks3_board__DOT__rom_din, rom[a]);
+					int a = R->ks3_board__DOT__rom_addr, e = a < 16384 ? page_byte(12, a) : page_byte(15, a - 16384);
+					if (R->ks3_board__DOT__rom_din != e) FAIL("ROM byte %04x: loaded %02x want %02x", a, R->ks3_board__DOT__rom_din, e);
 					rom_seen[a]++;
+					if (load_done_seen && a == 0) rom_loads++;
 				}
 				if (R->ks3_board__DOT__cart_we) {
 					int a = R->ks3_board__DOT__rom_addr;
@@ -563,7 +603,7 @@ int main(int argc, char **argv) {
 						cart_seen[a]++;
 					} else {                               // run-time change (helper)
 						unsigned sa = R->ks3_board__DOT__cart_src + a;
-						int e = R->ks3_board__DOT__cart_on ? (sram[sa >> 1] >> (8 * (sa & 1))) & 0xff : dos.empty() ? -1 : dos[a & 8191];
+						int e = R->ks3_board__DOT__cart_on ? (sram[sa >> 1] >> (8 * (sa & 1))) & 0xff : page_byte(13, a);
 						if (R->ks3_board__DOT__rom_din != e) FAIL("run-time cartridge byte %04x: loaded %02x want %02x", a, R->ks3_board__DOT__rom_din, e);
 						if (a == 0) cart_loads++;
 						cart_bytes++;
@@ -651,7 +691,7 @@ int main(int argc, char **argv) {
 				if (R->ks3_board__DOT__cfg_hsnd != want_snd) FAIL("config hdmi sound %d want %d", R->ks3_board__DOT__cfg_hsnd, want_snd);
 				if (R->ks3_board__DOT__vga_15k != want_15k) FAIL("config vga 15k %d want %d", R->ks3_board__DOT__vga_15k, want_15k);
 				if (R->ks3_board__DOT__cart_on) FAIL("cartridge flag at start-up");
-				uint32_t want_crc = crc32(rom), got_crc = hvval(HV_rom_crc, 8);
+				uint32_t want_crc = crc32(rexp), got_crc = hvval(HV_rom_crc, 8);
 				if (got_crc != want_crc) FAIL("diagnostics ROM CRC %08x want %08x", got_crc, want_crc);
 				{
 					int dk = 0, tp = 0, ok = cfg, ct = 0, ds = dosfn != nullptr;
@@ -692,7 +732,21 @@ int main(int argc, char **argv) {
 			{                                         // core cold resets after start-up
 				static int pr = 1;
 				int r = R->ks3_board__DOT__core_reset;
-				if (r && !pr && load_done_seen) { cold_resets++; relock_ok++; skip_frames = 3; }
+				if (r && !pr && load_done_seen) { cold_resets++; relock_ok++; }
+				// skip the frames of a later cold reset and 3 after it: a power cycle ("restart")
+				// holds the core until the helper has read the card (M6 #10), not 1023 clks
+				if (r && started_clk) skip_frames = 3;
+				// the first start: the helper releases the core once it has read the ROM
+				// choice from the card; with the firmware's ROM (a known one) within 1.5 s
+				static uint64_t ld_clk = 0;
+				if (load_done_seen && !ld_clk) ld_clk = sys_clks;
+				if (!r && pr && load_done_seen && !started_clk) {
+					started_clk = sys_clks;
+					printf("core: started %llu clks (%.2f ms) after the loader\n", (unsigned long long)(started_clk - ld_clk),
+					       (started_clk - ld_clk) / 28437.5);
+					if (fwrom && !standalone && started_clk - ld_clk > 42656250 + 1024)
+						FAIL("the helper held the core %llu clks", (unsigned long long)(started_clk - ld_clk));
+				}
 				pr = r;
 			}
 			int cr = R->ks3_board__DOT__core__DOT__warm;   // Dragon reset = core warm reset at a cycle end
@@ -789,6 +843,12 @@ int main(int argc, char **argv) {
 					s_deadline = 0;
 				} else if (c == "diskidle") {         // diskidle <ms>: no core disk write for that long
 					if (sys_clks - last_dwrite < (uint64_t)atol(arg.c_str()) * MS) break;
+				} else if (c == "crc") {              // crc <rom> <cart>: CRC-32 of the ROMs as loaded (diagnostics values)
+					unsigned long rc, cc;
+					sscanf(arg.c_str(), "%lx %lx", &rc, &cc);
+					if (hvval(HV_rom_crc, 8) != rc || hvval(HV_cart_crc, 8) != cc)
+						FAIL("script line %zu: ROM CRC %08llx cart %08llx", sp + 1, (unsigned long long)hvval(HV_rom_crc, 8),
+						     (unsigned long long)hvval(HV_cart_crc, 8));
 				} else if (c == "text") show_screen();   // text: print the Dragon's text screen
 				else if (c == "reboot") {           // reboot <0/1>: the board's reboot output
 					if ((int)top->reboot != atoi(arg.c_str())) FAIL("script line %zu: reboot %d", sp + 1, top->reboot);
@@ -827,7 +887,7 @@ int main(int argc, char **argv) {
 			}
 
 			// ---- key test sequencer (after the loader)
-			if (keytest && load_done_seen && ps2_idle && now >= keyphase_t) {
+			if (keytest && started_clk && ps2_idle && now >= keyphase_t) {
 				int ci = kstep / 2;
 				if (ci < (int)kc.size()) {
 					KCase &k = kc[ci];
@@ -928,7 +988,7 @@ int main(int argc, char **argv) {
 				uint64_t mk = 0x5a5a5a5a5aull, ek = 0x3c5a, jl = 0xa53, jr = 0x5ac;
 				if (dg_step == 0 && frames_seen >= 3) {
 					if (!R->ks3_board__DOT__diag) FAIL("NMI held at power-on: no diagnostics screen");
-					top->btn_mf_n = 1; dg_t = frames_seen + 2; dg_step = 1;
+					top->btn_mf_n = 1; dg_t = frames_seen + 3; dg_step = 1;   // + 3: fbslow shows an older input frame
 				} else if (dg_step == 1 && frames_seen >= (long)dg_t) {
 					if (diagtest) {
 						top->mem_keys = mk; top->mem_ext = ek; top->joy_l = jl; top->joy_r = jr;
@@ -954,7 +1014,7 @@ int main(int argc, char **argv) {
 			}
 
 			// ---- button test (DB_PERIOD shortened by the Makefile)
-			if (btntest && load_done_seen && now >= btn_t0) {
+			if (btntest && started_clk && now >= btn_t0) {
 				switch (btn_step) {
 				case 0: top->btn_reset_n = 0; btn_t0 = now + CLKU * 255 * 6; btn_step++; resets_seen = 0; break;
 				case 1: top->btn_reset_n = 1; btn_t0 = now + CLKU * 255 * 6; btn_step++; break;
@@ -1070,6 +1130,7 @@ int main(int argc, char **argv) {
 done:
 	fclose(ffr);
 	if (ffdc) fclose(ffdc);
+	if (fbus) fclose(fbus);
 	if (ftape) fclose(ftape);
 	printf("clk_sys %llu, clk_pix %llu (ratio %.6f, want %.6f)\n", (unsigned long long)sys_clks,
 	       (unsigned long long)pix_clks, (double)pix_clks / sys_clks, (double)sh / ph);
@@ -1092,6 +1153,7 @@ done:
 	}
 	if (core_media) printf("media: %ld requests from the core, each equal to the SRAM model\n", core_media);
 	if (cart_loads) printf("cartridge: %ld run-time loads (%ld bytes) equal to their source\n", cart_loads, cart_bytes);
+	if (rom_loads) printf("rom: %ld run-time ROM loads (helper) equal to the ROM page\n", rom_loads);
 	if (!expect.empty()) {
 		std::string sc;
 		for (char ch : expect) sc += (char)(ch == ' ' ? 0x60 : (ch & 0x3f) | 0x40);  // VDG screen codes
@@ -1138,6 +1200,22 @@ done:
 			if (sdc[i].bad_crc) FAIL("sd%d: %ld commands with a bad CRC7", i, sdc[i].bad_crc);
 			sdc[i].save();
 		}
+	// ROM port (M5h): every ROM/cartridge read answered before its cycle's e_fall
+	printf("rom port: latency <= %d clks from cycle start, %u late%s\n", (int)R->ks3_board__DOT__core__DOT__xm_lmax,
+	       R->ks3_board__DOT__core__DOT__xm_late, standalone ? " (standalone: BRAM)" : "");
+	if (R->ks3_board__DOT__core__DOT__xm_late) FAIL("rom port: %u reads late", R->ks3_board__DOT__core__DOT__xm_late);
+	if (fb) printf("fb: writer FIFO high-water mark %d of 32\n", ff_max);
+	printf("sam: R1 R0 = %d%d at the end\n", R->ks3_board__DOT__core__DOT__sam__DOT__cr_q >> 12 & 1, R->ks3_board__DOT__core__DOT__sam__DOT__cr_q >> 11 & 1);
+	{	// helper stack high-water mark (M5h): fw/crt0.S paints bss end .. top with "STCK"
+		const uint32_t *hm = &R->ks3_board__DOT__hlp__DOT__ram[0];
+		size_t nw = sizeof(R->ks3_board__DOT__hlp__DOT__ram) / 4, p = 0, k = 0, h;
+		for (; p < nw && k < 16; p++) k = hm[p] == 0x4b435453 ? k + 1 : 0;
+		if (k == 16) {
+			p -= 16;
+			for (h = p; h < nw && hm[h] == 0x4b435453; h++) ;
+			printf("helper: stack high-water %zu of %zu bytes\n", (nw - h) * 4, (nw - p) * 4);
+		}
+	}
 	printf(fails ? "RESULT: FAIL (%d)\n" : "RESULT: PASS\n", fails);
 	delete top;
 	return fails ? 1 : 0;

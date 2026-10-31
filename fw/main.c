@@ -72,10 +72,9 @@ static char wt_byte(uint32_t i)
     return c == 27 ? '0' + n / 100 : c == 28 ? '0' + n / 10 % 10 : c == 29 ? '0' + n % 10 : l[c];
 }
 
-static char buf[700];                          // write_test (uneven chunks across sectors), raw_test
-
 static void write_test(void)
 {
+    char buf[700];                             // uneven chunks across sectors
     const char *r = "ok";
     int h = bd_open(WT_PATH, BD_CREATE | BD_WRITE);
     if (h < 0) r = "create failed";
@@ -130,7 +129,7 @@ static void sram_test(void)
 // the test image): the SD driver's CMD24/CMD17 path without FatFs
 static void raw_test(void)
 {
-    uint8_t *b = (uint8_t *)buf;
+    uint8_t b[512];
     int bad = 0;
     for (int i = 0; i < 512; i++) b[i] = (uint8_t)(i ^ 0x5a);
     if (sd_write(board_vols[1].cs, 80000, b, 1)) bad = -1;
@@ -142,6 +141,13 @@ static void raw_test(void)
 
 int main(void)
 {
+    // M5d: the core waits after the power-on load until media_init(0) has
+    // read the ROM choice (d32next.cfg) from the internal card and loaded it:
+    // one cold start, already in that configuration.  With a known BASIC ROM
+    // (the firmware's resource) sd.c starts the core anyway HOLD_CAP from
+    // here (card slow: media_roms reloads later, docs/MEDIA.md M5d)
+    while (HW_ROM & ROM_BUSY) ;
+    if (rom_known(HW_ROMCRC, 0)) hold_t0 = HW_TIMER | 1;
     con_puts("D32Next helper firmware\n");
     for (int v = 0; v < BOARD_VOLUMES; v++) {
         int m = bd_mount(v) == 0;
@@ -153,12 +159,13 @@ int main(void)
         con_puts(", CS");
         con_dec(board_vols[v].cs);
         con_puts(m ? "): mounted\n" : "): no card\n");
+        if (!v) { media_init(0); hold_t0 = 0; }   // the ROM choice first (the core waits)
     }
     uint32_t t = HW_TEST;
     if (t & 1) write_test();
     if (t & 2) sram_test();
     if (t & 4) raw_test();
-    media_init();
+    media_init(1);
     con_puts("ready\n");
     int was = 0;
     for (;;) {

@@ -1,6 +1,7 @@
 /* D32Next helper firmware: FatFs R0.16 ffconf.h with these changes:
    FF_CODE_PAGE 437, FF_USE_LFN 1 (static buffer), FF_VOLUMES 2 (fw/board_cfg.h),
-   FF_VOLUME_STRS, FF_FS_NORTC 1 (no RTC; 27 Oct 2026). */
+   FF_VOLUME_STRS, FF_FS_NORTC 1 (no RTC; 27 Oct 2026), FF_FS_TINY 1 (M5d: the
+   per-file 512-byte buffers cost 1 KiB of helper BRAM). */
 /*---------------------------------------------------------------------------/
 /  Configurations of FatFs Module
 /---------------------------------------------------------------------------*/
@@ -239,7 +240,7 @@
 / System Configurations
 /---------------------------------------------------------------------------*/
 
-#define FF_FS_TINY		0
+#define FF_FS_TINY		1
 /* This option switches tiny buffer configuration. (0:Normal or 1:Tiny)
 /  At the tiny configuration, size of file object (FIL) is reduced FF_MAX_SS bytes.
 /  Instead of private sector buffer eliminated from the file object, common sector

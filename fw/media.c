@@ -6,7 +6,11 @@
 //   pages    0-2   tape recorder ring (dragon_core)    0x000000-0x00BFFF
 //   page     3     recorder work: CUE list, pulses     0x00C000-0x00FFFF
 //   pages   4-11   the .CAS being recorded, <= 128 KiB 0x010000-0x02FFFF
-//   pages  12-15   Next firmware resources (ROMs, config) - not used here
+//   pages  12-13   machine ROMs: the firmware's resources, or loaded here (M5d)
+//   page   14      Next firmware config page (256 B at 0, read by the board at
+//                  power-on); from 0x800 the helper's buffers (M5h, media.h):
+//                  transfer buffer 0x038800, menu entries 0x039000-0x03BFFF
+//   page   15      Dragon 64 IC18 ROM (M6; page 12: IC17)
 //   pages  16-21   Next firmware pages - not used
 //   pages  22-46   tape image + its CUE table, <= 400 KiB  0x058000-0x0BBFFF
 //   page   47      cartridge image, 16 KiB             0x0BC000-0x0BFFFF
@@ -55,7 +59,7 @@ static uint32_t ctrl;                      // CTRL shadow
 static uint8_t tape_unseen;                // tape ejected, the core hasn't run since
 static uint8_t tape_pend;                  // insert the tape once it has
 static uint32_t wb_sig, wb_t, poll_t;
-static uint32_t buf[1024];                 // 4 KiB transfer buffer
+#define buf ((uint32_t *)(SRAM + SLOT_HBUF))   // transfer buffer (HBUF_SIZE)
 static uint32_t nz_end[4] = { DRV_MAX, DRV_MAX, DRV_MAX, DRV_MAX };   // slot bytes >= this are 0
 static const char *slot_key[M_SLOTS] = { "drive1", "drive2", "drive3", "drive4", "tape", "cart", "record" };
 static uint32_t rec_rp, rec_flen, rec_t;   // ring read offset, file length on the card, last record
@@ -65,12 +69,23 @@ static uint8_t rec_full;
 static char *cpy(char *d, const char *s) { while ((*d = *s++)) d++; return d; }
 static void set_ctrl(uint32_t v) { ctrl = v; MR_CTRL = v; }
 static int paused(void) { return (HW_PAUSE >> 1) & 1; }
+// Stop the Dragon (pause: its time stands still) unless the board holds it;
+// returns the PAUSE request to restore.  M5h: the core reads its ROMs and
+// cartridge from SRAM in place, so a page it runs from is only rewritten
+// while it is stopped (then reset by the reload).
+static uint32_t core_stop(void)
+{
+    uint32_t p = HW_PAUSE & 1;
+    if (!(HW_ROM & ROM_HOLD)) { HW_PAUSE = 1; while (!paused()) ; }
+    return p;
+}
 
 // ---- settings file ----------------------------------------------------------
 
 static void cfg_save(void)
 {
     char *t = (char *)buf, *p = t;           // (the transfer buffer is free here)
+    p = cpy(cpy(cpy(cpy(cpy(cpy(cpy(p, "machine="), machine64 ? "d64" : "d32"), "\nrom="), rom_name), "\ndos="), dos_name), "\n");
     for (int s = 0; s < M_SLOTS; s++) {
         p = cpy(p, slot_key[s]);
         *p++ = '=';
@@ -84,22 +99,28 @@ static void cfg_save(void)
     con_puts("cfg: saved\n");
 }
 
-void media_init(void)
+void media_init(int pass)                      // 0: machine=, rom=, dos= (the ROMs), 1: the media
 {
-    static char t[M_SLOTS * 170 + 1];
-    int h = bd_open(BOARD_CFG_PATH, BD_READ), n;
-    if (h < 0) return;
-    n = bd_read(h, 0, t, sizeof t - 1);
-    bd_close(h);
-    if (n <= 0) return;
-    t[n] = 0;
-    for (char *l = t, *e; *l; l = e) {
-        e = strchr(l, '\n');
-        if (e) *e++ = 0; else e = l + strlen(l);
-        char *v = strchr(l, '='), *bar;
+    static char l[176];                        // one settings line (<= 167 bytes)
+    for (uint32_t o = 0;;) {
+        int h = bd_open(BOARD_CFG_PATH, BD_READ), n = h < 0 ? 0 : bd_read(h, o, l, sizeof l - 1);
+        if (h >= 0) bd_close(h);
+        if (n <= 0) break;
+        l[n] = 0;
+        char *e = strchr(l, '\n'), *v = strchr(l, '='), *bar;
+        if (e) *e = 0;
+        o += e ? (uint32_t)(e - l) + 1 : (uint32_t)n;
         if (!v) continue;
         *v++ = 0;
-        if (!(bar = strchr(v, '|'))) continue;
+        if (!pass && !strcmp(l, "machine")) machine64 = !strncmp(v, "d64", 3);
+        for (int k = 0; k < 2 && !pass; k++)
+            if (!strcmp(l, k ? "dos" : "rom")) {
+                char *d = k ? dos_name : rom_name;
+                int i = 0;
+                for (; i < 12 && v[i] > ' '; i++) d[i] = v[i];
+                d[i] = 0;
+            }
+        if (!pass || !(bar = strchr(v, '|'))) continue;
         *bar++ = 0;
         for (int s = 0; s < M_SLOTS; s++)
             if (!strcmp(l, slot_key[s])) {
@@ -109,6 +130,7 @@ void media_init(void)
                 con_puts(r ? " failed\n" : " ok\n");
             }
     }
+    if (!pass) media_roms(0);
 }
 
 // ---- write-back --------------------------------------------------------------
@@ -141,7 +163,7 @@ static void flush(int d, const char *why)  // why: shown on the console
         else if (im[0] == 'd' && im[1] == 'k') {
             static const uint8_t t[12] = { 'd', 'k', 0, 0, 0x10, 0x10, 'X', 0 };
             hs = im[2] | im[3] << 8;
-            for (k = 0; k < hs && k < sizeof buf; k++) b[k] = k < 12 ? t[k] : im[k];
+            for (k = 0; k < hs && k < HBUF_SIZE; k++) b[k] = k < 12 ? t[k] : im[k];
             b[2] = hs; b[3] = hs >> 8; b[8] = nc; b[9] = nh; b[11] = im[11] & 0xf8;
         } else {
             hs = mslot[d].hsize;
@@ -153,7 +175,7 @@ static void flush(int d, const char *why)  // why: shown on the console
                 uint32_t a = hs + (split && s ? 368640 + c * 4608 : (c * (split ? 1 : nh) + s) * 4608);
                 for (uint32_t i = 0; i < 4608 && !bad; i++) {
                     b[k++] = c < nc ? im[a + i] : 0;
-                    if (k == sizeof buf) { bad = bd_write(h, o, b, k) != (int)k; o += k; k = 0; }
+                    if (k == HBUF_SIZE) { bad = bd_write(h, o, b, k) != (int)k; o += k; k = 0; }
                 }
             }
         if (!bad && k) { bad = bd_write(h, o, b, k) != (int)k; o += k; }
@@ -176,7 +198,7 @@ static void flush(int d, const char *why)  // why: shown on the console
         for (int i = 0; i < 32; ) {
             if (!(bits >> i & 1)) { i++; continue; }
             int j = i;
-            while (j < 32 && (bits >> j & 1) && j - i < 16) j++;
+            while (j < 32 && (bits >> j & 1) && j - i < (int)HBUF_SIZE / 256) j++;
             uint32_t a = (w * 32 + i) << 8, z = (w * 32 + j) << 8;
             if (a < base) a = base;
             if (z > end) z = end;
@@ -247,9 +269,7 @@ static void rec_drain(void)
 static void rec_stop(void)
 {
     if (!(ctrl & 0x20)) return;
-    uint32_t p = HW_PAUSE & 1;
-    HW_PAUSE = 1;
-    while (!paused()) ;
+    uint32_t p = core_stop();
     set_ctrl(ctrl & ~0x20u);
     while (MR_STAT & 0x90000) ;                 // busy or still armed
     rec_drain();
@@ -263,8 +283,8 @@ static void rec_flush(const char *why)
     uint32_t lo = trunc ? 0 : cw_lo;
     int h = bd_open(mslot[M_REC].path, BD_WRITE | (trunc ? BD_CREATE : 0));
     if (h < 0) bad = 1;
-    for (uint32_t o = lo; o < cw_len && !bad; o += sizeof buf) {
-        uint32_t k = cw_len - o < sizeof buf ? cw_len - o : sizeof buf;
+    for (uint32_t o = lo; o < cw_len && !bad; o += HBUF_SIZE) {
+        uint32_t k = cw_len - o < HBUF_SIZE ? cw_len - o : HBUF_SIZE;
         for (uint32_t i = 0; i < k; i++) ((uint8_t *)buf)[i] = SRAM[SLOT_RIMG + o + i];
         bad = bd_write(h, o, buf, k) != (int)k;
     }
@@ -308,14 +328,9 @@ void media_poll(void)
 // ---- mount / eject -------------------------------------------------------------
 
 // copy n bytes of file h to SRAM at a (word aligned)
-static int load(int h, uint32_t a, uint32_t n)
+static int load(int h, uint32_t a, uint32_t n)   // straight into SRAM
 {
-    for (uint32_t o = 0; o < n; o += sizeof buf) {
-        uint32_t k = n - o < sizeof buf ? n - o : sizeof buf;
-        if (bd_read(h, o, buf, k) != (int)k) return -1;
-        for (uint32_t i = 0; i < (k + 3) / 4; i++) SRAMW[(a + o) / 4 + i] = buf[i];
-    }
-    return 0;
+    return bd_read(h, 0, (uint8_t *)(SRAM + a), n) == (int)n ? 0 : -1;
 }
 
 void media_eject(int s, int save)
@@ -380,9 +395,10 @@ int media_mount(int s, const char *path, const char *name, int save)
 
     if (s != M_CART) media_eject(s, 0);         // (a cartridge is simply replaced)
     uint32_t base = s < 4 ? SLOT_DRV(s) : s == M_TAPE ? SLOT_TAPE : s == M_REC ? SLOT_RIMG : SLOT_CART;
+    uint32_t pz = s == M_CART && mslot[M_CART].path[0] ? core_stop() : 2;   // the core runs the old one from there
     if (load(h, base, n) || (s == M_CART && n == 8192 && load(h, base + 8192, n))) err = "Read error";
     bd_close(h);
-    if (err) { media_msg = err; return -1; }
+    if (err) { if (pz < 2) HW_PAUSE = pz; media_msg = err; return -1; }
     if (s < 4) {                                // the rest of the slot 0 (room to grow)
         for (uint32_t a = base + n; a < base + nz_end[s]; a++) {
             if (!(a & 3) && a + 4 <= base + nz_end[s]) { SRAMW[a / 4] = 0; a += 3; }
@@ -429,6 +445,7 @@ int media_mount(int s, const char *path, const char *name, int save)
         HW_CARTBASE = base;
         HW_CART = 3;                            // ROM cartridge, reset
         while (HW_CART & 1) ;
+        if (pz < 2) HW_PAUSE = pz;
         media_msg = "Cartridge loaded, reset";
     }
     strncpy(mslot[s].path, path, sizeof mslot[s].path - 1);
@@ -442,6 +459,127 @@ int media_mount(int s, const char *path, const char *name, int save)
     con_puts(path);
     con_puts(ro ? " ro\n" : "\n");
     if (save) cfg_save();
+    return 0;
+}
+
+// ---- machine ROMs (M5d) -----------------------------------------------------------
+//
+// The Next firmware may have loaded d32.rom / ddos10.rom into the ROM pages
+// already (core.cfg resource=).  The core runs the ROMs in place from the
+// pages (M5h; the board reads them at power-on for the CRCs) and is held
+// until main() has looked at the BASIC ROM's CRC: a known one starts the
+// Dragon at once, as fast as before.  media_init then loads the chosen files
+// (settings rom=, dos=) from ROM_DIR into the pages; when they differ from
+// what the core runs, the core is paused before the first changed word is
+// written and then cold-reset (a hard reset with the RAM cleared, as XRoar's
+// after a ROM change: one more reset ~0.2 s after boot).  Without firmware ROMs
+// the core is still held, so that is its first start.  A file that is
+// missing or has the wrong size: the loaded ROM is kept if it is a known
+// one, else BASIC -> error message on the OSD (the core runs whatever is in
+// its ROM), DOS -> none.  Unknown CRCs are used, with a warning.
+// M6: machine=d64 (settings, menu row "Machine") makes the Dragon a Dragon
+// 64: d64_1.rom (IC17, 32K-mode BASIC) to page 12 and d64_2.rom (IC18,
+// 64K-mode BASIC) to page 15, the board loads both (HW_ROM [3]).  If either
+// is missing or has the wrong size, the Dragon stays (or becomes) a Dragon
+// 32 with rom= and the menu says why.
+
+#define PG_ROM  0x030000u                      // page 12 (ks3_board ROM_PAGE)
+#define PG_DOS  0x034000u                      // page 13 (DOS_PAGE), 8 KiB
+#define PG_ROM2 0x03C000u                      // page 15 (ROM2_PAGE): Dragon 64 IC18
+char rom_name[13] = "d32.rom", dos_name[13] = "ddos10.rom";
+char rom_msg[48];
+uint8_t rom_err, machine64;
+
+int rom_known(uint32_t crc, int kind)
+{
+    static const uint32_t k[] = {              // XRoar 1.12.1: crclist d32, d64_1, d64_2 (xroar.c); its DragonDOS cartridge ROMs (rom.c)
+        0xe3879310, 0xff7bf41e, 0x9c7eed69, 0,                                                  // D32 BASIC
+        0x84f68bf9, 0x60a4634c, 0xee33ae92, 0,                                                  // D64 IC17
+        0x17893a42, 0x1660ae35, 0,                                                              // D64 IC18
+        0xb44536f6, 0xd4041f0a /* DragonDOS 1.2a */, 0x67bd6e27, 0x0d1b492c, 0x14f4c54a, 0x16d25658,
+        0x6bb0b4bb, 0xd4d954a0, 0x7c6dfca8, 0x8023c1c8, 0x460b703a, 0x8c1d6c45, 0 };          // 8 KiB DOS
+    const uint32_t *p = k;
+    for (; kind; p++) if (!*p) kind--;
+    for (; *p; p++) if (*p == crc) return 1;
+    return 0;
+}
+
+int media_roms(int force)                      // force: the menu changed the choice (saved here)
+{
+    static const uint32_t nt[16] = { 0x00000000, 0x1db71064, 0x3b6e20c8, 0x26d930ac, 0x76dc4190, 0x6b6b51f4,
+        0x4db26158, 0x5005713c, 0xedb88320, 0xf00f9344, 0xd6d6a3e8, 0xcb61b38c, 0x9b64c2b0, 0x86d3d2d4,
+        0xa00ae278, 0xbdbdf21c };             // CRC-32 (zlib), a nibble at a time
+    static char path[32];
+    uint32_t st = HW_ROM, lcrc[2] = { HW_ROMCRC, HW_CARTCRC }, c = ~0u, cc = 0, pz = 2;
+    if (st & ROM_SA) return 0;                 // standalone: the ROMs are in the bitstream
+    if (force) cfg_save();
+    int fw = (st & ROM_D64) || rom_known(lcrc[0], 0), dos = (st & ROM_DOS) && strcmp(dos_name, "none"), reload = force;
+    int d64 = machine64;
+    if (fw && !d64 && !strcmp(rom_name, "d32.rom") && (!(st & ROM_DOS) || !strcmp(dos_name, "ddos10.rom")))
+        HW_ROM = 1;                            // the firmware's defaults: start the core now (a changed file reloads below)
+    rom_msg[0] = 0;
+    rom_err = 0;
+    for (int k = 0; d64 && k < 2; k++) {       // both Dragon 64 ROMs there? else a Dragon 32
+        cpy(cpy(path, ROM_DIR), k ? "d64_2.rom" : "d64_1.rom");
+        int h = bd_open(path, BD_READ), bad = h < 0 || bd_size(h) != 16384;
+        if (h >= 0) bd_close(h);
+        if (bad) { cpy(cpy(cpy(rom_msg, path + sizeof ROM_DIR - 1), h < 0 ? ": missing" : ": wrong size"), ", D32"); d64 = 0; }
+    }
+    for (int k = 0; k < 3; k++) {              // BASIC (D64: IC17), D64 IC18, DOS
+        if ((k == 1 && !d64) || (k == 2 && !dos)) continue;
+        const char *nm = k == 2 ? dos_name : k ? "d64_2.rom" : d64 ? "d64_1.rom" : rom_name, *why = 0;
+        uint32_t n = k == 2 ? 8192 : 16384, base = k == 2 ? PG_DOS : k ? PG_ROM2 : PG_ROM, fc = 0;
+        cc = c;                                // D64 IC18: cc goes on over IC17 + IC18 (the board's ROMCRC)
+        c = ~0u;
+        cpy(cpy(path, ROM_DIR), nm);
+        int h = bd_open(path, BD_READ);
+        if (h < 0) why = "missing";
+        else if (bd_size(h) != n) why = "wrong size";
+        for (int ps = 0; ps <= (k == 2) && !why; ps++)  // a DOS twice: its CRC as loaded (mirrored)
+            for (uint32_t o = 0; o < n; o += HBUF_SIZE) {
+                if (bd_read(h, o, buf, HBUF_SIZE) != HBUF_SIZE) { why = "read error"; break; }
+                for (uint32_t i = 0; i < HBUF_SIZE / 4; i++)   // (a running core reads the pages: stop it first)
+                    if (SRAMW[(base + o) / 4 + i] != buf[i]) { if (pz > 1) pz = core_stop(); SRAMW[(base + o) / 4 + i] = buf[i]; }
+                for (uint32_t i = 0; i < HBUF_SIZE; i++) {
+                    c ^= ((uint8_t *)buf)[i]; c = c >> 4 ^ nt[c & 15]; c = c >> 4 ^ nt[c & 15];
+                    if (k == 1) { cc ^= ((uint8_t *)buf)[i]; cc = cc >> 4 ^ nt[cc & 15]; cc = cc >> 4 ^ nt[cc & 15]; }
+                }
+                if (!ps) fc = ~c;
+            }
+        if (h >= 0) bd_close(h);
+        con_puts("rom: ");
+        con_puts(path);
+        con_putc(' ');
+        if (why) con_puts(why); else con_hex(fc, 8);
+        con_putc('\n');
+        char *p = rom_msg[0] ? 0 : rom_msg;    // the first issue is shown
+        if (why) {
+            if (p) cpy(cpy(cpy(cpy(p, nm), ": "), why), fw ? ", firmware's kept" : k == 2 ? ", no DOS" : "");
+            if (!fw) { if (k == 2) dos = 0; else rom_err = 1; }
+            else if (why[0] == 'r') reload = -1;       // a page is half written: no reload now
+            if (k == 0) d64 = 0;
+            continue;
+        }
+        if (p && !rom_known(fc, k == 2 ? 3 : k ? 2 : d64)) {
+            p = cpy(cpy(p, nm), ": unknown CRC ");
+            for (int i = 7; i >= 0; i--) *p++ = "0123456789ABCDEF"[fc >> 4 * i & 15];
+            *p = 0;
+        }
+        if ((k == 2 && (~c != lcrc[1] || (st & ROM_NODOS))) || (k == d64 && ~(k ? cc : c) != lcrc[0])) reload |= 1;
+    }
+    if (rom_err) {                             // no BASIC ROM: say so on the OSD (the core runs whatever it has)
+        HW_ROM = 1;
+        if (pz < 2) HW_PAUSE = pz;
+        HW_MENU = 1;
+        return -1;
+    }
+    if ((st & ROM_DOS) && !dos && !(st & ROM_NODOS)) reload |= 1;
+    if (reload > 0) {
+        HW_ROM = 2 | !dos << 2 | d64 << 3;     // pages -> core, cold reset (RAM cleared); releases the core
+        while (HW_ROM & ROM_BUSY) ;
+        con_puts("rom: loaded, reset\n");
+    } else HW_ROM = 1;                         // release (if still held)
+    if (pz < 2) HW_PAUSE = pz;
     return 0;
 }
 
@@ -459,12 +597,12 @@ int media_new(int d, const char *name, int tracks, int sides)
     if ((h = bd_open(path, BD_WRITE | BD_CREATE)) < 0) { media_msg = "Cannot create file"; return -1; }
     uint8_t *b = (uint8_t *)buf;                // XRoar's VDK header, data all 0
     static const uint8_t hd[12] = { 'd', 'k', 12, 0, 0x10, 0x10, 'X', 0 };
-    memset(buf, 0, sizeof buf);
+    memset(buf, 0, HBUF_SIZE);
     memcpy(b, hd, 12);
     b[8] = tracks; b[9] = sides;
     uint32_t n = 12 + (uint32_t)tracks * sides * 4608, bad = 0;
-    for (uint32_t o = 0; o < n && !bad; o += sizeof buf) {
-        uint32_t k = n - o < sizeof buf ? n - o : sizeof buf;
+    for (uint32_t o = 0; o < n && !bad; o += HBUF_SIZE) {
+        uint32_t k = n - o < HBUF_SIZE ? n - o : HBUF_SIZE;
         bad = bd_write(h, o, b, k) != (int)k;
         if (!o) memset(b, 0, 12);
     }

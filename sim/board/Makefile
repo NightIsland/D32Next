@@ -3,7 +3,7 @@
 #   make video      FRAMES frames: loader, 576p timing, genlock, every output
 #                   frame vs the input frame it shows, audio model; then the
 #                   core's pixel stream (ce = every other clk) vs the XRoar
-#                   golden with tracediff
+#                   golden with tracediff, and its bus trace vs the golden's
 #   make scan       as video with config scanline weight 2 and VGA 15 kHz
 #   make nocfg      no firmware config block (defaults), pix clock phase 30
 #   make keys       PS/2 + membrane -> Dragon matrix, function keys, joysticks
@@ -16,7 +16,14 @@
 #                   async clocks at the nominal ratio, diagnostics screen on
 #                   (every frame distinct), DragonDOS loaded from page 13,
 #                   media accesses meanwhile; fbfast/fbslow: clk_pix +8 %/-8 %
-#                   so frames are repeated / dropped (never torn)
+#                   so frames are repeated / dropped (never torn);
+#                   fbrate (M5h): the frame buffer with the SAM at the fast
+#                   rate (POKE 65497,0: R1, every cycle 8 ticks, so the most
+#                   ROM port reads), then F10 (diagnostics: every frame
+#                   distinct) and media accesses: whole frames in order, the
+#                   ROM port latency (< e_fall) and the writer FIFO (repeats
+#                   and drops are not counted: the BASIC screen before F10
+#                   repeats itself; fb checks them)
 #   make standalone STANDALONE build (ROM in BRAM, none in SRAM): boot vs golden
 #   make sados      STANDALONE with DragonDOS in BRAM: loader check
 #   make e2e        end to end media service (DOS_LOAD build, e2e.script; slow,
@@ -43,6 +50,8 @@
 #   make rate       M10.1: SAM rate pokes typed over PS/2 (R1=1 loop then back,
 #                   R0=1 loop then back): genlock/576p/output frames must hold
 #                   (not in all; 640 frames, ~45 min)
+#   make roms       machine ROMs from the SD card (M5d; DOS_LOAD build, slow, not
+#                   in all): romfw romsd rom12a romnone rom64 (below)
 #   make tape       EAR pin conditioning -> cas_in (square wave, glitch, relaxation)
 #   make helper     helper SoC + firmware (fw/): two SD cards (tools/helper/
 #                   mkcards.py FAT32 images: internal SDSC, external SDHC with
@@ -83,12 +92,22 @@ HELPER  := $(ROOT)/rtl/board/helper/helper.v $(ROOT)/rtl/board/helper/picorv32.v
 RTL     := $(ROOT)/rtl/board/ks3_board.v $(ROOT)/rtl/board/sram_ctl.v $(ROOT)/rtl/board/diag_rom.v $(HELPER) $(CORE)
 # sim timing: short debounce / long press, and a 100 ms NMI-at-start diagnostics
 # window (hardware: 2 s) so that the helper test's NMI+M is not taken for it
-VFLAGS  := -O3 --x-assign fast --x-initial fast --noassert -Wno-fatal \
-           -CFLAGS "-O2 -march=native -I$(abspath $(B))" $(ROOT)/rtl/lint.vlt public.vlt $(B)/ce_check.vlt \
+# VNCE: the builds of the long --no-ce runs (e2e, fmt, roms, rec) without the
+# ce check's ~500 public flip-flops, ~10 % faster (tb.cpp NO_CE)
+VBASE   := -O3 --x-assign fast --x-initial fast --noassert -Wno-fatal $(ROOT)/rtl/lint.vlt public.vlt \
            -GDB_PERIOD=19\'d255 -GLONG_PRESS=7\'d10 -GDIAG_WIN=26\'d2843750 $(CORE_DEFS)
+VFLAGS  := $(VBASE) -CFLAGS "-O2 -I$(abspath $(B))" $(B)/ce_check.vlt
+VNCE    := $(VBASE) -CFLAGS "-O2 -DNO_CE -I$(abspath $(B))"
 
-.PHONY: helper all video scan nocfg keys buttons sound media fb fbfast fbslow standalone sados diag dos cas e2e fmt rec tape dac synth depth build lint clean ce-mutant rate
-all: video scan nocfg keys buttons sound media fb fbfast fbslow standalone sados diag tape dac helper
+.PHONY: roms romfw romsd rom12a romnone rom64 helper all video scan nocfg keys buttons sound media fb fbfast fbslow fbrate standalone sados diag dos cas e2e fmt rec tape dac synth depth build lint clean ce-mutant rate
+all: video scan nocfg keys buttons sound media fb fbfast fbslow fbrate standalone sados diag tape dac helper
+
+# $(call same_bus,A,B,N): bus traces A and B (plain or .gz) agree over the
+# shorter one's length, which must be >= N cycles
+same_bus = n=$$(zcat -f $(1) | wc -l); m=$$(zcat -f $(2) | wc -l); k=$$((n < m ? n : m)); \
+	[ $$k -ge $(3) ] || { echo "bus: $(2): only $$k cycles to compare"; exit 1; }; \
+	zcat -f $(1) | head -n $$k > $(2).k; zcat -f $(2) | head -n $$k | cmp - $(2).k; r=$$?; rm -f $(2).k; \
+	[ $$r = 0 ] && echo "bus: $(2) equals $(1) for $$k cycles"; exit $$r
 
 $(B)/ram_init.hex: $(GOLDEN)/ram_init.bin
 	mkdir -p $(B)
@@ -113,15 +132,17 @@ $(FW): $(wildcard $(ROOT)/fw/*.[chS] $(ROOT)/fw/fatfs/*.[ch]) $(ROOT)/fw/link.ld
 	$(MAKE) -C $(ROOT)/fw
 
 TBDEPS := tb.cpp sdcard.h $(FW) public.vlt $(RTL) $(ROOT)/rtl/lint.vlt $(B)/ram_init.hex $(B)/ce_check.h $(B)/diag_ref.h
-# $(call vbuild,dir,extra -G flags)
-vbuild = mkdir -p $(1)/obj && verilator --cc --exe --build -j 2 $(VFLAGS) --top-module ks3_board \
+# $(call vbuild,dir,extra -G flags[,VNCE flags])
+vbuild = mkdir -p $(1)/obj && verilator --cc --exe --build -j 2 $(or $(3),$(VFLAGS)) --top-module ks3_board \
 	  -GRAM_INIT='"$(abspath $(B)/ram_init.hex)"' -GFW_HEX='"$(FW)"' $(2) -Mdir $(1)/obj $(RTL) $(abspath tb.cpp) -o ../Vks3_board
 $(B)/Vks3_board: $(TBDEPS)
 	$(call vbuild,$(B),)
 $(B)/fb/Vks3_board: $(TBDEPS)
 	$(call vbuild,$(B)/fb,-GVIDEO_FB=1 -GDOS_LOAD=1)
 $(B)/dos/Vks3_board: $(TBDEPS)
-	$(call vbuild,$(B)/dos,-GDOS_LOAD=1)
+	$(call vbuild,$(B)/dos,-GDOS_LOAD=1,$(VNCE))
+$(B)/nce/Vks3_board: $(TBDEPS)
+	$(call vbuild,$(B)/nce,,$(VNCE))
 $(B)/sa/Vks3_board: $(TBDEPS) $(B)/d32.hex
 	$(call vbuild,$(B)/sa,-GSTANDALONE=1 -GROM_HEX='"$(abspath $(B)/d32.hex)"')
 $(B)/sados/Vks3_board: $(TBDEPS) $(B)/d32.hex $(B)/ddos10.hex
@@ -130,9 +151,11 @@ build: $(B)/Vks3_board
 
 video: $(B)/Vks3_board
 	mkdir -p out/video && rm -f out/video/*.ppm
-	$(B)/Vks3_board --rom $(ROM) --frames $(FRAMES) --out out/video --ppm -1
+	$(B)/Vks3_board --rom $(ROM) --frames $(FRAMES) --out out/video --ppm -1 --bus out/video/bus
 	python3 $(ROOT)/tools/tracediff --frames $(GOLDEN)/frames.bin.gz out/video/frames.bin \
 	  --events $(GOLDEN)/events.txt.gz
+	$(call same_bus,$(GOLDEN)/bus.txt.gz,out/video/bus.0.txt,1000000)
+	rm -f out/video/bus.*.txt
 
 scan: $(B)/Vks3_board
 	mkdir -p out/scan && rm -f out/scan/*.ppm
@@ -185,6 +208,11 @@ fbfast: $(B)/fb/Vks3_board
 fbslow: $(B)/fb/Vks3_board
 	mkdir -p out/fbslow
 	$(FB_RUN) --frames 30 --halfs 17582 20100 --want drop --out out/fbslow
+fbrate: $(B)/fb/Vks3_board
+	mkdir -p out/fbrate
+	$(B)/fb/Vks3_board --rom $(ROM) --dos $(DOS) --fb --media 3000 --type 110 'POKE 65497,0|^' --want any \
+	  --frames 230 --halfs 17582 18519 --out out/fbrate > out/fbrate/log.txt || { tail -n 40 out/fbrate/log.txt; exit 1; }
+	grep -E "^(fb|rom port|sam|media|RESULT)" out/fbrate/log.txt; grep -q "^sam: R1 R0 = 10" out/fbrate/log.txt
 
 standalone: $(B)/sa/Vks3_board
 	mkdir -p out/standalone
@@ -200,7 +228,7 @@ E2E_MT  := MTOOLS_SKIP_CHECK=1
 dos cas: e2e
 e2e: $(B)/dos/Vks3_board
 	rm -rf out/e2e && mkdir -p out/e2e
-	python3 $(ROOT)/tools/helper/mkcards.py out/e2e
+	python3 $(ROOT)/tools/helper/mkcards.py out/e2e --roms $(ROOT)/roms
 	$(B)/dos/Vks3_board --rom $(ROM) --dos $(DOS) --frames 100000 --sd0 out/e2e/internal.img:sdsc \
 	  --sd1 out/e2e/external.img --script e2e.script --fdc out/e2e/fdc.txt --no-ce --out out/e2e
 	rm -f out/e2e/frames.bin
@@ -216,16 +244,16 @@ e2e: $(B)/dos/Vks3_board
 	echo "e2e: NEW, NEW2, NEW3 on the card's TEST.DSK; d32next.cfg; fsck.fat -n clean on both cards"
 	# XRoar with the same disk and commands: the same image, the same WD2797 accesses
 	python3 $(ROOT)/tools/dos/mkdisk.py out/e2e/xtest.dsk --test
-	$(ROOT)/tools/xroar-ref/run.sh --frames 1300 --dos $(DOS) --disk out/e2e/xtest.dsk --keys '$(E2E_KEYS)' --out out/e2e/x > /dev/null 2>&1
+	$(ROOT)/tools/xroar-ref/run.sh --frames 1300 --dos $(DOS) --disk out/e2e/xtest.dsk --keys '$(E2E_KEYS)' --no-frames --no-events --out out/e2e/x > /dev/null 2>&1
 	cmp out/e2e/x/disk.dsk out/e2e/TEST.DSK && echo "e2e: card image equals XRoar's after the same commands"
 	awk '$$2 ~ /^ff4[0-3]$$/ && !($$2 == "ff40" && $$3 == "R") { print $$2, $$3, $$4 }' out/e2e/x/bus.txt > out/e2e/x/fdc.txt
-	rm -f out/e2e/x/bus.txt out/e2e/x/frames.bin
+	rm -f out/e2e/x/bus.txt out/e2e/x/frames.bin out/e2e/x/events.txt
 	head -n $$(wc -l < out/e2e/x/fdc.txt) out/e2e/fdc.txt | cmp - out/e2e/x/fdc.txt && \
 	  echo "e2e: $$(wc -l < out/e2e/x/fdc.txt) WD2797 accesses equal XRoar's (status reads aside)"
 
 fmt: $(B)/dos/Vks3_board
 	rm -rf out/fmt && mkdir -p out/fmt
-	python3 $(ROOT)/tools/helper/mkcards.py out/fmt
+	python3 $(ROOT)/tools/helper/mkcards.py out/fmt --roms $(ROOT)/roms
 	$(B)/dos/Vks3_board --rom $(ROM) --dos $(DOS) --frames 100000 --sd0 out/fmt/internal.img:sdsc \
 	  --sd1 out/fmt/external.img --script fmt.script --fdc out/fmt/fdc.txt --no-ce --out out/fmt
 	rm -f out/fmt/frames.bin
@@ -246,10 +274,10 @@ export REL_MOTOR := import sys; L = [l.split() for l in open(sys.argv[1])]; \
   i = next(i for i, l in enumerate(L) if l[1] == 'TAPE'); \
   b = max(j for j in range(i) if L[j][1:] == ['MOTOR', '1']); \
   print(''.join(f'{int(l[0]) - int(L[b][0])} {l[1]} {l[2]}\n' for l in L[b:]), end='')
-rec: $(B)/Vks3_board
+rec: $(B)/nce/Vks3_board
 	rm -rf out/rec && mkdir -p out/rec
-	python3 $(ROOT)/tools/helper/mkcards.py out/rec
-	$(B)/Vks3_board --rom $(ROM) --frames 100000 --sd0 out/rec/internal.img:sdsc \
+	python3 $(ROOT)/tools/helper/mkcards.py out/rec --roms $(ROOT)/roms
+	$(B)/nce/Vks3_board --rom $(ROM) --frames 100000 --sd0 out/rec/internal.img:sdsc \
 	  --sd1 out/rec/external.img --script rec.script --tapelog out/rec/tape.txt --no-ce --out out/rec
 	rm -f out/rec/frames.bin
 	$(E2E_MT) mcopy -i out/rec/external.img@@1M ::/REC.CAS out/rec/REC.CAS
@@ -264,6 +292,81 @@ rec: $(B)/Vks3_board
 	for f in out/rec/xp/tape.txt out/rec/tape.txt; do python3 -c "$$REL_MOTOR" $$f > $$f.rel || exit 1; done
 	cmp out/rec/xp/tape.txt.rel out/rec/tape.txt.rel && echo "rec: CLOAD plays REC.CAS as XRoar does: $$(grep -c TAPE out/rec/tape.txt.rel) level changes," \
 	  "$$(grep -c MOTOR out/rec/tape.txt.rel) motor changes identical (ticks from the CLOAD's motor-on)"
+
+# Machine ROMs from the SD card (M5d; DOS_LOAD build; cards from mkcards.py).
+#   Each case: exactly one cold start at power-on, already in the d32next.cfg
+#   choice (the core waits until the helper has read it; bus.1 only from the
+#   menu's own resets).
+#   romfw   firmware ROMs in pages 12/13 (core.cfg resource=), no d32next.cfg:
+#           the core starts as soon as the helper has seen that (no reload);
+#           bus trace from the cold reset = XRoar's d32 + DragonDOS 1.0 boot
+#   romsd   no firmware ROMs: the core waits until the helper has loaded both
+#           from the card; bus trace from the cold reset = XRoar's (= romfw's)
+#   rom12a  firmware ROMs, d32next.cfg dos=ddos12a.rom: the helper loads it
+#           before the core starts; bus trace from that start =
+#           XRoar's d32 + DragonDOS 1.2a boot.  Then the menu's ROMs row and DOS
+#           chooser: an unknown 8 KiB file (warning, its CRC as loaded), then
+#           none (bus trace from that reset = the golden plain Dragon 32 boot up to
+#           the CC the CPU keeps across a reset, as XRoar);
+#           d32next.cfg keeps dos=none
+#   romnone no firmware ROMs and none on the card: OSD message, menu still works
+#   rom64   (M6) firmware ROMs, d32next.cfg machine=d64: the core starts as a
+#           Dragon 64 (bus trace = XRoar dragon64 + DragonDOS 1.0); menu
+#           Machine -> Dragon 32 (= XRoar d32 + DragonDOS 1.0, as romfw);
+#           d32next.cfg ends with machine=d32
+roms: romfw romsd rom12a romnone rom64
+ROMRUN = $(B)/dos/Vks3_board --rom $(ROM) --dos $(DOS) --frames 100000 --no-ce --sd1 out/$@/external.img \
+	  --sd0 out/$@/internal.img:sdsc --bus out/$@/bus --out out/$@
+ROMLOG = > out/$@/log.txt || { tail -n 40 out/$@/log.txt; exit 1; }; grep -E "^fw: rom|^rom:|^bus|^rom port|^helper: stack|RESULT" out/$@/log.txt
+out/x%/bus.txt:
+	$(ROOT)/tools/xroar-ref/run.sh --frames 110 --dos $(ROOT)/roms/ddos$*.rom --no-frames --no-events --out out/x$* > /dev/null 2>&1
+romfw romsd: $(B)/dos/Vks3_board out/x10/bus.txt
+	rm -rf out/$@ && mkdir -p out/$@
+	python3 $(ROOT)/tools/helper/mkcards.py out/$@ --roms $(ROOT)/roms
+	$(ROMRUN) --script roms.script $(if $(filter romsd,$@),--no-fwrom) $(ROMLOG)
+	$(if $(filter romsd,$@),,!) grep -q "fw: rom: loaded" out/$@/log.txt
+	$(call same_bus,out/x10/bus.txt,out/$@/bus.0.txt,1800000)
+	test ! -e out/$@/bus.1.txt
+	rm -f out/$@/bus.*.txt out/$@/frames.bin
+rom12a: $(B)/dos/Vks3_board out/x12a/bus.txt
+	rm -rf out/$@ && mkdir -p out/$@
+	python3 $(ROOT)/tools/helper/mkcards.py out/$@ --roms $(ROOT)/roms
+	printf 'rom=d32.rom\ndos=ddos12a.rom\n' > out/$@/cfg
+	python3 -c "import sys; sys.stdout.buffer.write(bytes((i * 37 + 11) & 255 for i in range(8192)))" > out/$@/random.rom
+	$(E2E_MT) mcopy -o -i out/$@/internal.img out/$@/cfg ::/machines/dragon/d32next.cfg
+	$(E2E_MT) mcopy -i out/$@/internal.img out/$@/random.rom ::/machines/dragon/RANDOM.ROM
+	$(ROMRUN) --script rom12a.script $(ROMLOG)
+	$(call same_bus,out/x12a/bus.txt,out/$@/bus.0.txt,1800000)
+	test ! -e out/$@/bus.3.txt
+	# bus.2 (no DOS) vs the golden plain boot: up to its first push of CC (cycle 1 120 262), whose
+	# H bit the CPU kept from before the reset, as XRoar's mc6809_reset does (only F, I are set)
+	head -n 1120261 out/$@/bus.2.txt > out/$@/bus.2.txt.k
+	zcat $(GOLDEN)/bus.txt.gz | head -n 1120261 | cmp - out/$@/bus.2.txt.k
+	rm -f out/$@/bus.2.txt.k; echo "bus: out/$@/bus.2.txt equals the golden plain boot for 1120261 cycles (to the cartridge check)"
+	$(E2E_MT) mtype -i out/$@/internal.img ::/machines/dragon/d32next.cfg | tee out/$@/d32next.cfg | head -n 2
+	grep -q '^rom=d32.rom$$' out/$@/d32next.cfg && grep -q '^dos=none$$' out/$@/d32next.cfg
+	rm -f out/$@/bus.*.txt out/$@/frames.bin
+out/x64/bus.txt:
+	$(ROOT)/tools/xroar-ref/run.sh --machine dragon64 --rom $(ROOT)/roms/d64_1.rom --altbas $(ROOT)/roms/d64_2.rom \
+	  --frames 110 --dos $(ROOT)/roms/ddos10.rom --no-frames --no-events --out out/x64 > /dev/null 2>&1
+rom64: $(B)/dos/Vks3_board out/x64/bus.txt out/x10/bus.txt
+	rm -rf out/$@ && mkdir -p out/$@
+	python3 $(ROOT)/tools/helper/mkcards.py out/$@ --roms $(ROOT)/roms --d64
+	printf 'machine=d64\nrom=d32.rom\ndos=ddos10.rom\n' > out/$@/cfg
+	$(E2E_MT) mcopy -o -i out/$@/internal.img out/$@/cfg ::/machines/dragon/d32next.cfg
+	$(ROMRUN) --script rom64.script $(ROMLOG)
+	$(call same_bus,out/x64/bus.txt,out/$@/bus.0.txt,1800000)
+	$(call same_bus,out/x10/bus.txt,out/$@/bus.1.txt,1800000)
+	test ! -e out/$@/bus.2.txt
+	$(E2E_MT) mtype -i out/$@/internal.img ::/machines/dragon/d32next.cfg | tee out/$@/d32next.cfg | head -n 3
+	grep -q '^machine=d32$$' out/$@/d32next.cfg && grep -q '^rom=d32.rom$$' out/$@/d32next.cfg
+	rm -f out/$@/bus.*.txt out/$@/frames.bin
+romnone: $(B)/dos/Vks3_board
+	rm -rf out/$@ && mkdir -p out/$@
+	python3 $(ROOT)/tools/helper/mkcards.py out/$@
+	$(ROMRUN) --script romnone.script --no-fwrom $(ROMLOG)
+	test ! -e out/$@/bus.1.txt
+	rm -f out/$@/bus.*.txt out/$@/frames.bin
 
 tape: $(B)/Vks3_board
 	mkdir -p out/tape
@@ -296,6 +399,8 @@ depth:
 	sed 's|^read_verilog .*|read_verilog $(CORE)|; s|build/core_depth.json|$(B)/core_depth.json|' depth.ys > $(B)/depth.ys
 	yosys -q -l $(B)/depth.log $(B)/depth.ys
 	python3 $(ROOT)/tools/board/logic_depth.py $(B)/core_depth.json dragon_core --top 30
+	# the single-cycle paths only (into or out of the ce_excl flops, BRAM, ports)
+	python3 $(ROOT)/tools/board/logic_depth.py $(B)/core_depth.json dragon_core --top 30 --xdc $(ROOT)/rtl/board/ks3_timing.xdc
 	# helper SoC (board level, outside the multicycle set: single-cycle at clk_sys)
 	sed 's|\.\./\.\./|$(ROOT)/|g; s|build/|$(B)/|g' depth_helper.ys > $(B)/depth_helper.ys
 	yosys -q -l $(B)/depth_helper.log $(B)/depth_helper.ys
@@ -314,7 +419,7 @@ synth:
 # file the firmware wrote (mtools) and both file systems (fsck.fat -n)
 helper: $(B)/Vks3_board
 	mkdir -p out/helper && rm -f out/helper/*.ppm
-	python3 $(ROOT)/tools/helper/mkcards.py out/helper
+	python3 $(ROOT)/tools/helper/mkcards.py out/helper --roms $(ROOT)/roms
 	$(B)/Vks3_board --rom $(ROM) --frames 100000 --sd0 out/helper/internal.img:sdsc --sd1 out/helper/external.img \
 	  --script menu.script --out out/helper
 	python3 -c 'import sys; sys.stdout.buffer.write(b"".join(b"D32Next FatFs write test, #%03d\r\n" % i for i in range(100)))' > out/helper/wrtest.want

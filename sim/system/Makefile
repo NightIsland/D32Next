@@ -40,7 +40,12 @@
 #                   frames after the return compared); RATES='r0 r1' selects
 #   make media      M5b media service: two drives, 80T DS, write protect,
 #                   disk + tape, random pauses (below); MEDIA='...' selects
+#   make d64        M6 Dragon 64 (XRoar -machine dragon64) vs XRoar: boot,
+#                   64K mode + RAM test, ACIA, warm reset, DragonDOS (below)
 #   FRAMES=n KEYS='F:TEXT' OUT=dir TBARGS='extra tb options'
+#   J=1: the scenarios of a target one at a time (default 2: two at once;
+#   tools/gates_m5h.sh uses 1 so that at most two heavy sims run)
+#   Every scenario deletes its bus/event/frame traces once compared.
 ROOT    := $(abspath ../..)
 FRAMES  ?= 70
 OUT     ?= out
@@ -48,12 +53,13 @@ GOLDEN  ?= $(ROOT)/sim/golden/d32_boot
 ROM     ?= $(ROOT)/roms/d32.rom
 KEYS    ?=
 TBARGS  ?=
+J       ?= 2
 B       := build
 RTL     := $(addprefix $(ROOT)/rtl/,dragon_core.v mc6809i.v sam6883.v vdg6847.v pia6821.v wd2797.v cas_player.v)
 VFLAGS  := -O3 --x-assign fast --x-initial fast --noassert -Wno-fatal \
-           -CFLAGS "-O2 -march=native" $(ROOT)/rtl/lint.vlt
+           -CFLAGS "-O2" $(ROOT)/rtl/lint.vlt
 
-.PHONY: all build run cmp lint clean m2 cart warm ghost tape media fmt rec cue rate
+.PHONY: all build run cmp lint clean m2 cart warm ghost tape media fmt rec cue rate d64
 all: cmp
 
 $(B)/ram_init.hex: $(GOLDEN)/ram_init.bin
@@ -85,9 +91,10 @@ m2:
 	$(MAKE) run FRAMES=150 KEYS='$(M2KEYS)' OUT=out_m2/rtl
 	python3 $(ROOT)/tools/tracediff --bus out_m2/xroar/bus.txt out_m2/rtl/bus.txt \
 	  --frames out_m2/xroar/frames.bin out_m2/rtl/frames.bin --events out_m2/xroar/events.txt
+	rm -f out_m2/*/bus.txt out_m2/*/events.txt out_m2/*/frames.bin
 
 clean:
-	rm -rf $(B) out out_m2 out_cpu out_cart out_warm out_ghost out_dos out_tape out_media out_fmt out_rec out_cue out_rate
+	rm -rf $(B) out out_m2 out_cpu out_cart out_warm out_ghost out_dos out_tape out_media out_fmt out_rec out_cue out_rate out_d64
 
 # Cartridges: name, frames, keys, cart args (run.sh and tb take the same ones)
 CA := out_cart
@@ -139,7 +146,7 @@ cputest: $(B)/Vdragon_core
 	    "SWIx $$(grep -c ' fff[24a] R' $$x), RESET $$(grep -c ' fffe R' $$x) vector reads;" \
 	    "$$(grep -c ' ffff R' $$x) NVMA cycles; $$(if [ -z "$$end" ]; then echo "no end check"; elif grep -q " $$end R" $$x; then echo completed; else echo 'DID NOT COMPLETE'; fi)"; \
 	  python3 $(ROOT)/tools/tracediff --bus $$x $(CT)/r$$n/bus.txt --context 12 | sed 's/^/    /'; \
-	  python3 $(ROOT)/tools/tracediff --bus $$x $(CT)/r$$n/bus.txt > /dev/null; }; \
+	  python3 $(ROOT)/tools/tracediff --bus $$x $(CT)/r$$n/bus.txt > /dev/null; r=$$?; rm -f $$x $(CT)/r$$n/bus.txt; return $$r; }; \
 	for p in $$(seq 0 $$(($(PARTS)-1))); do \
 	  end=$$(python3 $(ROOT)/tools/cputest/gen.py $(CT)/p$$p.rom --seed $(SEED) --part $$p --parts $(PARTS) --list $(CT)/p$$p.lst | sed 's/.*end loop at .//') || exit 1; \
 	  run p$$p $(CT)/p$$p.rom "" $(CPUFRAMES) $$end || fail=1; \
@@ -174,6 +181,7 @@ warm: $(B)/Vdragon_core
 	$(MAKE) -s run FRAMES=250 KEYS='$(WARM_KEYS)' OUT=$(WO)/rtl TBARGS="--warm-reset $$t" > /dev/null
 	python3 $(ROOT)/tools/tracediff --bus $(WO)/xroar/bus.txt $(WO)/rtl/bus.txt \
 	  --frames $(WO)/xroar/frames.bin $(WO)/rtl/frames.bin --events $(WO)/xroar/events.txt
+	rm -f $(WO)/*/bus.txt $(WO)/*/events.txt $(WO)/*/frames.bin
 
 # Ghosting: DSCAN = row*8+col held together (the ghost key in brackets).
 # Row 6 only has ENTER, CLEAR, BREAK and SHIFT (cols 0,1,2,7; XRoar unmaps
@@ -192,6 +200,7 @@ ghost: $(B)/Vdragon_core
 	@echo "XRoar key matrix changes: $$(grep -c KEYS $(GO)/xroar/events.txt)"
 	python3 $(ROOT)/tools/tracediff --bus $(GO)/xroar/bus.txt $(GO)/rtl/bus.txt \
 	  --frames $(GO)/xroar/frames.bin $(GO)/rtl/frames.bin --events $(GO)/xroar/events.txt
+	rm -f $(GO)/*/bus.txt $(GO)/*/events.txt $(GO)/*/frames.bin
 
 # DragonDOS (rtl/wd2797.v) vs XRoar's DragonDOS cartridge, for each DOS ROM:
 #   a<v>  boot with the DOS and no disk (200 frames)
@@ -224,15 +233,19 @@ dos: $(B)/Vdragon_core
 	    else echo "disk image: DIFFERENT" >> $(DO)/r$$n/diff.txt; r=1; fi; fi; \
 	  return $$r; }; \
 	fail=0; for v in $(DOS_ROMS); do \
-	  one a$$v 200 $$v "" "" & pa=$$!; \
-	  one d$$v $(DOS_FRAMES) $$v $(DO)/test.dsk '$(DOS_KEYS)' & pd=$$!; \
-	  wait $$pa || fail=1; wait $$pd || fail=1; \
+	  if [ $(J) -gt 1 ]; then \
+	    one a$$v 200 $$v "" "" & pa=$$!; \
+	    one d$$v $(DOS_FRAMES) $$v $(DO)/test.dsk '$(DOS_KEYS)' & pd=$$!; \
+	    wait $$pa || fail=1; wait $$pd || fail=1; \
+	  else one a$$v 200 $$v "" "" || fail=1; one d$$v $(DOS_FRAMES) $$v $(DO)/test.dsk '$(DOS_KEYS)' || fail=1; fi; \
 	  for n in a$$v d$$v; do echo "$$n: $$(grep -c ' ff4[0-3] [RW]' $(DO)/x$$n/bus.txt) FDC accesses, $$(grep -c ' fffc R' $(DO)/x$$n/bus.txt) NMIs, $$(grep -c ' fff6 R' $(DO)/x$$n/bus.txt) FIRQs"; \
-	    sed 's/^/    /' $(DO)/r$$n/diff.txt; grep -h wd2797 $(DO)/r$$n/tb.log | sed 's/^/    /'; done; \
+	    sed 's/^/    /' $(DO)/r$$n/diff.txt; grep -h wd2797 $(DO)/r$$n/tb.log | sed 's/^/    /'; \
+	    rm -f $(DO)/[xr]$$n/bus.txt $(DO)/[xr]$$n/events.txt $(DO)/[xr]$$n/frames.bin; done; \
 	done; \
 	for v in $(DOS_VDK_ROMS); do one v$$v 650 $$v $(DO)/test.vdk '$(DOS_VKEYS)' || fail=1; \
 	  echo "v$$v: $$(grep -c ' ff4[0-3] [RW]' $(DO)/xv$$v/bus.txt) FDC accesses (VDK)"; \
-	  sed 's/^/    /' $(DO)/rv$$v/diff.txt; grep -h wd2797 $(DO)/rv$$v/tb.log | sed 's/^/    /'; done; \
+	  sed 's/^/    /' $(DO)/rv$$v/diff.txt; grep -h wd2797 $(DO)/rv$$v/tb.log | sed 's/^/    /'; \
+	  rm -f $(DO)/[xr]v$$v/bus.txt $(DO)/[xr]v$$v/events.txt $(DO)/[xr]v$$v/frames.bin; done; \
 	exit $$fail
 
 # Tapes: name, frames, keys, tb args (the media model's seed; dsk_size given
@@ -258,7 +271,8 @@ tape: $(B)/Vdragon_core
 	  python3 $(ROOT)/tools/tracediff --bus $(TA)/x$$n/bus.txt $(TA)/r$$n/bus.txt \
 	    --frames $(TA)/x$$n/frames.bin $(TA)/r$$n/frames.bin --events $(TA)/x$$n/events.txt | sed 's/^/    /'; \
 	  python3 $(ROOT)/tools/tracediff --bus $(TA)/x$$n/bus.txt $(TA)/r$$n/bus.txt \
-	    --frames $(TA)/x$$n/frames.bin $(TA)/r$$n/frames.bin --events $(TA)/x$$n/events.txt > /dev/null; }; \
+	    --frames $(TA)/x$$n/frames.bin $(TA)/r$$n/frames.bin --events $(TA)/x$$n/events.txt > /dev/null; r=$$?; \
+	  rm -f $(TA)/[xr]$$n/bus.txt $(TA)/[xr]$$n/events.txt $(TA)/[xr]$$n/frames.bin; return $$r; }; \
 	for t in $(TAPES); do XA=; case $$t in \
 	  basic) one basic 300 '66:CLOAD\n;220:RUN\n;250:CLOAD\n' basic --tape-seed 1 ;; \
 	  mc)    one mc 410 '66:CLOADM\n;365:EXEC\n' mc --tape-seed 2 ;; \
@@ -309,7 +323,7 @@ media: $(B)/Vdragon_core
 	    else echo "TAPE/MOTOR events: DIFFERENT" >> $(MO)/r$$n/diff.txt; r=1; fi; fi; \
 	  echo "$$n: $$(grep -c ' ff4[0-3] [RW]' $(MO)/x$$n/bus.txt) FDC accesses, $$(grep -c ' ff48 W' $(MO)/x$$n/bus.txt) latch writes"; \
 	  sed 's/^/    /' $(MO)/r$$n/diff.txt; grep -h 'wd2797\|tb: [0-9]* media\|pauses' $(MO)/r$$n/tb.log | sed 's/^/    /'; \
-	  rm -f $(MO)/r$$n/frames.bin $(MO)/x$$n/frames.bin; return $$r; }; \
+	  rm -f $(MO)/[xr]$$n/frames.bin $(MO)/[xr]$$n/bus.txt $(MO)/[xr]$$n/events.txt; return $$r; }; \
 	sc() { case $$1 in \
 	  two*) one $$1 1000 $${1#two} '$(MK2)' "--disk $(MO)/t.dsk --disk1 $(MO)/e.dsk" \
 	          "--disk $(MO)/t.dsk --disk1 $(MO)/e.dsk --disk0-out $(MO)/r$$1/disk0.dsk --disk1-out $(MO)/r$$1/disk1.dsk --dsk-seed 11" ;; \
@@ -324,7 +338,7 @@ media: $(B)/Vdragon_core
 	fail=0; set -- $(MEDIA); \
 	while [ $$# -gt 0 ]; do \
 	  sc $$1 > $(MO)/$$1.log 2>&1 & p1=$$!; a=$$1; shift; \
-	  if [ $$# -gt 0 ]; then sc $$1 > $(MO)/$$1.log 2>&1 & p2=$$!; b=$$1; shift; else p2=; b=; fi; \
+	  if [ $(J) -gt 1 ] && [ $$# -gt 0 ]; then sc $$1 > $(MO)/$$1.log 2>&1 & p2=$$!; b=$$1; shift; else p2=; b=; fi; \
 	  wait $$p1 || fail=1; cat $(MO)/$$a.log; \
 	  if [ -n "$$p2" ]; then wait $$p2 || fail=1; cat $(MO)/$$b.log; fi; \
 	done; exit $$fail
@@ -365,7 +379,7 @@ fmt: $(B)/Vdragon_core
 	fail=0; set -- $(FMT); \
 	while [ $$# -gt 0 ]; do \
 	  sc $$1 > $(FO)/$$1.log 2>&1 & p1=$$!; a=$$1; shift; \
-	  if [ $$# -gt 0 ]; then sc $$1 > $(FO)/$$1.log 2>&1 & p2=$$!; b=$$1; shift; else p2=; b=; fi; \
+	  if [ $(J) -gt 1 ] && [ $$# -gt 0 ]; then sc $$1 > $(FO)/$$1.log 2>&1 & p2=$$!; b=$$1; shift; else p2=; b=; fi; \
 	  wait $$p1 || fail=1; cat $(FO)/$$a.log; \
 	  if [ -n "$$p2" ]; then wait $$p2 || fail=1; cat $(FO)/$$b.log; fi; \
 	done; exit $$fail
@@ -416,10 +430,10 @@ rec: $(B)/Vdragon_core
 	fail=0; set -- $(RECS); \
 	while [ $$# -gt 0 ]; do \
 	  sc $$1 > $(RO)/$$1.log 2>&1 & p1=$$!; a=$$1; shift; \
-	  if [ $$# -gt 0 ]; then sc $$1 > $(RO)/$$1.log 2>&1 & p2=$$!; b=$$1; shift; else p2=; b=; fi; \
+	  if [ $(J) -gt 1 ] && [ $$# -gt 0 ]; then sc $$1 > $(RO)/$$1.log 2>&1 & p2=$$!; b=$$1; shift; else p2=; b=; fi; \
 	  wait $$p1 || fail=1; cat $(RO)/$$a.log; \
 	  if [ -n "$$p2" ]; then wait $$p2 || fail=1; cat $(RO)/$$b.log; fi; \
-	done; rm -f $(RO)/x*/bus.txt; exit $$fail
+	done; rm -f $(RO)/x*/bus.txt $(RO)/x*/events.txt; exit $$fail
 
 # M5g CUE playback (D32Next): XRoar's own CUE files, recorded here with
 # -tape-write as in `make rec` (csave: two files, "A" BASIC and "B" 2 KiB
@@ -465,7 +479,7 @@ cue: $(B)/Vdragon_core
 	fail=0; set -- $(CUES); \
 	while [ $$# -gt 0 ]; do \
 	  sc $$1 > $(CU)/$$1.log 2>&1 & p1=$$!; a=$$1; shift; \
-	  if [ $$# -gt 0 ]; then sc $$1 > $(CU)/$$1.log 2>&1 & p2=$$!; b=$$1; shift; else p2=; b=; fi; \
+	  if [ $(J) -gt 1 ] && [ $$# -gt 0 ]; then sc $$1 > $(CU)/$$1.log 2>&1 & p2=$$!; b=$$1; shift; else p2=; b=; fi; \
 	  wait $$p1 || fail=1; cat $(CU)/$$a.log; \
 	  if [ -n "$$p2" ]; then wait $$p2 || fail=1; cat $(CU)/$$b.log; fi; \
 	done; exit $$fail
@@ -493,3 +507,64 @@ rate: $(B)/Vdragon_core
 	  r0) one r0 420 '$(RK0)' || fail=1 ;; \
 	  r1) one r1 400 '$(RK1)' || fail=1 ;; \
 	  *) echo "rate: unknown scenario $$s"; fail=1 ;; esac; done; exit $$fail
+
+# M6 Dragon 64 (D32Next): XRoar -machine dragon64 (run.sh --machine dragon64,
+# ROMs roms/d64_1.rom = IC17 32K BASIC, roms/d64_2.rom = IC18 64K BASIC) vs
+# the RTL (tb --machine dragon64); bus trace, frames and events compared.
+#   boot   cold boot to OK (100 frames)
+#   m64    EXEC (the D64's default EXEC address boots 64K mode: PB2 -> IC18,
+#          ROM copied to RAM, map type 1), then a RAM test across the upper
+#          32K (POKE/PEEK $8000-$BB80 in 97-byte steps, sum printed), then
+#          the VDG shown from the upper bank (SAM F6: $8400, frames ~860-919)
+#   acia   ACIA registers after the ROM's set-up: status, command, control,
+#          receive data, a mirror ($FF0D); command/control writes,
+#          programmed reset ($FF05), PIA1's unused A2 = 1 half ($FF24)
+#   warm   64K mode, then the reset button (XRoar soft reset): back to IC17
+#          (PB2 input, pulled up), BASIC's D64 warm start; ?MEM
+#   warmp  the same with the reset inside a PAL padding block (HS inhibited:
+#          XRoar's padding HS rises call set_cx1 with the pin unchanged); bus
+#          and events only: the padding line handed over 496 ticks after the
+#          reset is cut short in the RTL's pixel stream by the VDG line at
+#          R+912 (docs/ISSUES.md VDG soft reset #4; the Dragon 32 does the same)
+#   dos    DragonDOS 1.0 + test disk: DIR, LOAD"HELLO", RUN, SAVE"NEW", DIR;
+#          the disk image after the run compared too
+# D64S='...' selects.  Two runs at a time.
+D6 := out_d64
+D64S ?= boot m64 acia warm warmp dos
+D64R := --machine dragon64 --rom $(ROOT)/roms/d64_1.rom --altbas $(ROOT)/roms/d64_2.rom
+K64M := 66:EXEC\n;140:FORA=32768TO48000STEP97:POKEA,A/256:S=S+PEEK(A):NEXT:?S:POKE&HFFD3,0:FORI=1TO999:NEXT:POKE&HFFD2,0\n
+K64A := 66:?PEEK(65285)\;PEEK(65286)\;PEEK(65287)\;PEEK(65284)\;PEEK(65293)\n;460:POKE65286,11:POKE65287,30:?PEEK(65286)\;PEEK(65287)\n;780:POKE65285,0:?PEEK(65286)\;PEEK(65316)\n
+d64: $(B)/Vdragon_core
+	@mkdir -p $(D6); python3 $(ROOT)/tools/dos/mkdisk.py $(D6)/test.dsk --test || exit 1; \
+	one() { n=$$1; fr=$$2; k=$$3; xa=$$4; ra=$$5; \
+	  $(ROOT)/tools/xroar-ref/run.sh $(D64R) --frames $$fr --keys "$$k" $$xa --out $(D6)/x$$n > /dev/null 2>&1 || { echo "$$n: xroar failed"; return 1; }; \
+	  w=$$(sed -n 's/^\([0-9]*\) RESET soft.*/--warm-reset \1/p' $(D6)/x$$n/events.txt); \
+	  mkdir -p $(D6)/r$$n; $(B)/Vdragon_core $(D64R) --frames $$fr --keys "$$k" --events $$w $$ra --out $(D6)/r$$n > $(D6)/r$$n/tb.log 2>&1 \
+	    || { tail -2 $(D6)/r$$n/tb.log; return 1; }; \
+	  f=; [ -f $(D6)/r$$n/frames.bin ] && f="--frames $(D6)/x$$n/frames.bin $(D6)/r$$n/frames.bin"; \
+	  python3 $(ROOT)/tools/tracediff --bus $(D6)/x$$n/bus.txt $(D6)/r$$n/bus.txt \
+	    $$f --events $(D6)/x$$n/events.txt > $(D6)/r$$n/diff.txt; r=$$?; \
+	  if [ -f $(D6)/r$$n/disk.dsk ]; then if cmp -s $(D6)/x$$n/disk.dsk $(D6)/r$$n/disk.dsk; then echo "disk image: IDENTICAL" >> $(D6)/r$$n/diff.txt; \
+	    else echo "disk image: DIFFERENT" >> $(D6)/r$$n/diff.txt; r=1; fi; fi; \
+	  x=$(D6)/x$$n/bus.txt; echo "$$n: $$(grep -c ' ff0[4-7cdef] [RW]' $$x) ACIA accesses, $$(grep -c ' ff2[0-3] W' $$x) PIA1 writes," \
+	    "$$(grep -c ' ffdf W' $$x) map type 1 sets, $$(awk '$$2 ~ /^[89ab]/ && $$3 == "W"' $$x | wc -l) writes to \$$8000-\$$BFFF," \
+	    "$$(grep -c ' ff4[0-3] [RW]' $$x) FDC accesses"; \
+	  sed 's/^/    /' $(D6)/r$$n/diff.txt; \
+	  python3 $(ROOT)/tools/xroar-ref/frame2ppm.py $(D6)/x$$n/frames.bin $(D6)/$$n --last --crop --ydouble > /dev/null 2>&1; \
+	  rm -f $(D6)/[xr]$$n/bus.txt $(D6)/[xr]$$n/events.txt $(D6)/[xr]$$n/frames.bin; return $$r; }; \
+	sc() { case $$1 in \
+	  boot) one boot 100 "" "" "" ;; \
+	  m64)  one m64 960 '$(K64M)' "" "" ;; \
+	  acia) one acia 1060 '$(K64A)' "" "" ;; \
+	  warm) one warm 400 '66:EXEC\n;190:?MEM\n' "--soft-reset 40000000" "" ;; \
+	  warmp) one warmp 400 '66:EXEC\n;190:?MEM\n' "--soft-reset 40070000 --no-frames" "--no-frames" ;; \
+	  dos)  one dos $(DOS_FRAMES) '$(DOS_KEYS)' "--dos $(ROOT)/roms/ddos10.rom --disk $(D6)/test.dsk" \
+	          "--dos $(ROOT)/roms/ddos10.rom --disk $(D6)/test.dsk --disk-out $(D6)/rdos/disk.dsk" ;; \
+	  *) echo "d64: unknown scenario $$1"; false ;; esac; }; \
+	fail=0; set -- $(D64S); \
+	while [ $$# -gt 0 ]; do \
+	  sc $$1 > $(D6)/$$1.log 2>&1 & p1=$$!; a=$$1; shift; \
+	  if [ $(J) -gt 1 ] && [ $$# -gt 0 ]; then sc $$1 > $(D6)/$$1.log 2>&1 & p2=$$!; b=$$1; shift; else p2=; b=; fi; \
+	  wait $$p1 || fail=1; cat $(D6)/$$a.log; \
+	  if [ -n "$$p2" ]; then wait $$p2 || fail=1; cat $(D6)/$$b.log; fi; \
+	done; exit $$fail

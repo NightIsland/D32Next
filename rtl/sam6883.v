@@ -244,14 +244,19 @@ always @* begin
     if (reg_write) cr_new[a[4:1]] = a[0];
 end
 
-wire [4:0]  n_eff  = at_start ? n_new : n_q;
-wire        fast8  = (n_eff == 5'd8);
-wire [4:0]  qf_pos = n_eff - (fast8 ? 5'd3 : 5'd5);
+// The strobes and waveforms use n_q, the length latched at the previous
+// cycle start, also in the cycle_start tick: there (pos = 0) none of them
+// can be true for any length >= 8 (n_q and n_new always are), so this
+// equals using this cycle's n_new there, and keeps the CPU address out of
+// e_fall's logic cone (D32Next M5h: the e_fall-gated single-cycle paths,
+// e.g. the tape recorder, no longer start at the CPU state).
+wire        fast8  = (n_q == 5'd8);
+wire [4:0]  qf_pos = n_q - (fast8 ? 5'd3 : 5'd5);
 
 assign cycle_start = ce && at_start;
-assign e_fall      = ce && pos == n_eff - 5'd1;
+assign e_fall      = ce && pos == n_q - 5'd1;
 assign q_fall      = ce && pos == qf_pos;
-assign e           = pos >= n_eff - (fast8 ? 5'd4 : 5'd8);
+assign e           = pos >= n_q - (fast8 ? 5'd4 : 5'd8);
 assign q           = pos <= qf_pos && pos >= qf_pos - (fast8 ? 5'd3 : 5'd7);
 
 assign s        = at_start ? s_new : s_q;
@@ -486,7 +491,7 @@ always @(posedge clk) begin
         hs_prev <= hs_n;
         fs_prev <= fs_n;
     end else if (ce) begin
-        pos <= (pos == n_eff - 5'd1) ? 5'd0 : pos + 5'd1;
+        pos <= (pos == n_q - 5'd1) ? 5'd0 : pos + 5'd1;
         if (at_start) begin
             n_q <= n_new;
             running_fast <= rf_new;

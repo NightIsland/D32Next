@@ -90,6 +90,11 @@ set_false_path -from [get_ports sd_miso_i]
 #                 D32Next M5e write track: growth, layout table sweeps, zero
 #                 fill (wd2797.v "Disk port"): every clk (lay is LUTRAM, not
 #                 an FD cell; listed for the sim/board check)
+#   rclr_a        D32Next M5d RAM clear address (dragon_core.v RAM_CLEAR):
+#                 counts every clk during a cold reset
+#   xm_*          D32Next M5h ROM port (dragon_core.v XROM = 1): the request
+#                 goes out in the clk after cycle_start and the answer
+#                 (rom_q/cart_q) comes on xm_ack, in any clk
 set ce_excl {
     board/core/kin_reg*
     board/core/r_low_reg*
@@ -99,6 +104,8 @@ set ce_excl {
     board/core/col_src_reg*
     board/core/warm_req_reg*
     board/core/ram_q_reg*
+    board/core/rclr_a_reg*
+    board/core/xm_*_reg*
     board/core/vdata_reg*
     board/core/rom_q_reg*
     board/core/cart_q_reg*
