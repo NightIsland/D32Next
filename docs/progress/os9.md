@@ -47,7 +47,17 @@ DragonDOS 1.0 has no `DOS` command; `BOOT` reads T0 S3-18 to $2600, checks "OS".
 | scenario | frames | cycles | RTL time | result |
 |---|---|---|---|---|
 | flex | 1700 | 30 249 159 | 869 s | PASS (bus, frames, image unchanged) |
-| v12, nitro, nitro51, b09 | | | | running (started 15:00) |
+| v12 (old wd2797) | 3160 | 56 213 799 | 1999 s | FAIL at cycle 51 142 716 (status read at a T11 event tick, below); frames + image identical |
+| nitro, nitro51, b09 | | | | nitro running with the old binary (15:35) |
+
+## Bug 1 (fixed in c7242f4, being verified): event chain visible to a status read
+XRoar runs T11 -> V1 -> done (or T11 -> T12 -> T13) zero-time at the event
+tick T; wd2797.v ran one chain state per clk, so a CPU status read at T saw
+BUSY still set (XRoar 04, RTL 05).  DragonDOS never reads status then (NMI);
+OS-9 V1.2's driver polls $FF40 every 320 ticks during a seek.  Fix: state T11
+runs V1 / T12+T13 in its own clk (tasks t13, v1).  Regression: os9 `seek`
+(mkdisk.py --seekpoll BOOT disk).  Old binary kept in the scratchpad for the
+before/after run.
 
 ## Other changes
 - sim/board rom64.script: d64_1.rom CRC 84f68bf9 (XRoar's preferred IC17), crc line e6f290da.
