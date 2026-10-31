@@ -204,6 +204,10 @@ Results: BRAM 43 -> 29 tiles (yosys), helper 40 KiB with 6.6 KiB stack (high-wat
   - PAL Dragon 64 (CD41505 Issue 3, 1983): XL3 = **14.218 MHz** (user read it by
     eye; photo shows "14.21..").
   - PAL CoCo 2: 14.237534 MHz.
+  - Dragon 200 (user's, photo 31 Oct): same PCB as the D64 (P/N CD41505 Issue 3,
+    1983), main crystal XL3 = **14.2180 MHz**, 4.433619 MHz subcarrier, 1.8432
+    MHz ACIA crystal (SY6551), 8 x HM4864P-2, ROMs marked Dragon Data 1983
+    41025/41026 as on the D64. So a Dragon 200 is a D64 for our purposes.
   So Ciaran's page is right (D32 14.31818; some D64s 14.218), and our board
   clock (2 x 14.21875 MHz for every Dragon) is right for the D64 only. **To do
   (after the M5h merge):** per-machine tick. D32 = 14.31818 (clk_sys 28.636,
