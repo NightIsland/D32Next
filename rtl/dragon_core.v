@@ -58,6 +58,22 @@
 // d64 is static: change it only while reset is held (a cold reset).
 // Parameter D64 = 0 drops the Dragon 64 (16 KiB ROM array, d64 ignored).
 //
+// Tandy CoCo 1/2 (parameter COCO = 1, D32Next M7; XRoar coco.c, machine
+// "cocous", "coco" with COCO_PAL = 1): 64K RAM as the Dragon 64 (one
+// RAM_ORG_64Kx1 bank), SAM '783 (XRoar uses the '785 only for 16Kx4 RAM);
+// ROM $8000-$BFFF = Extended Colour BASIC (rom_addr 0-8191) then Colour
+// BASIC (8192-16383): XRoar's two 8K slots are one 16 KiB image here; no
+// D64 ROM banking, no ACIA, d64 ignored; relaxed PIA decode (A2 ignored) and
+// writes to S1-S3 keep the CPU's byte (no unexpanded_dragon32); PIA1 PB0
+// unconnected (no printer BUSY pull-up), PIA1 PB2 <-> PIA0 PB6 linked
+// (64K CoCo: each port B read sees the other PIA's output bit, XRoar
+// pia0b/pia1b_data_preread_coco64k); keys[] stays in Dragon DSCAN codes and
+// is wired to the CoCo matrix (dkbd.c: row (r + 4) % 6 for rows 0-5).
+// NTSC (COCO_PAL = 0): no PAL padding, 262-line frames.  COCO_PAL = 1:
+// vdg_pal with stop/delay 16/24 and 256/26, HS inverted to PIA0 CA1 (XRoar
+// hs_invert).  VDG_T1 = 1: MC6847T1 (XRoar coco2b/coco2bus).  cart_dos = the
+// RS-DOS cartridge (WD2793, see below) instead of DragonDOS.
+//
 // Ports
 //   rom_we/rom_addr/rom_din  ROM loader (XROM = 0; any time; BASIC at
 //                 $8000-$BFFF; D64: ROM 0 at 0-16383, ROM 1 at 16384-32767)
@@ -209,7 +225,10 @@ module dragon_core #(
     parameter RAM_CLEAR = 0,           // 1: reset clears the RAM as XRoar's hard reset (below)
     parameter D64 = 1,                 // 1: Dragon 64 available (input d64)
     parameter D64_HS_INHIBIT = 1,      // D64: no HS in PAL padding (XRoar dragon64); 0: HS as the D32
-    parameter XROM = 1                 // 1: ROM/cartridge via xm_* (external memory); 0: BRAM + load ports
+    parameter XROM = 1,                // 1: ROM/cartridge via xm_* (external memory); 0: BRAM + load ports
+    parameter COCO = 0,                // 1: Tandy CoCo 1/2, 64K (M7, see above)
+    parameter COCO_PAL = 0,            // COCO: 1 = PAL CoCo (XRoar "coco"), 0 = NTSC ("cocous")
+    parameter VDG_T1 = 0               // 1: MC6847T1 VDG (XRoar coco2b/coco2bus)
 ) (
     input  wire        clk,
     input  wire        ce,
@@ -317,7 +336,8 @@ reg         ras0_cyc = 1'b0;
 
 // D64 (M6): PIA0/PIA1 only with A2 = 0 (XRoar relaxed_pia0/1_decode = 0);
 // S4 with A2 = 1 is the ACIA
-wire m64   = D64 != 0 && d64;
+wire m64   = D64 != 0 && COCO == 0 && d64;
+wire r64   = m64 || COCO != 0;          // 64K RAM, writes to S1-S3 keep the CPU's byte
 wire io_a2 = m64 && a_cyc[2];
 wire p0_cs = s_cyc == 3'd4 && !io_a2;
 wire p1_cs = s_cyc == 3'd5 && !io_a2;
@@ -425,7 +445,7 @@ always @(posedge clk)
             xm_addr <= rom_s ? {rom_hi ? xm_rom1 : xm_rom0, a[13:0]} : {xm_cart, a[13] & ~xm_cart8k, a[12:0]};
         end
     end
-wire [7:0] xfer = m64 ? dout_cyc : rom_s ? rom_q : cart_s ? cart_q : dout_cyc;   // write cycle bus value
+wire [7:0] xfer = r64 ? dout_cyc : rom_s ? rom_q : cart_s ? cart_q : dout_cyc;   // write cycle bus value
 `ifdef VERILATOR
 // sim check (XROM = 1): xm_late counts requests still open at their cycle's
 // e_fall (must stay 0); xm_lmax = the most clks from cycle_start to an ack
@@ -448,11 +468,11 @@ end
 reg  [15:0] rclr_a = 16'd0;
 wire        rclr = RAM_CLEAR != 0 && reset;
 always @(posedge clk) if (rclr) rclr_a <= rclr_a + 16'd1;
-wire [15:0] ra = rclr ? {rclr_a[15] & m64, rclr_a[14:0]} : {zcol[7] & m64, zcol[6:0], zrow};
+wire [15:0] ra = rclr ? {rclr_a[15] & r64, rclr_a[14:0]} : {zcol[7] & r64, zcol[6:0], zrow};
 
 always @(posedge clk) begin
     ram_q <= ram[ra];
-    vdata <= ram[{vcol[7] & m64, vcol[6:0], vrow}];
+    vdata <= ram[{vcol[7] & r64, vcol[6:0], vrow}];
     if (rclr) ram[ra] <= {8{rclr_a[8] ^ (|rclr_a[7:2] & ~rclr_a[2])}};
     else if (e_fall && !ram_we_n && ras0) ram[ra] <= xfer;
 end
@@ -652,7 +672,7 @@ pia6821 pia0 (
     .pa_in_sink(p0_pa_in_sink), .pa_out_sink(p0_pa_out_sink),
     .pb_in_source(p0_pb_in_source), .pb_in_sink(p0_pb_in_sink),
     .pb_out_source(p0_pb_out_source), .pb_out_sink(p0_pb_out_sink),
-    .ca1(hs_n & started), .cb1(fs_n & fs_seen_low),
+    .ca1((hs_n ^ (COCO_PAL != 0)) & started), .cb1(fs_n & fs_seen_low),   // PAL CoCo: hs_invert
     .ca2_in_sink(1'b1), .cb2_in_source(1'b0), .cb2_in_sink(1'b1),
     .ca2_out_sink(p0_ca2), .cb2_out_source(p0_cb2_src), .cb2_out_sink(p0_cb2_snk),
     .irqa(p0_irqa), .irqb(p0_irqb),
@@ -712,7 +732,9 @@ wire p1_cb2_v = p1_cb2_src & p1_cb2_snk;
 // moment; keys changing less than 5 clks before a read are seen late, which
 // only a scripted key change at the very tick of a read could show.)
 localparam KIN = 56 + 2 + 8 + 8 + 8;
-wire [KIN-1:0] kin_now = {keys, joy_fire, p0_pa_out_sink, p0_pb_out_source, p0_pb_out_sink};
+// CoCo: keys[] in Dragon DSCAN codes onto the CoCo matrix (row (r + 4) % 6, row 6 kept)
+wire [55:0] keys_m = COCO != 0 ? {keys[55:48], keys[15:0], keys[47:16]} : keys;
+wire [KIN-1:0] kin_now = {keys_m, joy_fire, p0_pa_out_sink, p0_pb_out_source, p0_pb_out_sink};
 reg  [KIN-1:0] kin = {KIN{1'b0}};
 reg  [6:0] r_low = 7'd0, row_lo = 7'd0;     // 1 = row/column pulled low
 reg  [7:0] c_low = 8'd0, col_lo = 8'd0, col_src = 8'd0;
@@ -772,8 +794,10 @@ end
 wire [15:0] js_value  = joy_axis[{p0_cb2_v, p0_ca2_v}*16 +: 16];
 wire [15:0] dac_value = {p1_pa_out_sink[7:2], 2'b10, 8'h00};
 assign p0_pa_in_sink   = {js_value >= dac_value, ~row_lo};
-assign p0_pb_in_source = col_src;
-assign p0_pb_in_sink   = ~col_lo;
+// 64K CoCo: PB6 reads PIA1's PB2 output (pia0b_data_preread_coco64k)
+wire   p1_pb2 = p1_pb_out_source[2] & p1_pb_out_sink[2];
+assign p0_pb_in_source = COCO != 0 ? {col_src[7], p1_pb2, col_src[5:0]} : col_src;
+assign p0_pb_in_sink   = COCO != 0 ? {~col_lo[7], p1_pb2, ~col_lo[5:0]} : ~col_lo;
 
 // ---------------------------------------------------------------------------
 // PIA1 port B inputs: PB0 printer BUSY (pull-up source; no printer = not
@@ -975,8 +999,10 @@ always @(posedge clk) begin
     end
 end
 
-assign p1_pb_in_source = {5'd0, m64, snd_valid & ~fb_low, 1'b1};
-assign p1_pb_in_sink   = {5'h1f, m64, ~(snd_valid & fb_low), 1'b0};
+// CoCo: PB0 unconnected; PB2 reads PIA0's PB6 output (pia1b_data_preread_coco64k)
+wire   p0_pb6 = p0_pb_out_source[6] & p0_pb_out_sink[6];
+assign p1_pb_in_source = {5'd0, COCO != 0 ? p0_pb6 : m64, snd_valid & ~fb_low, COCO == 0};
+assign p1_pb_in_sink   = {5'h1f, COCO != 0 ? p0_pb6 : m64, ~(snd_valid & fb_low), COCO != 0};
 // D64 ROM select: PIA_VALUE_B bit 2 = out_sink[2] with the pull-up above
 assign rom_hi = m64 && !p1_pb_out_sink[2];
 
@@ -1005,14 +1031,16 @@ always @(posedge clk)
 
 assign vmode = {p1_pb_out_source[7:3] & p1_pb_out_sink[7:3], 3'd0};
 
-vdg6847 vdg (
+vdg6847 #(.T1(VDG_T1),
+    .PAL_STOP0(COCO != 0 ? 9'd16 : 9'd262), .PAL_DELAY0(COCO != 0 ? 5'd24 : 5'd25),
+    .PAL_STOP1(COCO != 0 ? 9'd256 : 9'd254), .PAL_DELAY1(COCO != 0 ? 5'd26 : 5'd25)) vdg (
     .clk(clk), .ce(cep), .reset(reset), .soft_reset(warm),
     .gm(vmode[6:4]), .ag(vmode[7]), .css(vmode[3]),
     .vdg_fetch(vdg_fetch), .vdata(vdata),
     .hs_n(hs_n), .fs_n(fs_n),
     .pixel(pixel), .pix_valid(pix_valid), .line_start(line_start),
     .frame_start(frame_start), .burst(burst), .pix_blank(pix_blank),
-    .in_padding(in_padding), .pal(1'b1), .pal_hs_inhibit(m64 && D64_HS_INHIBIT != 0));
+    .in_padding(in_padding), .pal(COCO == 0 || COCO_PAL != 0), .pal_hs_inhibit(m64 && D64_HS_INHIBIT != 0));
 
 // ---------------------------------------------------------------------------
 // Data transfer at cycle end

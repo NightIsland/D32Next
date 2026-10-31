@@ -42,6 +42,8 @@
 #                   disk + tape, random pauses (below); MEDIA='...' selects
 #   make d64        M6 Dragon 64 (XRoar -machine dragon64) vs XRoar: boot,
 #                   64K mode + RAM test, ACIA, warm reset, DragonDOS (below)
+#   make coco       M7 Tandy CoCo (dragon_core COCO = 1) vs XRoar -machine
+#                   cocous / coco / coco2bus (below); COS='...' selects
 #   FRAMES=n KEYS='F:TEXT' OUT=dir TBARGS='extra tb options'
 #   J=1: the scenarios of a target one at a time (default 2: two at once;
 #   tools/gates_m5h.sh uses 1 so that at most two heavy sims run)
@@ -59,7 +61,7 @@ RTL     := $(addprefix $(ROOT)/rtl/,dragon_core.v mc6809i.v sam6883.v vdg6847.v 
 VFLAGS  := -O3 --x-assign fast --x-initial fast --noassert -Wno-fatal \
            -CFLAGS "-O2" $(ROOT)/rtl/lint.vlt
 
-.PHONY: all build run cmp lint clean m2 cart warm ghost tape media fmt rec cue rate d64
+.PHONY: all build run cmp lint clean m2 cart warm ghost tape media fmt rec cue rate d64 coco
 all: cmp
 
 $(B)/ram_init.hex: $(GOLDEN)/ram_init.bin
@@ -94,7 +96,7 @@ m2:
 	rm -f out_m2/*/bus.txt out_m2/*/events.txt out_m2/*/frames.bin
 
 clean:
-	rm -rf $(B) out out_m2 out_cpu out_cart out_warm out_ghost out_dos out_tape out_media out_fmt out_rec out_cue out_rate out_d64
+	rm -rf $(B) out out_m2 out_cpu out_cart out_warm out_ghost out_dos out_tape out_media out_fmt out_rec out_cue out_rate out_d64 out_coco
 
 # Cartridges: name, frames, keys, cart args (run.sh and tb take the same ones)
 CA := out_cart
@@ -567,4 +569,81 @@ d64: $(B)/Vdragon_core
 	  if [ $(J) -gt 1 ] && [ $$# -gt 0 ]; then sc $$1 > $(D6)/$$1.log 2>&1 & p2=$$!; b=$$1; shift; else p2=; b=; fi; \
 	  wait $$p1 || fail=1; cat $(D6)/$$a.log; \
 	  if [ -n "$$p2" ]; then wait $$p2 || fail=1; cat $(D6)/$$b.log; fi; \
+	done; exit $$fail
+
+# M7 Tandy CoCo 1/2 (dragon_core COCO = 1) vs XRoar.  Models: build/cocous
+# (NTSC), build/coco (PAL: COCO_PAL = 1), build/coco2bus (NTSC, VDG_T1 = 1).
+# ROM = Extended Colour BASIC 1.1 + Colour BASIC 1.3 (16K, $8000-$BFFF).
+# Bus + frames + events vs XRoar; scenarios (COS='...' selects; OK at ~130):
+#   boot   cold boot, 150 frames (banner, OK)
+#   keys   every printable key typed (all matrix rows/columns, SHIFT chords)
+#   ghost  keys held together (XRoar --keydown, DSCAN codes: the CoCo rows)
+#   auto   autostart cartridge (CART FIRQ, keyboard matrix shown)
+#   exec   plain cartridge, EXEC 49152
+#   warm   POKE a marker, reset button (soft reset), PRINT PEEK
+#   mc     CLOADM + EXEC from a .CAS (machine code)
+#   gap    CLOAD of a gapped ASCII BASIC file (motor stops), RUN
+#   rec    CSAVEM recorded to a new .CAS (the .CAS compared byte for byte)
+#   cpu    the 6809 coverage ROM p0 (tools/cputest) as the CoCo's BASIC ROM
+#   pal    PAL CoCo (XRoar -machine coco: padding 16/24, 256/26, HS inverted
+#          to PIA0 CA1) cold boot and PRINT 1+1
+#   t1     CoCo 2B (MC6847T1, XRoar coco2bus): lower case typed
+CO   := out_coco
+COS  ?= boot keys ghost auto exec warm mc gap rec cpu pal t1
+COROM := $(B)/coco.rom
+COKEYS := 140:ABCDEFGHIJKLMNOPQRSTUVWXYZ 0123456789 !"\#$$%&()*+,-./:\;<=>?@\n;440:PRINT 1+1\n
+COGHOST := 150-156:0x11,0x12,0x09;162-168:0x37,0x2f,0x30;174-180:0,1,9,11,19,20,28,29,37,38,46,42,50,55;186-192:0x32,0x31,0x2a
+$(COROM): $(ROOT)/roms/extbas11.rom $(ROOT)/roms/bas13.rom
+	mkdir -p $(B) && cat $^ > $@
+$(B)/%/Vdragon_core: tb.cpp $(ROOT)/fw/caswr.c $(ROOT)/fw/caswr.h $(RTL) $(ROOT)/rtl/lint.vlt $(B)/ram_init.hex
+	mkdir -p $(B)/$*
+	verilator --cc --exe --build -j 2 $(VFLAGS) --top-module dragon_core -GCOCO=1 \
+	  $(if $(filter coco coco2b,$*),-GCOCO_PAL=1) $(if $(filter coco2b coco2bus,$*),-GVDG_T1=1) \
+	  -GRAM_INIT='"$(abspath $(B)/ram_init.hex)"' -Mdir $(B)/$*/obj $(RTL) $(abspath tb.cpp) $(ROOT)/fw/caswr.c -o ../Vdragon_core
+coco: $(COROM) $(foreach m,$(sort $(if $(filter-out pal t1,$(COS)),cocous) $(if $(filter pal,$(COS)),coco) $(if $(filter t1,$(COS)),coco2bus)),$(B)/$(m)/Vdragon_core)
+	@mkdir -p $(CO); python3 $(ROOT)/tools/cart/mkcart.py auto $(CO)/auto.rom > /dev/null && \
+	python3 $(ROOT)/tools/cart/mkcart.py exec $(CO)/exec.rom > /dev/null && \
+	python3 $(ROOT)/tools/tape/mkcas.py mc $(CO)/mc.cas > /dev/null && \
+	python3 $(ROOT)/tools/tape/mkcas.py gap $(CO)/gap.cas > /dev/null || exit 1; \
+	one() { n=$$1; m=$$2; fr=$$3; k=$$4; xa=$$5; ra=$$6; rom=$(COROM); \
+	  case $$n in cpu) rom=$(CO)/cpu.rom ;; esac; \
+	  $(ROOT)/tools/xroar-ref/run.sh --machine $$m --rom $$rom --frames $$fr --keys "$$k" $$xa --out $(CO)/x$$n > /dev/null 2>&1 || { echo "$$n: xroar failed"; return 1; }; \
+	  w=$$(sed -n 's/^\([0-9]*\) RESET soft.*/--warm-reset \1/p' $(CO)/x$$n/events.txt); \
+	  mkdir -p $(CO)/r$$n; $(B)/$$m/Vdragon_core --machine $$m --rom $$rom --frames $$fr --keys "$$k" --events $$w $$ra --out $(CO)/r$$n > $(CO)/r$$n/tb.log 2>&1 \
+	    || { tail -2 $(CO)/r$$n/tb.log; return 1; }; \
+	  f=; [ -s $(CO)/r$$n/frames.bin ] && f="--frames $(CO)/x$$n/frames.bin $(CO)/r$$n/frames.bin"; \
+	  python3 $(ROOT)/tools/tracediff --bus $(CO)/x$$n/bus.txt $(CO)/r$$n/bus.txt \
+	    $$f --events $(CO)/x$$n/events.txt > $(CO)/r$$n/diff.txt; r=$$?; \
+	  if grep -qE ' (MOTOR|TAPE) ' $(CO)/x$$n/events.txt; then \
+	    grep -E ' (MOTOR|TAPE) ' $(CO)/x$$n/events.txt > $(CO)/x$$n/tape.txt; grep -E ' (MOTOR|TAPE) ' $(CO)/r$$n/events.txt > $(CO)/r$$n/tape.txt; \
+	    if cmp -s $(CO)/x$$n/tape.txt $(CO)/r$$n/tape.txt; then echo "TAPE/MOTOR events ($$(wc -l < $(CO)/x$$n/tape.txt)): IDENTICAL" >> $(CO)/r$$n/diff.txt; \
+	    else echo "TAPE/MOTOR events: DIFFERENT" >> $(CO)/r$$n/diff.txt; r=1; fi; fi; \
+	  if [ -f $(CO)/r$$n/rec.cas ]; then if cmp -s $(CO)/x$$n/tapeout.cas $(CO)/r$$n/rec.cas; then echo ".CAS ($$(wc -c < $(CO)/r$$n/rec.cas) bytes): IDENTICAL" >> $(CO)/r$$n/diff.txt; \
+	    else echo ".CAS: DIFFERENT" >> $(CO)/r$$n/diff.txt; r=1; fi; fi; \
+	  x=$(CO)/x$$n/bus.txt; echo "$$n ($$m): $$(wc -l < $$x) cycles, $$(grep -c ' ff0[0-3] R' $$x) PIA0 reads, $$(grep -c ' ff2[0-3] [RW]' $$x) PIA1 accesses," \
+	    "$$(grep -c ' c[0-9a-f]\{3\} R' $$x) cartridge-area reads, $$(grep -c ' fff[67] R' $$x) FIRQ vectors"; \
+	  sed 's/^/    /' $(CO)/r$$n/diff.txt; \
+	  python3 $(ROOT)/tools/xroar-ref/frame2ppm.py $(CO)/x$$n/frames.bin $(CO)/$$n --lines $$(case $$m in *us) echo 262;; *) echo 312;; esac) --last --crop --ydouble > /dev/null 2>&1; \
+	  rm -f $(CO)/[xr]$$n/bus.txt $(CO)/[xr]$$n/events.txt $(CO)/[xr]$$n/frames.bin; return $$r; }; \
+	sc() { case $$1 in \
+	  boot)  one boot cocous 150 "" "" "" ;; \
+	  keys)  one keys cocous 500 '$(COKEYS)' "" "" ;; \
+	  ghost) one ghost cocous 200 "" "--keydown $(COGHOST)" "--keydown $(COGHOST)" ;; \
+	  auto)  one auto cocous 260 '200:A;225:\e' "--cart $(CO)/auto.rom --cart-autorun" "--cart $(CO)/auto.rom --cart-autorun" ;; \
+	  exec)  one exec cocous 220 '140:EXEC 49152\n' "--cart $(CO)/exec.rom" "--cart $(CO)/exec.rom" ;; \
+	  warm)  one warm cocous 300 '140:POKE30000,77\n;230:?PEEK(30000)\n' "--soft-reset 50000000" "" ;; \
+	  mc)    one mc cocous 520 '140:CLOADM\n;480:EXEC\n' "--tape $(CO)/mc.cas" "--tape $(CO)/mc.cas --tape-seed 2" ;; \
+	  gap)   one gap cocous 500 '140:CLOAD\n;460:RUN\n' "--tape $(CO)/gap.cas" "--tape $(CO)/gap.cas --tape-seed 4" ;; \
+	  rec)   one rec cocous 700 '140:CSAVEM"B",1024,1535,1024\n' "--tape-write new --no-frames" "--no-frames --rec $(CO)/rrec/rec.cas" ;; \
+	  cpu)   python3 $(ROOT)/tools/cputest/gen.py $(CO)/cpu.rom --seed 1 --part 0 --parts 8 > /dev/null || return 1; \
+	         one cpu cocous 27 "" "--no-frames" "--no-frames" ;; \
+	  pal)   one pal coco 200 '140:PRINT 1+1\n' "" "" ;; \
+	  t1)    one t1 coco2bus 260 '140:PRINT "hello WORLD"\n' "" "" ;; \
+	  *) echo "coco: unknown scenario $$1"; false ;; esac; }; \
+	fail=0; set -- $(COS); \
+	while [ $$# -gt 0 ]; do \
+	  sc $$1 > $(CO)/$$1.log 2>&1 & p1=$$!; a=$$1; shift; \
+	  if [ $(J) -gt 1 ] && [ $$# -gt 0 ]; then sc $$1 > $(CO)/$$1.log 2>&1 & p2=$$!; b=$$1; shift; else p2=; b=; fi; \
+	  wait $$p1 || fail=1; cat $(CO)/$$a.log; \
+	  if [ -n "$$p2" ]; then wait $$p2 || fail=1; cat $(CO)/$$b.log; fi; \
 	done; exit $$fail
