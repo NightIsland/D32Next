@@ -61,7 +61,7 @@ DRC warnings only (DSP pipelining, IO buffering). FB build (D32_FB=1): WNS +4.15
 | M5d | ROMs from SD (done 29 Oct on branch m5d, 9d01916; merge after the HW test) | helper loads ROMs; firmware `resource` optional |
 | HW | KS3 test feedback | fixes from the tester's session |
 | M6 | Dragon 64 (done 29 Oct on branch m6, 573497f; merge after m5d and HW fixes) | 64K mode, ROM banking (PIA1 PB2), MOS6551 ACIA (XRoar mos6551.c), HS inhibit in padding, machine select |
-| M7 | CoCo 1/2 | NTSC timing + 60 Hz output, CoCo keyboard, RS-DOS (WD1793 CoCo FDC), composite artefact colours |
+| M7 | CoCo 1/2 (done in sim 31 Oct on branch m7; docs/progress/m7.md, ISSUES M7) | second bitstream (D32_MACHINE=coco): NTSC 480p genlock + 60 Hz, CoCo keyboard wiring, RS-DOS (WD2793 + HALT), simple artefact colours, PAL CoCo option; Vivado builds pending |
 | M9 | **OS-9 validation + investigations** (after M7, before M8) | see below |
 | M10 | **Speed: SAM fast modes, turbo, CPU clock headroom** (investigations; not critical) | see below |
 | M11 | **CPU debug monitor** (investigation 31 Oct; Phoebus wants CPU debugging in every core) | regs/mem/dis/asm, breakpoints, step, save/load blocks; outside Dragon memory (helper OSD first, Pi front end later); see docs/investigations/debug-monitor.md |
