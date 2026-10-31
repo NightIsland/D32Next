@@ -2,8 +2,9 @@
 # gates_m7.sh - M7: every Dragon gate (unchanged bitstream) and the CoCo
 # gates, two lanes (logs in sim/gates/).
 #   setsid nohup sh tools/gates_m7.sh > sim/gates/run.log 2>&1 &
-# Lane A: sim/system (J=1: one scenario at a time, so at most two heavy sims
-# run); lane B: sim/board + unit sims + synth/depth of both families.
+# Lane A: sim/system (J=1: one scenario at a time); lane B: sim/board + unit
+# sims + synth/depth of both families.  LANES=2 runs them in parallel; the
+# default runs A then B (at most one heavy sim, another agent shares the cores).
 # RESULT lines go to sim/gates/summary.txt as soon as each gate ends.
 # Restart-safe: gates recorded as PASS there are skipped (after a container
 # restart: rm -rf sim/*/build first, then run it again); delete summary.txt
@@ -30,8 +31,7 @@ laneB() {
     done
     gate sim/vdg test; gate sim/hdmi all; gate sim/pia test; gate sim/sam test; }
 s0=$(date +%s)
-laneA & a=$!
-laneB & b=$!
-wait $a; wait $b
+if [ "${LANES:-1}" = 2 ]; then laneA & a=$!; laneB & b=$!; wait $a; wait $b
+else laneA; laneB; fi                       # default: one lane (the OS-9 agent shares the cores)
 rm -rf "$R"/sim/*/build/obj "$R"/sim/*/build/*/obj
 echo "DONE $(( $(date +%s) - s0 ))s wall; sim/ $(du -sh "$R/sim" | cut -f1)" >> "$G/summary.txt"
