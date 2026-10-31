@@ -1207,12 +1207,15 @@ done:
 	if (fb) printf("fb: writer FIFO high-water mark %d of 32\n", ff_max);
 	printf("sam: R1 R0 = %d%d at the end\n", R->ks3_board__DOT__core__DOT__sam__DOT__cr_q >> 12 & 1, R->ks3_board__DOT__core__DOT__sam__DOT__cr_q >> 11 & 1);
 	{	// helper stack high-water mark (M5h): fw/crt0.S paints bss end .. top with "STCK"
-		const uint32_t *hm = &R->ks3_board__DOT__hlp__DOT__ram[0];
-		size_t nw = sizeof(R->ks3_board__DOT__hlp__DOT__ram) / 4, p = 0, k = 0, h;
-		for (; p < nw && k < 16; p++) k = hm[p] == 0x4b435453 ? k + 1 : 0;
+		// helper.v bank[0..9] (HELPER_KB 40: ten 1K-word banks, pkg2)
+#define HB(n) &R->ks3_board__DOT__hlp__DOT__bank__BRA__##n##__KET____DOT__m[0]
+		const uint32_t *hb[] = {HB(0), HB(1), HB(2), HB(3), HB(4), HB(5), HB(6), HB(7), HB(8), HB(9)};
+		auto hm = [&](size_t w) { return hb[w >> 10][w & 1023]; };
+		size_t nw = sizeof(hb) / sizeof(hb[0]) * 1024, p = 0, k = 0, h;
+		for (; p < nw && k < 16; p++) k = hm(p) == 0x4b435453 ? k + 1 : 0;
 		if (k == 16) {
 			p -= 16;
-			for (h = p; h < nw && hm[h] == 0x4b435453; h++) ;
+			for (h = p; h < nw && hm(h) == 0x4b435453; h++) ;
 			printf("helper: stack high-water %zu of %zu bytes\n", (nw - h) * 4, (nw - p) * 4);
 		}
 	}

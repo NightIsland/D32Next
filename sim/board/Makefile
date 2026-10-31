@@ -131,10 +131,21 @@ FW      := $(ROOT)/fw/helper_fw.hex
 $(FW): $(wildcard $(ROOT)/fw/*.[chS] $(ROOT)/fw/fatfs/*.[ch]) $(ROOT)/fw/link.ld $(ROOT)/fw/Makefile
 	$(MAKE) -C $(ROOT)/fw
 
-TBDEPS := tb.cpp sdcard.h $(FW) public.vlt $(RTL) $(ROOT)/rtl/lint.vlt $(B)/ram_init.hex $(B)/ce_check.h $(B)/diag_ref.h
+# helper.v reads it as MEM_KB / 4 banks of 1K words (FW_HEX_bb.hex, zero-padded;
+# MEM_KB from fw/Makefile, = ks3_board HELPER_KB: build.tcl checks that)
+MEM_KB  := $(shell sed -n 's/^MEM_KB ?= *//p' $(ROOT)/fw/Makefile)
+FWB     := $(B)/fw/helper_fw
+$(FWB)_00.hex: $(FW) $(ROOT)/fw/Makefile
+	mkdir -p $(B)/fw
+	awk -v p=$(FWB) -v nb=$$(( $(MEM_KB) / 4 )) '{ w[NR - 1] = $$0 } END { \
+	  if (NR > nb * 1024) { print "helper_fw.hex: " NR " words > " nb " KiW" > "/dev/stderr"; exit 1 } \
+	  for (b = 0; b < nb; b++) { f = sprintf("%s_%02d.hex", p, b); \
+	    for (i = 0; i < 1024; i++) print ((b * 1024 + i) in w ? w[b * 1024 + i] : "00000000") > f; close(f) } }' $(FW)
+
+TBDEPS := tb.cpp sdcard.h $(FWB)_00.hex public.vlt $(RTL) $(ROOT)/rtl/lint.vlt $(B)/ram_init.hex $(B)/ce_check.h $(B)/diag_ref.h
 # $(call vbuild,dir,extra -G flags[,VNCE flags])
 vbuild = mkdir -p $(1)/obj && verilator --cc --exe --build -j 2 $(or $(3),$(VFLAGS)) --top-module ks3_board \
-	  -GRAM_INIT='"$(abspath $(B)/ram_init.hex)"' -GFW_HEX='"$(FW)"' $(2) -Mdir $(1)/obj $(RTL) $(abspath tb.cpp) -o ../Vks3_board
+	  -GRAM_INIT='"$(abspath $(B)/ram_init.hex)"' -GFW_HEX='"$(abspath $(FWB))"' $(2) -Mdir $(1)/obj $(RTL) $(abspath tb.cpp) -o ../Vks3_board
 $(B)/Vks3_board: $(TBDEPS)
 	$(call vbuild,$(B),)
 $(B)/fb/Vks3_board: $(TBDEPS)
