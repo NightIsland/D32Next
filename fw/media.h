@@ -17,9 +17,13 @@ struct mslot {
     uint8_t ro;             // never written back (read-only file / VDK flag)
 };
 extern struct mslot mslot[M_SLOTS];
+// helper buffers in SRAM page 14 (M5h; the config block is its first 256 B)
+#define SLOT_HBUF   0x038800u          // media transfer buffer, 2 KiB
+#define HBUF_SIZE   2048u
+#define SLOT_ENTS   0x039000u          // menu entry list (menu.c), < 7 KiB
 extern const char *media_msg;          // result of the last mount/eject (for the menu)
 
-void media_init(void);                 // remount from the settings file
+void media_init(int pass);             // settings file: 0 the machine ROMs (starts the core), 1 remount the media
 int  media_mount(int s, const char *path, const char *name, int save);   // 0 = ok
 void media_eject(int s, int save);
 void media_rewind(void);
@@ -28,3 +32,13 @@ void media_poll(void);                 // write-back, deferred tape insertion, r
 int  media_new(int d, const char *name, int tracks, int sides);   // 0 = ok
 // create an empty "<BOARD_START_VOL>:/<name>.CAS" and record to it (M_REC)
 int  media_new_tape(const char *name);
+
+// machine ROMs (M5d): files in ROM_DIR on the internal card, chosen in the
+// settings file (rom=, dos=; dos=none: no DOS); see media.c "Machine ROMs"
+#define ROM_DIR "0:/machines/dragon/"
+extern char rom_name[13], dos_name[13];
+extern uint8_t machine64;              // settings machine=d64: Dragon 64 (M6; ROMs d64_1.rom + d64_2.rom)
+extern char rom_msg[48];               // ROM status for the menu ("" = all well)
+extern uint8_t rom_err;                // no usable BASIC ROM (rom_msg says which file)
+int  rom_known(uint32_t crc, int kind); // a known-good image: CRC-32; 0 D32 BASIC, 1 D64 IC17, 2 D64 IC18, 3 DOS
+int  media_roms(int force);            // load the chosen ROMs; restart the Dragon if they changed (or force)

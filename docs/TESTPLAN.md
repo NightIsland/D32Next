@@ -334,6 +334,37 @@ If time allows, repeat steps 1-3 and 7 with build B even if A worked (it
 tells us whether B is a safe fallback on this monitor), and steps 1-2 with C
 (the diagnostics `BUILD` line must say `STANDALONE`, the ROM CRC E3879310).
 
+## 18. ROMs from the SD card (M5d builds only, not the first test)
+
+Builds from M5d on load the Dragon's ROMs from `machines/dragon/` themselves;
+the firmware's `resource=` lines in core.cfg are optional. Media menu: F11.
+
+a. **With the resource lines** (as packaged): start the core. **Success:** it
+   starts exactly as in step 1; the menu's last row reads `ROMs  d32.rom +
+   ddos10.rom`, rows 20-21 are empty. `DIR` with no disk answers with a
+   DragonDOS error (it may take a few seconds), not `?SN ERROR`.
+b. **Without them:** on a PC, delete the two `resource=` lines from
+   `machines/dragon/core.cfg` (or use a card packaged with `RESOURCES=0`),
+   start the core. **Success:** the same Dragon screen, perhaps a fraction of
+   a second later; same menu row. **Note:** how long until the picture
+   appears, compared with a.
+c. **Choose the DOS** (only if `ddos12a.rom` is on the card): menu, Down to
+   `ROMs`, Enter: a list `none`, `ddos10.rom`, `ddos12a.rom` (8 KiB files).
+   Enter on `ddos12a.rom`. **Success:** the Dragon restarts from its RAM test
+   (a cold start: any program is gone), `DIR` works, the row reads `d32.rom +
+   ddos12a.rom`. Power off and on (with the resource lines back, as in a):
+   the Dragon starts once, directly with DragonDOS 1.2a (no second restart,
+   although the firmware loaded ddos10). **Note:** how long until the picture
+   appears, compared with a, and any restart (one would mean the card took
+   longer than 1.5 s).
+d. Choose `none`: the Dragon restarts without DOS; `DIR` gives `?SN ERROR`.
+   Choose `ddos10.rom` again to restore.
+e. **Missing ROM:** without the resource lines (b), rename `d32.rom` on the
+   card (on a PC) and start the core. **Success:** the menu opens by itself:
+   `No BASIC ROM in 0:/machines/dragon/`, `d32.rom: missing`; Esc closes it
+   (the Dragon screen behind may be garbage), F11 opens it again. Rename the
+   file back. **Note:** anything that hangs.
+
 ## Summary to send back
 
 1. Firmware version, how the core was started, builds used.

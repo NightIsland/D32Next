@@ -4,7 +4,10 @@
 #   tools/next/package.sh BITSTREAM ROMDIR OUTDIR
 #
 #   BITSTREAM  build/ks3*/ks3_top.bit from tools/vivado/build.tcl
-#   ROMDIR     local directory holding d32.rom (16 KiB) and ddos10.rom (8 KiB)
+#   ROMDIR     local directory holding d32.rom (16 KiB) and ddos10.rom (8 KiB),
+#              optionally ddos12a.rom (DragonDOS 1.2a, 8 KiB: copied too) and
+#              the Dragon 64 pair d64_1.rom + d64_2.rom (16 KiB each, M6:
+#              copied if both are there)
 #              (ROMs are never in git; a standalone bitstream already holds
 #              them, the files are copied anyway)
 #   OUTDIR     created: OUTDIR/machines/DIR/{core.bit, core2.bit, core.cfg,
@@ -12,6 +15,8 @@
 #   DIR, NAME  optional: core directory (default dragon) and menu name
 #              (default "Dragon 32"), e.g. dragonfb "Dragon 32 HDMI-FB" to
 #              keep a second build on the same card
+#   RESOURCES=0  (environment) core.cfg without the resource= lines: the
+#              core's helper loads the ROMs from the card (M5d; README.txt)
 #
 # The media directories get our own test files (docs/TESTPLAN.md):
 # carts/TESTAUTO.ROM, TESTEXEC.ROM (tools/cart/mkcart.py), disks/TEST.DSK
@@ -30,22 +35,26 @@ d=$out/machines/$dir
 [ -f "$bit" ] || { echo "no bitstream: $bit" >&2; exit 1; }
 size() { wc -c < "$1" | tr -d ' '; }
 crc() { python3 -c 'import sys, zlib; print("%08X" % zlib.crc32(open(sys.argv[1], "rb").read()))' "$1"; }
-for r in d32.rom:16384:E3879310 ddos10.rom:8192:B44536F6; do
+opt=
+[ -f "$roms/ddos12a.rom" ] && opt=ddos12a.rom:8192:D4041F0A
+# Dragon 64 (M6): XRoar's crclist d64_1 / d64_2 (60A4634C is the one tested)
+[ -f "$roms/d64_1.rom" ] && [ -f "$roms/d64_2.rom" ] && opt="$opt d64_1.rom:16384:84F68BF9/60A4634C/EE33AE92 d64_2.rom:16384:17893A42/1660AE35"
+for r in d32.rom:16384:E3879310 ddos10.rom:8192:B44536F6 $opt; do
     n=${r%%:*}; c=${r##*:}; l=${r#*:}; l=${l%:*}; f=$roms/$n
     [ -f "$f" ] || { echo "missing $f" >&2; exit 1; }
     [ "$(size "$f")" = "$l" ] || { echo "$f: $(size "$f") bytes, want $l" >&2; exit 1; }
-    [ "$(crc "$f")" = "$c" ] || { echo "$f: CRC-32 $(crc "$f"), want $c (the build is tested with that ROM)" >&2; exit 1; }
+    case "/$c/" in *"/$(crc "$f")/"*) ;; *) echo "$f: CRC-32 $(crc "$f"), want $c (the build is tested with that ROM)" >&2; exit 1 ;; esac
 done
 
 mkdir -p "$d/carts" "$d/disks" "$d/tapes"
 cp "$bit" "$d/core.bit"
 cp "$bit" "$d/core2.bit"            # name used by KS2 forked firmware (QL core)
-sed "s/^name=.*/name=$name/" "$here/core.cfg" > "$d/core.cfg"
+sed "s/^name=.*/name=$name/" "$here/core.cfg" | { [ "${RESOURCES:-1}" = 0 ] && grep -v '^resource=' || cat; } > "$d/core.cfg"
 python3 "$root/tools/cart/mkcart.py" auto "$d/carts/TESTAUTO.ROM"
 python3 "$root/tools/cart/mkcart.py" exec "$d/carts/TESTEXEC.ROM"
 python3 "$root/tools/dos/mkdisk.py" "$d/disks/TEST.DSK" --test
 python3 "$root/tools/next/mkcas.py" "$d/tapes/TEST.CAS"
-install -m 644 "$roms/d32.rom" "$roms/ddos10.rom" "$d/"
+install -m 644 "$roms/d32.rom" "$roms/ddos10.rom" $(for r in $opt; do echo "$roms/${r%%:*}"; done) "$d/"
 cat > "$d/README.txt" <<EOF
 D32Next - Dragon 32 core for the ZX Spectrum Next (KS3), GPLv3
 Built $(date -u +%Y-%m-%d) from $(cd "$here/../.." && git describe --always --dirty 2>/dev/null || echo unknown)
@@ -53,7 +62,27 @@ Bitstream: $(basename "$bit"), $(size "$bit") bytes
 
 Files: core.bit (core2.bit = same, for firmware that expects that name),
 core.cfg, d32.rom (Dragon 32 BASIC, CRC-32 E3879310), ddos10.rom
-(DragonDOS 1.0, CRC-32 B44536F6).
+(DragonDOS 1.0, CRC-32 B44536F6)$(case "$opt" in *ddos12a*) echo ", ddos12a.rom (DragonDOS 1.2a, D4041F0A)";; esac)$(case "$opt" in *d64_1*) echo ", d64_1.rom + d64_2.rom (Dragon 64 BASIC)";; esac).
+core.cfg $( [ "${RESOURCES:-1}" = 0 ] && echo "has no resource= lines" || echo "has the resource= lines").
+
+ROMs: the core loads its BASIC and DOS ROM from this folder itself: d32.rom
+and the DOS chosen in the media menu's "ROMs" row (none, or any 8 KiB file
+here), saved in d32next.cfg as rom=... and dos=... (default d32.rom and
+ddos10.rom; dos=none: no DOS).  Changing the DOS restarts the Dragon (cold
+reset, memory cleared).  Known ROMs are checked by CRC-32; another file is
+used with a warning on the menu.  If the BASIC ROM is missing, the menu opens
+and names the file.
+Dragon 64: the menu's "Machine" row switches between Dragon 32 and Dragon 64
+(saved as machine=d32 / machine=d64; cold reset).  The Dragon 64 needs
+d64_1.rom (IC17, 32K-mode BASIC) and d64_2.rom (IC18, 64K-mode BASIC) here;
+without them it stays a Dragon 32 and the menu says so.  EXEC (no address)
+starts the Dragon 64's 64K mode.
+core.cfg's two resource= lines are optional.  With them the Next firmware
+loads d32.rom and ddos10.rom as well and the Dragon starts at once; if you
+chose another DOS, the Dragon restarts once more a moment after starting.
+Without them (delete the lines, or package with RESOURCES=0) the Dragon
+starts when the core has read the ROMs from the card, a fraction of a second
+later, with your choice straight away.
 carts/  8 or 16 KiB cartridge ROMs
         TESTAUTO.ROM starts by itself; TESTEXEC.ROM: EXEC 49152
 disks/  DragonDOS images: VDK, or raw 180/360/720 KiB

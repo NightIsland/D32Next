@@ -133,6 +133,9 @@ SAM rate writes take effect from the following cycle.
   (Dragon 32: 32 KiB fitted, Dragon 64: 64 KiB).
 * ROMs (BASIC 16 KiB D32 / 2×16 KiB D64, cartridge 16 KiB) in BRAM with a write
   port for the loader. Sim: `$readmemh`/C++ preload.
+  M5h: on the KS3 firmware builds the core reads them from the board's SRAM
+  instead (`dragon_core` XROM = 1, port `xm_*`, served before each cycle's
+  `e_fall`; BOARD.md "ROM port"); the STANDALONE build keeps the BRAMs.
 
 ## 6. Module contracts
 

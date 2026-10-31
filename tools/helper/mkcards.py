@@ -2,11 +2,14 @@
 """mkcards.py - FAT32 SD-card images for the helper tests (sim/board), built
 with dosfstools + mtools (D32Next, GPLv3).
 
-    mkcards.py <outdir>
+    mkcards.py <outdir> [--roms DIR [--d64]]
 
 internal.img  36 MiB, no partition table ("superfloppy"), used as an SDSC
-              card in the test: /machines/dragon/ with stand-in ROM files
-              and d32next.cfg.
+              card in the test: /machines/dragon/ with d32next.cfg and, with
+              --roms, d32.rom, ddos10.rom and ddos12a.rom copied from DIR
+              (with --d64 also d64_1.rom and d64_2.rom, M6)
+              (those present; the helper loads the ROMs from here, M5d; ROMs
+              are never in git, the test copies them in at run time).
 external.img  41 MiB, MBR with one FAT32 partition (type 0x0C) at 1 MiB,
               used as an SDHC card: /disks (TEST.DSK = tools/dos/mkdisk.py
               --test, a random-content .vdk that is no disk image), /tapes
@@ -33,7 +36,7 @@ def put(img, path, data, tmp):
     with open(tmp, 'wb') as f: f.write(data)
     run('mcopy', '-i', img, tmp, '::' + path)
 
-def main(od):
+def main(od, roms=None, d64=False):
     os.makedirs(od, exist_ok=True)
     tmp = os.path.join(od, '.mkcards.tmp')
     # internal: superfloppy
@@ -41,8 +44,9 @@ def main(od):
     with open(i, 'wb') as f: f.truncate(36 << 20)
     run('mkfs.fat', '-F', '32', '-s', '1', '-n', 'NEXT', i)
     run('mmd', '-i', i, '::/machines', '::/machines/dragon')
-    put(i, '/machines/dragon/d32.rom', blob(16384, 1), tmp)
-    put(i, '/machines/dragon/ddos10.rom', blob(8192, 2), tmp)
+    for n in ('d32.rom', 'ddos10.rom', 'ddos12a.rom') + (('d64_1.rom', 'd64_2.rom') if d64 else ()):
+        if roms and os.path.exists(os.path.join(roms, n)):
+            run('mcopy', '-i', i, os.path.join(roms, n), '::/machines/dragon/' + n)
     put(i, '/machines/dragon/d32next.cfg', b'# D32Next settings\n', tmp)
     put(i, '/machines/dragon/core.bit', blob(3000, 3), tmp)
     # external: MBR + FAT32 partition at sector 2048
@@ -68,4 +72,4 @@ def main(od):
     os.remove(tmp)
 
 if __name__ == '__main__':
-    main(sys.argv[1])
+    main(sys.argv[1], sys.argv[3] if len(sys.argv) > 3 and sys.argv[2] == '--roms' else None, '--d64' in sys.argv)

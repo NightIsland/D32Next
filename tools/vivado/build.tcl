@@ -137,6 +137,9 @@ report_clock_interaction -file $out/clock_interaction.rpt
 report_drc -file $out/drc.rpt
 report_exceptions -file $out/exceptions.rpt
 report_timing -from [get_cells {board/core/cpu/Inst1_reg[1]}] -max_paths 3 -file $out/timing_cpu_to_sam.rpt
+# M5h: single-cycle paths from the board's ce toggle into the core (yosys
+# estimates ~45 levels into sam/b15; docs/ISSUES.md M5h #5)
+report_timing -from [get_cells -quiet board/ce_reg] -max_paths 5 -file $out/timing_ce.rpt
 
 # bitstream: SPI x4 / 32-bit address / 40 MHz options come from ks3.xdc
 # (copied from the official zxnext_pins_issue5.xdc)

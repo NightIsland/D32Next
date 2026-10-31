@@ -882,3 +882,246 @@ font (the page's screenshots are emulator/monitor captures, not silicon).
    in the line (before the VDG's fetch of those bytes, so no XRoar lazy-fetch HAZARD: checked 0), so the
    row shows old / new / newer bytes in its scanline bands.  Bus trace and frames identical to XRoar: the
    VDG re-reads the row's bytes on every scanline as XRoar does; no RTL change.
+
+## 2026-10-28 — M5d machine ROMs from the SD card
+
+1. **Order of (a) firmware ROMs and (b) SD ROMs — decided: start with the firmware's ROM, reload
+   if the SD choice differs (a second cold reset), never a slower first start.**  Whether the SD
+   choice differs is known only after the helper has initialised the card and read d32next.cfg and
+   the files (~0.1-0.5 s on hardware), so a delayed first reset would slow every boot, including
+   the common case where nothing differs (the requirement for (a) is an unchanged boot).  So the
+   board holds the core after the power-on load (`hold`), the helper reads the loaded BASIC's
+   CRC-32 from the loader (ROMCRC) as its very first action, and a known one releases the core
+   inside the loader's existing 1023-clk reset tail: the start is clk-for-clk as before (sim/board
+   checks it on every run with the firmware ROM; `video` compares the bus trace with the golden).
+   Then the helper loads the chosen files into pages 12/13; if their CRCs (DOS: of the 16 KiB
+   mirrored image, as the loader's) differ from the loaded ones, it reruns the loader's ROM step
+   with a cold reset.  With no known firmware ROM the core is still held, so the SD ROMs give its
+   first start (no extra reset).  (Superseded by M6 #10: the core is now held until the choice is known, so a
+   non-default DOS or machine=d64 starts once; the second reset remains only as the fallback.)
+2. **XRoar-cleanliness of that second reset: every cold reset is now XRoar's hard reset, RAM
+   cleared** (`dragon_core` `RAM_CLEAR`, set by ks3_board; `ram_clear` with ram_init "pattern",
+   the golden's ram_init.bin; the board holds reset >= 33 791 clks).  Without it a cold reset after
+   BASIC has run is a BASIC *warm* start ($71 = $55): a new DOS would not initialise (its hooks
+   are installed at cold start).  This applies to every cold reset, so it also changes M5c's
+   cartridge insert / eject (XRoar: an autorun cartridge insert is a hard reset, RAM cleared; ours
+   used to keep the RAM) and the hardware power-on (RAM = XRoar's pattern instead of the BRAM's
+   zeros; in sim RAM_INIT already was that pattern, so the power-on boot is unchanged).  sim/system
+   is unaffected (RAM_CLEAR = 0).  The trace from such a reset equals XRoar's fresh boot
+   (sim/board rom12a, bus.1 vs XRoar -cart-rom ddos12a.rom; bus.3 vs the golden plain boot).
+3. **Which loaded ROM counts as "the firmware's"**: a BASIC whose CRC is in the known table.  An
+   unknown firmware ROM (a custom BASIC) keeps the core waiting for the SD check (it then starts
+   with the SD file, or with the loaded one if the file is missing: see 4); garbage (no resource
+   lines) can't pass.  Pages 12/13 survive a core reboot, so a ROM left by an earlier launch counts
+   too (if the file on the card has changed since, the reload fixes it).
+4. **Missing / wrong-sized / unreadable file**: keep what the core runs if the loaded BASIC is a
+   known one ("<file>: missing, firmware's kept"); otherwise BASIC -> error: the core is released
+   anyway (it runs whatever is in its ROM, as before M5d: the video must run for the OSD) and the
+   menu opens with "No BASIC ROM in 0:/machines/dragon/" and "<file>: missing"; DOS -> no DOS.  A
+   read error half-way through a page cancels the reload (the page is no longer what the core
+   has); the next change reads the files again.  Only the first problem is shown (row 21).
+5. **Known-good CRC table** (`fw/media.c rom_known`): XRoar 1.12.1's `crclist d32` (E3879310,
+   FF7BF41E, 9C7EED69) and its DragonDOS-cartridge ROMs (rom.c P_DRAGONDOS: DragonDOS 1.0, 1.3A,
+   1.5, 4.0-4.2, DOSplus 4.8/4.9B, SuperDOS E4-E6), plus DragonDOS 1.2a (D4041F0A, the user's;
+   not in XRoar's table).  Only 1.0 and 1.2a are verified against XRoar here.  Unknown CRCs are used
+   with a warning ("<file>: unknown CRC XXXXXXXX").
+6. **Choice**: `rom=` / `dos=` lines in d32next.cfg (written first, read before the media lines;
+   names up to 12 characters, the card's 8.3 names), `dos=none` = no DOS (the cartridge port stays
+   empty: no WD2797, as XRoar without a cartridge).  The menu changes only the DOS (spec); the
+   chooser lists `none` and files of exactly 8 192 bytes in 0:/machines/dragon/, and stores the
+   short name.  The BASIC is chosen in d32next.cfg only.  A DOS change while a ROM cartridge is in
+   reloads BASIC + the cartridge with a cold reset; the new DOS appears when the cartridge is
+   ejected.  DOS_LOAD = 0 builds ignore the DOS choice; STANDALONE builds ignore both (menu:
+   "built in (standalone)"; no hold).
+7. **Safety**: the hold also ends when the helper traps or after 2^27 clks (4.7 s), so a broken
+   helper can't stop a core that booted before M5d; if the SD load finishes later, the reload's
+   cold reset still gives a clean start.
+8. **Helper BRAM (48 KiB kept)**: M5d adds ~1.8 KiB code.  Paid by FatFs `FF_FS_TINY = 1` (files use
+   the volume's sector buffer: -1 KiB bss; same results, slightly more sector reads on partial
+   writes), reading d32next.cfg a line at a time (-1 KiB), and main.c's test buffers on the stack.
+   Stack 3 352 -> 4 104 B.
+9. **Timing of the reload on hardware** (estimate): SD init + FAT + 32 KiB read (DOS read twice for
+   its mirrored CRC) + nibble-table CRC ~0.1-0.5 s, so with a non-default DOS and the resource lines
+   the Dragon restarts once about that long after the first start.  Removing the resource lines
+   avoids it (README.txt); keeping them keeps the old boot path as a fallback for the first
+   hardware test.
+10. **CPU registers across a cold reset**: like XRoar's `mc6809_reset` (state -> reset, CC |= F|I, all
+    other registers kept), our 6809 keeps its registers over a reset, so the trace from a cold reset
+    after the machine has run equals XRoar's fresh boot only until a kept value reaches the bus (in
+    rom12a's last reset: the H flag in the CC that BASIC pushes at the cartridge check, cycle
+    1 120 262; the DragonDOS 1.2a reset happened to match XRoar's fresh boot over all 1.97 M cycles).
+    XRoar's own hard reset behaves the same, so this is not a deviation; the test compares that far.
+
+## 2026-10-29 — M6 Dragon 64 (dragon_core d64, board machine select)
+
+1. **Model = XRoar 1.12.1 `-machine dragon64`** (dragon64.c, machine config "ram 64", PAL): 64K
+   RAM as one RAM_ORG_64Kx1 bank (index {Zcol, Zrow}; RAS1 still an absent bank, $FF), XRoar's
+   power-on pattern over 64K (= the 32K pattern twice, checked against XRoar's dump); ROM 0 / ROM
+   1 by `PIA_VALUE_B(PIA1) & 4` at every moment (XRoar's hook runs on every port B update,
+   reset included), PB2 with a pull-up; relaxed PIA decode off (PIA0/PIA1 need A2 = 0, also for
+   the tape motor/recorder hooks on CRA/PRA); writes to S1-S3 keep the CPU's byte (no
+   `unexpanded_dragon32`); MOS6551 at S4 + A2 (mirrored $FF04-$FF07 ... $FF1C-$FF1F).
+2. **ACIA = XRoar's stub** (mos6551.c "completely non-functional"): status $10 always, receive
+   data 0, command/control read back, $FF05 write = programmed reset (command bits 4-0 := 00010),
+   reset by every machine reset (hard and soft).  **No IRQ/FIRQ wiring**: XRoar never connects
+   the ACIA's IRQ (dragon64.c has none; the field is never set), so the core has none either.  A
+   real 6551 IRQ would go to the CPU's IRQ on a Dragon 64 (hardware evidence needed before M9/OS-9
+   serial work; OS-9's ACIA driver is a likely M9 item).
+3. **HS inhibit during PAL padding (item 5 of the brief): on, unconditionally, for the D64**.
+   XRoar sets `vdg_pal.pal_hs_inhibit = 1` for every PAL dragon64 (dragon64.c finish), so it is
+   not an optional D64 variant there but the model; with it off the D64 would not be XRoar-exact
+   (SAM row counter clears and PIA0 CA1 flags during padding differ).  Deviation from the brief
+   ("default off"): decided for XRoar.  vdg6847.v already had the input (unit-tested vs XRoar's
+   vdg_pal.c with inhibit 1), so only the tie-off changed.  MAME's note that only *some* D64s do
+   this is the open hardware question; dragon_core parameter `D64_HS_INHIBIT` (default 1) gives
+   the D32 behaviour (a cfg flag would be one core input more once there is evidence).  Measured:
+   with it 0 the D64 cold boot (70 frames, bus + frames) is still identical to XRoar, so our tests
+   can't tell; the difference is PIA0 CA1 flags and SAM HS clears during padding.
+4. **ROM banking BRAM: +4 RAMB36.**  The D64's two 16 KiB BASIC ROMs are both live (PB2 switches
+   them under a running program: the 64K boot copies ROM to RAM from code that is in both ROMs),
+   so neither can be reloaded on demand; serving one from SRAM would put a 16-clk real-time read
+   on the board's SRAM arbiter (frame buffer, helper, media) and the D32's ROM path too.  So the
+   ROM array is 32 KiB (dragon_core parameter D64; STANDALONE builds set D64 = 0: no ROM images
+   for it in the bitstream and no room).  BRAM 43.5 -> ~47.5 of 50 on Vivado's M5c count.  If
+   that is too much for M7, the next candidate is the helper RAM (ROADMAP "Watch").
+5. **D64 ROM CRC.**  The tested IC17 image (60A4634C, from the CoCo2 core) is in XRoar's crclist
+   d64_1 (accepted silently), but rom.c labels it "Dragon 64 32K BASIC (Dragon Data Ltd) [bad]";
+   its banner says (C) 1982 / 1.0.  XRoar's preferred dump is 84F68BF9 (the user's
+   alpha-basic.rom, on the Mac).  Both are in fw/media.c's known table; a re-check with
+   84F68BF9 is cheap (sim/system `make d64` with that file as roms/d64_1.rom).
+6. **Machine select = cold reset** (menu "Machine", `machine=d32|d64` in d32next.cfg, saved first).
+   (Superseded by #10: the core now starts once, directly as the Dragon 64; formerly it started
+   as a Dragon 32 and restarted as a Dragon 64 once the helper had read the card.)  Missing or wrong-sized
+   d64_1/d64_2: the Dragon stays (becomes) a Dragon 32 and the menu says "<file>: missing, D32".
+   The board holds a D64 cold reset >= 66 559 clks (RAM clear of 64K); the D32 keeps 33 791.
+7. **PIA0 CA1 call during inhibited padding HS (PIA #5 above).**  XRoar's padding HS rise calls
+   `mc6821_set_cx1(1)` although the pin never fell; after a PIA reset (cx1 = 0) inside padding this
+   sets cx1 without an edge, so XRoar counts the first HS fall after the padding, the RTL (which
+   acts on pin changes only) does not.  Only a warm reset inside a padding block can show it, and
+   only in PIA0 CRA bit 7 before the next PRA read.  sim/system `make d64` warmp (warm reset at
+   tick 40 070 048, two padding lines left, 64K mode) has an identical bus trace (7.1M cycles),
+   so it is left as is (fixing it needs a "call" strobe from the VDG to pia6821's side A).
+8. **Frames after a warm reset inside padding** differ by one line in the frame dump (warmp; and
+   the same on the Dragon 32: not an M6 issue): the padding line XRoar hands over 496 ticks after
+   the reset is cut short in the RTL pixel stream by the VDG line at R+912 (VDG soft reset #4: "a
+   line cut short inside padding is shorter"), so the tb's frame assembler has one line fewer.
+   The bus trace is identical; warmp compares bus + events only.
+9. **Tests** (sim/system `make d64`, all vs XRoar -machine dragon64, bus + frames + events): boot
+   100 frames (1.79M cycles); m64 EXEC -> 64K mode, upper-32K RAM test, VDG shown from $8400
+   (17.1M cycles, 960 frames); acia (18.9M cycles, 1060 frames: status 16, command 10, control
+   152, data 0, mirror 16; writes read back 11/30; programmed reset -> 2; $FF24 = bus 126);
+   warm (64K-mode warm start survives, MEM 41241; 7.1M cycles); warmp (bus); dos DragonDOS 1.0
+   DIR/LOAD/RUN/SAVE/DIR (16.0M cycles, 900 frames, disk image identical).  sim/board `make rom64`:
+   the machine select through the menu (D32 -> D64 -> D32, bus traces vs XRoar).
+10. **One cold start at power-on, in the d32next.cfg choice (supersedes #6's restart and M5d #1's
+    "never a slower first start").**  The helper no longer releases the core on a known ROMCRC; it
+    mounts the internal card, reads d32next.cfg (`media_init(0)`, before the external card) and
+    `media_roms` decides: the defaults (machine=d32, rom=d32.rom, dos=ddos10.rom) with a known
+    firmware BASIC release at once (files that differ from the firmware's reload later, as
+    before); any other choice is loaded into pages 12/13/15 first and the loader's ROM step
+    (`rom_go`) starts the core.  Firmware only (board unchanged: a held `rom_go` already gave
+    romsd its single start).  Cap: with a known firmware BASIC the helper starts the core 1.5 s
+    after it began (`fw/sd.c` HOLD_CAP, checked on every SPI byte, so a hanging card or a
+    timeout loop can't overrun it); `media_roms` then reloads with a cold reset if the choice
+    differs (the old behaviour).  Without a known firmware ROM the old hardware cap (2^27 clks,
+    trap) applies.  The start time moves, the start is unchanged: sim/board `make roms` checks
+    that each case has exactly one power-on start (no bus.1 before the menu's own resets) and
+    that its trace equals XRoar's: romfw/romsd d32 + DragonDOS 1.0, rom12a DragonDOS 1.2a,
+    rom64 (cfg machine=d64) dragon64.  Delay after the loader in sim (the helper CPU is exact,
+    the SD model answers at once): romfw 964 062 clks (34 ms), romnone 1 334 021 (47 ms), romsd
+    10 240 816 (360 ms), rom12a 11 840 413 (416 ms), rom64 19 111 178 (672 ms); most of the
+    loading cases is the helper's nibble-table CRC + copy of 32-48 KiB.  Hardware estimate:
+    add card init (ACMD41, ~10-100 ms) and ~0.2-1 ms read latency per 512-byte block: defaults
+    ~0.05-0.15 s, a non-default DOS ~0.45-0.6 s, Dragon 64 ~0.75-0.9 s (under the cap; a much
+    slower card falls back to the old restart).  sim/board tb: keys/buttons start after the
+    core's first start (they used the loader's end), the NMI-at-power-on diagnostics check waits
+    3 frames after the release instead of 2 (fbslow shows an older input frame, and the start
+    moved), the frames of a later cold reset are skipped while it lasts plus 3 (e2e's power
+    cycle `restart` now holds the core ~170 ms while the helper reads the card, as at power-on;
+    the tb used to skip 3 frames from the reset's start), and the "within 1023 clks" check is
+    now "within the 1.5 s cap".  All harness changes, no firmware change for them.  Helper memory: the
+    change cost ~150 B code (stack 3 224 -> 3 080 B, 8 B above link.ld's 3 KiB guard), so
+    media.c's transfer buffer is now 2 KiB (write-back chunks of up to 8 dirty 256-byte blocks
+    instead of 16; a VDK header is kept up to 2 KiB on a grown-image rewrite, real ones are 12+
+    bytes): text 32 588, data 76, bss 11 376, stack 5 112 B.
+
+## 2026-10-30 — M5h optimisation pass (branch m5h, from m6 ac37447)
+
+1. **ROMs from SRAM (bram.md option D), decisions.**  `dragon_core` XROM = 1 (KS3 firmware
+   builds; STANDALONE keeps XROM = 0 with the BRAMs and the copy).  The core raises `xm_req`
+   in the clk after `cycle_start` (not at it): the CPU address can still change in the
+   cycle_start clk (warm reset: the extra CPU strobe there), the D64 ROM select can change at
+   the end of it (a PIA reset deferred by a read, `pia_late`), and `s_cyc` is known only
+   then; from that clk to `e_fall` all three hold, so the byte is the one the BRAM read at
+   e_fall gives.  The request costs one more clk of the 15-clk budget (worst case ack at
+   C+10, data used at C+14).  Pages are 16 KiB aligned: CARTBASE bits 13..0 are now ignored
+   (the firmware always used page 47); the loader's CRC pass uses the same aligned address.
+   The board loader keeps its read pass (ROMCRC/CARTCRC, the diagnostics values, the same core
+   start time), only without the BRAM writes.
+2. **Rewriting a page the core runs from.**  With the BRAMs the core kept running its copy
+   while the helper overwrote pages 12/13/15/47; now it would see the new bytes at once.  The
+   firmware pauses the core (`core_stop`, PAUSE register; not while the board holds it, which
+   never starts a pause) before the first word that differs (`media_roms`) or before loading
+   a cartridge over a mounted one (`media_mount`), and restores the pause after the reload's
+   cold reset.  An identical file (the firmware's own resource ROM, the usual case) is not
+   rewritten and the core is never paused.  Left as is (tie, decided): a read error half-way
+   through a changed ROM or cartridge leaves the core (after the pause) running the
+   half-written page, where it used to keep the old copy; with BRAMs a read error kept a
+   working machine.  The menu already shows the error; a power cycle reloads.
+3. **sim/system**: the ROM port is modelled with a random 1..5-clk ack (5 = the latest that
+   ce = 1 allows for an 8-tick cycle) and the core counts late answers (`xm_late`, must be
+   0); the ROM load-port writes are kept so the reset lasts as long as before.  sim/board
+   prints the worst latency (`rom port: latency <= N clks from cycle start, 0 late`) and the
+   frame buffer FIFO high-water mark; new gate `make fbrate` (in `all`): VIDEO_FB build,
+   media traffic, SAM at R1 (POKE 65497,0).
+4. **Depth tool** (`tools/board/logic_depth.py`): LUTRAM writes are synchronous now (only
+   the address pins lead to the outputs; the old count ran CPU -> mp_rff write data ->
+   mp_rbw through the RAM64M as if it were a wire), and `--xdc` lists the single-cycle paths
+   only (`make depth` prints both).  With it: fdc.hr's 31-32 levels are a multicycle path
+   (CPU -> fdc.hr, both in the set; its worst single-cycle path is ~25); the real single-cycle
+   hot spot was CPU -> recorder (mp_rpt/rov/rfw/rff 30.75) via the SAM's `e_fall`, which
+   depended structurally on the CPU address (see item 5).
+5. **SAM e_fall without the CPU address (task 3).**  `sam6883.v` derived `e_fall`, `q_fall`,
+   `e`, `q` and the position wrap from `n_eff = at_start ? n_new : n_q`, so every e_fall-gated
+   path (PIA/ACIA writes, RAM write enable, the tape recorder, the FDC registers) started
+   structurally at the CPU state: CPU -> address decode -> n_new -> e_fall.  It never is a real
+   path: in the cycle-start tick pos = 0, and none of these terms can be true there for any
+   length >= 8 (n_q and n_new are always 8, 15, 16, 17 or 25).  They now use n_q only; same
+   behaviour by that argument (sim/sam lockstep with mc6883.c, all gates).  Effects: yosys
+   single-cycle depth (new `--xdc` mode) CPU -> mp_rpt/rov/rfw/rff 30.75 -> gone from the top
+   30 (<= 23), everything single-cycle except the pre-existing `ce` -> sam.b15/vin cone <= 26.5
+   (fdc.ev_*/p* from fdc.lay_done; fdc.hr 25 -> 23.5); the Verilator UNOPTFLAT false loop
+   (lint.vlt waivers for dragon_core cyc_end / sam is_*) is gone, waivers removed.
+   **Open (Vivado to confirm):** yosys shows a 44.5-level single-cycle path from the board's
+   `ce` flop (a toggle, not in the multicycle set) into `sam.b15` / `sam.vin` at the baseline
+   too (now 45.5 / 29); Vivado met timing on friday-cp2, so its path is shorter or absent, but
+   timing_cpu_to_sam.rpt should be checked for `ce_reg` sources in the M5h build.
+6. **Helper buffers in SRAM page 14 (task 2, decided).**  Page 14 holds the Next firmware's
+   256-byte config block, which the board reads once at power-on; the rest of the page was
+   unused.  The firmware now keeps its 2 KiB transfer buffer at 0x038800 and the menu's entry
+   list (96 x 52 B) at 0x039000 there.  The menu sorts through a 96-byte index in BRAM instead
+   of moving 52-byte entries (SRAM accesses are ~3x slower than BRAM).  Media loads read from
+   the card straight into their SRAM slot (no copy): the bytes after an image's end up to the
+   next 4-byte boundary keep their old SRAM content where the old word copy wrote buffer
+   garbage there (nothing reads them).  `-flto -msave-restore` (save/restore through libgcc
+   calls: slightly slower calls, ~2 KiB less code).  HELPER_KB 40 must match the committed
+   fw/helper_fw.hex (fw/Makefile MEM_KB): a 48 KiB image in a 40 KiB helper puts the stack
+   outside the BRAM, the helper hangs and the board's hold cap starts the core after 4.7 s.
+7. **Board inputs registered (task 4, decided).**  `mem_keys`, `mem_ext`, `joy_l`, `joy_r`
+   get one more clk_sys register in ks3_board.  They come from ks3_top's scanners (already
+   clk_sys registers), so this only adds 35 ns of latency to a human input; the machine's
+   behaviour for any input sequence is the same shifted by one clk.  Reason: Verilator
+   evaluates all logic that depends combinationally on a top-level input in its "ico" phase
+   at every eval() (6 per clk_sys period in sim/board); the key map functions and the PIA
+   joystick comparators were 56 % of the board model's time.  sim/board 1.6x faster.
+   sim/system has the same effect (49 % of its time is ico: the FDC's next-state and the
+   keyboard ghosting logic depend on the core's inputs), but there the inputs are the
+   tick-exact stimulus; tying `ce` to a constant gained nothing, so it is left as is.
+8. **Verilator threads (task 4).**  `--threads 2` on this two-core container: 10 frames of
+   sim/system 23.9 s vs 4.2 s single-threaded (second core idle), so it is not used.
+9. **fbrate gate (task 1).**  The frame buffer's repeat/drop count can't be checked on a
+   static BASIC screen (identical input frames match each other), so fbrate types the POKE,
+   then F10 (diagnostics: every frame distinct) and runs with `--want any`; whole frames in
+   order, the ROM port latency and the FIFO are checked (fb keeps the repeat/drop check).
+   With R1 and media traffic: ROM port <= 10 clks after cycle_start (bound 11, e_fall at 14),
+   writer FIFO high-water 16 of 32 (the threshold where the writer gets priority).
