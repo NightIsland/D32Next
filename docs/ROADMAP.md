@@ -19,6 +19,12 @@ M5e (disk formatting), M5f (tape recording to .CAS).
   (D32 28.637566 MHz, +42 ppm, clk_pix +0.483 % vs 27 MHz, 50.32 Hz). Vivado
   confirmation build pending.
 
+**pkg2 Vivado (31 Oct, core-pkg2 = master 8fabd38 code):** main build WNS +3.060 ns
+(D32 chain, c3_sys 34.919 ns) / +3.309 ns (D64 chain), WHS +0.070; 13 167 LUT (63 %);
+**BRAM 29.5/50 (59 %)**, helper 10 RAMB36 + 1 RAMB18 as intended; clocks as designed
+(c3_sys 28.638 MHz, c4_pix 27.130 MHz); chain A/B clock pairs "Exclusive Groups";
+DRC warnings only (DSP pipelining, IO buffering). FB build (D32_FB=1) not yet run.
+
 ## Checkpoint and Friday plan (historical)
 
 * **Checkpoint `friday-cp2`** (git tag; source on the Mac in `D32Next/core/`
