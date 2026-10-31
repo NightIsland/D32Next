@@ -55,8 +55,8 @@ DragonDOS 1.0 has no `DOS` command; `BOOT` reads T0 S3-18 to $2600, checks "OS".
 | nitro (fixed) | 3835 | 68 217 999 | 1577 s | PASS (bus, frames, image written + identical) |
 | nitro51 (fixed) | 3340 | 59 414 919 | 1432 s | bus + image identical; frames FAIL f396 (52 bytes) = XRoar late GM0 fetch (bug 2 below); PASS with patch 0007 (frames 0-397 re-checked) |
 | b09 (fixed) | 2490 | 44 298 519 | 1134 s | PASS (both images unchanged: OS-9 V1.2 + BASIC09 LOAD/run/DIR/MEM/$DIR/BYE) |
-| flex (fixed) | | | | running |
-| sim/board os9 | | | | next |
+| flex (fixed) | 1700 | 30 249 159 | 723 s | PASS |
+| sim/board os9 | | | | running (sim/gates/board_os9_dev.log), then tools/gates_os9.sh FMT=1 |
 
 ## Bug 1 (fixed in c7242f4, being verified): event chain visible to a status read
 XRoar runs T11 -> V1 -> done (or T11 -> T12 -> T13) zero-time at the event
