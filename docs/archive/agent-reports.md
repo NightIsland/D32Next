@@ -3184,7 +3184,82 @@ RULES:
 
 Final report, concise: what changed, the numbers, the gate table, deviations, and open points.
 
-_(no final report: agent stopped or superseded)_
+### Report (2026-10-31T03:02:14.674Z)
+
+## M5h report (branch m5h, worktree /home/claude/m5h, ac37447..3bc600e)
+
+All seven items are done and committed, and every gate passes in the final full run. `tools/gates_m5h.sh` ran 30 Oct 22:18 to 31 Oct 03:01: 16 859 s wall (4.7 h), including both fmt gates and synth, and it leaves 427 MB in `sim/`.
+
+### What changed
+1. **ROMs from SRAM.**
+   - `dragon_core` has a new `XROM=1` mode with the `xm_*` port. It sends one read per S=1/2/3 cycle, in the clk after `cycle_start`, because the CPU address, the D64 ROM select and `s_cyc` are only stable from then until `e_fall`.
+   - The board serves it as its top-priority client. Worst case is acked at C+10, data used at C+14. BASIC is read from page 12 (D64 ROM 1: page 15), the cart from `cart_src` (now 16 KiB aligned), DOS from page 13 (8 KiB mirrored).
+   - The loader still makes its read pass, so the CRCs and the core start time are unchanged. STANDALONE keeps its BRAMs.
+   - The firmware pauses the core (`core_stop`) before rewriting a page the core is running from. An identical file is never rewritten.
+   - Bug found and fixed: the SAM strobes `cycle_start` on every tick while held in reset, which starved the loader (romsd hung). Requests now require `started && !reset`.
+   - New gate `sim/board fbrate` (in `all`): frame buffer with the SAM at R1, plus media traffic. ROM port answers within 10 clks, 0 late; writer FIFO peaks at 16 of 32.
+2. **Helper.**
+   - Built with `-flto -msave-restore`. The menu entry list and the 2 KiB transfer buffer moved to SRAM page 14 (above the config block). The menu now sorts through a 96-byte index.
+   - `crt0` paints the stack; sim/board prints the high-water mark at the end of each run.
+   - HELPER_KB is now 40 and `link.ld` asserts at least 6 KiB of stack.
+3. **Timing.** `fdc.hr`'s 31–32 levels turned out to be a 2-clk (multicycle) path, and `mp_rbw`'s figure was a depth-tool artefact: it counted the LUTRAM write as a wire.
+   - The real single-cycle hot spot was CPU → tape recorder (`mp_r*`, 30.75 levels), through `e_fall`, which depended structurally on the CPU address.
+   - The SAM now derives `e_fall`/`q_fall`/`e`/`q` from the latched cycle length. This is provably the same behaviour: none of them can be true at pos 0 for any length ≥ 8.
+   - `logic_depth.py` now treats LUTRAM writes as synchronous and has a `--xdc` mode that lists only single-cycle paths.
+   - The Verilator false loop is gone, so its two `lint.vlt` waivers were removed.
+4. **Test speed.**
+   - The membrane and joystick inputs are registered once more in `ks3_board`. This makes sim/board 1.6x faster: Verilator was re-evaluating the key map and PIA logic on every eval.
+   - The long `--no-ce` runs use builds without the ce-check public flops (~10 % faster).
+   - `-march=native` is removed everywhere.
+   - e2e's XRoar run no longer writes frames/events.
+   - `--threads 2` was measured: 10 frames take 23.9 s against 4.2 s single-threaded (5.7x slower), so it is not used. `-O3` made no measurable difference.
+   - No scenario was shortened. The fmt gates already stop at XRoar's "DSKINIT done" frames and the board scripts are event-driven. Correction: the tasks 4+5 commit message says the other scenarios "end a few frames after their last command"; I did not measure that (noted in `docs/progress/m5h.md`).
+5. **Disk.** sim/system has `J=1` (one scenario at a time). Every scenario deletes its bus, event and frame traces as soon as it has been compared. The gate script also removes card images and the Verilator obj directories. Full run leaves 427 MB.
+6. **Vivado.** `build.tcl` now writes `util_hier.rpt` (same one-line change as master 784b2c2) and a new `timing_ce.rpt`. I checked statically that every file it reads exists and that yosys synth of the same set passes. A checklist of what to send back is in `docs/progress/m5h.md`.
+7. **Split investigation** (`docs/investigations/split.md`): the recommendation is **two bitstreams from one tree** with a `MACHINE` build parameter.
+   - The deciding reason is the clocks. PAL and NTSC need different clk_sys and clk_pix (18/19 vs 143/152 genlock ratios), so a single core would need clock switching.
+   - A split saves only ~0.3–1.1k LUT and 0.5 tile per variant.
+   - SuperSprite-FM+ (~7–10k LUT plus 128 KiB of VRAM) needs a variant of its own either way.
+
+### Numbers (before → after)
+| | before (ac37447) | after |
+|---|---|---|
+| LUT (yosys) | 14 695 | 14 679 |
+| FF | 6 873 | 6 971 |
+| RAMB36 / RAMB18 | 40 / 6 (43 tiles) | 26 / 6 (29 tiles) |
+| depth, all paths | sam.b15 77.95 (multicycle); fdc.holes 31.75, mp_rbw 31.75, fdc.hr 31 | sam.b15 78.25 (multicycle); everything else ≤ 26.5 |
+| depth, single-cycle only | — | mp_r* gone (≤ 23), fdc.hr 22, max 26.5 (fdc.ev_* from fdc.lay_done) |
+| helper text / data / bss | 32 588 / 76 / 11 376 | 29 858 / 76 / 4 436 |
+| helper stack (HELPER_KB) | 5 112 B (48) | 6 588 B (40) |
+
+Measured stack high-water: video 576 B, helper 1264 B, e2e 736 B, rec 752 B, roms 736–784 B. The e2e figure only covers the time after its power cycle, which repaints the stack.
+
+### Gates, with wall times (before = m6 run 1; fmt before ≈ m5e figures)
+| gate | before | after | result |
+|---|---|---|---|
+| sim/system cmp / m2 / cart / warm / ghost | 97 / 116 / 387 / 179 / 131 s | 31 / 62 / 220 / 103 / 73 s | PASS |
+| sim/system cputest / tape / dos / media | 387 / 1697 / 1825 / 3162 s | 216 / 932 / 1179 / 2499 s | PASS |
+| sim/system fmt / rec / cue / d64 | ~9000 / 1968 / 1945 / 2413 s | 10 166 / 1376 / 1407 / 1601 s | PASS |
+| sim/board all (now includes fbrate) | 2430 s | 1504 s | PASS |
+| sim/board e2e / fmt / rec / roms | 5316 / ~11 900 / 3959 / 3210 s | 1758 / 5090 / 1087 / 972 s | PASS |
+| sim/board ce-mutant / synth / depth | 35 / 423 / 276 s | 27 / 254 / 217 s | PASS |
+| sim/vdg, sim/hdmi, sim/pia, sim/sam | 89 / 5 / 73 / 79 s | 42 / 5 / 49 / 21 s | PASS |
+| full list wall | ~7.7 h (estimate with both fmt) | 4.7 h | |
+
+Lane B on the old m6 list went from 15 472 s to 5 682 s. sim/system fmt is slower (10 166 vs ~9000 s) because it now runs one scenario at a time to respect the two-sim limit.
+
+### Deviations and decisions (all in ISSUES.md M5h, items 1–9)
+- **Board inputs:** the membrane and joystick register adds one clk_sys (35 ns) of latency to a human input.
+- **Read error during a ROM/cart rewrite:** the paused core restarts on the half-written page; with the BRAM copies it used to keep running the old one.
+- **CARTBASE:** must now be 16 KiB aligned (bits 13..0 ignored); the firmware always used page 47.
+- **fbrate:** runs with `--want any` and turns the diagnostics screen on with F10, because a static BASIC screen can't be checked for frame repeats or drops. The `fb` gate keeps that check.
+- **cue and d64:** after lane B finished I ran them by hand on the idle core. I also started rec there but stopped it when lane A reached rec, so lane A's own rec is the result recorded. The script now switches lane A to J=2 once lane B is done.
+
+### Open points
+- **Vivado (yosys estimate only):** a single-cycle path from the board's `ce` toggle into `sam.b15` (45 levels, already 44.5 at baseline). Check `timing_ce.rpt`, plus WNS and BRAM, in the user's build.
+- **sim/system:** 49 % of its run time is Verilator re-evaluating logic tied to the core's inputs. That needs a testbench restructure, so I left it.
+- **HELPER_KB / firmware image:** HELPER_KB 40 must match the committed `helper_fw.hex`. A mismatched image hangs the helper, and the core then starts only on the 4.7 s cap.
+
 
 ---
 
@@ -3206,6 +3281,445 @@ Then, from /home/claude/d32next, run:
 `python3 tools/archive_agents.py /tmp/claude-0/-home-claude/3329d2a9-4c5e-5b8c-b009-5d86c763870f/tasks docs/archive/agent-reports.md`
 
 Check that the file only grew, and commit it. Then copy docs/archive/*.md and docs/archive/STATE into /mnt/user-data/outputs/archive/.
+
+Be brief. Report the turns added, the file names and their sizes.
+
+### Report (2026-10-30T22:17:42.374Z)
+
+Chat archive is updated with turns 205–231. I committed it on master as ba51731.
+- Turn 204 was re-read and already matched, so nothing in it was replaced.
+- No turns were cut off and none had user attachments. Turn 228 was empty and is archived as an italic note.
+- Section numbers run on without gaps and no HTML entities are left over.
+- STATE now reads: last_turn_archived=231, next_page_token=t232, source_updated_at=2026-10-30T22:14:59Z, archived_at=2026-10-30.
+- The archive file is 245,166 bytes, under 300 KB, so I didn't start a new file and archive_file is unchanged.
+
+Agent reports are regenerated (33 agents, 30 reports) and committed as 44cca64. The file only grew, from 269,634 to 291,372 bytes: 270 lines added and 1 removed. The removed line was the "no final report" placeholder for the M6 agent, which now has its real report.
+
+All four files are copied to /mnt/user-data/outputs/archive/:
+| File | Bytes |
+|---|---|
+| chat-2026-10-25_27.md | 245,166 |
+| agent-reports.md | 291,372 |
+| HOWTO.md | 4,881 |
+| STATE | 268 |
+
+---
+
+## 34. You are a feature thread of D32Next: a cycle-exact Dragon 32/64 FPGA core for the ZX Spectrum Next KS3 (Artix-
+
+_started 2026-10-31T10:31:43.354Z_
+
+### Brief
+
+You are a feature thread of D32Next: a cycle-exact Dragon 32/64 FPGA core for the ZX Spectrum Next KS3 (Artix-7 xc7a35tcsg324-2), verified tick for tick against XRoar 1.12.1. The Architect (me) owns the spec; you implement and verify.
+
+Work in the worktree /home/claude/pkg2, branch pkg2, created from master ca3ffdc (tag dragon-rc0 is the commit before). Don't touch /home/claude/d32next (master).
+
+Reference sources are in /home/claude/ref; set D32_REF=/home/claude/ref. ROMs are symlinked from /home/claude/d32next/roms; never commit them. The container restarts now and then: after any restart, run `rm -rf sim/*/build` first.
+
+Read first:
+- docs/ARCHITECTURE.md
+- docs/BOARD.md ("Clocking", "Build variants", helper)
+- docs/ROADMAP.md (the "Status 31 Oct" section, and "XRoar upstream check" with the crystal findings)
+- docs/progress/m5h.md (gate script tools/gates_m5h.sh, which is restart-safe; pitfalls)
+- docs/ISSUES.md (M5h, M6)
+
+These two small items go into the tester's second package, which is close to the Dragon release candidate. Do them well, but keep them small.
+
+1. **Helper RAM packing.** The last Vivado build (user's Mac; util_hier.rpt) put the helper's 40 KiB RAM (rtl/board/helper/helper.v, `ram`, 10240 x 32 with byte writes, $readmemh init) into **16 RAMB36**, where 10 would do. Restructure it so Vivado maps it to 10 RAMB36, e.g. ten explicit 1K x 32 banks selected by address with the same 1-clk read latency, or another approach you can justify. Behaviour must be unchanged and $readmemh init must still work, so either split the hex at build time in fw/Makefile/build.tcl, or keep one array and use attributes if they really work.
+   - We have no Vivado here. Use yosys synth_xilinx as a proxy, and prepare the user's Vivado run to confirm the count.
+   - Gates: sim/board helper, all, e2e, plus synth and depth.
+
+2. **Per-machine crystal tick.** These figures come from the user's real boards:
+   - Dragon 32: 14.31818 MHz (TEC, PAL Issue 2 board)
+   - Dragon 64 and Dragon 200: 14.218 MHz
+   - PAL CoCo 2: 14.237534 MHz (for M7 later)
+
+   Today the board runs every Dragon on clk_sys 28.4375 MHz (tick 14.21875, +52.8 ppm vs 2 x 14.218). The Dragon 32 must run on 2 x 14.31818 = 28.63636 MHz, and the Dragon 64 stays as now. The core's ce and cycle behaviour don't change; only the board clocks do.
+   - D32 and D64 share one bitstream and switch with a cold reset (menu "Machine" / d32next.cfg `machine=`). So the clocks must change at that reset. Options:
+     - MMCM dynamic reconfiguration (DRP) of the two-MMCM chain (clk_sys; clk_pix = 18/19 clk_sys; clk_pix5 = 5x; clk_pix_ph; clk_icap);
+     - a second complete chain plus BUFGMUX (the xc7a35t has 5 MMCMs). Check glitch-free switching of the OSERDES/ODDR clocks.
+     - Choose, justify in ISSUES, and implement.
+   - Brute-force the parameters for the 14.31818 chain under the same limits as BOARD.md: VCO 600-1440 MHz, PFD 10-450 MHz, M <= 64 in 0.125 steps, fractional divide only on CLKOUT0. The exact 18/19 relation clk_pix:clk_sys must hold, since the genlock depends on it. Report the ppm error vs 2 x 14.31818 and the clk_pix deviation from CEA 27 MHz: it will be about +0.48 %, against the ±0.5 % limit; flag it if over. Output frame rate is then ~50.29 Hz.
+   - During the switch: hold the core and video in reset while the MMCMs relock, so genlock re-acquires and HDMI/VGA come back. Only the helper (on clk_sys) needs care: it must survive, or be held and resumed cleanly, because it is the one triggering the switch. The ICAP clock must stay < 20 MHz.
+   - Power-on: the clock must match the machine the helper starts (it reads d32next.cfg before releasing the core, see M6 #10). The simplest correct design is: start in D32 clocks (or whichever the loader assumes), and switch before the single cold start if the cfg says otherwise. Keep the single-cold-start property.
+   - The frame-buffer HDMI fallback build (D32_FB=1, 27.000 MHz pixel clock) needs no genlock change, but its frame pacing must still work at both ticks.
+   - Sim: MMCMs aren't simulated in sim/board. So make the reconfiguration controller testable: a behavioural model or a sim-only stub that changes the clk_sys/clk_pix periods in the testbench. Check that switching D32 ↔ D64 via the menu (sim/board roms/rom64) still gives one cold start each, with the bus trace matching XRoar, and that genlock re-acquires. sim/system is unaffected, since it is tick-based.
+   - Timing: constrain for the faster case (28.636 MHz clk_sys; derived clocks accordingly). Keep the multicycle/ce_excl scheme valid.
+   - Update docs/BOARD.md "Clocking" (both chains and the switch), ARCHITECTURE.md (the "14.218 MHz PAL Dragon" wording), ISSUES.md (new pkg2 section), the TESTPLAN (machine switch: the picture re-locks), and docs/progress/pkg2.md.
+
+GATES: run the full list once at the end with tools/gates_m5h.sh (copy or extend it, restart-safe, with logs in the worktree). Include sim/board roms/rom64, e2e, fb*, all, synth, depth and ce-mutant. sim/system cmp/m2/d64 are a quick sanity check (no core change expected). You can skip both fmt gates if wd2797 and the arbiter are untouched; say so.
+
+Prepare for the user's Vivado run: the source tree is ready, and docs/progress/pkg2.md says what to send back (WNS/WHS, util_hier BRAM per module, clocks.rpt, timing_ce.rpt). I'll copy it to his Mac.
+
+RULES:
+- XRoar wins.
+- Minimal changes to verified modules.
+- Minimalist code style: no single-use helper functions.
+- GPLv3 only.
+- Commit every ~40 min and keep progress/pkg2.md current before long runs.
+- Disk use < 8 GB.
+- At most 2 heavy sims at once.
+- Never pkill broadly.
+- Decide ties yourself and note them in ISSUES.
+
+Final report, concise: what changed, the clock parameters and errors, the gate table, the resource/depth delta, deviations, and what the Vivado run must confirm.
+
+### Report (2026-10-31T11:50:59.502Z)
+
+pkg2 report (branch pkg2 in /home/claude/pkg2, from master ca3ffdc). Commits: f24b1d0, 1c8311e, 743ee7d, 278ccab, fb4b222. Master is untouched. Worktree disk use is 1.3 GB.
+
+**The gate run is not finished.** e2e, rec, synth, depth, the unit sims and fb64 had not reported when this run had to end. They are still running in the background (tools/gates_pkg2.sh, results in sim/gates/summary.txt). The "Gate results" table in docs/progress/pkg2.md is still empty and needs filling in.
+
+## 1. Helper RAM packing
+- `rtl/board/helper/helper.v`: the RAM is now MEM_KB/4 explicit banks of 1K x 32 (one RAMB36 in 1Kx36 mode, four byte enables). Each bank's output is registered, and so is the bank number, which drives a 10:1 mux. Read latency (1 clk) and read-first behaviour are unchanged.
+- Why Vivado made 16: it pads the depth to 16K and uses 4Kx9 per byte lane. I did not use attributes (`ram_decomp`) because they can't be checked here.
+- `FW_HEX` is now a path prefix: bank b reads `FW_HEX_bb.hex`, 1024 words, zero-padded.
+- The hex is split at build time:
+  - `tools/vivado/build.tcl` writes the bank files into the build dir. It fails if the image is too large, or if fw/Makefile MEM_KB differs from ks3_board HELPER_KB.
+  - `sim/board/Makefile` does the same split with awk.
+  - Tcl pitfall, fixed: `expr` read "00010113" as octal, so the split uses `if`.
+- tb.cpp's stack high-water check reads the ten banks. It still gives 1264 B, the same as before.
+- yosys gives 10 RAMB36 before and after, so it can't show the Vivado gain. Helper LUTs (yosys) go from 1778 to 1890 because of the mux.
+
+## 2. Per-machine crystal tick
+**Choice: a second complete chain with BUFGMUX_CTRL, not DRP.** Reasons are in ISSUES pkg2 #2:
+- DRP would stop clk_sys while the MMCMs relock, and the helper that triggers the switch runs on clk_sys.
+- DRP also needs hand-computed XAPP888 tables that only hardware could check.
+- With BUFGMUX_CTRL, both chains always run. Its S pins are resynchronised inside the buffer, so switching is glitch-free (one stretched low phase) and the helper just keeps running.
+- Cost: MMCMs 2 → 4 (VIDEO_FB build: 3), plus one more BUFG.
+
+Chain B (Dragon 32), brute-forced under the BOARD.md limits:
+
+| Stage | Setting | Result |
+|---|---|---|
+| MMCM3 | 50/2 × 54.125 | VCO 1353.125 MHz |
+| clk_sys | /47.25 | **28.637566 MHz, +42.0 ppm vs 2 × 14.31818** |
+| clk_x | /19 | 71.217 MHz into MMCM4 |
+| MMCM4 | /3 × 40 | VCO 949.561 MHz |
+| clk_pix5 | /7 | 135.652 MHz |
+| clk_pix | /35 | **27.130326 MHz, exactly 18/19 of clk_sys** |
+| clk_pix_ph | /35 at 29.571° | +3.03 ns |
+
+- **Flag:** clk_pix is **+0.483 % vs CEA 27 MHz**. That is inside ±0.5 %, but only 0.017 % from the limit. It is fixed by the crystal and the 18/19 ratio, not by the chain choice.
+- Output frame rate on a Dragon 32: 50.3218 Hz.
+- Search result: 10 parameter sets come within 60 ppm, all at +42.0 ppm. A chain that reused MMCM2's parameters would be ≥1240 ppm off.
+- Chain A (Dragon 64) is unchanged.
+
+**What changed in the code**
+- `ks3_board`:
+  - New outputs `clk_d64` and `vid_hold`.
+  - `clk_d64` follows `m64` 63 clks after it changes.
+  - `vid_hold` covers 512 clks around the switch (genlock builds only); `core_reset` is also held for that time.
+- Power-on starts on the Dragon 32 chain. With `machine=d64`, the switch happens during the helper's reload, so there is still only one cold start.
+- `ks3_top`:
+  - Four BUFGMUX_CTRL buffers (clk_sys, pix5, pix, pix_ph); the FB build muxes only clk_sys.
+  - The TMDS serialiser reset also covers `vid_hold`.
+  - ICAP clock stays 14.22 MHz from MMCM1.
+- `ks3_timing.xdc`:
+  - The three groups (clk_sys, clk_icap, video) stay asynchronous.
+  - Chain A and chain B clocks are logically exclusive.
+  - The BUFGMUX S pins are false paths.
+  - Both chains are timed; chain B (34.92 ns period) is the tighter one. The multicycle/ce_excl scheme is cell-based and unchanged.
+- build.tcl adds `timing_d32.rpt` and `timing_d64.rpt`.
+- tb.cpp models the mux:
+  - Periods use k = 970 (Dragon 32) or 977 (Dragon 64).
+  - It fails a switch outside a core reset, or without `vid_hold`.
+  - rom64 now requires 2 switches and the genlock acquired twice.
+  - New `fb64` test (in `all`) runs the FB build at the Dragon 64 rate.
+- Docs updated: BOARD.md Clocking (both chains and the switch), ARCHITECTURE.md, README, ISSUES pkg2 section (#1–9), a new TESTPLAN 18f "Machine change", progress/pkg2.md and ROADMAP status.
+
+## Gates
+
+| Gate | Result |
+|---|---|
+| sim/board lint | PASS |
+| sim/system cmp | PASS (56 s) |
+| sim/system m2 | PASS (66 s) |
+| sim/system d64 | PASS (1715 s) |
+| sim/board all | PASS (1711 s); helper stack 1264 B; FB tests run at the Dragon 32 rate: fb 0 rep / 0 drop, fbslow 3 drops, fbfast 2 repeats |
+| sim/board roms | PASS (1136 s); rom64: 2 clock switches, bus traces equal XRoar d64 then d32, no bus.2, lock acquired 2×, lost 0 |
+| sim/board ce-mutant | PASS (29 s); the check still fails the mutant, as it should |
+| sim/board helper | PASS (dev run before the gate run) |
+| sim/board video | PASS (dev run before the gate run) |
+| yosys synth | Completed in a dev run before the gate run: 4 MMCME2_BASE, 4 BUFGMUX_CTRL, 26 RAMB36 + 6 RAMB18, about 14.79k LUT. No before/after comparison. |
+| sim/board e2e, rec, synth, depth; sim/vdg, hdmi, pia, sam | **still running** |
+| fb64 | added to `all` after the gate run started; **not yet run** |
+
+The fmt gates were skipped because wd2797 and the arbiter are untouched.
+
+## Deviations and decisions (all in ISSUES pkg2)
+- Second chain instead of DRP, as above.
+- HDMI CTS stays 26941 on both chains. The ACR remains consistent, but a Dragon 32 sends 48.34 kHz labelled as 48 kHz (+0.70 %). Tim should check HDMI sound on a Dragon 32.
+- Helper TIMER and fw TIMER_HZ run 0.7 % fast on a Dragon 32; nothing depends on that precision, and fw is unchanged.
+- BOARD.md had the two Dragon 64 frame rates swapped; corrected to 49.9703 Hz (ours) vs 49.9677 Hz (crystal).
+- The tb's stack check names the ten banks explicitly (`HB(0..9)`). It must be edited if HELPER_KB changes.
+
+## The Vivado run must confirm (list is in docs/progress/pkg2.md)
+- **util_hier:** `hlp` = 10 RAMB36 + 0.5 (was 16 + 0.5); total about 29.5 of 50 tiles.
+- **Timing:** WNS/WHS, expected WNS about +1.6 to +1.9 ns. Send timing_d32.rpt, timing_d64.rpt and timing_ce.rpt.
+- **clocks.rpt:** mmcm3/CLKOUT0 = 28.638 MHz; mmcm4 = 135.652 / 27.130 / 27.130 MHz.
+- **clock_interaction.rpt:** no timed A↔B clock pairs.
+- **drc.rpt:** MMCM3 uses fractional M and fractional CLKOUT0 together; I know of no rule against it, but the DRC must be clean.
+- **Critical warnings from ks3_timing.xdc:** check the get_pins filters for the generate-block mmcm4 and the BUFGMUX S pins actually match.
+- **FB build:** a `D32_FB=1` build should also be checked; it has 3 MMCMs.
+- **Hardware (Tim):** on a Dragon 32, does the sink accept 27.13 MHz / 50.32 Hz, does the picture re-lock after a machine change (TESTPLAN 18f), and does HDMI audio work.
+
+## Key files
+- /home/claude/pkg2/rtl/board/helper/helper.v
+- /home/claude/pkg2/rtl/board/ks3_top.v
+- /home/claude/pkg2/rtl/board/ks3_board.v
+- /home/claude/pkg2/rtl/board/ks3_timing.xdc
+- /home/claude/pkg2/tools/vivado/build.tcl
+- /home/claude/pkg2/sim/board/tb.cpp
+- /home/claude/pkg2/sim/board/Makefile
+- /home/claude/pkg2/tools/gates_pkg2.sh
+- /home/claude/pkg2/docs/progress/pkg2.md
+- /home/claude/pkg2/docs/ISSUES.md (pkg2 section)
+- /home/claude/pkg2/docs/BOARD.md
+- /home/claude/pkg2/docs/TESTPLAN.md
+
+
+### Report (2026-10-31T12:02:02.267Z)
+
+pkg2 final report (branch pkg2 in /home/claude/pkg2, from master ca3ffdc). Commits: f24b1d0, 1c8311e, 743ee7d, 278ccab, fb4b222. Master is untouched. Worktree is 1.3 GB.
+
+Most gates pass. **Still running in the background when this report was written:** sim/board e2e and rec, and the sim/vdg, hdmi, pia and sam unit sims (results land in sim/gates/summary.txt). The new fb64 gate was added after the run started and has not been run yet. The "Gate results" table in docs/progress/pkg2.md is still empty.
+
+## 1. Helper RAM packing
+- **Why Vivado used 16 RAMB36:** it rounds the 10240-word depth up to 16K and uses 4Kx9 per byte lane.
+- **Fix (helper.v):** the RAM is now MEM_KB/4 explicit banks of 1K x 32 (generate `bank[b].m`, each one RAMB36 in 1Kx36 mode with byte write enables). The bank outputs and the bank number are registered and feed a 10:1 mux. Read latency (1 clk) and read-first behaviour are unchanged. I did not use attributes because they can't be checked without Vivado.
+- **Init:** `FW_HEX` is now a path prefix and bank b reads `FW_HEX_bb.hex` (1024 words, zero-padded).
+- **Split at build time:**
+  - build.tcl writes the bank files into the build dir. It fails if the image is too big, or if fw/Makefile MEM_KB differs from ks3_board HELPER_KB.
+  - sim/board/Makefile does the same split with awk.
+  - Tcl pitfall: `expr` read the hex as octal; the split now uses `if`.
+- **tb:** the stack check reads banks 0..9 and still reports 1264 B, the same as before.
+- **yosys:** 10 RAMB36 before and after, so it can't show the Vivado gain. The 10:1 mux costs about +112 LUT in the helper alone (1778 -> 1890 at MEM_KB 40).
+
+## 2. Per-machine crystal tick
+**Choice: a second complete MMCM chain plus BUFGMUX_CTRL, not DRP** (reasons in ISSUES pkg2 #2):
+- DRP would stop clk_sys while the MMCMs relock, and the helper, which triggers the switch, runs on clk_sys.
+- DRP also needs hand-computed XAPP888 lock/filter tables that only hardware could check.
+- With BUFGMUX_CTRL the S pins may change asynchronously and the switch is glitch-free, because both chains always run. The helper keeps running through it.
+- Cost: MMCMs 2 -> 4 (3 in the frame-buffer fallback build, D32_FB=1), plus one more BUFG.
+
+Chain B (Dragon 32) parameters:
+
+| | value | check |
+|---|---|---|
+| MMCM3 | 50 / 2 x 54.125 = VCO 1353.125 MHz | PFD 25 MHz |
+| clk_sys | VCO / 47.25 = **28.637566 MHz** | **+42.0 ppm** vs 2 x 14.31818 |
+| clk_x | VCO / 19 = 71.217 MHz, to MMCM4 | |
+| MMCM4 | / 3 x 40 = VCO 949.561 MHz | PFD 23.74 MHz |
+| clk_pix5 | / 7 = 135.652 MHz | |
+| clk_pix | / 35 = **27.130326 MHz** = clk_sys x 18/19 exactly | **+0.483 % vs CEA 27 MHz** |
+| clk_pix_ph | / 35 at 29.571 deg = +3.03 ns | |
+
+- **Flag:** clk_pix is inside the ±0.5 % limit, but only 0.017 % from it. That value is fixed by the crystal and the 18/19 ratio, not by the chain choice.
+- Output frame rate on a Dragon 32: 50.3218 Hz.
+- Brute force: 10 parameter sets come within 60 ppm, all at +42.0 ppm. A chain that reuses MMCM2's parameters would be at least 1240 ppm off.
+- Chain A (Dragon 64, 28.4375 MHz) is unchanged.
+
+**The switch:**
+- ks3_board's new output `clk_d64` follows `m64` 63 clks after it changes. `vid_hold` (resets the TMDS serialisers, genlock builds only) and `core_reset` cover all 512 clks of the switch.
+- Power-on uses the Dragon 32 chain. With `machine=d64` in d32next.cfg, the switch happens during the helper's reload, so there is still a single cold start.
+
+**Code changes:**
+- ks3_top has 4 BUFGMUX_CTRLs (clk_sys, clk_pix5, clk_pix, clk_pix_ph; the frame-buffer build muxes clk_sys only). The serialiser reset also covers `vid_hold`. The ICAP clock stays 14.22 MHz from MMCM1.
+- xdc:
+  - clk_sys, clk_icap and the video clocks remain asynchronous groups.
+  - Chain A and chain B clocks are logically exclusive.
+  - The BUFGMUX S pins are false paths.
+  - Both chains are timed; chain B (34.92 ns) is the tighter one.
+  - The multicycle/ce_excl scheme is unchanged.
+- build.tcl also writes timing_d32.rpt and timing_d64.rpt.
+- tb.cpp models the muxes with periods 18k/19k, k = 970 (Dragon 32) or 977 (Dragon 64). It fails a switch that happens outside a core reset, or without `vid_hold`.
+- rom64 now requires 2 switches and the genlock acquired twice.
+- New fb64 test (in `all`) runs the frame-buffer build at the Dragon 64 rate. The board now starts on Dragon 32 clocks, so fb64 keeps the old fb case (Dragon 64 rate) covered.
+
+## Gates (tools/gates_pkg2.sh; logs in sim/gates/)
+
+| gate | result |
+|---|---|
+| sim/board lint | PASS |
+| sim/system cmp / m2 / d64 | PASS (56 / 66 / 1715 s) |
+| sim/board all | PASS (1711 s). Frame-buffer tests at the Dragon 32 rate: fb 0 repeats / 0 drops, fbslow 3 drops, fbfast 2 repeats |
+| sim/board roms | PASS (1136 s). rom64: 2 switches, bus traces equal XRoar d64 then d32, no third segment, lock acquired 2x, lost 0. The other rom tests: 0 switches |
+| sim/board ce-mutant | PASS (29 s) |
+| sim/board synth | PASS (261 s): 4 MMCME2_BASE, 4 BUFGMUX_CTRL, RAMB36 26, RAMB18 6 |
+| sim/board depth | PASS (223 s). sam.b15 78.25 (multicycle, unchanged), RAM port 44.5 as before |
+| sim/board helper, video | PASS (dev runs) |
+| sim/board e2e, rec; sim/vdg, hdmi, pia, sam | still running |
+| fb64 | not run yet |
+
+The fmt gates were skipped because wd2797 and the arbiter are untouched.
+
+**Resource delta (yosys, whole design):** about 14.79k LUT. This run has no matching baseline, so there is no whole-design LUT before/after number; the helper mux above is the main LUT cost.
+
+## Deviations and decisions (all in ISSUES pkg2)
+- Second chain instead of DRP, as above.
+- **HDMI audio:** CTS stays 26941 on both chains. The audio clock regeneration (ACR) stays consistent, but a Dragon 32 sends 48.34 kHz labelled as 48 kHz (+0.70 %). Tim should check HDMI sound on a Dragon 32.
+- The helper TIMER and the firmware's TIMER_HZ run 0.7 % fast on a Dragon 32. Nothing depends on that precision; the firmware is unchanged.
+- BOARD.md had the Dragon 64 frame rates swapped; corrected to 49.9703 Hz (ours) and 49.9677 Hz (crystal).
+- The tb's stack check names the ten banks explicitly (`HB(0..9)`) and must be edited if HELPER_KB changes.
+
+## The Vivado run must confirm (send-back list in docs/progress/pkg2.md)
+- **util_hier.rpt:** `hlp` = 10 RAMB36 + 0.5 (was 16 + 0.5); about 29.5 of 50 BRAM tiles in total.
+- **Timing:** WNS/WHS (expect WNS about +1.6..1.9 ns, chain B tighter); timing_d32.rpt, timing_d64.rpt, timing_ce.rpt.
+- **clocks.rpt:** mmcm3/CLKOUT0 = 28.638 MHz; mmcm4 = 135.652 / 27.130 / 27.130 MHz.
+- **clock_interaction.rpt:** no timed pairs between chain A and chain B.
+- **drc.rpt:** clean. MMCM3 uses a fractional M (54.125) together with a fractional CLKOUT0 (47.25); I know of no rule against it, but this needs Vivado's DRC.
+- **Critical warnings:** none from ks3_timing.xdc. The get_pins name filters for mmcm4 (inside a generate block) and for the BUFGMUX S pins must actually match.
+- **Frame-buffer build:** a D32_FB=1 build too (3 MMCMs).
+- **Hardware (Tim):** a sink accepts 27.13 MHz / 50.32 Hz; the picture re-locks after a machine change (TESTPLAN 18f); HDMI audio works on a Dragon 32.
+
+## Key files
+- /home/claude/pkg2/rtl/board/helper/helper.v
+- /home/claude/pkg2/rtl/board/ks3_top.v
+- /home/claude/pkg2/rtl/board/ks3_board.v
+- /home/claude/pkg2/rtl/board/ks3_timing.xdc
+- /home/claude/pkg2/tools/vivado/build.tcl
+- /home/claude/pkg2/sim/board/tb.cpp
+- /home/claude/pkg2/sim/board/Makefile
+- /home/claude/pkg2/tools/gates_pkg2.sh
+- /home/claude/pkg2/docs/progress/pkg2.md
+- /home/claude/pkg2/docs/ISSUES.md
+- /home/claude/pkg2/docs/BOARD.md
+- /home/claude/pkg2/docs/TESTPLAN.md
+- /home/claude/pkg2/docs/ARCHITECTURE.md
+
+
+---
+
+## 35. You are an investigation agent for D32Next: a cycle-exact Dragon 32/64 FPGA core for the ZX Spectrum Next KS3 
+
+_started 2026-10-31T10:35:09.102Z_
+
+### Brief
+
+You are an investigation agent for D32Next: a cycle-exact Dragon 32/64 FPGA core for the ZX Spectrum Next KS3 (Artix-7 xc7a35t-2), GPLv3, verified tick for tick against XRoar 1.12.1. The Architect (me) wants a written design and plan. Don't change any RTL or firmware.
+
+WHAT THE USER WANTS (31 Oct): Phoebus Dokos (Next team) wants CPU debugging in every core. The user asks for a full-fledged machine-code monitor, not GDB:
+- registers and memory view/edit;
+- a 6809 disassembler, plus an assembler for patching live code;
+- breakpoints and single-step;
+- save and load memory blocks to and from the SD card;
+- "that kind of thing".
+
+It should live outside the Dragon's own memory, either on our helper or on the Pi Zero, as Phoebus suggested.
+
+READ:
+- /home/claude/d32next/docs/ARCHITECTURE.md, BOARD.md (helper SoC, OSD, menu, pause, SRAM map, arbiter, the CPU-cycle SRAM port), MEDIA.md, ROADMAP.md (M8 Pi Zero back end; M9; M10 turbo).
+- docs/investigations/next-components.md (AtomBusMon section; its GPLv3 dis6809.c/regs6809.c may be reusable; the Pi is reached over SPI on the KS3), speed.md, bram.md, mmu-2mb.md.
+- rtl/mc6809i.v (what internal state is reachable: registers, LIC/BS/BA, instruction boundaries), rtl/dragon_core.v (pause, media ports), rtl/board/ks3_board.v, rtl/board/helper/helper.v, fw/ (menu.c, osd.c, media.c, link.ld, HELPER_KB 40 with a 6.4 KiB stack).
+- XRoar's own debugging features for reference: /home/claude/ref/xroar-1.12.1/src (gdb.c, the debug/trap/breakpoint code, any monitor or "debug_cpu" code, the disassembler in mc6809/), and how it stops at instruction boundaries.
+- AtomBusMon in /home/claude/ref/nextcores/"BBC B and Master Core"/AtomBusMon: its command set and the 6809 variant.
+
+DESIGN QUESTIONS to answer concretely:
+1. **The core-side debug unit.**
+   - How to stop the 6809 cleanly at an instruction boundary without breaking cycle exactness while not debugging. Consider: our existing whole-machine `pause` (ce gating, where time stops for SAM/VDG/PIA too, as in the menu) versus anything that freezes only the CPU (not acceptable unless you argue otherwise).
+   - How to read and write CPU registers: a scan/shadow port on mc6809i, or by injecting code? Prefer not injecting.
+   - Breakpoints: N address comparators on opcode fetch, plus watchpoints on data read/write addresses.
+   - Single-step, step-over, run-to.
+   - Memory access while stopped: through the SAM's RAM/ROM/IO decode, or directly to the BRAM/SRAM, and what reading I/O registers does (PIA reads clear flags, so they need side-effect-free reads).
+   - Cost in LUTs and depth, and how to keep normal operation exactly XRoar-identical (all gates).
+2. **Where the monitor runs.** Compare:
+   - (a) the helper (PicoRV32) with an OSD monitor screen;
+   - (b) the Pi Zero, over the KS3 SPI link (M8), with a terminal or web UI on the Pi;
+   - (c) both, with a shared narrow debug protocol so (a) works first and (b) later.
+
+   For each: user experience, effort, memory (the helper has 40 KiB of BRAM and 6.4 KiB of stack, so it may need overlays or code executed from SRAM; check the BRAM budget in bram.md and the current 71 %), and where the disassembler/assembler code lives. Also how output is displayed: the OSD is 40x24 over the Dragon picture. Is that enough for a monitor? Would a full-screen monitor mode be possible?
+3. **Monitor features and commands.** Propose a command set, AtomBusMon-like or classic-monitor-like:
+   - regs, mem dump/edit/fill/move/find, dis, asm;
+   - bp, wp, step, next, go, until;
+   - save/load memory blocks to SD in raw form, and possibly DragonDOS/CAS-friendly formats;
+   - symbols (optional);
+   - trace/history (a ring of the last N instruction addresses?).
+
+   Also hotkeys (consistent with the Next conventions: F11 menu, NMI+key) and Next-standard behaviour across cores, as Phoebus wants.
+4. **Reuse and licences.** dis6809/regs6809 from AtomBusMon (GPLv3), XRoar's disassembler (GPLv3), asm6809 2.17 (GPLv3; in /home/claude/d32next/../ the user's Resources, not here; it's a host assembler and too big for the helper?). Which can go into helper firmware at what size, and is a small line assembler better written fresh?
+5. **Phasing and effort in agent-hours**, e.g.:
+   - phase 1: debug unit + helper monitor (regs/mem/dis/bp/step/save/load);
+   - phase 2: assembler, watchpoints, trace;
+   - phase 3: Pi front end.
+
+   Give the verification plan: sim tests that a debug stop and resume leaves the bus trace identical to XRoar's apart from the paused time (as the menu pause tests already do); that breakpoints fire at the exact instruction; and that memory edits land.
+6. **Risks:** timing, BRAM, cycle exactness, interaction with turbo (M10), the MMU (M9), and the 6309 (M9.3; a debug unit should be ready for 6309 registers).
+
+DELIVERABLE: /home/claude/d32next/docs/investigations/debug-monitor.md. Be concrete: file and line references, numbers, effort, and a recommendation. Commit only that file on master in /home/claude/d32next (`git -C /home/claude/d32next`), with the message "investigations: debug monitor" and these trailers:
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01FWEato7TnMcsT7vqTJybhH
+
+Don't touch /home/claude/pkg2 (another agent).
+
+Final report: the recommendation in 8-12 lines, plus the phase/effort table.
+
+### Report (2026-10-31T10:53:04.647Z)
+
+The debug-monitor design is written up in /home/claude/d32next/docs/investigations/debug-monitor.md and committed on master as fad0154, "investigations: debug monitor", with the two trailers. Only that file was committed; no RTL or firmware was changed. Nothing in it has been built or simulated: the LUT, size and effort figures are estimates, except one compile of AtomBusMon's disassembler (3.4 KiB).
+
+**Recommendation**
+1. **Stop the whole machine, not the CPU.** A small debug unit in `dragon_core` gates the existing `cep` at an XRoar instruction boundary. That is the tick after the e_fall that enters FETCH_I1 with no interrupt taken, before the opcode fetch's `cycle_start`, matching XRoar's `instruction_hook` (mc6809.c:296-317). The stop is sticky, so editing CC can't restart the machine. Time stops, so the bus trace equals the unstopped trace minus the stopped clks, as the existing pause gates already prove.
+2. **Registers without code injection.** They are read through mc6809i's existing `RegData` port (unconnected today) and written through a new write port, only while stopped at a boundary. The register map leaves slots for the 6309's W, V and MD.
+3. **Breakpoints and steps in hardware.** 8 exec breakpoints, step N, a temporary breakpoint with an S qualifier (for until/next), "finish" (stop when S > S0), and a stop after N ticks. The tick counter matches XRoar's tick numbers. Phase 2 adds 4 range watchpoints (they stop at the next boundary, as in XRoar) and a 512-entry trace ring.
+4. **Memory while stopped.** The firmware decodes the CPU's view (SAM, D64 ROM select, cart/DOS). RAM goes through a debug window on BRAM port A; ROM and cart are read and patched in SRAM. I/O shows side-effect-free shadow registers, so a monitor read never clears a PIA flag (XRoar's own debugger reads do).
+5. **No new board bus.** Everything sits on the existing `mr_*` register port (words 0x080-0x0FF). Cost is about 450 LUT and 0 BRAM for phase 1, about 650 LUT and 0.5 tile with phase 2 (LUT use 63 % to about 66 %).
+6. **Board change.** `ks3_board` takes over the video stream at the exact tick the core stops, and resumes at the same position as today's menu pause. So each go or step waits up to 20 ms; multi-step commands therefore run in hardware with one resume each.
+7. **Where the monitor runs: option (c).** One C monitor on a narrow `dbg_ops` interface and a CPU-neutral binary protocol (D32DBG). The OSD monitor comes first (40x24 is enough; an 80x25 mode can reuse the same RAMB18 later). The Pi terminal client follows after M8.
+8. **Helper memory.** The monitor runs in place from SRAM as an overlay at 0x114000 (pages 69-71, 48 KiB), loaded from `0:/machines/dragon/d32mon.bin`. BRAM gains only about 0.3 KiB. The fallback is `HELPER_KB` 56 once the packing fix is done.
+9. **Reuse.** A compressed port of XRoar's `mc6809_trace.c` table (about 4 KiB) for the disassembler. A fresh line assembler (about 3 KiB) that shares that table. asm6809 is too big for the helper (roughly 100-200 KiB by my estimate) and belongs on the Pi only. AtomBusMon's `dis6809.c` is GPLv2-or-later and usable, but shows `??` for undocumented opcodes.
+10. **Hotkeys.** F9 / NMI+9 breaks into the monitor and resumes, mirroring the Next's F9 Multiface NMI. F11 inside the monitor opens the media menu; F8 stays reserved for turbo. Worth proposing F9 and D32DBG to Phoebus as the cross-core convention.
+
+**Phases and effort**
+
+| phase | content | agent-h |
+|---|---|---|
+| 1 | RTL debug unit + board stop mirror + F9 (9-12); sim/system debug gates + XRoar patch 0007 (6-8); overlay monitor: regs, mem, dis, bp, step/next/until/finish/go, io, screen view, save/load raw/BIN/CAS/S19 (12-15); sim/board script, Vivado check, docs (5-7) | 32-42 |
+| 2 | assembler (5-7), watchpoints (3-4), trace ring + history (3-4), symbols/io (3-4), 80-col OSD + frozen frame in FB builds (4-5), polish (2-3) | 20-27 |
+| 3 (after M8) | D32DBG server + Pi terminal client + asm6809 on the Pi; optional GDB bridge (+3-4) and web UI (+8-12) | 12-18 |
+
+**Verification plan.** A new XRoar patch 0007 logs registers at the instruction hook and applies scripted edits there. New sim/system gates:
+- **dbgbp:** trace identical with stops removed, the first cycle after a resume is the opcode fetch at the breakpoint, hit counts and registers equal XRoar's.
+- **dbgstep:** 2000 steps compared register by register with XRoar.
+- **dbgedit:** register and RAM edits compared against XRoar doing the same edits.
+- **dbgbrk:** random break-ins, each stop at a boundary.
+- **dbgwp:** watchpoint hits equal XRoar's (phase 2).
+- **Mutant:** stopping one tick late must fail.
+- All existing gates run with the unit built in and idle.
+
+A sim/board script covers the monitor end to end, including a breakpoint at boot.
+
+**Points to check**
+- **Stop before the first frame.** A breakpoint before the first frame after a cold reset hits a case today's menu pause never meets (it waits for the first frame); this needs the sim/board boot-breakpoint test.
+- **RAM-window timing.** The window's address mux adds one level to a single-cycle path with about 7 ns slack (Vivado run 2); the first Vivado build should look at it.
+- **Overlay SRAM range.** The overlay range relies on frame-buffer lines 288-511 never being written in FB builds. It should be recorded in fw/media.c and the ks3_board FB comment.
+- **Picture while stopped.** In the default (genlock) builds the Dragon's picture can't be shown while stopped, only the border colour. Mitigations are a text-screen view and a frozen frame in FB builds.
+
+For memory (I learned these in this investigation, not from the user):
+- AtomBusMon's `dis6809.c` is by Jerome Thoen under GPLv2-or-later.
+- XRoar's debugger memory access goes through `mem_cycle`, so it has side effects (dragon.c:1195-1213).
+
+---
+
+## 36. Update the D32Next chat archive. Follow /home/claude/d32next/docs/archive/HOWTO.md exactly; it is self-contain
+
+_started 2026-10-31T12:32:55.188Z_
+
+### Brief
+
+Update the D32Next chat archive. Follow /home/claude/d32next/docs/archive/HOWTO.md exactly; it is self-contained. Read STATE, page the chat from next_page_token, append the new turns, check, update STATE, and commit only docs/archive in /home/claude/d32next on master.
+
+- Re-read the last archived turn; replace only that section if needed.
+- A page ending in `<truncated/>` whose last turn reads as complete is not a cut-off turn; add the cut-off note only if the text is visibly incomplete.
+- Give user attachments (images, files) one italic line each.
+- The archive file is close to the 300 KB limit. If appending would pass it, start a new file `chat-2026-10-31_<last date>.md` (or with the first date of the new turns) with the same title/preface style, and point archive_file in STATE at it.
+
+Then, from /home/claude/d32next, run:
+`python3 tools/archive_agents.py /tmp/claude-0/-home-claude/3329d2a9-4c5e-5b8c-b009-5d86c763870f/tasks docs/archive/agent-reports.md`
+Check that the file only grew, and commit it. The agent reports file is near 300 KB too; that's fine.
+
+Then copy docs/archive/*.md and docs/archive/STATE into /mnt/user-data/outputs/archive/.
 
 Be brief. Report the turns added, the file names and their sizes.
 
