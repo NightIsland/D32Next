@@ -1205,3 +1205,13 @@ font (the page's screenshots are emulator/monitor captures, not silicon).
    rates and both directions of the triple buffer are covered.
 9. **Docs**: BOARD.md had the two frame rates swapped ("49.9684 Hz instead of 49.9701 Hz"):
    chain A gives 49.9703 Hz, the 14.218 MHz crystal 49.9677 Hz.  Corrected.
+
+## 2026-10-31 — Dragon 64 IC17 ROM dumps
+
+The tested d64_1.rom (CRC 60A4634C, XRoar "[bad]") differs from XRoar's preferred
+dump (84F68BF9, the user's alpha-basic.rom) in 2 bytes only: $BFF0-$BFF1 = "64"
+(36 34) instead of 00 00, i.e. the 6809's reserved vector at $FFF0 (someone tagged
+the image). Identical on a 6809 (sim/system make d64 with 84F68BF9: all 6 scenarios
+PASS, bus identical to XRoar, disk image identical). On an HD6309, $FFF0 is the
+illegal-op / divide-by-zero trap vector, so use 84F68BF9 from now on (package 2
+ships it; tests should switch to it).
