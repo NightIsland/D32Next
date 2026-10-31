@@ -748,7 +748,7 @@ always @* begin
         else if (!nid_ok || tr != cyl || sr != {3'd0, secno(nid_k)}) ttni(S_T22);
         else begin
             n_bl = 10'd256;
-            if (!cr[3]) begin n_bl = 10'd512; warn_unsup = 1'b1; end
+            if (!cr[3] && RSDOS == 0) begin n_bl = 10'd512; warn_unsup = 1'b1; end   // WD2793: no length flag
             if (!cr[5]) begin
                 e_hr = 9'd56;
                 fetch;
