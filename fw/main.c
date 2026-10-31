@@ -147,7 +147,11 @@ int main(void)
     // (the firmware's resource) sd.c starts the core anyway HOLD_CAP from
     // here (card slow: media_roms reloads later, docs/MEDIA.md M5d)
     while (HW_ROM & ROM_BUSY) ;
-    if (rom_known(HW_ROMCRC, 0)) hold_t0 = HW_TIMER | 1;
+    if ((coco = HW_ROM >> 6 & 1)) {           // M7: CoCo bitstream, its own ROM directory and settings
+        strcpy(rom_name, "bas13.rom"); strcpy(dos_name, "disk11.rom");
+        art_mode = HW_VIDEO & 3;               // the board's default (NTSC: on)
+    }
+    if (rom_known(HW_ROMCRC, coco ? 7 : 0)) hold_t0 = HW_TIMER | 1;
     con_puts("D32Next helper firmware\n");
     for (int v = 0; v < BOARD_VOLUMES; v++) {
         int m = bd_mount(v) == 0;

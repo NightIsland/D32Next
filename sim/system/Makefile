@@ -588,8 +588,15 @@ d64: $(B)/Vdragon_core
 #   pal    PAL CoCo (XRoar -machine coco: padding 16/24, 256/26, HS inverted
 #          to PIA0 CA1) cold boot and PRINT 1+1
 #   t1     CoCo 2B (MC6847T1, XRoar coco2bus): lower case typed
+#   rsdos  RS-DOS 1.1 (disk11.rom, WD2793, HALT/NMI) on a disk XRoar DSKINIed
+#          (35 tracks): type a line, SAVE"HELLO", DIR, LOAD"HELLO", RUN; the
+#          disk image after the run compared too
+#   dskini DSKINI0 on a blank 35-track .DSK (write track, interleave 5); the
+#          image compared (~2600 frames, slow)
 CO   := out_coco
-COS  ?= boot keys ghost auto exec warm mc gap rec cpu pal t1
+COS  ?= boot keys ghost auto exec warm mc gap rec cpu pal t1 rsdos dskini
+CODISK := $(ROOT)/roms/disk11.rom
+CORS := 170:10 PRINT"DISK OK"\n;300:SAVE"HELLO"\n;560:DIR\n;760:LOAD"HELLO"\n;1000:RUN\n
 COROM := $(B)/coco.rom
 COKEYS := 140:ABCDEFGHIJKLMNOPQRSTUVWXYZ 0123456789 !"\#$$%&()*+,-./:\;<=>?@\n;440:PRINT 1+1\n
 COGHOST := 150-156:0x11,0x12,0x09;162-168:0x37,0x2f,0x30;174-180:0,1,9,11,19,20,28,29,37,38,46,42,50,55;186-192:0x32,0x31,0x2a
@@ -618,6 +625,8 @@ coco: $(COROM) $(foreach m,$(sort $(if $(filter-out pal t1,$(COS)),cocous) $(if 
 	    grep -E ' (MOTOR|TAPE) ' $(CO)/x$$n/events.txt > $(CO)/x$$n/tape.txt; grep -E ' (MOTOR|TAPE) ' $(CO)/r$$n/events.txt > $(CO)/r$$n/tape.txt; \
 	    if cmp -s $(CO)/x$$n/tape.txt $(CO)/r$$n/tape.txt; then echo "TAPE/MOTOR events ($$(wc -l < $(CO)/x$$n/tape.txt)): IDENTICAL" >> $(CO)/r$$n/diff.txt; \
 	    else echo "TAPE/MOTOR events: DIFFERENT" >> $(CO)/r$$n/diff.txt; r=1; fi; fi; \
+	  if [ -f $(CO)/r$$n/disk.dsk ]; then if cmp -s $(CO)/x$$n/disk.dsk $(CO)/r$$n/disk.dsk; then echo "disk image: IDENTICAL" >> $(CO)/r$$n/diff.txt; \
+	    else echo "disk image: DIFFERENT ($$(cmp $(CO)/x$$n/disk.dsk $(CO)/r$$n/disk.dsk | head -1))" >> $(CO)/r$$n/diff.txt; r=1; fi; fi; \
 	  if [ -f $(CO)/r$$n/rec.cas ]; then if cmp -s $(CO)/x$$n/tapeout.cas $(CO)/r$$n/rec.cas; then echo ".CAS ($$(wc -c < $(CO)/r$$n/rec.cas) bytes): IDENTICAL" >> $(CO)/r$$n/diff.txt; \
 	    else echo ".CAS: DIFFERENT" >> $(CO)/r$$n/diff.txt; r=1; fi; fi; \
 	  x=$(CO)/x$$n/bus.txt; echo "$$n ($$m): $$(wc -l < $$x) cycles, $$(grep -c ' ff0[0-3] R' $$x) PIA0 reads, $$(grep -c ' ff2[0-3] [RW]' $$x) PIA1 accesses," \
@@ -639,6 +648,12 @@ coco: $(COROM) $(foreach m,$(sort $(if $(filter-out pal t1,$(COS)),cocous) $(if 
 	         one cpu cocous 27 "" "--no-frames" "--no-frames" ;; \
 	  pal)   one pal coco 200 '140:PRINT 1+1\n' "" "" ;; \
 	  t1)    one t1 coco2bus 260 '140:PRINT "hello WORLD"\n' "" "" ;; \
+	  rsdos) head -c 161280 /dev/zero > $(CO)/blank35.dsk; \
+	         $(ROOT)/tools/xroar-ref/run.sh --machine cocous --dos $(CODISK) --disk $(CO)/blank35.dsk --frames 2600 --keys '170:DSKINI0\n' \
+	           --no-bus --no-events --no-frames --out $(CO)/xfmt > /dev/null 2>&1 && cp $(CO)/xfmt/disk.dsk $(CO)/fmt.dsk || return 1; \
+	         one rsdos cocous 1060 '$(CORS)' "--dos $(CODISK) --disk $(CO)/fmt.dsk" "--dos $(CODISK) --disk $(CO)/fmt.dsk --disk-out $(CO)/rrsdos/disk.dsk" ;; \
+	  dskini) head -c 161280 /dev/zero > $(CO)/blank35.dsk; \
+	         one dskini cocous 2600 '170:DSKINI0\n' "--dos $(CODISK) --disk $(CO)/blank35.dsk" "--dos $(CODISK) --disk $(CO)/blank35.dsk --disk-out $(CO)/rdskini/disk.dsk" ;; \
 	  *) echo "coco: unknown scenario $$1"; false ;; esac; }; \
 	fail=0; set -- $(COS); \
 	while [ $$# -gt 0 ]; do \
