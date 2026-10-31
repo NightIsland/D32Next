@@ -1250,5 +1250,19 @@ Progress note: docs/progress/os9.md (disks, scenarios, results).
    output as before).  Keys typed while OS-9 does disk I/O are lost (IRQ masked
    during transfers) on XRoar and the RTL alike, so the key scripts were planned
    on XRoar with the screen idle.
-4. **sim/board rom64**: d64_1.rom on master is now 84F68BF9, so rom64.script
+4. **XRoar doubt (masked, not followed): late fetches with a new GM0.**  NitrOS-9's
+   CO51 switches PIA1 to graphics ($F0) mid-line (frame 396, vdgline 206, beam 448).
+   XRoar's PIA hook calls `mc6847_set_mode`, which first renders the line so far,
+   and its lazy fetch of those 17 bytes happens only then, so `vdg_fetch_handler`
+   tags them with the *new* PB4 (¬INT/EXT = GM0): they show as external
+   (semigraphics-like) characters.  On hardware the VDG had already fetched and
+   displayed them with the old value; the RTL fetches at the true tick (as decided
+   in ARCHITECTURE §7) and shows the text.  52 bytes of one frame differ; bus and
+   everything else are identical.  xroar-ref patch 0007 marks fetches made inside
+   `dragon_update_vdg_mode` with GM0 changed as `HAZARD gm0` (events only), so
+   tracediff masks them.  The shared `$D32_REF/xroar-build` was not rebuilt
+   (another agent uses it); tools/gates_os9.sh uses `$D32_REF/xroar-build-os9`.
+   **To do at merge:** rebuild `xroar-build` with build.sh (0007 changes no
+   emulation, only adds HAZARD tags, which can only mask more).
+5. **sim/board rom64**: d64_1.rom on master is now 84F68BF9, so rom64.script
    expects that CRC (and the ROM CRC e6f290da).
