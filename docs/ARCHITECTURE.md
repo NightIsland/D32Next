@@ -228,6 +228,12 @@ DAC PA2-7; single-bit sound PB1; cassette PA0/CA2; cartridge on S=3/S=6 + CB1.
    formats; `tools/tracediff` reports the first divergence. Milestones are
    "identical bus trace for N frames" and "identical frame dumps".
 
+### 6.5 CoCo (M7)
+`dragon_core` parameter COCO = 1 (with COCO_PAL, VDG_T1) makes the machine a
+64K Tandy CoCo 1/2 as XRoar's coco.c; the RS-DOS cartridge is wd2797.v with
+RSDOS = 1.  The board builds a separate bitstream per family (docs/BOARD.md
+"CoCo bitstream", docs/ISSUES.md M7, docs/investigations/split.md).
+
 ## 8. Milestones
 
 * **M1 — DONE (191febb)** Dragon 32 boots to `OK` in simulation; bus trace and frame dumps
