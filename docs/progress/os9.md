@@ -1,0 +1,61 @@
+# M9.1 agent progress (OS-9 on the Dragon 64) — branch os9
+
+Worktree /home/claude/os9 (from master 07615d7). Don't touch /home/claude/d32next
+(master) or /home/claude/m7 (CoCo agent). Gates need `D32_REF=/home/claude/ref`;
+roms/ is a symlink to /home/claude/d32next/roms (git-ignored; d64_1.rom is now
+84F68BF9). Disk images: $D32_REF/os9 (user's, never commit). Max 2 heavy sims
+shared with the M7 agent: run ours one at a time (J=1).
+
+## Resume after interruption
+1. `rm -rf sim/*/build` (container restart: -march=native objects).
+2. `git log --oneline -3`; read sim/gates/summary.txt (gate run) and
+   sim/system/out_os9/*.log (scenario results, one per scenario).
+3. Restart what is missing, e.g.
+   `cd sim/system && setsid nohup make J=1 os9 OS9S='nitro b09' > out_os9/run.log 2>&1 &`
+   or the gate run `setsid nohup sh tools/gates_os9.sh > sim/gates/run.log 2>&1 &`
+   (skips gates already PASS).
+
+## Disks ($D32_REF/os9; LSN0 / boot track / module scan)
+| file | what | boots |
+|---|---|---|
+| OS9-1.DSK = OS9-2.DSK (identical) | OS-9 Level One V1.2 (Dragon Data), 40T SS | DragonDOS `BOOT` ("OS" at T0 S3) |
+| NITR09.DSK = NITROS64.DSK | NitrOS-9/6809 Level 1 V03.02.05, 32 cols (CO32), 40T DS 360K headerless | `BOOT` |
+| NITR0951.DSK = NITR5164.DSK | the same with CO51 (51-column graphics) | `BOOT` |
+| BASIC09.DSK | BASIC09 (Dragon Data) application disk, no boot | under OS-9 |
+| DYNACALC.DSK | Dynacalc 4.7 for the Dragon 64, no boot | under OS-9 |
+| OS9-RMS.DSK | RMS database, no boot | under OS-9 |
+| OS9-C-1/-2.DSK | Microware C compiler (cc1, RMA), no boot | under OS-9 |
+| OS9-3, OS9-131, OS9-132, OS9-200.DSK | **not OS-9**: Compusense FLEX disks (FLEX boot track, FLEX COPYRIGHT COMPUSENSE) | `BOOT` |
+| FLEXV132.DSK | Compusense FLEX 1.2.0 for the Dragon 64 | `BOOT` |
+No OS-9 v2.0 disk among them (the Dragon only had V1.2 from Dragon Data).
+DragonDOS 1.0 has no `DOS` command; `BOOT` reads T0 S3-18 to $2600, checks "OS".
+
+## Tests
+- sim/system `make os9` (OS9S='v12 nitro nitro51 b09 flex'), XRoar -machine
+  dragon64 + DragonDOS 1.0 vs RTL: bus, frames (HAZARD mask), disk images.
+  Key times found with XRoar so that each command is typed with the screen idle
+  (keys typed during OS-9 disk I/O are lost on both: IRQ masked).
+  Traces written gzip'd through FIFOs (run.sh --gzip-live): ~1.2 MB/frame raw.
+  tracediff now streams frames (memory O(frame)), same output.
+- sim/board `make os9` (os9.script): menu mounts OS9-1 as TEST.DSK on drive 1
+  (cfg machine=d64), BOOT, TIME, COPY STARTUP X, DIR, idle write-back; card
+  image vs XRoar after the same commands; WD2797 accesses. tb: `vbase <hex>`
+  (OS-9 screen at $B800), PS/2 '/' and '.'.
+- tools/gates_os9.sh: every gate + os9, one lane; FMT=1 adds fmt gates.
+
+## Results
+| scenario | frames | cycles | RTL time | result |
+|---|---|---|---|---|
+| flex | 1700 | 30 249 159 | 869 s | PASS (bus, frames, image unchanged) |
+| v12, nitro, nitro51, b09 | | | | running (started 15:00) |
+
+## Other changes
+- sim/board rom64.script: d64_1.rom CRC 84f68bf9 (XRoar's preferred IC17), crc line e6f290da.
+
+## Pitfalls
+- Typing during disk activity drops keys; plan new key scripts with XRoar first
+  (screen idle detection: frame hashes), then run the RTL.
+- OS-9 V1.2 `/D1/CMDS/BASIC09` from a path gives #207 (memory full) on XRoar
+  too; `LOAD` it first.
+- XRoar's write-back of a modified DS headerless image adds a JVC header:
+  images are compared after len % 256 header bytes.
