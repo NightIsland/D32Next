@@ -78,7 +78,8 @@ free.
   They are not gate-level reconstructions of the silicon. Where XRoar
   simplifies, the RTL follows XRoar; those points are listed in
   `docs/ISSUES.md` (SAM/VDG sections).
-* Time base: one `ce` per crystal tick (14.218 MHz PAL / 14.31818 NTSC);
+* Time base: one `ce` per crystal tick (Dragon 32 14.31818 MHz, Dragon 64
+  14.218 MHz; the KS3 board switches its clock with the machine);
   SAM cycle lengths 16/15/8/17/25 ticks; VDG line 912 ticks; signal
   semantics and the exact tick of every strobe are in each module header.
 * `sim/sam` and `sim/vdg` drive the RTL and XRoar's C code with identical
