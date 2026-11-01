@@ -15,9 +15,11 @@
 - tools/gates.sh; gates_m5h/m6/m7/merge/os9/pkg2.sh deleted; notes updated.
 
 ## In progress / next
-- Timing of each short variant (sim/gates/t_*.log), then smoke twice
-  (interrupt + resume), then the long fmt os9 media coco (system), fmt os9
-  (board): GATES=... tools/gates.sh, summary sim/gates/gates.txt.
+- Short variants timed alone (sim/gates/t_*.log, PASS; machine shared with
+  m11, so ~2x slow): system fmt-short 502 s (q10 q12 w), os9-short 1872 s;
+  board fmt-short 1843 s, os9-short 1658 s.  q12 then dropped (smoke budget).
+- smoke run: started 22:08, killed 22:22 after 5 PASS (restart test),
+  resumed 22:23 (sim/gates/smoke.txt).  Next: the long runs (below).
 
 ## Re-run commands
 - smoke: `sh tools/gates.sh smoke` (sim/gates/smoke.txt)
@@ -34,4 +36,7 @@
   ignores BREAK; a cut mid Write Track gives different images (XRoar decodes
   the raw track at save): cut between tracks.
 - Unit sims (vdg hdmi pia sam) need XROAR unset (it is a source dir there).
+- Interrupting: kill -TERM -- -<pgid of gates.sh>; `pgrep -f` also matches
+  the calling shell's own command line.  out_os9/<scenario>.log PASS lines
+  are reused by make os9 (rm -rf sim/system/out_os9 before a fresh run).
 - Never commit roms/, disk images, bitstreams.
