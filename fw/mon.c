@@ -26,7 +26,7 @@ enum { R_STAT = 0, R_REGS = 1, R_DIS = 4, N_DIS = 12, R_MEM = 16, N_MEM = 5, R_C
 static struct dbg_regs rg;
 static struct dbg_stat st;
 static uint16_t dtop, mtop;               // disassembly / memory pane start
-static char line[40], last[40], msg[41];
+static char line[40], last[40], msg[64];   // msg: up to 58 chars (b), shown cut at 40
 static int llen, rpt;                     // rpt: what Enter on an empty line repeats (0, 's', 'n', 'd', 'm')
 static uint32_t mach;
 
@@ -287,7 +287,7 @@ static void draw_mem(void)
 
 static void draw_cmd(void)
 {
-    char b[42] = "> ";
+    char b[44] = "> ";
     memcpy(b + 2, line, llen);
     b[2 + llen] = '_';
     b[3 + llen] = 0;
