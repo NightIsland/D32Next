@@ -1346,7 +1346,8 @@ Progress note: docs/progress/os9.md (disks, scenarios, results).
    everything else are identical.  xroar-ref patch 0007 marks fetches made inside
    `dragon_update_vdg_mode` with GM0 changed as `HAZARD gm0` (events only), so
    tracediff masks them.  The shared `$D32_REF/xroar-build` was not rebuilt
-   (another agent uses it); tools/gates_os9.sh uses `$D32_REF/xroar-build-os9`.
+   (another agent uses it); tools/gates_os9.sh used `$D32_REF/xroar-build-os9`
+   (rebuilt at the merge: tools/gates.sh uses `$D32_REF/xroar-build`).
    **To do at merge:** rebuild `xroar-build` with build.sh (0007 changes no
    emulation, only adds HAZARD tags, which can only mask more).
 5. **sim/board rom64**: d64_1.rom on master is now 84F68BF9, so rom64.script

@@ -332,6 +332,31 @@ fmt: $(B)/dos/Vks3_board
 	rm -f out/fmt/x/bus.txt
 	head -n $$(wc -l < out/fmt/x/fdc.txt) out/fmt/fdc.txt | cmp - out/fmt/x/fdc.txt && echo "fmt: $$(wc -l < out/fmt/x/fdc.txt) WD2797 accesses equal XRoar's (status reads aside)"
 
+# fmt-short (smoke tier): fmt with tools/cart/mkcart.py wtrack as the card's
+# DOS ROM (fmts.script): 3 cylinders x 2 sides written by DSKINIT's Write
+# Track loop instead of the whole DSKINIT1,2; the same menu, growth and
+# grown write-back, card image and WD2797 accesses vs XRoar
+.PHONY: fmt-short
+fmt-short: $(B)/dos/Vks3_board
+	rm -rf out/fmts && mkdir -p out/fmts
+	python3 $(ROOT)/tools/helper/mkcards.py out/fmts --roms $(ROOT)/roms
+	python3 $(ROOT)/tools/cart/mkcart.py wtrack out/fmts/wt.rom
+	$(E2E_MT) mcopy -o -i out/fmts/internal.img out/fmts/wt.rom ::/machines/dragon/ddos10.rom
+	$(B)/dos/Vks3_board --rom $(ROM) --dos out/fmts/wt.rom --frames 100000 --sd0 out/fmts/internal.img:sdsc \
+	  --sd1 out/fmts/external.img --script fmts.script --fdc out/fmts/fdc.txt --no-ce --out out/fmts > out/fmts/log.txt \
+	  || { tail -n 40 out/fmts/log.txt; exit 1; }
+	rm -f out/fmts/frames.bin
+	$(E2E_MT) mcopy -i out/fmts/external.img@@1M ::/FMT.VDK out/fmts/FMT.VDK
+	dd if=out/fmts/external.img of=out/fmts/ext_part.img bs=1M skip=1 status=none
+	fsck.fat -n out/fmts/ext_part.img > out/fmts/fsck_ext.txt && rm -f out/fmts/ext_part.img
+	python3 -c "open('out/fmts/b.vdk','wb').write(bytes([0x64,0x6b,12,0,0x10,0x10,0x58,0,40,1,0,0])+bytes(184320))"
+	$(ROOT)/tools/xroar-ref/run.sh --frames 260 --dos out/fmts/wt.rom --disk out/fmts/b.vdk --keys '130:G' \
+	  --no-frames --no-events --out out/fmts/x > /dev/null 2>&1
+	cmp out/fmts/x/disk.vdk out/fmts/FMT.VDK && echo "fmt-short: card FMT.VDK ($$(wc -c < out/fmts/FMT.VDK) bytes) equals XRoar's image"
+	awk '$$2 ~ /^ff4[0-3]$$/ && !($$2 == "ff40" && $$3 == "R") { print $$2, $$3, $$4 }' out/fmts/x/bus.txt > out/fmts/x/fdc.txt
+	rm -f out/fmts/x/bus.txt out/fmts/*.img
+	head -n $$(wc -l < out/fmts/x/fdc.txt) out/fmts/fdc.txt | cmp - out/fmts/x/fdc.txt && echo "fmt-short: $$(wc -l < out/fmts/x/fdc.txt) WD2797 accesses equal XRoar's (status reads aside)"
+
 # M9.1: OS-9 Level One V1.2 booted through the menu on the Dragon 64 (os9.script):
 # the user's OS9-1.DSK (never committed; $(OS9D)) as the card's TEST.DSK
 OS9D ?= $(or $(D32_REF),$(ROOT)/../ref)/os9
