@@ -26,6 +26,20 @@
 //          /7 = 135.65 MHz clk_pix5, /35 = 27.130326 MHz clk_pix and clk_pix_ph
 //          (+29.6 deg = +3.03 ns)
 //   clk_pix / clk_sys = 18/19 exactly in both chains.
+//   CoCo bitstream (MACHINE = coco, M7): chain B carries the CoCo, the board
+//   never selects chain A (it still gives clk_icap):
+//   NTSC CoCo (2 x 14.31818 MHz, 480p genlock, clk_pix = clk_sys x 143/152):
+//   MMCM3: 50 MHz / 2 x 55.125 = 1378.125 MHz VCO, /48.125 = 28.636364 MHz
+//          clk_sys (exact: 2 x 315/22), /19 = 72.533 MHz to MMCM4
+//   MMCM4: 72.533 / 3 x 39 = 942.93 MHz VCO, /7 = 134.70 MHz clk_pix5,
+//          /35 = 26.940789 MHz clk_pix (-0.22 % vs 27 MHz, -0.12 % vs CEA
+//          480p's 27/1.001), clk_pix_ph +29.6 deg (+3.05 ns)
+//   PAL CoCo (COCO_PAL; the user's crystal 2 x 14.237534 MHz, 576p, 18/19):
+//   MMCM3: 50 x 25.625 = 1281.25 MHz VCO, /45 = 28.472222 MHz clk_sys
+//          (-99.9 ppm, the best chain: tools/board/mmcm_chain.py), /19 =
+//          67.434 MHz to MMCM4
+//   MMCM4: 67.434 / 3 x 60 = 1348.68 MHz VCO, /10 = 134.87 MHz clk_pix5,
+//          /50 = 26.973684 MHz clk_pix, clk_pix_ph +29.7 deg (+3.06 ns)
 //   VIDEO_FB = 1 (HDMI fallback): MMCM2 runs from the 50 MHz input instead,
 //          x 27 = 1350 MHz VCO, /10 = 135 MHz clk_pix5, /50 = 27.000 MHz
 //          clk_pix and clk_pix_ph (+29.7 deg = +3.06 ns): standard 576p50,
@@ -33,7 +47,8 @@
 //
 // Build options (tools/vivado/build.tcl writes d32_build.vh and defines
 // D32_BUILD_VH): D32_VIDEO_FB, D32_STANDALONE, D32_ROM_HEX, D32_DOS_HEX,
-// D32_DOS_LOAD, D32_FW_HEX (helper firmware); see docs/BOARD.md "Build variants".
+// D32_DOS_LOAD, D32_FW_HEX (helper firmware), D32_COCO (M7: 0 Dragon, 1 CoCo),
+// D32_COCO_PAL, D32_COCO_T1; see docs/BOARD.md "Build variants".
 `default_nettype none
 `ifdef D32_BUILD_VH
 `include "d32_build.vh"
@@ -56,6 +71,15 @@
 `ifndef D32_FW_HEX
 `define D32_FW_HEX ""
 `endif
+`ifndef D32_COCO
+`define D32_COCO 0
+`endif
+`ifndef D32_COCO_PAL
+`define D32_COCO_PAL 0
+`endif
+`ifndef D32_COCO_T1
+`define D32_COCO_T1 0
+`endif
 
 module ks3_top #(
     parameter VIDEO_FB   = `D32_VIDEO_FB,
@@ -63,7 +87,10 @@ module ks3_top #(
     parameter ROM_HEX    = `D32_ROM_HEX,
     parameter DOS_HEX    = `D32_DOS_HEX,
     parameter DOS_LOAD   = `D32_DOS_LOAD,
-    parameter FW_HEX     = `D32_FW_HEX
+    parameter FW_HEX     = `D32_FW_HEX,
+    parameter COCO       = `D32_COCO,
+    parameter COCO_PAL   = `D32_COCO_PAL,
+    parameter COCO_T1    = `D32_COCO_T1
 ) (
     input  wire        clock_50_i,
 
@@ -241,10 +268,12 @@ MMCME2_BASE #(
 
 // Chain B, Dragon 32 (pkg2): 50 x 54.125 / 2 = 1353.125 MHz VCO, /47.25 =
 // 28.637566 MHz clk_sys (+42.0 ppm vs 2 x 14.31818), /19 = 71.217 MHz to mmcm4
+// (CoCo: see the header)
+localparam NTSC = COCO != 0 && COCO_PAL == 0;
 MMCME2_BASE #(
-    .BANDWIDTH("OPTIMIZED"), .CLKIN1_PERIOD(20.000), .DIVCLK_DIVIDE(2),
-    .CLKFBOUT_MULT_F(54.125), .CLKFBOUT_PHASE(0.0),
-    .CLKOUT0_DIVIDE_F(47.250), .CLKOUT1_DIVIDE(19),
+    .BANDWIDTH("OPTIMIZED"), .CLKIN1_PERIOD(20.000), .DIVCLK_DIVIDE(COCO != 0 && COCO_PAL != 0 ? 1 : 2),
+    .CLKFBOUT_MULT_F(COCO == 0 ? 54.125 : COCO_PAL != 0 ? 25.625 : 55.125), .CLKFBOUT_PHASE(0.0),
+    .CLKOUT0_DIVIDE_F(COCO == 0 ? 47.250 : COCO_PAL != 0 ? 45.000 : 48.125), .CLKOUT1_DIVIDE(19),
     .REF_JITTER1(0.010), .STARTUP_WAIT("FALSE")
 ) mmcm3 (
     .CLKIN1(clk50), .CLKFBIN(fb3), .CLKFBOUT(fb3), .CLKFBOUTB(),
@@ -270,9 +299,10 @@ end else begin : g_vgl
     BUFG bufg_xb (.I(c3_x), .O(clk_xb));
     /* verilator lint_off PINCONNECTEMPTY */
     MMCME2_BASE #(
-        .BANDWIDTH("OPTIMIZED"), .CLKIN1_PERIOD(14.042), .DIVCLK_DIVIDE(3),
-        .CLKFBOUT_MULT_F(40.000), .CLKFBOUT_PHASE(0.0),
-        .CLKOUT0_DIVIDE_F(7.000), .CLKOUT1_DIVIDE(35), .CLKOUT2_DIVIDE(35), .CLKOUT2_PHASE(29.571),
+        .BANDWIDTH("OPTIMIZED"), .CLKIN1_PERIOD(COCO == 0 ? 14.042 : COCO_PAL != 0 ? 14.829 : 13.787), .DIVCLK_DIVIDE(3),
+        .CLKFBOUT_MULT_F(COCO == 0 ? 40.000 : COCO_PAL != 0 ? 60.000 : 39.000), .CLKFBOUT_PHASE(0.0),
+        .CLKOUT0_DIVIDE_F(COCO_PAL != 0 ? 10.000 : 7.000), .CLKOUT1_DIVIDE(COCO_PAL != 0 ? 50 : 35),
+        .CLKOUT2_DIVIDE(COCO_PAL != 0 ? 50 : 35), .CLKOUT2_PHASE(COCO_PAL != 0 ? 29.700 : 29.571),
         .REF_JITTER1(0.010), .STARTUP_WAIT("FALSE")
     ) mmcm4 (
         .CLKIN1(clk_xb), .CLKFBIN(fb4), .CLKFBOUT(fb4), .CLKFBOUTB(),
@@ -356,7 +386,7 @@ wire [15:0] hd_audio_l, hd_audio_r;
 /* verilator lint_off PINCONNECTEMPTY */
 ks3_board #(
     .VIDEO_FB(VIDEO_FB), .STANDALONE(STANDALONE), .ROM_HEX(ROM_HEX), .DOS_HEX(DOS_HEX), .DOS_LOAD(DOS_LOAD),
-    .FW_HEX(FW_HEX)
+    .FW_HEX(FW_HEX), .COCO(COCO), .COCO_PAL(COCO_PAL), .VDG_T1(COCO_T1)
 ) board (
     .clk_sys(clk_sys), .clk_pix(clk_pix), .locked(locked),
     .ram_a(ram_a), .ram_cs_n(ram_cs_n_o), .ram_oe_n(ram_oe_n_o), .ram_we_n(ram_we_n_o),
@@ -402,7 +432,7 @@ end
 // hdmi_p_o/hdmi_n_o: [0] blue, [1] green, [2] red, [3] clock (ks3.xdc).
 
 wire [9:0] tmds [0:3];
-hdmi_tx #(.CTS(VIDEO_FB ? 20'd27000 : 20'd26941)) hdmi_enc (
+hdmi_tx #(.CTS(VIDEO_FB ? 20'd27000 : 20'd26941), .VIC(NTSC ? 7'd2 : 7'd17)) hdmi_enc (   // VIC 2: 720x480p 4:3
     .clk(clk_pix), .r(hd_r), .g(hd_g), .b(hd_b), .de(hd_de), .hs_n(hd_hs_n), .vs_n(hd_vs_n),
     .audio_en(hd_audio_en), .audio_l(hd_audio_l), .audio_r(hd_audio_r),
     .tmds0(tmds[0]), .tmds1(tmds[1]), .tmds2(tmds[2]));

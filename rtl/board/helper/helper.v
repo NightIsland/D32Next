@@ -62,12 +62,16 @@
 //                (D64: of the 32 KiB IC17 + IC18)
 //   0x34 CARTCRC R CRC-32 of the 16 KiB cartridge port image as last loaded
 //                (0 = nothing loaded)
+//                (M7) ROM R [6] CoCo bitstream, [7] PAL CoCo
+//   0x38 VIDEO   (M7) [1:0] artefact colours (CoCo builds): 0 off, 1 KBRW,
+//                2 KRBW; power-on VID_ART
 // Unmapped addresses read 0 and ignore writes.
 `default_nettype none
 
 module helper #(
     parameter MEM_KB = 32,
-    parameter FW_HEX = ""
+    parameter FW_HEX = "",
+    parameter [1:0] VID_ART = 2'd0      // VIDEO register at power-on (M7)
 ) (
     input  wire        clk,
     input  wire        reset,           // synchronous, active high
@@ -108,7 +112,7 @@ module helper #(
     output reg         cart_go = 1'b0,  // 1 clk: change the cartridge (CART)
     output reg         cart_rom = 1'b0, // with cart_go: ROM cartridge / none
     input  wire        loading,         // board loader busy
-    input  wire [4:0]  rom_st,          // {Dragon 64, no DOS, DOS built in, STANDALONE, hold}
+    input  wire [6:0]  rom_st,          // {PAL CoCo, CoCo, Dragon 64, no DOS, DOS built in, STANDALONE, hold}
     input  wire [31:0] rom_crc,         // CRC-32 of the ROMs as loaded
     input  wire [31:0] cart_crc,
     output reg         rom_go = 1'b0,   // 1 clk: reload the ROMs, cold reset (ROM)
@@ -117,7 +121,8 @@ module helper #(
     output reg         rom_rel = 1'b0,  // 1 clk: release the core
     input  wire        reboot_rq,       // reboot to the Next requested
     output reg         reboot = 1'b0,   // reboot now
-    output wire        trap             // CPU halted (illegal / misaligned)
+    output wire        trap,            // CPU halted (illegal / misaligned)
+    output reg  [1:0]  vid_art = VID_ART // VIDEO register (M7)
 );
 
 localparam WORDS = MEM_KB * 256;
@@ -300,11 +305,12 @@ always @(posedge clk) begin
         6'h09: begin io_q <= {10'd0, cart_base}; if (wr) cart_base <= mem_wdata[21:0]; end
         6'h0a: begin io_q <= {31'd0, reboot_rq}; if (wr) reboot <= mem_wdata[0]; end
         6'h0b: begin
-                   io_q <= {26'd0, rom_st[4:1], loading, rom_st[0]};
+                   io_q <= {24'd0, rom_st[6:1], loading, rom_st[0]};
                    if (wr) begin rom_rel <= mem_wdata[0]; rom_go <= mem_wdata[1]; rom_nodos <= mem_wdata[2]; rom_d64 <= mem_wdata[3]; end
                end
         6'h0c: io_q <= rom_crc;
         6'h0d: io_q <= cart_crc;
+        6'h0e: begin io_q <= {30'd0, vid_art}; if (wr) vid_art <= mem_wdata[1:0]; end
         default: ;
         endcase
     end

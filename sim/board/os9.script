@@ -1,0 +1,64 @@
+# sim/board OS-9 end to end (make os9; DOS_LOAD build, mkcards.py --d64 cards
+# with the user's OS9-1.DSK (OS-9 Level One V1.2) as /disks/TEST.DSK, cfg
+# machine=d64): menu -> mount it on drive 1 -> DragonDOS BOOT -> OS-9 (its
+# screen is at $B800: vbase) -> TIME, COPY STARTUP X, DIR -> the firmware's
+# idle write-back.  The Makefile compares the card's image with XRoar's after
+# the same commands, and the WD2797 accesses.
+# (vbase <hex>: the window "screen" searches, default 0400)
+wait vol 1 (External, CS1): mounted
+wait ready
+menu 0
+
+# F11, Enter on Drive 1: browser on the external card's root; Down Down Enter: disks
+ps2 78 f0 78
+wait osd ready
+osd 3  Drive 1    -
+ps2 5a f0 5a
+wait osd ready
+osd 1  External:/
+osd 5  disks/
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 5a f0 5a
+wait osd ready
+osd 1  External:/disks
+osd 5  TEST.DSK                          180K
+# Down Down Enter: mount TEST.DSK on drive 1 -> main screen, settings saved
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 5a f0 5a
+wait mount drive1 1:/DISKS/TEST.DSK
+wait cfg: saved
+wait osd ready
+osd 3  Drive 1    TEST.DSK
+osd 22  Disk inserted
+frame
+# Esc: the Dragon (64, DragonDOS 1.0) runs on; BOOT (~19 s to the TIME prompt)
+ps2 76 f0 76
+wait menu closed
+menu 0
+screen OK
+sleep 300
+type BOOT|
+vbase B800
+timeout 40000
+screen TIME ?
+sleep 300
+type 86/10/31 12:00:00|
+timeout 10000
+screen OS9:
+sleep 300
+# COPY (~10 s in XRoar), then DIR shows X; the copy's writes are flushed 2 s
+# after the last one (DIR only reads)
+type COPY STARTUP X|
+sleep 14000
+type DIR|
+timeout 15000
+screen RUN51     X
+wait blocks (idle)
+sleep 3000
+end

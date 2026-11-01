@@ -42,6 +42,8 @@
 #                   disk + tape, random pauses (below); MEDIA='...' selects
 #   make d64        M6 Dragon 64 (XRoar -machine dragon64) vs XRoar: boot,
 #                   64K mode + RAM test, ACIA, warm reset, DragonDOS (below)
+#   make coco       M7 Tandy CoCo (dragon_core COCO = 1) vs XRoar -machine
+#                   cocous / coco / coco2bus (below); COS='...' selects
 #   FRAMES=n KEYS='F:TEXT' OUT=dir TBARGS='extra tb options'
 #   J=1: the scenarios of a target one at a time (default 2: two at once;
 #   tools/gates_m5h.sh uses 1 so that at most two heavy sims run)
@@ -59,7 +61,7 @@ RTL     := $(addprefix $(ROOT)/rtl/,dragon_core.v mc6809i.v sam6883.v vdg6847.v 
 VFLAGS  := -O3 --x-assign fast --x-initial fast --noassert -Wno-fatal \
            -CFLAGS "-O2" $(ROOT)/rtl/lint.vlt
 
-.PHONY: all build run cmp lint clean m2 cart warm ghost tape media fmt rec cue rate d64
+.PHONY: all build run cmp lint clean m2 cart warm ghost tape media fmt rec cue rate d64 coco os9
 all: cmp
 
 $(B)/ram_init.hex: $(GOLDEN)/ram_init.bin
@@ -94,7 +96,7 @@ m2:
 	rm -f out_m2/*/bus.txt out_m2/*/events.txt out_m2/*/frames.bin
 
 clean:
-	rm -rf $(B) out out_m2 out_cpu out_cart out_warm out_ghost out_dos out_tape out_media out_fmt out_rec out_cue out_rate out_d64
+	rm -rf $(B) out out_m2 out_cpu out_cart out_warm out_ghost out_dos out_tape out_media out_fmt out_rec out_cue out_rate out_d64 out_coco out_os9
 
 # Cartridges: name, frames, keys, cart args (run.sh and tb take the same ones)
 CA := out_cart
@@ -568,3 +570,172 @@ d64: $(B)/Vdragon_core
 	  wait $$p1 || fail=1; cat $(D6)/$$a.log; \
 	  if [ -n "$$p2" ]; then wait $$p2 || fail=1; cat $(D6)/$$b.log; fi; \
 	done; exit $$fail
+
+# M7 Tandy CoCo 1/2 (dragon_core COCO = 1) vs XRoar.  Models: build/cocous
+# (NTSC), build/coco (PAL: COCO_PAL = 1), build/coco2bus (NTSC, VDG_T1 = 1).
+# ROM = Extended Colour BASIC 1.1 + Colour BASIC 1.3 (16K, $8000-$BFFF).
+# Bus + frames + events vs XRoar; scenarios (COS='...' selects; OK at ~130):
+#   boot   cold boot, 150 frames (banner, OK)
+#   keys   every printable key typed (all matrix rows/columns, SHIFT chords)
+#   ghost  keys held together (XRoar --keydown, DSCAN codes: the CoCo rows)
+#   auto   autostart cartridge (CART FIRQ, keyboard matrix shown)
+#   exec   plain cartridge, EXEC 49152
+#   warm   POKE a marker, reset button (soft reset), PRINT PEEK
+#   mc     CLOADM + EXEC from a .CAS (machine code)
+#   gap    CLOAD of a gapped ASCII BASIC file (motor stops), RUN
+#   rec    CSAVEM recorded to a new .CAS (the .CAS compared byte for byte)
+#   cpu    the 6809 coverage ROM p0 (tools/cputest) as the CoCo's BASIC ROM
+#   pal    PAL CoCo (XRoar -machine coco: padding 16/24, 256/26, HS inverted
+#          to PIA0 CA1) cold boot and PRINT 1+1
+#   t1     CoCo 2B (MC6847T1, XRoar coco2bus): lower case typed
+#   rsdos  RS-DOS 1.1 (disk11.rom, WD2793, HALT/NMI) on a disk XRoar DSKINIed
+#          (35 tracks): type a line, SAVE"HELLO", DIR, LOAD"HELLO", RUN; the
+#          disk image after the run compared too
+#   dskini DSKINI0 on a blank 35-track .DSK (write track, interleave 5); the
+#          image compared (~2600 frames, slow)
+CO   := out_coco
+COS  ?= boot keys ghost auto exec warm mc gap rec cpu pal t1 rsdos dskini
+CODISK := $(ROOT)/roms/disk11.rom
+CORS := 170:10 PRINT"DISK OK"\n;300:SAVE"HELLO"\n;560:DIR\n;760:LOAD"HELLO"\n;1000:RUN\n
+COROM := $(B)/coco.rom
+COKEYS := 140:ABCDEFGHIJKLMNOPQRSTUVWXYZ 0123456789 !"\#$$%&()*+,-./:\;<=>?@\n;440:PRINT 1+1\n
+COGHOST := 150-156:0x11,0x12,0x09;162-168:0x37,0x2f,0x30;174-180:0,1,9,11,19,20,28,29,37,38,46,42,50,55;186-192:0x32,0x31,0x2a
+$(COROM): $(ROOT)/roms/extbas11.rom $(ROOT)/roms/bas13.rom
+	mkdir -p $(B) && cat $^ > $@
+$(B)/%/Vdragon_core: tb.cpp $(ROOT)/fw/caswr.c $(ROOT)/fw/caswr.h $(RTL) $(ROOT)/rtl/lint.vlt $(B)/ram_init.hex
+	mkdir -p $(B)/$*
+	verilator --cc --exe --build -j 2 $(VFLAGS) --top-module dragon_core -GCOCO=1 \
+	  $(if $(filter coco coco2b,$*),-GCOCO_PAL=1) $(if $(filter coco2b coco2bus,$*),-GVDG_T1=1) \
+	  -GRAM_INIT='"$(abspath $(B)/ram_init.hex)"' -Mdir $(B)/$*/obj $(RTL) $(abspath tb.cpp) $(ROOT)/fw/caswr.c -o ../Vdragon_core
+coco: $(COROM) $(foreach m,$(sort $(if $(filter-out pal t1,$(COS)),cocous) $(if $(filter pal,$(COS)),coco) $(if $(filter t1,$(COS)),coco2bus)),$(B)/$(m)/Vdragon_core)
+	@mkdir -p $(CO); python3 $(ROOT)/tools/cart/mkcart.py auto $(CO)/auto.rom > /dev/null && \
+	python3 $(ROOT)/tools/cart/mkcart.py exec $(CO)/exec.rom > /dev/null && \
+	python3 $(ROOT)/tools/tape/mkcas.py mc $(CO)/mc.cas > /dev/null && \
+	python3 $(ROOT)/tools/tape/mkcas.py gap $(CO)/gap.cas > /dev/null || exit 1; \
+	one() { n=$$1; m=$$2; fr=$$3; k=$$4; xa=$$5; ra=$$6; rom=$(COROM); \
+	  case $$n in cpu) rom=$(CO)/cpu.rom ;; esac; \
+	  $(ROOT)/tools/xroar-ref/run.sh --machine $$m --rom $$rom --frames $$fr --keys "$$k" $$xa --out $(CO)/x$$n > /dev/null 2>&1 || { echo "$$n: xroar failed"; return 1; }; \
+	  w=$$(sed -n 's/^\([0-9]*\) RESET soft.*/--warm-reset \1/p' $(CO)/x$$n/events.txt); \
+	  mkdir -p $(CO)/r$$n; $(B)/$$m/Vdragon_core --machine $$m --rom $$rom --frames $$fr --keys "$$k" --events $$w $$ra --out $(CO)/r$$n > $(CO)/r$$n/tb.log 2>&1 \
+	    || { tail -2 $(CO)/r$$n/tb.log; return 1; }; \
+	  f=; [ -s $(CO)/r$$n/frames.bin ] && f="--frames $(CO)/x$$n/frames.bin $(CO)/r$$n/frames.bin"; \
+	  python3 $(ROOT)/tools/tracediff --bus $(CO)/x$$n/bus.txt $(CO)/r$$n/bus.txt \
+	    $$f --events $(CO)/x$$n/events.txt > $(CO)/r$$n/diff.txt; r=$$?; \
+	  if grep -qE ' (MOTOR|TAPE) ' $(CO)/x$$n/events.txt; then \
+	    grep -E ' (MOTOR|TAPE) ' $(CO)/x$$n/events.txt > $(CO)/x$$n/tape.txt; grep -E ' (MOTOR|TAPE) ' $(CO)/r$$n/events.txt > $(CO)/r$$n/tape.txt; \
+	    if cmp -s $(CO)/x$$n/tape.txt $(CO)/r$$n/tape.txt; then echo "TAPE/MOTOR events ($$(wc -l < $(CO)/x$$n/tape.txt)): IDENTICAL" >> $(CO)/r$$n/diff.txt; \
+	    else echo "TAPE/MOTOR events: DIFFERENT" >> $(CO)/r$$n/diff.txt; r=1; fi; fi; \
+	  if [ -f $(CO)/r$$n/disk.dsk ]; then if cmp -s $(CO)/x$$n/disk.dsk $(CO)/r$$n/disk.dsk; then echo "disk image: IDENTICAL" >> $(CO)/r$$n/diff.txt; \
+	    else echo "disk image: DIFFERENT ($$(cmp $(CO)/x$$n/disk.dsk $(CO)/r$$n/disk.dsk | head -1))" >> $(CO)/r$$n/diff.txt; r=1; fi; fi; \
+	  if [ -f $(CO)/r$$n/rec.cas ]; then if cmp -s $(CO)/x$$n/tapeout.cas $(CO)/r$$n/rec.cas; then echo ".CAS ($$(wc -c < $(CO)/r$$n/rec.cas) bytes): IDENTICAL" >> $(CO)/r$$n/diff.txt; \
+	    else echo ".CAS: DIFFERENT" >> $(CO)/r$$n/diff.txt; r=1; fi; fi; \
+	  x=$(CO)/x$$n/bus.txt; echo "$$n ($$m): $$(wc -l < $$x) cycles, $$(grep -c ' ff0[0-3] R' $$x) PIA0 reads, $$(grep -c ' ff2[0-3] [RW]' $$x) PIA1 accesses," \
+	    "$$(grep -c ' c[0-9a-f]\{3\} R' $$x) cartridge-area reads, $$(grep -c ' fff[67] R' $$x) FIRQ vectors"; \
+	  sed 's/^/    /' $(CO)/r$$n/diff.txt; \
+	  python3 $(ROOT)/tools/xroar-ref/frame2ppm.py $(CO)/x$$n/frames.bin $(CO)/$$n --lines $$(case $$m in *us) echo 262;; *) echo 312;; esac) --last --crop --ydouble > /dev/null 2>&1; \
+	  rm -f $(CO)/[xr]$$n/bus.txt $(CO)/[xr]$$n/events.txt $(CO)/[xr]$$n/frames.bin; return $$r; }; \
+	sc() { case $$1 in \
+	  boot)  one boot cocous 150 "" "" "" ;; \
+	  keys)  one keys cocous 500 '$(COKEYS)' "" "" ;; \
+	  ghost) one ghost cocous 200 "" "--keydown $(COGHOST)" "--keydown $(COGHOST)" ;; \
+	  auto)  one auto cocous 260 '200:A;225:\e' "--cart $(CO)/auto.rom --cart-autorun" "--cart $(CO)/auto.rom --cart-autorun" ;; \
+	  exec)  one exec cocous 220 '140:EXEC 49152\n' "--cart $(CO)/exec.rom" "--cart $(CO)/exec.rom" ;; \
+	  warm)  one warm cocous 300 '140:POKE30000,77\n;230:?PEEK(30000)\n' "--soft-reset 50000000" "" ;; \
+	  mc)    one mc cocous 520 '140:CLOADM\n;480:EXEC\n' "--tape $(CO)/mc.cas" "--tape $(CO)/mc.cas --tape-seed 2" ;; \
+	  gap)   one gap cocous 500 '140:CLOAD\n;460:RUN\n' "--tape $(CO)/gap.cas" "--tape $(CO)/gap.cas --tape-seed 4" ;; \
+	  rec)   one rec cocous 700 '140:CSAVEM"B",1024,1535,1024\n' "--tape-write new --no-frames" "--no-frames --rec $(CO)/rrec/rec.cas" ;; \
+	  cpu)   python3 $(ROOT)/tools/cputest/gen.py $(CO)/cpu.rom --seed 1 --part 0 --parts 8 > /dev/null || return 1; \
+	         one cpu cocous 27 "" "--no-frames" "--no-frames" ;; \
+	  pal)   one pal coco 200 '140:PRINT 1+1\n' "" "" ;; \
+	  t1)    one t1 coco2bus 260 '140:PRINT "hello WORLD"\n' "" "" ;; \
+	  rsdos) head -c 161280 /dev/zero > $(CO)/blank35.dsk; \
+	         $(ROOT)/tools/xroar-ref/run.sh --machine cocous --dos $(CODISK) --disk $(CO)/blank35.dsk --frames 2600 --keys '170:DSKINI0\n' \
+	           --no-bus --no-events --no-frames --out $(CO)/xfmt > /dev/null 2>&1 && cp $(CO)/xfmt/disk.dsk $(CO)/fmt.dsk || return 1; \
+	         one rsdos cocous 1060 '$(CORS)' "--dos $(CODISK) --disk $(CO)/fmt.dsk" "--dos $(CODISK) --disk $(CO)/fmt.dsk --disk-out $(CO)/rrsdos/disk.dsk" ;; \
+	  dskini) head -c 161280 /dev/zero > $(CO)/blank35.dsk; \
+	         one dskini cocous 2600 '170:DSKINI0\n' "--dos $(CODISK) --disk $(CO)/blank35.dsk" "--dos $(CODISK) --disk $(CO)/blank35.dsk --disk-out $(CO)/rdskini/disk.dsk" ;; \
+	  *) echo "coco: unknown scenario $$1"; false ;; esac; }; \
+	fail=0; set -- $(COS); \
+	while [ $$# -gt 0 ]; do \
+	  sc $$1 > $(CO)/$$1.log 2>&1 & p1=$$!; a=$$1; shift; \
+	  if [ $(J) -gt 1 ] && [ $$# -gt 0 ]; then sc $$1 > $(CO)/$$1.log 2>&1 & p2=$$!; b=$$1; shift; else p2=; b=; fi; \
+	  wait $$p1 || fail=1; cat $(CO)/$$a.log; \
+	  if [ -n "$$p2" ]; then wait $$p2 || fail=1; cat $(CO)/$$b.log; fi; \
+	done; exit $$fail
+
+# M9.1 OS-9 (D32Next): the user's OS-9 disks (never committed; $(OS9D), the
+# Architect's copy in $D32_REF/os9) booted with DragonDOS 1.0's BOOT on XRoar
+# -machine dragon64 and the RTL; the shell script typed with the screen idle
+# (keys typed during disk I/O are lost on both, as on hardware: IRQ masked).
+# Bus trace, frames (HAZARD mask) and the disk images after the run (data
+# after any header) compared.  Traces are written gzip-compressed through
+# FIFOs (run.sh --gzip-live; the tb the same here): an OS-9 run is ~1.2 MB
+# per frame raw.
+#   v12     OS9-1.DSK, OS-9 Level One V1.2 (Dragon Data): TIME, DIR, MDIR, FREE,
+#           COPY STARTUP X, DIR, LIST X, PROCS
+#   nitro   NITR09.DSK, NitrOS-9/6809 Level 1 V03.02.05, 32 columns (40T DS
+#           360K headerless): TIME, DIR, MDIR, FREE, COPY STARTUP X, DIR,
+#           LIST X, PROCS
+#   nitro51 NITR0951.DSK, the same with the 51-column graphics screen (co51):
+#           TIME, DIR, FREE, COPY STARTUP X, DIR, PROCS
+#   b09     v12 + BASIC09.DSK in drive 1: LOAD /D1/CMDS/BASIC09, BASIC09,
+#           DIR, MEM, $DIR /D1, BYE (both images compared)
+#   flex    FLEXV132.DSK, Compusense FLEX 1.2.0 for the Dragon 64 (a BOOT disk,
+#           not OS-9): date, the welcome pages
+#   seek    regression for ISSUES M9.1 (no user disk): tools/dos/mkdisk.py
+#           --seekpoll, BOOTed: 34 seeks polled every 17 cycles at all phases,
+#           status and track reads at the ticks of stepping and final events
+# OS9S='...' selects; J as above.  Restart-safe: a scenario whose
+# out_os9/<name>.log already says PASS (an interrupted run) is not run again
+# (make clean or rm -rf out_os9 for a fresh run; the gate scripts do).  ~1 h each on the RTL: not in any gate list
+# but tools/gates_os9.sh.
+O9 := out_os9
+OS9D ?= $(or $(D32_REF),$(ROOT)/../ref)/os9
+OS9S ?= seek v12 nitro nitro51 b09 flex
+K9V := 130:BOOT\n;1089:86/10/31 12:00:00\n;1224:DIR\n;1477:MDIR\n;1674:FREE\n;1923:COPY STARTUP X\n;2437:DIR\n;2679:LIST X\n;2945:PROCS\n
+K9N := 130:BOOT\n;1114:2004/11/28 12:00:00\n;1450:DIR\n;1730:MDIR\n;1942:FREE\n;2218:COPY STARTUP X\n;2987:DIR\n;3286:LIST X\n;3582:PROCS\n
+K9M := 130:BOOT\n;1111:2004/11/28 12:00:00\n;1454:DIR\n;1750:FREE\n;2013:COPY STARTUP X\n;2797:DIR\n;3106:PROCS\n
+K9B := 130:BOOT\n;1089:86/10/31 12:00:00\n;1224:LOAD /D1/CMDS/BASIC09\n;1965:BASIC09\n;2045:DIR\n;2095:MEM\n;2145:$$DIR /D1\n;2436:BYE\n
+K9F := 130:BOOT\n;420:10,31,86\n;1050:\n
+os9: $(B)/Vdragon_core
+	@mkdir -p $(O9); python3 $(ROOT)/tools/dos/mkdisk.py $(O9)/SEEK.dsk --seekpoll || exit 1; \
+	for f in OS9-1 NITR09 NITR0951 BASIC09 FLEXV132; do \
+	  [ -f $(OS9D)/$$f.DSK ] || { echo "os9: $(OS9D)/$$f.DSK missing"; exit 1; }; \
+	  cp $(OS9D)/$$f.DSK $(O9)/$$f.dsk; chmod 644 $(O9)/$$f.dsk; done; \
+	one() { n=$$1; fr=$$2; k=$$3; d0=$$4; d1=$$5; \
+	  $(ROOT)/tools/xroar-ref/run.sh $(D64R) --dos $(ROOT)/roms/ddos10.rom --frames $$fr --keys "$$k" --gzip-live \
+	    --disk $(O9)/$$d0.dsk $${d1:+--disk1 $(O9)/$$d1.dsk} --out $(O9)/x$$n > /dev/null 2>&1 || { echo "$$n: xroar failed"; return 1; }; \
+	  r=$(O9)/r$$n; rm -rf $$r; mkdir -p $$r; for f in bus.txt frames.bin; do mkfifo $$r/$$f; gzip -1n < $$r/$$f > $$r/$$f.gz & done; \
+	  s=$$(date +%s); $(B)/Vdragon_core $(D64R) --dos $(ROOT)/roms/ddos10.rom --frames $$fr --keys "$$k" \
+	    --disk $(O9)/$$d0.dsk --disk-out $$r/disk.dsk $${d1:+--disk1 $(O9)/$$d1.dsk --disk1-out $$r/disk1.dsk} --out $$r > $$r/tb.log 2>&1 \
+	    || { tail -2 $$r/tb.log; kill $$(jobs -p) 2> /dev/null; return 1; }; \
+	  wait; rm -f $$r/bus.txt $$r/frames.bin; \
+	  python3 $(ROOT)/tools/tracediff --bus $(O9)/x$$n/bus.txt.gz $$r/bus.txt.gz \
+	    --frames $(O9)/x$$n/frames.bin.gz $$r/frames.bin.gz --events $(O9)/x$$n/events.txt.gz > $$r/diff.txt; e=$$?; \
+	  for d in "" 1; do [ -f $$r/disk$$d.dsk ] || continue; \
+	    if python3 -c "import sys; a=open(sys.argv[1],'rb').read(); b=open(sys.argv[2],'rb').read(); sys.exit(a[len(a)%256:]!=b[len(b)%256:])" $(O9)/x$$n/disk$$d.dsk $$r/disk$$d.dsk; \
+	    then echo "drive $${d:-0} image: IDENTICAL$$(cmp -s $(O9)/$$( [ -z "$$d" ] && echo $$d0 || echo $$d1).dsk $$r/disk$$d.dsk && echo ', unchanged' || echo ', written')" >> $$r/diff.txt; \
+	    else echo "drive $${d:-0} image: DIFFERENT" >> $$r/diff.txt; e=1; fi; done; \
+	  echo "$$n ($$d0$${d1:+ + $$d1}, $$fr frames, RTL $$(( $$(date +%s) - s )) s): $$(zgrep -c ' ff4[0-3] [RW]' $(O9)/x$$n/bus.txt.gz) FDC accesses," \
+	    "$$(zgrep -c ' fffc R' $(O9)/x$$n/bus.txt.gz) NMIs, $$(zgrep -c ' fff8 R' $(O9)/x$$n/bus.txt.gz) IRQs, $$(zgrep -c ' fff6 R' $(O9)/x$$n/bus.txt.gz) FIRQs"; \
+	  sed 's/^/    /' $$r/diff.txt; grep -h 'wd2797' $$r/tb.log | sort | uniq -c | sed 's/^/    /'; \
+	  zcat $(O9)/x$$n/frames.bin.gz | tail -c 284544 > $(O9)/x$$n/last.bin; \
+	  python3 $(ROOT)/tools/xroar-ref/frame2ppm.py $(O9)/x$$n/last.bin $(O9)/$$n --last --crop --ydouble > /dev/null 2>&1; \
+	  rm -f $(O9)/[xr]$$n/*.gz $(O9)/x$$n/last.bin; return $$e; }; \
+	sc() { case $$1 in \
+	  v12)     one v12 3160 '$(K9V)' OS9-1 ;; \
+	  nitro)   one nitro 3835 '$(K9N)' NITR09 ;; \
+	  nitro51) one nitro51 3340 '$(K9M)' NITR0951 ;; \
+	  b09)     one b09 2490 '$(K9B)' OS9-1 BASIC09 ;; \
+	  flex)    one flex 1700 '$(K9F)' FLEXV132 ;; \
+	  seek)    one seek 540 '130:BOOT\n' SEEK ;; \
+	  *) echo "os9: unknown scenario $$1"; false ;; esac; }; \
+	fail=0; set -- $(OS9S); \
+	ok() { grep -q 'tracediff: PASS' $(O9)/$$1.log 2> /dev/null && ! grep -q DIFFERENT $(O9)/$$1.log; }; \
+	while [ $$# -gt 0 ]; do \
+	  if ok $$1; then echo "$$1: PASS kept from an interrupted run (out_os9/$$1.log)"; cat $(O9)/$$1.log; shift; continue; fi; \
+	  sc $$1 > $(O9)/$$1.log 2>&1 & p1=$$!; a=$$1; shift; \
+	  if [ $(J) -gt 1 ] && [ $$# -gt 0 ] && ! ok $$1; then sc $$1 > $(O9)/$$1.log 2>&1 & p2=$$!; b=$$1; shift; else p2=; b=; fi; \
+	  wait $$p1 || fail=1; cat $(O9)/$$a.log; \
+	  if [ -n "$$p2" ]; then wait $$p2 || fail=1; cat $(O9)/$$b.log; fi; \
+	done; rm -f $(O9)/*.dsk; exit $$fail

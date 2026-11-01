@@ -45,6 +45,13 @@
 //            edge after it is still in reset)
 //   roms   : (--no-fwrom) the firmware loaded no ROMs (pages 12/13 keep the
 //            SRAM fill), so the helper must load them from the SD card (M5d)
+//   coco   : (M7; --coco: a COCO = 1 build, NTSC 480p: 858 px/line, 524
+//            (FB 525) lines, 720x480 active, 62-px hsync, 6-line vsync, 240
+//            visible input lines from 14; --cocopal: COCO_PAL = 1, 576p as
+//            the Dragon, input window from line 14): CoCo palettes, and the
+//            frames expected through XRoar's 2-bit artefact renderer when the
+//            helper's VIDEO register enables it (group colour of ticks 0 and
+//            2 of each 4-tick group from tick 254, BLACK/WHITE only)
 // Outputs: frames.bin (core pixel stream, tracediff format), hdmi_fNNN.ppm;
 // --bus P: the core's bus cycles (tick A R|W D, ticks from the reset as
 // tools/xroar-ref), one file per cold reset: P.0.txt from the first start,
@@ -99,9 +106,16 @@ static uint32_t crc32(const std::vector<uint8_t> &d) {
 
 // --------------------------------------------------------------------------
 // Palette (must match ks3_board.v) and scanline dimming
-static const uint8_t PAL[16][3] = {
+static const uint8_t PAL_D[16][3] = {
 	{29,170,29},{255,255,131},{27,22,107},{107,15,27},{255,255,255},{29,152,113},
 	{255,70,255},{255,92,29},{5,5,5},{0,16,0},{46,3,0},{255,255,131},{0,0,0},{0,0,0},{0,0,0},{0,0,0}};
+static const uint8_t PAL_N[16][3] = {      // M7: NTSC CoCo (xroar_palette 100 ntsc) + artefact LUT 12..14
+	{46,188,36},{255,255,151},{44,37,129},{131,26,55},{255,255,255},{46,173,115},
+	{255,90,255},{255,112,59},{13,13,13},{0,31,0},{68,7,0},{255,255,173},{0,128,255},{255,128,0},{0,0,0},{0,0,0}};
+static const uint8_t PAL_P[16][3] = {      // M7: PAL CoCo (xroar_palette 100 pal)
+	{29,174,21},{255,255,131},{27,22,107},{109,14,36},{255,255,255},{29,156,93},
+	{255,68,255},{255,89,39},{5,5,5},{0,17,0},{47,2,0},{255,255,155},{0,128,255},{255,128,0},{0,0,0},{0,0,0}};
+static const uint8_t (*PAL)[3] = PAL_D;
 static uint8_t dim(uint8_t v, int w) {
 	switch (w) { case 0: return v; case 1: return (v >> 1) + (v >> 2); case 2: return v >> 1; default: return v >> 2; }
 }
@@ -167,6 +181,7 @@ int main(int argc, char **argv) {
 	const char *tape_fn = nullptr;               // --tapelog: tape player MOTOR/TAPE events (see below)
 	const char *bus_fn = nullptr;                // --bus: bus trace since the last cold reset
 	bool no_ce = false, fwrom = true;
+	int coco = 0;
 	std::string type_str; long type_frame = 66;
 	for (int i = 1; i < argc; i++) {
 		std::string a = argv[i];
@@ -199,7 +214,13 @@ int main(int argc, char **argv) {
 		else if (a == "--no-ce") no_ce = true;           // skip the ce check (speed: long runs)
 		else if (a == "--bus") bus_fn = argv[++i];
 		else if (a == "--no-fwrom") fwrom = false;       // no resource= ROMs in pages 12/13
+		else if (a == "--coco") coco = 1;                // M7: COCO = 1 build (NTSC)
+		else if (a == "--cocopal") coco = 2;             // ... COCO_PAL = 1
 	}
+	const bool ntsc = coco == 1;
+	PAL = coco == 1 ? PAL_N : coco == 2 ? PAL_P : PAL_D;
+	const int HTOT = ntsc ? 858 : 864, ACT = ntsc ? 480 : 576, HSW = ntsc ? 62 : 64, VSL = ntsc ? 6 : 5;
+	const int VST = coco ? 14 : 15, OSDY = ntsc ? 24 : 48, FLINES = ntsc ? 262 : 312;
 	if (!romfn) { fprintf(stderr, "--rom required\n"); return 2; }
 	std::vector<uint8_t> rom = readfile(romfn);
 	rom.resize(16384, 0xff);
@@ -219,7 +240,7 @@ int main(int argc, char **argv) {
 	if (cfg) {                                     // config=14,0 (cores.c layout)
 		for (int i = 0; i < 256; i++) fw_poke(14, i, 0);
 		fw_poke(14, 1, cfg_sd); fw_poke(14, 2, 0); fw_poke(14, 4, cfg_scan); fw_poke(14, 6, cfg_hsnd);
-		const char *path = "/MACHINES/DRAGON/";
+		const char *path = coco ? "/MACHINES/COCO/" : "/MACHINES/DRAGON/";
 		for (int i = 0; path[i]; i++) fw_poke(14, 32 + i, path[i]);
 	}
 	bool keytest = !strcmp(test, "keys"), btntest = !strcmp(test, "buttons"), diagtest = !strcmp(test, "diag");
@@ -232,14 +253,29 @@ int main(int argc, char **argv) {
 	// 977 for the Dragon 32; clk_pix fixed at P.  Power-on: Dragon 32.  On a
 	// change of the board's clk_d64 the next edges of both clocks come later, at
 	// unrelated instants, as from a mux switching on the new clock's edge.
+	// M7 CoCo (one chain, never switched): NTSC 143/152 x 122 units (28.66
+	// MHz), PAL CoCo 18/19 x 976 (28.46 MHz); VIDEO_FB: --halfs as given
 	const bool vfb_halfs = sh != 0;
 	const uint64_t sh64 = vfb_halfs ? sh : 18 * 977, ph64 = vfb_halfs ? ph : 19 * 977;
-	const uint64_t sh32 = vfb_halfs ? sh * 970 / 977 : 18 * 970, ph32 = vfb_halfs ? ph : 19 * 970;
+	const uint64_t sh32 = vfb_halfs ? (coco ? sh : sh * 970 / 977) : ntsc ? 143 * 122 : coco ? 18 * 976 : 18 * 970,
+	               ph32 = vfb_halfs ? ph : ntsc ? 152 * 122 : coco ? 19 * 976 : 19 * 970;
 	sh = sh32; ph = ph32;
-	if (!vfb_halfs) phase *= 970;
+	if (!vfb_halfs) phase *= ntsc ? 122 : coco ? 976 : 970;
 	int clk64 = 0, clk_switches = 0;
 	const uint64_t CLKU = 2 * sh;                  // one clk_sys in time units
-	const int VLINES = fb ? 625 : 624;
+	const int VLINES = ntsc ? (fb ? 525 : 524) : fb ? 625 : 624;
+	// expected output index of input tick t of a line (M7 artefacts: XRoar render_cmp_2bit)
+	auto exp_idx = [&](const uint8_t *ln, int t) -> int {
+		int art = R->ks3_board__DOT__hlp__DOT__vid_art;
+		int c = ln[t] & 15;
+		if (!coco || !art) return c;
+		int g = t - ((t - 2) & 3), c0 = ln[g], c2 = ln[g + 2];   // (bit 4: not the Dragon's picture)
+		if ((c0 == 4 || c0 == 8) && (c2 == 4 || c2 == 8)) {
+			int i = (c0 == 4) * 2 + (c2 == 4);
+			c = i == 0 ? 14 : i == 3 ? 4 : (i == 1) ^ (art == 2) ? 12 : 13;
+		}
+		return c;
+	};
 	// expected cartridge-port content at start-up: DragonDOS (mirrored); later
 	// loads (the helper's CART register): the SRAM image at cart_src, or DOS
 	std::vector<uint8_t> cexp, rexp;
@@ -311,7 +347,7 @@ int main(int argc, char **argv) {
 		const char *Dg = "\x45\x16\x1e\x26\x25\x2e\x36\x3d\x3e\x46";
 		if (c >= 'A' && c <= 'Z') return (uint8_t)L[c - 'A'];
 		if (c >= '0' && c <= '9') return (uint8_t)Dg[c - '0'];
-		if (c == ' ') return 0x29; if (c == ',') return 0x41; if (c == '=') return 0x55; if (c == '\n' || c == '|') return 0x5a;
+		if (c == ' ') return 0x29; if (c == ',') return 0x41; if (c == '/') return 0x4a; if (c == '.') return 0x49; if (c == '=') return 0x55; if (c == '\n' || c == '|') return 0x5a;
 		if (c == '^') return 0x09;                // F10: diagnostics screen on/off (every frame distinct)
 		return -1;
 	};
@@ -331,7 +367,7 @@ int main(int argc, char **argv) {
 	auto bvval = [&](int b, int n) { uint64_t v = 0; for (int i = n - 1; i >= 0; i--) v = (v << 1) | bvbit(b + i); return v; };
 	auto diag_render_check = [&](int scan) {
 		long bad = 0, cells = 0;
-		for (int y = 0; y < 576; y++)
+		for (int y = 0; y < ACT; y++)
 			for (int x = 0; x < 720; x++) {
 				int yy = y / 2, row = yy / 8, gy = yy % 8, col = x / 16, gx = (x % 16) / 2;
 				int c = DIAG_TMPL[fb][standalone][row][col], fg, ch = 0, solid = 0;
@@ -350,7 +386,7 @@ int main(int argc, char **argv) {
 			}
 		if (bad) FAIL("diagnostics frame %ld: %ld components differ from the template render", out_frame, bad);
 		FILE *pp = fopen((out + "/diag.ppm").c_str(), "wb");
-		fprintf(pp, "P6\n720 576\n255\n"); fwrite(o_rgb.data(), 1, o_rgb.size(), pp); fclose(pp);
+		fprintf(pp, "P6\n720 %d\n255\n", ACT); fwrite(o_rgb.data(), 1, 720 * ACT * 3, pp); fclose(pp);
 		diag_checked++;
 	};
 
@@ -358,14 +394,14 @@ int main(int argc, char **argv) {
 		if (skip_frames > 0) { skip_frames--; frames_skipped++; return; }   // around a core cold reset (video re-phased)
 		if (!o_valid || shown_in < 0) return;
 		if (o_lines != VLINES) FAIL("output frame %ld: %d lines (want %d)", out_frame, o_lines, VLINES);
-		if (o_row != 576) FAIL("output frame %ld: %d active lines (want 576)", out_frame, o_row);
+		if (o_row != ACT) FAIL("output frame %ld: %d active lines (want %d)", out_frame, o_row, ACT);
 		int scan = R->ks3_board__DOT__scan_w;
 		auto diff = [&](long fi) {
 			const std::vector<uint8_t> &f = in_fr[fi & 7];
 			long bad = 0;
-			for (int y = 0; y < 576; y++)
+			for (int y = 0; y < ACT; y++)
 				for (int x = 0; x < 720; x++) {
-					int c = f[(15 + y / 2) * 912 + 150 + x];
+					int c = exp_idx(&f[(VST + y / 2) * 912], 150 + x);
 					for (int k = 0; k < 3; k++) {
 						uint8_t e = (y & 1) ? dim(PAL[c][k], scan) : PAL[c][k];
 						if (o_rgb[(y * 720 + x) * 3 + k] != e) bad++;
@@ -403,9 +439,9 @@ int main(int argc, char **argv) {
 		menu_prev = menu_now;
 		if (osd_frame_req && osd_same && menu_now && !R->ks3_board__DOT__diag) {
 			long bad = 0, px = 0;
-			for (int y = 0; y < 576; y++)
+			for (int y = 0; y < ACT; y++)
 				for (int x = 0; x < 720; x++) {
-					int ox = x - 40, oy = y / 2 - 48;
+					int ox = x - 40, oy = y / 2 - OSDY;
 					if (ox < 0 || ox >= 640 || oy < 0 || oy >= 192) continue;
 					uint16_t v = osd_snap[(oy / 8) * 40 + ox / 16];
 					int bit = ((OSD_FONT[v & 0x7f][oy % 8] >> (7 - (ox % 16) / 2)) & 1) ^ ((v >> 7) & 1);
@@ -420,7 +456,7 @@ int main(int argc, char **argv) {
 			if (bad) FAIL("OSD frame %ld: %ld components differ from the buffer render", out_frame, bad);
 			char fn[256]; snprintf(fn, sizeof fn, "%s/osd_%ld.ppm", out.c_str(), osd_frames_checked);
 			FILE *pp = fopen(fn, "wb");
-			fprintf(pp, "P6\n720 576\n255\n"); fwrite(o_rgb.data(), 1, o_rgb.size(), pp); fclose(pp);
+			fprintf(pp, "P6\n720 %d\n255\n", ACT); fwrite(o_rgb.data(), 1, 720 * ACT * 3, pp); fclose(pp);
 			printf("osd: frame %ld equals the OSD buffer render (%ld OSD pixels) -> %s\n", out_frame, px, fn);
 			osd_frames_checked++;
 			osd_frame_req--;
@@ -430,7 +466,7 @@ int main(int argc, char **argv) {
 			if (pf == out_frame || (pf < 0 && in_frame >= frames)) {
 				char fn[256]; snprintf(fn, sizeof fn, "%s/hdmi_f%03ld.ppm", out.c_str(), out_frame);
 				FILE *pp = fopen(fn, "wb");
-				fprintf(pp, "P6\n720 576\n255\n"); fwrite(o_rgb.data(), 1, o_rgb.size(), pp); fclose(pp);
+				fprintf(pp, "P6\n720 %d\n255\n", ACT); fwrite(o_rgb.data(), 1, 720 * ACT * 3, pp); fclose(pp);
 			}
 	};
 
@@ -506,6 +542,7 @@ int main(int argc, char **argv) {
 	}
 	size_t sp = 0;
 	uint64_t s_until = 0, s_deadline = 0, restart_t = 0, s_scr_ms = 8000;   // screen/ram wait (timeout <ms>)
+	unsigned s_vbase = 0x400;                    // screen window (vbase <hex>)
 	int restarts = 0, cold_resets = 0, relock_ok = 0;
 	uint64_t last_dwrite = 0;                    // last core disk write (script diskidle)
 	bool s_end = false, h_trap = false;
@@ -554,7 +591,8 @@ int main(int argc, char **argv) {
 						int c = R->ks3_board__DOT__pix_blank ? 8 : R->ks3_board__DOT__pixel;
 						line[in_x] = R->ks3_board__DOT__pixel;
 						c = R->ks3_board__DOT__wpix;     // what the board shows (diagnostics included)
-						if (in_frame >= 0 && in_line >= 0 && in_line < 312) in_fr[in_frame & 7][in_line * 912 + in_x] = c;
+						if (coco && !R->ks3_board__DOT__wnat) c |= 16;   // not the Dragon's picture: no artefacts
+						if (in_frame >= 0 && in_line >= 0 && in_line < FLINES) in_fr[in_frame & 7][in_line * 912 + in_x] = c;
 						if (++in_x == 912 && in_frame >= 0 && in_frame < frames && !R->ks3_board__DOT__c_pause) fwrite(line.data(), 1, 912, ffr);
 					}
 				}
@@ -812,6 +850,7 @@ int main(int argc, char **argv) {
 				} else if (c == "nmi") top->btn_mf_n = !atoi(arg.c_str());
 				else if (c == "sleep") s_until = sys_clks + atol(arg.c_str()) * MS;
 				else if (c == "timeout") s_scr_ms = atol(arg.c_str());   // timeout <ms>: later screen/ram waits
+				else if (c == "vbase") s_vbase = strtoul(arg.c_str(), nullptr, 16) & 0xfe00;   // vbase <hex>: screen window (OS-9: B800)
 				else if (c == "test") R->ks3_board__DOT__hlp__DOT__tb_test = atoi(arg.c_str());
 				else if (c == "osd") {                 // osd <row> <text>: row text, trailing spaces trimmed
 					int r = atoi(arg.c_str());
@@ -846,13 +885,13 @@ int main(int argc, char **argv) {
 					if (type_pos < 2 * type_str.size()) break;
 					type_str.clear(); type_pos = 0;
 				} else if (c == "screen" || c == "ram") {   // screen <text>: wait until it is on the text screen
-					// ($0400-$05FF, VDG codes); ram <text>: until it is anywhere in RAM (ASCII)
+					// ($0400-$05FF or vbase's, VDG codes); ram <text>: until it is anywhere in RAM (ASCII)
 					if (!s_deadline) s_deadline = sys_clks + s_scr_ms * MS;
 					if (sys_clks % 4096 && sys_clks <= s_deadline) break;   // RAM search: every 4096 clks
 					std::string sc;
 					for (char ch : arg) sc += c == "ram" ? ch : (char)(ch == ' ' ? 0x60 : (ch & 0x3f) | 0x40);
 					const uint8_t *ram = &R->ks3_board__DOT__core__DOT__ram[0];
-					const uint8_t *r0 = c == "ram" ? ram : ram + 0x400, *r1 = c == "ram" ? ram + 65536 : ram + 0x600;
+					const uint8_t *r0 = c == "ram" ? ram : ram + s_vbase, *r1 = c == "ram" ? ram + 65536 : ram + s_vbase + 0x200;
 					// screen: characters compared without the inverse/semigraphics bits
 					auto eq = [&](uint8_t a, char b) { return c == "ram" ? a == (uint8_t)b : (a & 0x3f) == ((uint8_t)b & 0x3f); };
 					if (std::search(r0, r1, sc.begin(), sc.end(), eq) == r1) {
@@ -1071,13 +1110,13 @@ int main(int argc, char **argv) {
 			o_lpx++;
 			if (!hs) o_hs_w++;
 			if (prev_hs && !hs) {                       // line start (hsync fall)
-				if (o_valid && o_lpx != 864) FAIL("line %d of frame %ld: %d px", o_lines, out_frame, o_lpx);
+				if (o_valid && o_lpx != HTOT) FAIL("line %d of frame %ld: %d px", o_lines, out_frame, o_lpx);
 				o_lpx = 0;
 				o_lines++;
 				if (!vs) o_vs_lines++;
 			}
 			if (!prev_hs && hs) {
-				if (o_valid && o_hs_w != 64) FAIL("hsync width %d", o_hs_w);
+				if (o_valid && o_hs_w != HSW) FAIL("hsync width %d", o_hs_w);
 				o_hs_w = 0;
 			}
 			if (prev_vs && !vs) {                       // frame start (vsync fall)
@@ -1088,10 +1127,10 @@ int main(int argc, char **argv) {
 				o_lines = 0; o_row = 0; shown_in = -1;
 				o_vs_lines = 0;
 			}
-			if (!prev_vs && vs && o_valid && o_vs_lines != 5) FAIL("vsync %d lines", o_vs_lines);
+			if (!prev_vs && vs && o_valid && o_vs_lines != VSL) FAIL("vsync %d lines", o_vs_lines);
 			if (de) {
 				if (!prev_de) { o_col = 0; if (shown_in < 0) shown_in = in_frame; }
-				if (o_row < 576 && o_col < 720) {
+				if (o_row < ACT && o_col < 720) {
 					o_rgb[(o_row * 720 + o_col) * 3 + 0] = top->hd_r;
 					o_rgb[(o_row * 720 + o_col) * 3 + 1] = top->hd_g;
 					o_rgb[(o_row * 720 + o_col) * 3 + 2] = top->hd_b;
@@ -1111,19 +1150,19 @@ int main(int argc, char **argv) {
 				if (!cs) v_hs_px++;
 				if (prev_csync && !cs) {               // csync fall: line start, or a vsync serration edge
 					// 1728 per line; around the 3-line vsync (inverted csync): 1696, 160, 1600
-					if (v_valid && v_line_px != 1728 && v_line_px != 1696 && v_line_px != 160 && v_line_px != 1600)
+					if (v_valid && v_line_px != 2 * HTOT && v_line_px != 2 * HTOT - 32 && v_line_px != 160 && v_line_px != 2 * HTOT - 128)
 						FAIL("15k: csync fall-to-fall %d px", v_line_px);
 					v_line_px = 0;
 				}
 				if (!prev_csync && cs) {
-					if (v_valid && v_hs_px != 128 && v_hs_px != 32 && v_hs_px != 1600 && v_hs_px != 1568)
+					if (v_valid && v_hs_px != 128 && v_hs_px != 32 && v_hs_px != 2 * HTOT - 128 && v_hs_px != 2 * HTOT - 160)
 						FAIL("15k: csync low %d px", v_hs_px);
 					v_hs_px = 0;
 				}
 				prev_csync = cs;
 				if (vde) {
 					if (v_col == 0 && v_row == 0) v_shown = in_frame;
-					if (v_row < 288 && v_col < 1440) {
+					if (v_row < ACT / 2 && v_col < 1440) {
 						v_rgb[(v_row * 1440 + v_col) * 3 + 0] = top->vga_r;
 						v_rgb[(v_row * 1440 + v_col) * 3 + 1] = top->vga_g;
 						v_rgb[(v_row * 1440 + v_col) * 3 + 2] = top->vga_b;
@@ -1132,14 +1171,14 @@ int main(int argc, char **argv) {
 				} else if (v_col) {
 					if (v_valid && v_col != 1440) FAIL("15k: active width %d", v_col);
 					v_col = 0;
-					if (++v_row == 288) {
+					if (++v_row == ACT / 2) {
 						if (v_valid && v_shown >= 0) {
 							const std::vector<uint8_t> &f = in_fr[v_shown & 7];
 							long bad = 0;
-							for (int y = 0; y < 288; y++)
+							for (int y = 0; y < ACT / 2; y++)
 								for (int x = 0; x < 1440; x++)
 									for (int k = 0; k < 3; k++)
-										if (v_rgb[(y * 1440 + x) * 3 + k] != PAL[f[(15 + y) * 912 + 150 + x / 2]][k]) bad++;
+										if (v_rgb[(y * 1440 + x) * 3 + k] != PAL[exp_idx(&f[(VST + y) * 912], 150 + x / 2)][k]) bad++;
 							if (bad) FAIL("15k frame (input %ld): %ld components differ", v_shown, bad);
 							v_frames_checked++;
 						}

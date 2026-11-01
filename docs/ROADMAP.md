@@ -5,32 +5,40 @@ Completed work, with its results and history, is in
 
 ## Order
 
+**v1.0** (user, 1 Nov): release the complete basics in time for the KS3
+machines arriving later in November; everything else is a post-v1.0 extra.
+
 1. **HW:** fixes from Tim's test. He has the 27 Oct package; package 2
    (`D32Next-KS3-pkg2.zip`, tag tester-pkg2) is ready to send after that.
-2. **M7 CoCo 1/2** and **M9.1 OS-9 validation** (both in progress, 31 Oct).
-3. **M11** CPU debug monitor, phase 1.
-4. **M10.2** turbo.
-5. **M9.2** MMU + 2 MB, then **M9.3** HD6309.
-6. **M8** Pi Zero back end.
-7. **R** release (KS3).
-8. **M13** KS2 basic Dragon 64 build, after release, if wanted (on-chip media manager or Pi Zero, decided then).
-9. **M12** when suitable.
+   Plus the user's CoCo hardware checks (480p/524-line HDMI, artefact phase,
+   60 Hz VGA 15 kHz).
+2. **M7 CoCo 1/2** and **M9.1 OS-9 validation** done (merged 1 Nov,
+   merge-m7-os9; CoCo main + FB meet timing in Vivado).
+3. **M11** CPU debug monitor, phase 1 (the one extra kept before v1.0: the
+   Next team want CPU debugging in every core), alongside short variants of
+   the slow gates (fmt, os9) for the smoke tier.
+4. **R v1.0** release (KS3): docs, package, offer to the Next team.
+
+Post-v1.0 extras, in order: **M10.2** turbo; **M9.2** MMU + 2 MB, then
+**M9.3** HD6309; **M11** phases 2-3; **M8** Pi Zero back end; **M13** KS2
+basic Dragon 64 build, if wanted (on-chip media manager or Pi Zero, decided
+then); **M12** when suitable; investigations **M14** serial and **M15** network (below).
 
 ## Milestones
 
 | # | milestone | content |
 |---|---|---|
 | HW | KS3 test feedback | fixes from the tester's session, on master first |
-| M7 | CoCo 1/2 (in progress, branch m7) | second bitstream from the same tree (MACHINE parameter); NTSC timing + 60 Hz output, CoCo keyboard, RS-DOS (WD1793 FDC), artefact colours |
-| M9 | OS-9 validation + MMU / 6309 | release gate; see below |
+| M7 | CoCo 1/2 (done in sim, 1 Nov; Vivado builds pending) | second bitstream from the same tree (MACHINE parameter); NTSC timing + 60 Hz output, CoCo keyboard, RS-DOS (WD1793 FDC), artefact colours |
+| M9 | OS-9 validation + MMU / 6309 | release gate; M9.1 done (1 Nov); see below |
 | M10 | Speed: turbo | CPU-only turbo; see below |
 | M11 | CPU debug monitor | regs/mem/dis/asm, breakpoints, step, save/load blocks, kept outside the Dragon's memory (helper OSD first, Pi front end later); docs/investigations/debug-monitor.md |
 | M12 | Hotspot/JIT CPU + ROM flag markup | investigation, much later; see below |
 | M8 | Pi Zero back end | block protocol over the KS3 SPI |
-| R | release | docs, package, offer to the Next team; needs M9.1 green |
+| R | v1.0 release (target: KS3 machines arriving late Nov) | docs, package, offer to the Next team; M9.1 green (done), HW fixes, M11 phase 1 |
 | M13 | KS2 basic Dragon 64 build, **after release, if wanted** (KS1 dropped; user 31 Oct: KS3 releases first) | separate Artix-7 XC7A15T bitstream: D64 + tape/disk/cart/SD media only, no later features; first a D64-only Vivado synthesis for real LUT numbers, then groundwork (Dragon RAM in SRAM, WD2797 diet, helper trim, multicycle CPU paths), then the issue 4 board top + 2 MB SRAM map; docs/investigations/ks1-ks2.md |
 
-## M7 — CoCo 1/2 (in progress)
+## M7 — CoCo 1/2 (done in sim; Vivado builds pending)
 
 * Video standards (agreed 31 Oct): Dragon PAL only; CoCo NTSC by default with
   PAL CoCo as a build option; artefact colours as a display option (on for CoCo,
@@ -45,7 +53,7 @@ Completed work, with its results and history, is in
 
 ## M9 — OS-9
 
-1. **Validation (release gate, in progress, branch os9):**
+1. **Validation (release gate, done 1 Nov):**
    - On the Dragon 64: OS-9 Level 1 v1.2/v2.0 and NitrOS-9 Level 1 (64K mode,
      DragonDOS controller, ACIA): boot, shell, disk I/O, multitasking.
    - Bus traces compared with XRoar running the same images.
@@ -121,6 +129,22 @@ Completed work, with its results and history, is in
 * Stewart Orchard's tmgtest_v1_3 Dragon timing suite: core vs XRoar.
 * VDG: a write into a text row between its scanlines (Julian's point) vs XRoar.
 * MC6847T1 font against silicon, if a decap turns up.
+
+## Post-v1.0 investigations (user, 1 Nov)
+
+* **M14 Serial out of the Next.** Can the Next's USB ports act as serial ports
+  to and from the Dragon 64 (printers are the obvious use, so check the effort
+  is worth it), possibly with the Pi Zero as the intermediary? Starting
+  points: the D64 ACIA (MOS6551) is already modelled, so this is mostly
+  routing it to a real UART; check what the KS3 USB ports actually connect to
+  before anything else; Dragon printers were mostly parallel (PIA printer
+  port), so a printer path may need that too.
+* **M15 Network via the ESP8266** (Phoebus's idea; KS2/KS3 have one on a
+  UART). What is possible within the Dragon's memory and speed: ACIA ↔ ESP AT
+  firmware for terminal/telnet-style use; DriveWire-style disk and network
+  over serial (NitrOS-9 has Dragon DriveWire drivers); the ESP or Pi doing the
+  heavy lifting (TCP, TLS, HTTP) behind a simple byte or block protocol.
+  Shares the UART plumbing with M14 and M8.
 
 ## Later pile
 
