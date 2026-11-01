@@ -17,3 +17,7 @@
     background while work continues. Tag a fully green master `green-<date>`;
     a failure is bisected between green tags.
   Put this in every agent brief.
+* Idle containers are reclaimed (1 Nov: two lost gate runs). A detached
+  `setsid nohup` run dies unless something in the session stays active, so
+  whoever owns a long run keeps a run_in_background waiter on it (re-armed
+  until DONE). Never tell an agent to drop its waiters while its run is going.
