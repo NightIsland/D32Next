@@ -5,16 +5,24 @@ Completed work, with its results and history, is in
 
 ## Order
 
+**v1.0** (user, 1 Nov): release the complete basics in time for the KS3
+machines arriving later in November; everything else is a post-v1.0 extra.
+
 1. **HW:** fixes from Tim's test. He has the 27 Oct package; package 2
    (`D32Next-KS3-pkg2.zip`, tag tester-pkg2) is ready to send after that.
-2. **M7 CoCo 1/2** done in sim, Vivado builds (CoCo main + FB) pending; **M9.1 OS-9 validation** done (both merged 1 Nov, merge-m7-os9).
-3. **M11** CPU debug monitor, phase 1.
-4. **M10.2** turbo.
-5. **M9.2** MMU + 2 MB, then **M9.3** HD6309.
-6. **M8** Pi Zero back end.
-7. **R** release (KS3).
-8. **M13** KS2 basic Dragon 64 build, after release, if wanted (on-chip media manager or Pi Zero, decided then).
-9. **M12** when suitable.
+   Plus the user's CoCo hardware checks (480p/524-line HDMI, artefact phase,
+   60 Hz VGA 15 kHz).
+2. **M7 CoCo 1/2** and **M9.1 OS-9 validation** done (merged 1 Nov,
+   merge-m7-os9; CoCo main + FB meet timing in Vivado).
+3. **M11** CPU debug monitor, phase 1 (the one extra kept before v1.0: the
+   Next team want CPU debugging in every core), alongside short variants of
+   the slow gates (fmt, os9) for the smoke tier.
+4. **R v1.0** release (KS3): docs, package, offer to the Next team.
+
+Post-v1.0 extras, in order: **M10.2** turbo; **M9.2** MMU + 2 MB, then
+**M9.3** HD6309; **M11** phases 2-3; **M8** Pi Zero back end; **M13** KS2
+basic Dragon 64 build, if wanted (on-chip media manager or Pi Zero, decided
+then); **M12** when suitable.
 
 ## Milestones
 
@@ -27,7 +35,7 @@ Completed work, with its results and history, is in
 | M11 | CPU debug monitor | regs/mem/dis/asm, breakpoints, step, save/load blocks, kept outside the Dragon's memory (helper OSD first, Pi front end later); docs/investigations/debug-monitor.md |
 | M12 | Hotspot/JIT CPU + ROM flag markup | investigation, much later; see below |
 | M8 | Pi Zero back end | block protocol over the KS3 SPI |
-| R | release | docs, package, offer to the Next team; needs M9.1 green |
+| R | v1.0 release (target: KS3 machines arriving late Nov) | docs, package, offer to the Next team; M9.1 green (done), HW fixes, M11 phase 1 |
 | M13 | KS2 basic Dragon 64 build, **after release, if wanted** (KS1 dropped; user 31 Oct: KS3 releases first) | separate Artix-7 XC7A15T bitstream: D64 + tape/disk/cart/SD media only, no later features; first a D64-only Vivado synthesis for real LUT numbers, then groundwork (Dragon RAM in SRAM, WD2797 diet, helper trim, multicycle CPU paths), then the issue 4 board top + 2 MB SRAM map; docs/investigations/ks1-ks2.md |
 
 ## M7 — CoCo 1/2 (done in sim; Vivado builds pending)
