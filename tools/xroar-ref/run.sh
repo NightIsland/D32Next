@@ -3,9 +3,13 @@
 #
 #   tools/xroar-ref/run.sh [options] --out DIR [-- extra xroar args]
 #
-#   --machine M        dragon32 (default) | dragon64
+#   --machine M        dragon32 (default) | dragon64 | coco (PAL) | cocous
+#                      (NTSC) | coco2b (PAL, 6847T1) | coco2bus (NTSC, T1)
 #   --rom FILE         Extended BASIC ROM, 16K (default roms/d32.rom; for
-#                      dragon64 built from roms/dragon_{ext,bas}64.bin)
+#                      dragon64 built from roms/dragon_{ext,bas}64.bin; for
+#                      the CoCo machines a 16K image $8000-$BFFF, split into
+#                      -extbas (first 8K) and -bas (second 8K); default
+#                      roms/extbas11.rom + roms/bas13.rom)
 #   --altbas FILE      Dragon 64 64K-mode ROM (default from dragon_alt_*64.bin)
 #   --frames N         stop after N complete frames (frame 0 starts at the
 #                      first FS rising edge after reset)       [default 10]
@@ -20,7 +24,9 @@
 #   --cart FILE        plain ROM cartridge (-cart-type rom -cart-rom FILE)
 #   --cart-autorun     ... with XRoar's autorun CART FIRQ toggle (default off)
 #   --dos ROM          DragonDOS cartridge (-cart-type dragondos -cart-rom ROM,
-#                      no autorun): WD2797 at $FF40, NMI/CART from the FDC
+#                      no autorun): WD2797 at $FF40, NMI/CART from the FDC;
+#                      CoCo machines: RS-DOS (-cart-type rsdos): WD2793 at
+#                      $FF48, latch $FF40, NMI/HALT from the FDC
 #   --disk IMAGE       disk in drive 0 (-load-fd0).  The image is copied to
 #                      DIR/disk.<ext> first; XRoar writes the changes back to
 #                      that copy on exit (the extension selects VDK/JVC)
@@ -111,8 +117,18 @@ dragon64)
 		ALTBAS=$TMP/d64_2.rom
 		cat "$REPO/roms/dragon_alt_ext64.bin" "$REPO/roms/dragon_alt_bas64.bin" > "$ALTBAS"
 	fi ;;
+coco|cocous|coco2b|coco2bus)
+	# two 8K slots (coco.c): Extended Colour BASIC at $8000, Colour BASIC at $A000
+	if [ -n "$ROM" ]; then
+		head -c 8192 "$ROM" > "$TMP/extbas.rom"; tail -c +8193 "$ROM" | head -c 8192 > "$TMP/bas.rom"
+	else
+		cat "$REPO/roms/extbas11.rom" "$REPO/roms/bas13.rom" > "$TMP/coco.rom"; ROM=$TMP/coco.rom
+		cp "$REPO/roms/extbas11.rom" "$TMP/extbas.rom"; cp "$REPO/roms/bas13.rom" "$TMP/bas.rom"
+	fi ;;
 *) echo "run.sh: unsupported machine $MACHINE" >&2; exit 2 ;;
 esac
+LINES=312
+case $MACHINE in coco*) COCO=1; case $MACHINE in *us) TV=ntsc LINES=262 ;; *) TV=pal ;; esac ;; *) COCO=0 TV=pal ;; esac
 [ -f "$ROM" ] || { echo "run.sh: ROM $ROM not found" >&2; exit 1; }
 mkdir -p "$OUT"
 OUT=$(cd "$OUT" && pwd)
@@ -121,9 +137,10 @@ rm -f "$OUT"/bus.txt* "$OUT"/events.txt* "$OUT"/frames.bin* "$OUT"/ram_init.bin 
 # ROMs are given explicitly; -rompath points nowhere so nothing else (e.g. a
 # DOS ROM picked up as a default cartridge) can be found.
 set -- -ui null -ao null -no-ratelimit -q \
-	-default-machine "$MACHINE" -machine "$MACHINE" -tv-type pal \
-	-extbas "$ROM" ${ALTBAS:+-altbas "$ALTBAS"} -rompath "$TMP" \
+	-default-machine "$MACHINE" -machine "$MACHINE" -tv-type $TV -rompath "$TMP" \
 	-no-machine-cart -ram-init "$RAMINIT" "$@"
+if [ $COCO = 1 ]; then set -- "$@" -extbas "$TMP/extbas.rom" -bas "$TMP/bas.rom"
+else set -- "$@" -extbas "$ROM" ${ALTBAS:+-altbas "$ALTBAS"}; fi
 [ "$MACHINE" = dragon32 ] && set -- "$@" -ram 32
 if [ -n "$CART" ]; then
 	[ -f "$CART" ] || { echo "run.sh: cartridge $CART not found" >&2; exit 1; }
@@ -134,7 +151,8 @@ fi
 if [ -n "$DOS" ]; then
 	[ -f "$DOS" ] || { echo "run.sh: DOS ROM $DOS not found" >&2; exit 1; }
 	DOS=$(cd "$(dirname "$DOS")" && pwd)/$(basename "$DOS")
-	set -- "$@" -cart d32next-dos -cart-type dragondos -cart-rom "$DOS" -no-cart-autorun
+	if [ $COCO = 1 ]; then CT=rsdos; else CT=dragondos; fi
+	set -- "$@" -cart d32next-dos -cart-type $CT -cart-rom "$DOS" -no-cart-autorun
 fi
 if [ -n "$DISK" ]; then
 	[ -f "$DISK" ] || { echo "run.sh: disk image $DISK not found" >&2; exit 1; }
@@ -187,7 +205,7 @@ XREF_SOFT_RESET=$SRESET XREF_SOFT_RESET_VDG=$SRVDG XREF_KEYDOWN=$KEYDOWN \
 } > "$OUT/cmdline.txt"
 
 if [ "$PPM" = 1 ] && [ "$DUMP" = 1 ] && [ -s "$OUT/frames.bin" ]; then
-	python3 "$HERE/frame2ppm.py" "$OUT/frames.bin" "$OUT/last" --last --crop --ydouble > /dev/null
+	python3 "$HERE/frame2ppm.py" "$OUT/frames.bin" "$OUT/last" --lines $LINES --last --crop --ydouble > /dev/null
 	mv "$OUT"/last_f*.ppm "$OUT/last_frame.ppm"
 fi
 if [ "$GZIP" = 1 ]; then
