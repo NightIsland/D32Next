@@ -7,7 +7,13 @@
   code only. Minimalist style: no single-use helper functions.
 * After a container restart: `rm -rf sim/*/build`, then resume from
   docs/progress/*.md.
-* Testing (user, 1 Nov): during a task, an agent runs only the gates its change
-  can affect (e.g. an FDC change: dos, fmt, media, os9, board roms, lint, synth;
-  not tape/rec/cue/rate). The full gate suite runs once, on the merged result,
-  before master moves. Put this in every agent brief.
+* Testing (user, 1 Nov; revised the same day):
+  - Per feature branch: only the gates the change can affect, plus the smoke
+    tier (lint, lint-coco, synth, depth, cmp, m2, unit sims; ~15 min). E.g. an
+    FDC change: dos, fmt, media, os9, board roms; not tape/rec/cue/rate.
+  - Merge to master: the same targeted gates + smoke, on the merged result.
+  - Full suite: periodic, not per merge: before any tester package, Vivado
+    build for hardware or release, and otherwise about weekly, run in the
+    background while work continues. Tag a fully green master `green-<date>`;
+    a failure is bisected between green tags.
+  Put this in every agent brief.
