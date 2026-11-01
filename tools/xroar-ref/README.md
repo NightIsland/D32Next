@@ -48,7 +48,7 @@ Headless invocation without run.sh:
 | `XREF_DBG=file` | (0008) debug log: `<tick> DBG <pc> <a> <b> <x> <y> <u> <s> <dp> <cc>` (hex; tick = end of the last cycle, as the bus trace) at the instruction hooks selected by the next two variables, and `<tick> EDIT <edits>` |
 | `XREF_DBG_PC="P[@A-B][,...]"` | (0008) log the hooks at PC P (hex), optionally only while A <= tick < B |
 | `XREF_DBG_TICKS="A-B[,...]"` | (0008) log every hook with A <= tick < B (sorted intervals) |
-| `XREF_DBG_EDIT="P:N:E[,E...][;...]"` | (0008) at the N-th hook with PC = P apply the edits E: `A=` `B=` `D=` `X=` `Y=` `U=` `S=` `PC=` `DP=` `CC=` (hex) and `Maddr=bb bb ..` (RAM from CPU address addr, through the SAM's RAM translation, no bus cycle, no time; must be RAM bank 0). Then label_b runs again, as the RTL re-decides at the boundary where it is stopped (an interrupt the edit enabled is taken there); that second hook is not counted, logged or edited. `run.sh --dbg-pc/--dbg-ticks/--dbg-edit` set these with `XREF_DBG=DIR/dbg.txt`. |
+| `XREF_DBG_EDIT="P:N:E[,E...][;...]"` | (0008) at the N-th hook with PC = P apply the edits E: `A` `B` `D` `X` `Y` `U` `S` `PC` `DP` `CC` with `=`, `&=` or `|=` (hex) and `Maddr=bb bb ..` (RAM from CPU address addr, through the SAM's RAM translation, no bus cycle, no time; must be RAM bank 0). Then label_b runs again, as the RTL re-decides at the boundary where it is stopped (an interrupt the edit enabled is taken there); that second hook is not counted, logged or edited. `run.sh --dbg-pc/--dbg-ticks/--dbg-edit` set these with `XREF_DBG=DIR/dbg.txt`. |
 
 `run.sh --dos ROM` adds `-cart d32next-dos -cart-type dragondos -cart-rom ROM
 -no-cart-autorun` (XRoar's DragonDOS cartridge: WD2797, DRQ -> CART, INTRQ -> NMI).
