@@ -594,6 +594,7 @@ int main(int argc, char **argv) {
 	// a stop: log it, run the script, resume
 	auto dstop = [&](uint64_t t) {
 		in_stop = true;
+		top->mr_req = 0;                          // (a timed write was for the tick's clk only)
 		didle(1 + drand(dbg_hold));
 		struct dbg_stat st;
 		dbg_hw.status(&st);

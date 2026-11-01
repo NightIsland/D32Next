@@ -73,6 +73,14 @@ SCLK/MOSI/MISO (issue 5 xdc). Which CS is which slot is **not yet known**
 ROMs and core files live on the internal card (`/machines/dragon/`); media is
 browsed on both, starting on the external card.
 
+M11: the CPU debug monitor's overlay `d32mon.bin` is on the internal card
+too (`/machines/dragon/`, CoCo `/machines/coco/`; in the SD package), loaded
+at start-up into SRAM 0x114000-0x11FFFF (pages 69-71, free in every build;
+fw/media.c's map). The monitor's `save` / `load` use the same blockdev
+calls: volume 1 (external) unless the name starts `0:/`; the media menu (F11)
+opens from inside the monitor to mount a disk first. Writing into a
+DragonDOS disk image's directory is not done.
+
 ## Pi Zero back end (later)
 
 KS3 connects the Pi over SPI on `accel_io`. The block protocol between the
