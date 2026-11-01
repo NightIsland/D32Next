@@ -22,7 +22,7 @@ machines arriving later in November; everything else is a post-v1.0 extra.
 Post-v1.0 extras, in order: **M10.2** turbo; **M9.2** MMU + 2 MB, then
 **M9.3** HD6309; **M11** phases 2-3; **M8** Pi Zero back end; **M13** KS2
 basic Dragon 64 build, if wanted (on-chip media manager or Pi Zero, decided
-then); **M12** when suitable.
+then); **M12** when suitable; investigations **M14** serial and **M15** network (below).
 
 ## Milestones
 
@@ -129,6 +129,22 @@ then); **M12** when suitable.
 * Stewart Orchard's tmgtest_v1_3 Dragon timing suite: core vs XRoar.
 * VDG: a write into a text row between its scanlines (Julian's point) vs XRoar.
 * MC6847T1 font against silicon, if a decap turns up.
+
+## Post-v1.0 investigations (user, 1 Nov)
+
+* **M14 Serial out of the Next.** Can the Next's USB ports act as serial ports
+  to and from the Dragon 64 (printers are the obvious use, so check the effort
+  is worth it), possibly with the Pi Zero as the intermediary? Starting
+  points: the D64 ACIA (MOS6551) is already modelled, so this is mostly
+  routing it to a real UART; check what the KS3 USB ports actually connect to
+  before anything else; Dragon printers were mostly parallel (PIA printer
+  port), so a printer path may need that too.
+* **M15 Network via the ESP8266** (Phoebus's idea; KS2/KS3 have one on a
+  UART). What is possible within the Dragon's memory and speed: ACIA ↔ ESP AT
+  firmware for terminal/telnet-style use; DriveWire-style disk and network
+  over serial (NitrOS-9 has Dragon DriveWire drivers); the ESP or Pi doing the
+  heavy lifting (TCP, TLS, HTTP) behind a simple byte or block protocol.
+  Shares the UART plumbing with M14 and M8.
 
 ## Later pile
 
