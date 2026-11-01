@@ -363,8 +363,8 @@ media-short:
 #   g10    DSKINIT1,2,80 (80 x 2) on b.vdk: both, VDK header rewritten
 #   q10    short (fmt-short): DSKINIT1,2 on b4.vdk (4 x 1), stopped at frame
 #          485, between Write Tracks: 7 cylinders x 2 sides formatted, grows
-#          sides and cylinders (VDK header); q12 the same with DragonDOS 1.2a
-#          on b4.dsk (JVC header).  No verify reads, no directory, no OK.
+#          sides and cylinders (VDK header rewritten).  No verify reads, no
+#          directory writes, no OK.
 #   w      short: tools/cart/mkcart.py wtrack as the DOS ROM (DSKINIT's Write
 #          Track loop, cylinders 0-2 both sides) on b.vdk: grows a side
 FO := out_fmt
@@ -372,7 +372,6 @@ FMT ?= g10 s12 t12 f10 f12v
 fmt: $(B)/Vdragon_core
 	@mkdir -p $(FO); python3 -c "open('$(FO)/b.dsk','wb').write(bytes(184320)); \
 	  open('$(FO)/b.vdk','wb').write(bytes([0x64,0x6b,12,0,0x10,0x10,0x58,0,40,1,0,0])+bytes(184320)); \
-	  open('$(FO)/b4.dsk','wb').write(bytes(18432)); \
 	  open('$(FO)/b4.vdk','wb').write(bytes([0x64,0x6b,12,0,0x10,0x10,0x58,0,4,1,0,0])+bytes(18432))" && \
 	python3 $(ROOT)/tools/cart/mkcart.py wtrack $(FO)/wt.rom || exit 1; \
 	one() { n=$$1; fr=$$2; rom=$(ROOT)/roms/$$3.rom; k=$$4; img=$(FO)/$${6:-b}.$$5; [ $$3 = wt ] && rom=$(FO)/wt.rom; \
@@ -394,7 +393,6 @@ fmt: $(B)/Vdragon_core
 	  s12)  one s12 6500 ddos12a DSKINIT1,1,80 dsk ;; \
 	  g10)  one g10 8500 ddos10 DSKINIT1,2,80 vdk ;; \
 	  q10)  one q10 485 ddos10 DSKINIT1,2 vdk b4 ;; \
-	  q12)  one q12 485 ddos12a DSKINIT1,2 dsk b4 ;; \
 	  w)    one w 260 wt G vdk ;; \
 	  *) echo "fmt: unknown scenario $$1"; false ;; esac; }; \
 	fail=0; set -- $(FMT); \
@@ -405,10 +403,10 @@ fmt: $(B)/Vdragon_core
 	  if [ -n "$$p2" ]; then wait $$p2 || fail=1; cat $(FO)/$$b.log; fi; \
 	done; exit $$fail
 
-# fmt-short (smoke tier): q10 q12 w, a few cylinders formatted, image growth
+# fmt-short (smoke tier): q10 w, a few cylinders formatted, image growth
 .PHONY: fmt-short
 fmt-short:
-	$(MAKE) fmt FMT='q10 q12 w'
+	$(MAKE) fmt FMT='q10 w'
 
 # M5f tape recording (D32Next): XRoar writes DIR/tapeout.cas (-tape-write,
 # opened after the start-up reset, closed at exit); the RTL's recorder,

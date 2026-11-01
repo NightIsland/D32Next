@@ -357,6 +357,28 @@ fmt-short: $(B)/dos/Vks3_board
 	rm -f out/fmts/x/bus.txt out/fmts/*.img
 	head -n $$(wc -l < out/fmts/x/fdc.txt) out/fmts/fdc.txt | cmp - out/fmts/x/fdc.txt && echo "fmt-short: $$(wc -l < out/fmts/x/fdc.txt) WD2797 accesses equal XRoar's (status reads aside)"
 
+# os9-short (targeted, not smoke: ~15 min): os9.script cut 11 s into the
+# OS-9 boot (os9s.script); the board's WD2797 accesses must be the start of
+# XRoar's (BOOT .. the TIME prompt); no COPY, no write-back
+.PHONY: os9-short
+os9-short: $(B)/dos/Vks3_board
+	rm -rf out/os9s && mkdir -p out/os9s
+	python3 $(ROOT)/tools/helper/mkcards.py out/os9s --roms $(ROOT)/roms --d64
+	printf 'machine=d64\nrom=d32.rom\ndos=ddos10.rom\n' > out/os9s/cfg
+	$(E2E_MT) mcopy -o -i out/os9s/internal.img out/os9s/cfg ::/machines/dragon/d32next.cfg
+	cp $(OS9D)/OS9-1.DSK out/os9s/os9.dsk && chmod 644 out/os9s/os9.dsk
+	$(E2E_MT) mcopy -o -i out/os9s/external.img@@1M out/os9s/os9.dsk ::/disks/TEST.DSK
+	$(B)/dos/Vks3_board --rom $(ROM) --dos $(DOS) --frames 100000 --sd0 out/os9s/internal.img:sdsc \
+	  --sd1 out/os9s/external.img --script os9s.script --fdc out/os9s/fdc.txt --no-ce --out out/os9s > out/os9s/log.txt \
+	  || { tail -n 40 out/os9s/log.txt; exit 1; }
+	rm -f out/os9s/frames.bin
+	$(ROOT)/tools/xroar-ref/run.sh --machine dragon64 --rom $(ROOT)/roms/d64_1.rom --altbas $(ROOT)/roms/d64_2.rom \
+	  --frames 1100 --dos $(DOS) --disk out/os9s/os9.dsk --keys '130:BOOT\n' --no-frames --no-events --out out/os9s/x > /dev/null 2>&1
+	awk '$$2 ~ /^ff4[0-3]$$/ && !($$2 == "ff40" && $$3 == "R") { print $$2, $$3, $$4 }' out/os9s/x/bus.txt > out/os9s/x/fdc.txt
+	rm -f out/os9s/x/bus.txt out/os9s/*.img out/os9s/os9.dsk
+	n=$$(wc -l < out/os9s/fdc.txt); [ $$n -gt 10000 ] && head -n $$n out/os9s/x/fdc.txt | cmp - out/os9s/fdc.txt && \
+	  echo "os9-short: $$n WD2797 accesses equal the first of XRoar's $$(wc -l < out/os9s/x/fdc.txt) (status reads aside)"
+
 # M9.1: OS-9 Level One V1.2 booted through the menu on the Dragon 64 (os9.script):
 # the user's OS9-1.DSK (never committed; $(OS9D)) as the card's TEST.DSK
 OS9D ?= $(or $(D32_REF),$(ROOT)/../ref)/os9

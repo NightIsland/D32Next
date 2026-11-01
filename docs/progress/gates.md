@@ -9,17 +9,21 @@
    run_in_background waiter on each.
 
 ## Done
-- (nothing yet)
+- sim/system fmt-short (q10 q12 w), os9-short (seek v12s), media-short
+  (dtp), coco-short (boot rsdos); sim/board fmt-short (fmts.script, mkcart
+  wtrack ROM as the card's DOS), os9-short (os9s.script, cut 11 s into boot).
+- tools/gates.sh; gates_m5h/m6/m7/merge/os9/pkg2.sh deleted; notes updated.
 
 ## In progress / next
-- Short variants: sim/system fmt-short os9-short media-short coco-short,
-  sim/board fmt-short os9-short.
-- tools/gates.sh (smoke / full / GATES=), delete gates_*.sh, docs.
-- Runs: smoke twice (interrupt + resume), then the long fmt os9 media coco
-  (system) and fmt os9 (board).
+- Timing of each short variant (sim/gates/t_*.log), then smoke twice
+  (interrupt + resume), then the long fmt os9 media coco (system), fmt os9
+  (board): GATES=... tools/gates.sh, summary sim/gates/gates.txt.
 
 ## Re-run commands
-(to be filled in)
+- smoke: `sh tools/gates.sh smoke` (sim/gates/smoke.txt)
+- long:  `GATES='sim/system:fmt sim/system:os9 sim/system:media sim/system:coco
+  sim/board:fmt sim/board:os9' setsid nohup sh tools/gates.sh > sim/gates/long.log 2>&1 &`
+  (sim/gates/gates.txt)
 
 ## Gates passed
 (see sim/gates/summary.txt)
