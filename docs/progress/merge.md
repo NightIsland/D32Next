@@ -35,3 +35,42 @@
 - 2 cores only: LANES=2 with J=1 each, no other heavy job meanwhile.
 - Unit sims (vdg hdmi pia sam) need XROAR unset (it is a source dir there).
 - Never commit roms/, disk images, bitstreams.
+
+## Full gate run (merged, 1 Nov): all PASS, DONE 28193 s wall
+
+| gate | s |
+|---|---|
+| sim/board lint | 3s |
+| sim/board lint-coco | 7s |
+| sim/system cmp | 63s |
+| sim/system m2 | 61s |
+| sim/system cart | 273s |
+| sim/system warm | 147s |
+| sim/system ghost | 73s |
+| sim/system cputest | 223s |
+| sim/system tape | 891s |
+| sim/board all | 1821s |
+| sim/system dos | 1200s |
+| sim/board cocoall | 1668s |
+| sim/board roms | 1181s |
+| sim/system media | 2466s |
+| sim/system rec | 1449s |
+| sim/board e2e | 2055s |
+| sim/system cue | 1416s |
+| sim/board rec | 1289s |
+| sim/board ce-mutant | 28s |
+| sim/system rate | 341s |
+| sim/board synth | 246s |
+| sim/board synth-coco | 251s |
+| sim/board depth | 209s |
+| sim/board depth-coco | 213s |
+| sim/system d64 | 1576s |
+| sim/board os9 | 3049s |
+| sim/system coco | 2477s |
+| sim/board fmt | 5924s |
+| sim/vdg test | 62s |
+| sim/hdmi all | 6s |
+| sim/pia test | 52s |
+| sim/sam test | 54s |
+| sim/system fmt | 9900s |
+| sim/system os9 | 6034s |
