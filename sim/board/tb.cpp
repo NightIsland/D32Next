@@ -143,7 +143,8 @@ static std::vector<std::vector<uint8_t>> ce_snap;
 static std::vector<uint64_t> ce_nonce;      // changes on edges ending a clk without ce
 static uint64_t ce_edges, ce_rst_bad;
 static bool ce_rst_chg, ce_armed;     // armed by the first cold reset (power-on X values before)
-static void ce_check(bool ce_pre, bool rst_pre) {
+static uint64_t ce_dbgw;                    // M11: CPU register changes in clks with the debug write port
+static void ce_check(bool ce_pre, bool rst_pre, bool dbgwe_pre) {
 	ce_edges++;
 	ce_armed |= rst_pre;
 	// a change in a reset clk without ce is harmless only if this edge is still in reset
@@ -154,6 +155,10 @@ static void ce_check(bool ce_pre, bool rst_pre) {
 		memcpy(ce_snap[i].data(), ce_vars[i].p, ce_vars[i].n);
 		if (ce_pre || !ce_armed) continue;
 		if (rst_pre) { chg |= ce_vars[i].mc; continue; }
+		// the debug unit's register write port (machine stopped at a boundary; ks3_timing.xdc dbg_*)
+		if (dbgwe_pre && !strncmp(ce_vars[i].name, "cpu.", 4) && strchr("abxyusdcp", ce_vars[i].name[4]) &&
+		    (!ce_vars[i].name[5] || !strcmp(ce_vars[i].name + 4, "pc") || !strcmp(ce_vars[i].name + 4, "dp") ||
+		     !strcmp(ce_vars[i].name + 4, "cc"))) { ce_dbgw++; continue; }
 		if (ce_vars[i].mc && ce_nonce[i] < 3)
 			FAIL("ce check: %s changed on an edge without ce (clk_sys edge %llu)", ce_vars[i].name, (unsigned long long)ce_edges);
 		ce_nonce[i]++;
@@ -292,7 +297,7 @@ int main(int argc, char **argv) {
 #endif
 	for (auto &v : ce_vars) ce_snap.emplace_back((const uint8_t *)v.p, (const uint8_t *)v.p + v.n);
 	ce_nonce.assign(ce_vars.size(), 0);
-	bool ce_pre = false, rst_pre = true;
+	bool ce_pre = false, rst_pre = true, dbgwe_pre = false;
 	top->locked = 0;
 	top->ps2_clk = 1; top->ps2_dat = 1;
 	top->btn_reset_n = 1; top->btn_mf_n = nmi_start ? 0 : 1; top->btn_drive_n = 1; top->ear = 1;
@@ -596,7 +601,9 @@ int main(int argc, char **argv) {
 						if (++in_x == 912 && in_frame >= 0 && in_frame < frames && !R->ks3_board__DOT__c_pause) fwrite(line.data(), 1, 912, ffr);
 					}
 				}
-				if (ffdc && R->ks3_board__DOT__ce && !R->ks3_board__DOT__c_pause && R->ks3_board__DOT__core__DOT__cyc_end) {
+				// the core ticks: ce, not paused, not held by its debug unit (M11)
+				bool cticks = R->ks3_board__DOT__ce && !R->ks3_board__DOT__c_pause && !R->ks3_board__DOT__core__DOT__dbg_hold;
+				if (ffdc && cticks && R->ks3_board__DOT__core__DOT__cyc_end) {
 					unsigned a = R->ks3_board__DOT__core__DOT__cyc_addr;
 					int rd = R->ks3_board__DOT__core__DOT__cyc_rnw;
 					if (a >= 0xff40 && a <= 0xff43 && !(rd && a == 0xff40))
@@ -623,7 +630,7 @@ int main(int argc, char **argv) {
 					int rst = R->ks3_board__DOT__core_reset;
 					if (rst && !b_rst && ftell(fbus) > 0) fbus = freopen((std::string(bus_fn) + "." + std::to_string(++b_seg) + ".txt").c_str(), "w", fbus);
 					if (rst) b_tick = 0;
-					else if (R->ks3_board__DOT__ce && !R->ks3_board__DOT__c_pause) {
+					else if (cticks) {
 						if (R->ks3_board__DOT__core__DOT__cyc_end)
 							fprintf(fbus, "%llu %04x %c %02x\n", (unsigned long long)b_tick, R->ks3_board__DOT__core__DOT__cyc_addr,
 							        R->ks3_board__DOT__core__DOT__cyc_rnw ? 'R' : 'W', R->ks3_board__DOT__core__DOT__cyc_data);
@@ -633,7 +640,7 @@ int main(int argc, char **argv) {
 				}
 				if (ftape) {
 					if (tp_tick) tp_t++;
-					tp_tick = R->ks3_board__DOT__ce && !R->ks3_board__DOT__c_pause;
+					tp_tick = cticks;
 					int m = R->ks3_board__DOT__core__DOT__tape__DOT__motor, l = R->ks3_board__DOT__core__DOT__tape__DOT__level;
 					if (m != tp_m) fprintf(ftape, "%llu MOTOR %d\n", (unsigned long long)(tp_t - 1), m);
 					if (l != tp_l) fprintf(ftape, "%llu TAPE %d\n", (unsigned long long)(tp_t - (m && !tp_m)), l);
@@ -641,6 +648,7 @@ int main(int argc, char **argv) {
 				}
 				ce_pre = R->ks3_board__DOT__ce;
 				rst_pre = R->ks3_board__DOT__core_reset;
+				dbgwe_pre = R->ks3_board__DOT__core__DOT__dbg_we;
 				ff_max = std::max(ff_max, (int)R->ks3_board__DOT__ff_n);
 				if (R->ks3_board__DOT__rom_we) {
 					int a = R->ks3_board__DOT__rom_addr, e = a < 16384 ? page_byte(12, a) : page_byte(15, a - 16384);
@@ -687,7 +695,7 @@ int main(int argc, char **argv) {
 			prev_we = top->ram_we_n;
 			top->eval();
 			if (!top->clk_sys) continue;
-			if (!no_ce) ce_check(ce_pre, rst_pre);
+			if (!no_ce) ce_check(ce_pre, rst_pre, dbgwe_pre);
 			if (top->clk_d64 != clk64) {               // machine clock switch (BUFGMUX_CTRL model)
 				clk64 = top->clk_d64; clk_switches++;
 				printf("clock: Dragon %d chain from clk_sys %llu (core reset %d, vid_hold %d)\n", clk64 ? 64 : 32,
@@ -842,6 +850,22 @@ int main(int argc, char **argv) {
 				} else if (c == "ps2") {
 					std::vector<uint8_t> b; unsigned v; const char *q = arg.c_str(); int n;
 					while (sscanf(q, "%x%n", &v, &n) == 1) { b.push_back(v); q += n; }
+					ps2_send(b);
+				} else if (c == "mkey") {              // mkey <text>: PS/2 (US) make/break per char at once; '|' = Enter (M11 monitor)
+					static const uint8_t kc[] = { 0x0e, 0x15, 0x16, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26,
+						0x29, 0x2a, 0x2b, 0x2c, 0x2d, 0x2e, 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x3a, 0x3b, 0x3c, 0x3d, 0x3e, 0x41, 0x42,
+						0x43, 0x44, 0x45, 0x46, 0x49, 0x4a, 0x4b, 0x4c, 0x4d, 0x4e, 0x52, 0x54, 0x55, 0x5b, 0x5d };
+					static const char lo[] = "`q1zsaw2cxde43 vftr5nbhgy6mju78,kio09./l;p-'[=]\\", hi[] = "~Q!ZSAW@CXDE$# VFTR%NBHGY^MJU&*<KIO)(>?L:P_\"{+}|";
+					std::vector<uint8_t> b;
+					for (char ch : arg) {
+						if (ch == '|') { b.insert(b.end(), { 0x5a, 0xf0, 0x5a }); continue; }
+						const char *p = strchr(lo, ch), *q = p ? nullptr : strchr(hi, ch);
+						if (!p && !q) { FAIL("script line %zu: mkey: no key for '%c'", sp + 1, ch); continue; }
+						uint8_t k = kc[p ? p - lo : q - hi];
+						if (q) b.push_back(0x12);
+						b.insert(b.end(), { k, 0xf0, k });
+						if (q) b.insert(b.end(), { 0xf0, 0x12 });
+					}
 					ps2_send(b);
 				} else if (c == "mem") {               // membrane key index, held 3 ms
 					int i = atoi(arg.c_str());

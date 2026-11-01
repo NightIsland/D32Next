@@ -53,7 +53,7 @@ step)	mkdir -p $O/cpu
 	st=$(for l in irq firq nmi halt; do printf ' --%s %s' $l "$(sed -n "s/^$l //p" $O/cpu/s0.stim)"; done)
 	one step $B/Vdragon_core 22 '' walk "--rom $O/cpu/s0.rom --dbg-ticks 1000000-1500000,2500000-3000000,4000000-4500000,5500000-6200000 $st" \
 	  "--rom $O/cpu/s0.rom $st" 'tk 1000000' '500*s 1' 'tk 2500000' '500*s 1' 'tk 4000000' '500*s 1' 'tk 5500000' '500*s 1' '10*s 37' || return 1
-	one stepb $B/Vdragon_core 140 '66:FORI=1TO20:?I:NEXT\n' walk "--dbg-ticks 30000000-36000000" "" \
+	one stepb $B/Vdragon_core 140 '66:FORI=1TO20:?I:NEXT\n' walk "--dbg-ticks 30000000-41000000" "" \
 	  'tk 30000000' '40*n' 'fin' '20*n' 'u 9d3d' '30*s 1' 'fin' '30*n' 'u bbca' 's 100' 's 1000' '3*fin' '200*n' ;;
 # distest: dis6809 against XRoar's -trace output of the cputest ROMs
 dis)	mkdir -p $O/cpu; cc -O2 -o $O/distest distest.c $ROOT/fw/dis6809.c || return 1
@@ -70,21 +70,21 @@ dis)	mkdir -p $O/cpu; cc -O2 -o $O/distest distest.c $ROOT/fw/dis6809.c || retur
 edit)	E1='M4e20=86 41 b7 04 00 39' E2='PC=4e22,A=42,M4e24=01' E3='CC&=ef' E4='X=1234,Y=5678,U=0f0f' E5='D=3132'
 	XED="10c:20:$E1;10c:60:$E3;9d3d:70:$E4;4e20:1:$E2;4e25:1:$E5"
 	one edit $B/Vdragon_core 200 '66:EXEC20000\n' exact "--dbg-pc 10c,4e20,4e25,9d3d" "" \
-	  'bp 0 10c' 'bp 1 4e20' 'bp 2 4e25' 'bp 3 9d3d' 'at 10c 20' "e $E1" 'at 10c 60' "e $E3" 'at 9d3d 70' "e $E4" \
-	  'at 4e20 1' "e $E2" 'at 4e25 1' "e $E5"; r=$?; XED=; return $r ;;
+	  'bp 0 10c' 'bp 1 4e20' 'bp 2 4e25' 'bp 3 9d3d' 'at 10c 20' "e $E1" 'at 10c 60' "e $E3" 'at 4e20 1' "e $E2" \
+	  'at 4e25 1' "e $E5" 'at 9d3d 70' "e $E4"; r=$?; XED=; return $r ;;
 edit64)	XED=10c:140:M9000=5a
 	one edit64 $B/Vdragon_core 230 '66:EXEC\n;170:?PEEK(36864)\n' exact "$D64R --dbg-pc 10c" "$D64R" 'bp 0 10c' 'at 10c 140' 'e M9000=5a' ;;
 # dbgbrk: break requests at random ticks (a boundary stop at the first hook
 # at or after the request) in BASIC and in a SYNC loop; HCF: no boundary for a
 # frame, so the stop is mid-instruction
 brk)	one brk $B/Vdragon_core 230 '66:FORI=1TO9999:NEXT\n' walk \
-	  "--dbg-ticks $(rt 7 50 1000000 62000000 | awk '{printf "%s%d-%d", NR > 1 ? "," : "", $1, $1 + 20000}')" "" \
+	  "--dbg-ticks $(rt 7 50 1000000 62000000 | awk '{printf "%s%d-%d", (NR > 1 ? "," : ""), $1, $1 + 20000}')" "" \
 	  "$(rt 7 50 1000000 62000000 | sed 's/.*/@& brk/')" || return 1
 	mkdir -p $O/cpu
 	python3 $ROOT/tools/cputest/gen.py $O/cpu/y0.rom --seed 1 --sync 0 --stim $O/cpu/y0.stim --stim-ticks 3000000 > /dev/null || return 1
 	st=$(for l in irq firq nmi halt; do printf ' --%s %s' $l "$(sed -n "s/^$l //p" $O/cpu/y0.stim)"; done)
 	one brky $B/Vdragon_core 10 '' walk \
-	  "--rom $O/cpu/y0.rom $st --dbg-ticks $(rt 9 20 100000 2800000 | awk '{printf "%s%d-%d", NR > 1 ? "," : "", $1, $1 + 20000}')" \
+	  "--rom $O/cpu/y0.rom $st --dbg-ticks $(rt 9 20 100000 2800000 | awk '{printf "%s%d-%d", (NR > 1 ? "," : ""), $1, $1 + 20000}')" \
 	  "--rom $O/cpu/y0.rom $st" "$(rt 9 20 100000 2800000 | sed 's/.*/@& brk/')" || return 1
 	python3 $ROOT/tools/cputest/gen.py $O/cpu/h0.rom --seed 1 --part 0 --hcf 14 > /dev/null || return 1
 	one brkh $B/Vdragon_core 3 '' walk "--rom $O/cpu/h0.rom --dbg-ticks 0-900000" "--rom $O/cpu/h0.rom" '@300000 brk' ;;
@@ -99,7 +99,7 @@ mut)	mkdir -p $B/mutdbg/rtl; cp $ROOT/rtl/*.v $B/mutdbg/rtl/
 	printf 'bp 0 8000\n' > $O/mut.dbg; mkdir -p $O/rmut
 	if $B/mutdbg/Vdragon_core --frames 2 --no-frames --dbg $O/mut.dbg --out $O/rmut > $O/rmut/tb.log 2>&1; then
 	  echo "mut: the late stop was NOT caught"; return 1; fi
-	echo "mut: late stop caught: $(grep -o 'late stop' $O/rmut/tb.log | head -1)"; grep -q 'late stop' $O/rmut/tb.log ;;
+	echo "mut: late stop caught: $(grep -o 'late stop.*' $O/rmut/tb.log | head -1)"; grep -q 'late stop' $O/rmut/tb.log ;;
 *)	echo "dbg: unknown scenario $1"; return 1 ;;
 esac; }
 

@@ -1112,7 +1112,7 @@ reg  [18:0]  dbg_age = 19'd0;              // ticks since BRK without a boundary
 localparam [18:0] DBG_MID = 19'd284544;    // one PAL frame
 reg  [7:0]   dbg_bpm;
 reg  [2:0]   dbg_bpi;
-integer      dbg_i;
+integer      dbg_i, dbg_j;
 always @* begin
     dbg_bpi = 3'd0;
     for (dbg_i = 7; dbg_i >= 0; dbg_i = dbg_i - 1) begin
@@ -1211,13 +1211,13 @@ always @(posedge clk) begin
         7'h01: dbg_cnt <= mr_wdata[15:0];
         7'h02: {dbg_tbv, dbg_tba} <= mr_wdata;
         7'h03: dbg_fs <= mr_wdata[15:0];
-        7'h10, 7'h11, 7'h12, 7'h13, 7'h14, 7'h15, 7'h16, 7'h17:
-               dbg_bp[mr_addr[2:0]*17 +: 17] <= mr_wdata[16:0];
         7'h22: dbg_tstop[31:0] <= mr_wdata;
         7'h23: dbg_tstop[39:32] <= mr_wdata[7:0];
         7'h28: dbg_ra <= mr_wdata[15:0];
         default: ;
         endcase
+    for (dbg_j = 0; dbg_j < 8; dbg_j = dbg_j + 1)
+        if (dbg_w && mr_addr[6:0] == 7'h10 + dbg_j[6:0]) dbg_bp[dbg_j*17 +: 17] <= mr_wdata[16:0];
     if (mr_req && dbg_mr && mr_addr[6:0] == 7'h29 && dbg_stopped) dbg_ra <= dbg_ra + 16'd1;   // RDATA read or write
     if (reset) begin
         dbg_stopped <= 1'b0; dbg_skip <= 1'b0; dbg_tk <= {40{1'b1}}; dbg_cyc <= 32'd0;
