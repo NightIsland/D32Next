@@ -243,6 +243,7 @@ every FD* cell under `board/core` (CPU, SAM, PIAs, VDG and glue) except the
 | `pia*/side_*/{data,control}_postwrite` | one-clk hook strobes (unused, removed by synthesis) |
 | `fdc/{dsk_*, q_st, h, h_i, h_pres, h_rem, f_q, f_done, g_*}` | wd2797's disk-port sequencer, which runs every clk against the board's media port |
 | `tape/{rbyte, rvalid, rbusy, rdrop}` | the CAS player's media-port side (loads on `dsk_ack` / `dsk_req` in any clk) |
+| `dbg_*` | the CPU debug unit (M11): register port, stop state and window, in any clk. Its write port changes the CPU registers (which stay in the set) only while the machine is stopped, thousands of clks before the next ce; the sim/board check allows exactly those changes, in clks with `dbg_we` |
 
 Memories (BRAM, LUTRAM, SRL) are not FD* cells, so they keep single-cycle
 timing, e.g. the CPU -> SAM -> RAM port A/B address paths (7 ns slack in
@@ -433,7 +434,7 @@ A sequential scan builds the matrix every 313 clks (11 µs).
 | Shift+digits | PC legends: `! " # $ % & * ( )` | keypad digits . + - * / Enter | same characters |
 | **F1** | reboot into the Next (slot 1) | **F2** | VGA scandoubler on/off |
 | **F4**, **F12** | Dragon reset | **F7** | scanline weight |
-| **F10** | diagnostics screen on/off | | |
+| **F10** | diagnostics screen on/off | **F9** | CPU debug monitor (M11): break in / go |
 
 **Next membrane:**
 
@@ -447,7 +448,7 @@ A sequential scan builds the matrix every 313 clks (11 µs).
 | EDIT | **CLEAR** |
 | CAPS LOCK | SHIFT+0 |
 | `;` `"` `,` `.` keys | same characters |
-| NMI (multiface) button + 1 / 2 / 4 / 7 | F1 / F2 / F4 / F7 (the digit is not passed to the Dragon) |
+| NMI (multiface) button + 1 / 2 / 4 / 7 / 9 | F1 / F2 / F4 / F7 / F9 (the digit is not passed to the Dragon) |
 | NMI held while the core starts (first 2 s), or NMI + D | diagnostics screen (NMI + D toggles it) |
 | RESET button | short press: Dragon reset; held ≥ 1 s: reboot into the Next |
 | EXTEND, GRAPH, TRUE/INV VIDEO, DRIVE button | unused |
@@ -582,7 +583,8 @@ regions below while the Dragon runs ("Helper SoC and OSD menu").
 | 15 | Dragon 64 IC18 ROM `d64_2.rom` (16 KiB, M6; IC17 `d64_1.rom` goes to page 12) | the helper (`machine=d64`) | the core's ROM port (ROM 1); loader CRC |
 | 22–46 | tape image (.CAS) + its CUE table (M5g), ≤ 400 KiB | helper (`fw/media.c`) | the core's tape player (`med_*`) |
 | 47 | cartridge image (16 KiB; 8 KiB images written twice) | helper | the core's ROM port (CART register); loader CRC |
-| 48–71 | frame buffer (VIDEO_FB builds) | ks3_board | video |
+| 48–71 | frame buffer (VIDEO_FB builds; the third buffer uses only 0x100000-0x111FFF) | ks3_board | video |
+| 69–71 from 0x114000 | CPU debug monitor overlay `d32mon.bin` (48 KiB: code, data, bss; M11) | helper | the helper CPU (runs in place) |
 | 72–255 | drives 1–4: 46 pages (736 KiB) each from page 72 + 46 d | helper | the core's WD2797 (`med_*`), written back by the helper |
 
 16–21 are left alone (firmware pages).
@@ -854,7 +856,79 @@ is committed and read by `$readmemh`; build.tcl passes it as `D32_FW_HEX`).
   `FF_FS_TINY` (the files share the volume's sector buffer: -1 KiB) and
   d32next.cfg read a line at a time (-1 KiB) pay for the ROM code.
 
-## Build and install
+## CPU debug monitor (M11)
+
+A machine-code monitor on the OSD over the stopped Dragon (or CoCo):
+registers, memory, a 6809 disassembler with XRoar's mnemonics, 8
+breakpoints, step / next / until / finish / go, frame and tick steps, an
+I/O view, the text screen, and memory blocks saved to / loaded from either
+SD card. Design and rationale: docs/investigations/debug-monitor.md
+(phase 1 is built; the line assembler, watchpoints, a trace ring, an 80-column
+mode and the Pi server are phases 2-3).
+
+* **Core**: the debug unit in `dragon_core` (`DEBUG = 1`, register map in
+  its header, "DEBUG") stops the **whole machine** through `cep`, exactly at
+  XRoar's `instruction_hook` point: mc6809i's `BOUNDARY` (FETCH_I1 fetching
+  an opcode, interrupt check passed), in the first tick after the e_fall
+  that ended the previous instruction, before the SAM starts the opcode
+  fetch. From the Dragon's view time stops, as with the menu's pause: the
+  bus trace is the unstopped one with the stopped clks removed (sim/system
+  `make dbg*`). Registers are read from mc6809i's `RegData` and written
+  through a write port only while stopped at a boundary; RAM through a
+  window on port A (only while stopped); ROM and cartridge bytes are read
+  and written (live patches) in SRAM; I/O comes from side-effect-free
+  shadows, so a monitor read never clears a PIA flag. With nothing armed
+  the unit is idle: `cep`, the CPU and the RAM port are unchanged (every
+  gate runs with it built in).
+* **Board**: `dbg_stop` is high in the first held ce clk already; `c_stop =
+  c_pause | dbg_stop` takes over the write-side stream there, `c_pause` is
+  set with the core's last written position and released by the usual
+  alignment rule after GO, so a stop and a resume are seamless (genlock /
+  frame buffer never see a gap; one alignment, <= 20 ms, per go / step). A
+  debug stop does not wait for `fs_seen` (a breakpoint at the first
+  instruction, tick 64, works).
+* **Helper**: MENU [1] is set by **F9 / NMI+9** (press edge), [2] "no
+  pause": with [0] the OSD and keys go to the helper but the board does not
+  pause (the debug unit holds the core, and a step can run it while the
+  keys stay with the monitor).
+* **Firmware**: the monitor is an overlay, `fw/d32mon.bin` (~22 KiB),
+  linked at SRAM 0x114000 (`fw/mon.ld`, `fw/mon.h`) and loaded at start-up
+  from `0:/machines/<dragon|coco>/d32mon.bin` (the SD package has it); the
+  resident firmware (BRAM) gets only the loader and the hook (~0.5 KiB)
+  and refuses an overlay of another build (`build_id.h`). It runs in place
+  from SRAM (~2 MIPS). The monitor code (`fw/mon.c`) works only through
+  `struct dbg_ops` (`fw/dbg.h`; `fw/dbg_hw.c` over the core's registers),
+  so a Pi client can reuse it; `fw/dis6809.c` is a compressed port of XRoar's
+  `mc6809_trace.c` table (`tools/helper/distab.py`).
+
+**Use.** F9 (or NMI + 9) stops the machine at the next instruction and opens
+the monitor; F9 again (or `g`) resumes. A breakpoint hit opens it too.
+Screen: status (reason, tick, cycles of the last run), registers, 12 lines
+of disassembly (`>` = PC, `*` = breakpoint), 5 lines of memory (8 bytes +
+ASCII), the command line and a message line.
+
+| command | function |
+|---|---|
+| `r [reg=v ...]` | show / set registers (`x y u s pc dp a b d cc`; `cc=EFHINZVC` as 8 letters or dots) |
+| `m a [= b b "text"]` | memory pane at a / write bytes |
+| `f s e b..`, `mv s e d`, `fd s e b..`, `cmp s e d` | fill, move (overlap-safe), find, compare |
+| `d [a]` | disassemble from a (PC) |
+| `b [a]`, `bc n\|*`, `bd n`, `be n` | breakpoints: list / set, clear, disable, enable |
+| `s [n]`, `n`, `u a`, `fin`, `g [a]` | step n, next (over JSR/BSR/LBSR/SWIx), until, finish, go |
+| `fr [n]`, `tk t` | run n frames, run to tick t (XRoar's tick numbers) |
+| `io`, `scr`, `v` | I/O registers (no side effects), the Dragon's text screen, hide the OSD |
+| `save "f" s e [x] [raw\|bin\|s19\|cas]`, `load "f" [a]` | memory to / from a file (volume 1, the external card, unless `0:/...`): raw; BIN = DragonDOS (CoCo: DECB); Motorola S19; CAS for CLOADM |
+| `?` | help |
+
+Numbers are hex (`$` hex, `%` binary, `#` decimal); registers `x y u s pc dp`
+(and `.a .b .d .cc`), `[e]` = the word at e, `+ -`. Enter on an empty line
+repeats `s`, `n`, `d`, `m`. Esc clears the line, Up recalls the last one,
+F11 opens the media menu (and returns). PS/2 keys use the US layout; on the
+membrane, SYMBOL SHIFT gives the red legends (`" : ; , . / ? = + - * < >`
+...), CAPS + 0 = delete. On `g` the monitor waits until all keys are up, so
+the Dragon never sees the Enter.
+
+## Build and install## Build and install
 
 1. **Bitstream** (Vivado 2023.1 or later, free edition; part xc7a35tcsg324-2):
    ```

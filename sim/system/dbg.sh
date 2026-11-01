@@ -32,7 +32,7 @@ one() {
 	rm -f $O/[xr]$n/bus.txt $O/[xr]$n/events.txt $O/[xr]$n/frames.bin
 }
 # random ticks: rt SEED N LO HI -> N sorted ticks in [LO, HI)
-rt() { awk -v s=$1 -v n=$2 -v lo=$3 -v hi=$4 'BEGIN { srand(s); for (i = 0; i < n; i++) print int(lo + rand() * (hi - lo)) }' | sort -n; }
+rt() { python3 -c "import random, sys; random.seed($1); print('\n'.join(map(str, sorted(random.randrange($3, $4) for i in range($2)))))"; }
 
 sc() { case $1 in
 # dbgbp: breakpoints at the reset entry (the first boundary, tick 64), the IRQ

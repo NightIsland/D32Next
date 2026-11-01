@@ -195,6 +195,50 @@
 //                 at an unaligned image offset (VDK header) marks 2 blocks.
 //                 Writes to undecoded addresses are ignored, reads give 0.
 //                 With cart_dos = 0 the drives are empty (headers not read).
+//     DEBUG       (M11, DEBUG = 1: the CPU debug unit, "CPU debug unit" below;
+//                 words 0x080-0x0FF, ack 1 clk after mr_req; with DEBUG = 0
+//                 they are not answered)
+//     0x080       DCTL  W    [0] BRK: stop at the next boundary (no boundary
+//                            for a frame, 284544 ticks: at the next cycle end,
+//                            "mid-instruction"), [1] GO (only while stopped:
+//                            resume, the current boundary is skipped), [2]
+//                            STEP (stop when DCOUNT instructions have
+//                            started), [3] TBP (stop at PC = TBP [15:0]), [4]
+//                            with [3]: only if S >= TBP [31:16], [5] FINISH
+//                            (stop at the first boundary with S > FINS), [6]
+//                            TICK (stop at the first boundary at tick >=
+//                            TSTOP), [7] clear CYC, [8] cancel [0], [2]-[6]
+//                            (one-shots; any stop also cancels them)
+//                 DCTL  R    [0] stopped, [1] at a boundary (registers
+//                            writable), [2] `pause` input, [7:4] reason (1
+//                            BRK, 2 BP, 3 STEP, 4 TBP, 5 FINISH, 7 TICK, 8
+//                            mid-instruction), [10:8] breakpoint, [15:12] CPU
+//                            id (0 = 6809), [16] 1 (DEBUG built in), [28:24]
+//                            armed {TICK, FINISH, TBP, STEP, BRK}
+//     0x081       DCOUNT rw  [15:0] step count
+//     0x082       TBP   rw   [15:0] address, [31:16] S value
+//     0x083       FINS  rw   [15:0] S0
+//     0x084-08A   D, X, Y, U, S, PC, {DP, CC}  rw (written only while stopped
+//                            at a boundary; a CC write re-decides interrupts)
+//     0x090-097   BP0-7 rw   [15:0] address, [16] enable
+//     0x0A2/0A3   TSTOP rw   [31:0] / [39:32] tick stop value
+//     0x0A4       CYC   r    CPU cycles (e_falls) since the last clear
+//     0x0A5/0A6   TICK  r    [31:0] / [39:32] ticks since the cold reset
+//                            (at a stop: XRoar's trace tick of that boundary)
+//     0x0A8       RADDR rw   [15:0] RAM index (port A: {col[7] & 64K, col[6:0],
+//                            row}, as the SAM selects it)
+//     0x0A9       RDATA rw   RAM byte at RADDR; a read or write increments
+//                            RADDR; only while stopped (port A has RADDR then)
+//     0x0B0-0B3   PIA0 A, PIA0 B, PIA1 A, PIA1 B  r  {pins (PIA_VALUE), CR
+//                            with flags, OR, DDR}: no side effects
+//     0x0B4       r    {vmode, SAM CR}
+//     0x0B5/0B6   r    WD2797 {DR, SR, TR, ST} / CR
+//     0x0B7       r    [7:0] ACIA command, [15:8] control, [16] Dragon 64,
+//                      [17] COCO, [18] cartridge, [19] DOS, [20] D64 ROM 1,
+//                      [21] XROM
+//   dbg_stop      the debug unit holds the machine (combinational: high in the
+//                 first held ce clk already; ks3_board times its video
+//                 replacement stream on it)
 //   reset_warm    the Dragon reset button = XRoar machine reset(soft): at the
 //                 end of the CPU cycle in which it is high (or the next cycle
 //                 end, if it pulses between them) the CPU, both PIAs, the

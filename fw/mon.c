@@ -617,9 +617,6 @@ static void command(void)
         return;
     }
     memcpy(last, line, sizeof last);
-    A->con_puts("mon: ");
-    A->con_puts(line);
-    A->con_puts("\n");
     ep = line;
     sp();
     while (*ep && *ep != ' ' && n < 7) cmd[n++] = *ep++;
@@ -789,7 +786,12 @@ static void entry(const struct mon_api *api)
         if (!(HW_MENU & 1)) { media_menu(); refresh(); continue; }
         int k = key();
         if (!k) continue;
-        if (k == KY_RET) command();
+        if (k == KY_RET) {                    // console "mon: <command>" once it is done (sim/board dbg.script)
+            command();
+            A->con_puts("mon: ");
+            A->con_puts(last);
+            A->con_puts("\n");
+        }
         else if (k == KY_ESC) { llen = 0; draw_cmd(); }
         else if (k == KY_BS) { if (llen) llen--; draw_cmd(); }
         else if (k == KY_UP) { strcpy(line, last); llen = strlen(line); draw_cmd(); }

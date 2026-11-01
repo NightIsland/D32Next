@@ -51,7 +51,7 @@ def main():
         return
     hooks = [(t, s.split()) for t, k, s, _ in x if k == 'DBG']      # s = DBG pc a b x y u s dp cc
     ticks = [t for t, _ in hooks]
-    p, n, why = None, 0, {}
+    p, n, why, seen = None, 0, {}, set()
     import bisect
 
     def find(c, p, tend=None):
@@ -77,6 +77,10 @@ def main():
                 sys.exit(f'dbgcheck: pending {c} at the end, but XRoar has a match before tick {t}')
             break
         why[tg['r']] = why.get(tg['r'], 0) + 1
+        if c.startswith('brk:'):
+            if c in seen:
+                sys.exit(f'dbgcheck: a second stop for {c} at {t}')
+            seen.add(c)
         if tg['r'] == '8':
             T = int(c.split(':')[1])
             j = bisect.bisect_left(ticks, T)
