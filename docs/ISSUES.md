@@ -1297,3 +1297,6 @@ ships it; tests should switch to it).
    paths are shared with the Dragon (gated there) and RS-DOS/tape/cartridge are gated in
    sim/system against XRoar; the firmware's CoCo branches (ROM pair load, .DSK New disk,
    Artefacts row) are exercised only by `make coco` (firmware ROM known, card missing).
+15. **rom64 gate data**: rom64.script expected the old IC17 dump's CRCs (60A4634C, IC17+IC18
+   018AE3D1); since roms/d64_1.rom became 84F68BF9 (31 Oct) they are 84F68BF9 / E6F290DA.
+   Harness only; the D64 machine select is bus-identical to XRoar.
