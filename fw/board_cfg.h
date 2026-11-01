@@ -11,7 +11,8 @@
 }
 #define BOARD_START_VOL 1          // the menu starts on the external card
 // settings file (last mounts), on the internal card
-#define BOARD_CFG_PATH "0:/machines/dragon/d32next.cfg"
+#define BOARD_CFG_PATH (coco ? "0:/machines/coco/d32next.cfg" : "0:/machines/dragon/d32next.cfg")   // M7: per family
+extern unsigned char coco;         // CoCo bitstream (HW_ROM ROM_COCO; media.c)
 struct board_vol { int cs; const char *label; };
 extern const struct board_vol board_vols[BOARD_VOLUMES];   // main.c
 

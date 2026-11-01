@@ -66,6 +66,12 @@
 #                   render, live values, test tone, F10 (out/diag/diag.ppm)
 #   Every run also checks that each dragon_core flip-flop of the multicycle set
 #   (rtl/board/ks3_timing.xdc) changes only on edges ending a ce clk.
+#   make cocoall    M7 CoCo bitstream (COCO = 1 builds; --coco): coco (NTSC
+#                   480p video, core stream + bus vs XRoar cocous), cocoscan
+#                   (scanlines, VGA 15 kHz NTSC), cocoart (PMODE 4 artefact
+#                   colours typed in BASIC, output frames vs XRoar's 2-bit
+#                   renderer), cocofb (VIDEO_FB 858 x 525 27 MHz), cocopal
+#                   (COCO_PAL = 1: 576p, core vs XRoar coco)
 #   make ce-mutant  proves that check: the warm-reset CPU strobe without ce
 #                   (the glue before the multicycle change) must fail it
 ROOT    := $(abspath ../..)
@@ -99,7 +105,7 @@ VBASE   := -O3 --x-assign fast --x-initial fast --noassert -Wno-fatal $(ROOT)/rt
 VFLAGS  := $(VBASE) -CFLAGS "-O2 -I$(abspath $(B))" $(B)/ce_check.vlt
 VNCE    := $(VBASE) -CFLAGS "-O2 -DNO_CE -I$(abspath $(B))"
 
-.PHONY: roms romfw romsd rom12a romnone rom64 helper all video scan nocfg keys buttons sound media fb fb64 fbfast fbslow fbrate standalone sados diag dos cas e2e fmt rec tape dac synth depth build lint clean ce-mutant rate
+.PHONY: synth-coco depth-coco lint-coco coco cocoscan cocoart cocofb cocopal cocoall roms romfw romsd rom12a romnone rom64 helper all video scan nocfg keys buttons sound media fb fb64 fbfast fbslow fbrate standalone sados diag dos cas e2e fmt rec tape dac synth depth build lint clean ce-mutant rate
 all: video scan nocfg keys buttons sound media fb fb64 fbfast fbslow fbrate standalone sados diag tape dac helper
 
 # $(call same_bus,A,B,N): bus traces A and B (plain or .gz) agree over the
@@ -159,6 +165,44 @@ $(B)/sa/Vks3_board: $(TBDEPS) $(B)/d32.hex
 $(B)/sados/Vks3_board: $(TBDEPS) $(B)/d32.hex $(B)/ddos10.hex
 	$(call vbuild,$(B)/sados,-GSTANDALONE=1 -GDOS_LOAD=1 -GROM_HEX='"$(abspath $(B)/d32.hex)"' -GDOS_HEX='"$(abspath $(B)/ddos10.hex)"')
 build: $(B)/Vks3_board
+
+# M7: CoCo builds and golden runs (XRoar -machine cocous / coco)
+COROM := $(B)/coco.rom
+$(COROM): $(ROOT)/roms/extbas11.rom $(ROOT)/roms/bas13.rom
+	mkdir -p $(B) && cat $^ > $@
+$(B)/coco/Vks3_board: $(TBDEPS)
+	$(call vbuild,$(B)/coco,-GCOCO=1)
+$(B)/cocofb/Vks3_board: $(TBDEPS)
+	$(call vbuild,$(B)/cocofb,-GCOCO=1 -GVIDEO_FB=1 -GDOS_LOAD=1)
+$(B)/cocopal/Vks3_board: $(TBDEPS)
+	$(call vbuild,$(B)/cocopal,-GCOCO=1 -GCOCO_PAL=1)
+CO_FR := 40
+coco: $(B)/coco/Vks3_board $(COROM)
+	mkdir -p out/coco && rm -f out/coco/*.ppm
+	$(ROOT)/tools/xroar-ref/run.sh --machine cocous --frames $(CO_FR) --out out/coco/x > /dev/null 2>&1
+	$(B)/coco/Vks3_board --coco --rom $(COROM) --frames $(CO_FR) --out out/coco --ppm -1 --bus out/coco/bus
+	python3 $(ROOT)/tools/tracediff --frames out/coco/x/frames.bin out/coco/frames.bin --events out/coco/x/events.txt
+	$(call same_bus,out/coco/x/bus.txt,out/coco/bus.0.txt,500000)
+	rm -f out/coco/bus.*.txt out/coco/x/bus.txt out/coco/x/events.txt out/coco/x/frames.bin
+cocoscan: $(B)/coco/Vks3_board $(COROM)
+	mkdir -p out/cocoscan && rm -f out/cocoscan/*.ppm
+	$(B)/coco/Vks3_board --coco --rom $(COROM) --frames 6 --scan 2 --sd 0 --out out/cocoscan --ppm 4
+cocoart: $(B)/coco/Vks3_board $(COROM)
+	mkdir -p out/cocoart && rm -f out/cocoart/*.ppm
+	$(B)/coco/Vks3_board --coco --rom $(COROM) --frames 800 --type 135 \
+	  '10 PMODE4,1:PCLS:SCREEN1,1|20 FORI=1536TO1567:POKEI,102:NEXT|30 GOTO30|RUN|' --out out/cocoart --ppm -1
+cocofb: $(B)/cocofb/Vks3_board $(COROM)
+	mkdir -p out/cocofb
+	$(B)/cocofb/Vks3_board --coco --rom $(COROM) --dos $(ROOT)/roms/disk11.rom --fb --nmi --media 3000 \
+	  --frames 16 --halfs 17460 18519 --out out/cocofb --ppm 12
+cocopal: $(B)/cocopal/Vks3_board $(COROM)
+	mkdir -p out/cocopal && rm -f out/cocopal/*.ppm
+	$(ROOT)/tools/xroar-ref/run.sh --machine coco --frames 30 --out out/cocopal/x > /dev/null 2>&1
+	$(B)/cocopal/Vks3_board --cocopal --rom $(COROM) --frames 30 --out out/cocopal --ppm -1 --bus out/cocopal/bus
+	python3 $(ROOT)/tools/tracediff --frames out/cocopal/x/frames.bin out/cocopal/frames.bin --events out/cocopal/x/events.txt
+	$(call same_bus,out/cocopal/x/bus.txt,out/cocopal/bus.0.txt,400000)
+	rm -f out/cocopal/bus.*.txt out/cocopal/x/bus.txt out/cocopal/x/events.txt out/cocopal/x/frames.bin
+cocoall: coco cocoscan cocoart cocofb cocopal
 
 video: $(B)/Vks3_board
 	mkdir -p out/video && rm -f out/video/*.ppm
@@ -436,6 +480,23 @@ synth:
 	sed 's|^read_verilog \.\./\.\./rtl/mc6809i.v.*|read_verilog $(CORE)|; s|\.\./\.\./|$(ROOT)/|g; s|read_verilog synth_stubs.v|read_verilog $(abspath synth_stubs.v)|; s|-DGHDL_GENERICS|-DGHDL_GENERICS $(CORE_DEFS)|; s|build/synth_stat.txt|$(B)/synth_stat.txt|' synth.ys > $(B)/synth.ys
 	yosys -m ghdl -q -l $(B)/synth.log $(B)/synth.ys
 	cat $(B)/synth_stat.txt
+
+# M7: the CoCo bitstream's synthesis (D32_COCO=1) and core depth (COCO = 1)
+synth-coco:
+	mkdir -p $(B)/coco
+	sed 's|^read_verilog \.\./\.\./rtl/mc6809i.v.*|read_verilog $(CORE)|; s|\.\./\.\./|$(ROOT)/|g; s|read_verilog synth_stubs.v|read_verilog $(abspath synth_stubs.v)|; s|-DGHDL_GENERICS|-DGHDL_GENERICS -DD32_COCO=1 $(CORE_DEFS)|; s|build/synth_stat.txt|$(B)/coco/synth_stat.txt|' synth.ys > $(B)/coco/synth.ys
+	yosys -m ghdl -q -l $(B)/coco/synth.log $(B)/coco/synth.ys
+	cat $(B)/coco/synth_stat.txt
+depth-coco:
+	mkdir -p $(B)/coco
+	sed 's|^read_verilog .*|read_verilog $(CORE)\nchparam -set COCO 1 dragon_core|; s|build/core_depth.json|$(B)/coco/core_depth.json|' depth.ys > $(B)/coco/depth.ys
+	yosys -q -l $(B)/coco/depth.log $(B)/coco/depth.ys
+	python3 $(ROOT)/tools/board/logic_depth.py $(B)/coco/core_depth.json dragon_core --top 30
+	python3 $(ROOT)/tools/board/logic_depth.py $(B)/coco/core_depth.json dragon_core --top 30 --xdc $(ROOT)/rtl/board/ks3_timing.xdc
+lint-coco:
+	verilator --lint-only -Wall $(CORE_DEFS) $(ROOT)/rtl/lint.vlt $(RTL) --top-module ks3_board -GCOCO=1
+	verilator --lint-only -Wall $(CORE_DEFS) $(ROOT)/rtl/lint.vlt $(RTL) --top-module ks3_board -GCOCO=1 -GVIDEO_FB=1 -GDOS_LOAD=1
+	verilator --lint-only -Wall $(CORE_DEFS) $(ROOT)/rtl/lint.vlt $(RTL) --top-module ks3_board -GCOCO=1 -GCOCO_PAL=1 -GVDG_T1=1
 
 # helper SoC, SD cards, FatFs, OSD menu (menu.script); then the host checks the
 # file the firmware wrote (mtools) and both file systems (fsck.fat -n)

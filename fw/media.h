@@ -35,10 +35,14 @@ int  media_new_tape(const char *name);
 
 // machine ROMs (M5d): files in ROM_DIR on the internal card, chosen in the
 // settings file (rom=, dos=; dos=none: no DOS); see media.c "Machine ROMs"
-#define ROM_DIR "0:/machines/dragon/"
-extern char rom_name[13], dos_name[13];
+// M7: the CoCo bitstream uses 0:/machines/coco/ (BASIC = ext= Extended Colour
+// BASIC 8K at $8000 + rom= Colour BASIC 8K at $A000, dos= the RS-DOS ROM)
+#define ROM_DIR (coco ? "0:/machines/coco/" : "0:/machines/dragon/")
+extern char rom_name[13], dos_name[13], ext_name[13];
+extern uint8_t art_mode;               // artefact colours (CoCo; settings artefact=, HW_VIDEO)
 extern uint8_t machine64;              // settings machine=d64: Dragon 64 (M6; ROMs d64_1.rom + d64_2.rom)
 extern char rom_msg[48];               // ROM status for the menu ("" = all well)
 extern uint8_t rom_err;                // no usable BASIC ROM (rom_msg says which file)
 int  rom_known(uint32_t crc, int kind); // a known-good image: CRC-32; 0 D32 BASIC, 1 D64 IC17, 2 D64 IC18, 3 DOS
+void media_save(void);                 // write the settings file (M7: exported for the menu)
 int  media_roms(int force);            // load the chosen ROMs; restart the Dragon if they changed (or force)

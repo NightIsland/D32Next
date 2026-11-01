@@ -52,6 +52,16 @@
 // step of the loader.  STANDALONE = 1 takes the ROMs from BRAM
 // initialised at build time (ROM_HEX, DOS_HEX) instead of SRAM.
 //
+// CoCo (COCO = 1, M7; docs/BOARD.md "CoCo"): dragon_core as a Tandy CoCo
+// 1/2 (64K, Colour BASIC + Extended Colour BASIC in the ROM page, RS-DOS in
+// the DOS page); no Dragon 64.  NTSC (COCO_PAL = 0): the VDG frame is 262
+// lines x 912 ticks (59.92 Hz); output 720x480p genlocked: one input line =
+// two 858-px output lines (clk_pix = clk_sys x 143/152 exactly), 524 output
+// lines (CEA 480p has 525: one back-porch line dropped), 240 visible input
+// lines from V_START; VIDEO_FB: standard 858 x 525 at 27.000 MHz; 15 kHz VGA:
+// 1716-px lines, 262 lines.  PAL CoCo: 312 lines, the Dragon's 576p scheme.
+// Artefact colours (CoCo builds): XRoar's simple cross-colour renderer on
+// the write side (below), mode from the helper (VIDEO register).
 // Diagnostics: holding NMI while the core starts (first ~2 s), or NMI+D / F10
 // at any time, replaces the picture with a board-generated status screen
 // (diag_rom.v) and plays a test tone; the Dragon keeps running without
@@ -59,6 +69,9 @@
 `default_nettype none
 
 module ks3_board #(
+    parameter        COCO       = 0,        // M7: 1 = Tandy CoCo 1/2 bitstream (dragon_core COCO), see "CoCo"
+    parameter        COCO_PAL   = 0,        // COCO: 1 = PAL CoCo (576p50 as the Dragon), 0 = NTSC (480p60)
+    parameter        VDG_T1     = 0,        // COCO: MC6847T1 (CoCo 2B)
     parameter [6:0]  ROM_PAGE   = 7'd12,    // resource=d32.rom,12
     parameter [6:0]  CFG_PAGE   = 7'd14,    // config=14,0
     parameter [13:0] CFG_OFFSET = 14'd0,
@@ -70,7 +83,7 @@ module ks3_board #(
     parameter        ROM_HEX    = "",       // $readmemh image of the 16 KiB BASIC ROM
     parameter        DOS_HEX    = "",       // $readmemh image of the 8 KiB DragonDOS ROM (optional)
     parameter        VIDEO_FB   = 0,        // 1: 625-line 27 MHz output via the SRAM frame buffer
-    parameter [8:0]  V_START    = 9'd15,    // first displayed input line (from frame_start)
+    parameter [8:0]  V_START    = COCO != 0 ? 9'd14 : 9'd15,  // first displayed input line (from frame_start)
     parameter [9:0]  H_START    = 10'd150,  // first displayed input tick (from line_start), even
     parameter        PS2_US     = 0,        // 0: UK PC keyboard legends, 1: US
     parameter [18:0] DB_PERIOD  = 19'd262143, // debounce sample period (clk_sys clks, 9.2 ms)
@@ -230,7 +243,7 @@ always @(posedge clk_sys) begin
         ld <= LD_CFG; lc <= 15'd0; cfg_ok <= 1'b1; dos_on <= 1'b0; cart_on <= 1'b0; no_dos <= 1'b0; m64 <= 1'b0;
         rom_crc <= 32'hffffffff; cart_crc <= 32'hffffffff;
     end else if (h_rom_go && ld == LD_DONE) begin
-        ld <= LD_ROM; lc <= 15'd0; dos_on <= 1'b0; no_dos <= h_rom_nodos; m64 <= h_rom_d64 && STANDALONE == 0;
+        ld <= LD_ROM; lc <= 15'd0; dos_on <= 1'b0; no_dos <= h_rom_nodos; m64 <= h_rom_d64 && STANDALONE == 0 && COCO == 0;
         rom_crc <= 32'hffffffff; cart_crc <= 32'hffffffff;
     end else if (h_cart_go && ld == LD_DONE) begin
         ld <= h_cart_rom || dos_go ? LD_CART : LD_DONE; lc <= 15'd0;
@@ -729,7 +742,7 @@ wire [1:0] scan_w = cfg_scan + scan_t;
 // BASIC warm-starts); held keys keep the CPU in its reset sequence.
 reg  [16:0] rst_cnt = 17'd0;
 always @(posedge clk_sys)
-    if (por || h_cart_go || h_rom_go) rst_cnt <= (h_rom_go ? h_rom_d64 : m64 && !por) ? 17'd66559 : 17'd33791;
+    if (por || h_cart_go || h_rom_go) rst_cnt <= COCO != 0 || (h_rom_go ? h_rom_d64 : m64 && !por) ? 17'd66559 : 17'd33791;
     else if (loading) rst_cnt <= rst_cnt > 17'd1023 ? rst_cnt - 17'd1 : 17'd1023;
     else if (rst_cnt != 17'd0) rst_cnt <= rst_cnt - 17'd1;
 // Machine clock (pkg2): ks3_top takes clk_sys and, genlocked, the video
@@ -793,6 +806,7 @@ wire [1:0]  mux_source;
 reg         diag = 1'b0;
 wire        menu;                             // helper menu open (OSD shown, keys to the helper)
 wire        h_pause;                          // helper pause request (menu | PAUSE register)
+wire [1:0]  h_vid_art;                        // helper VIDEO [1:0] (M7): artefacts 0 off, 1 KBRW, 2 KRBW
 wire        h_mr_req, h_mr_we, h_mr_ack;      // helper -> dragon_core media register port
 wire [9:0]  h_mr_addr;
 wire [31:0] h_mr_wdata, h_mr_rdata;
@@ -804,7 +818,8 @@ reg         c_pause = 1'b0;                   // dragon_core pause (below: video
 // ROM2_PAGE), the cartridge from its page (cart_src, 16 KiB aligned) or
 // DragonDOS from DOS_PAGE (8 KiB, mirrored).  The loader still reads them
 // at each load for the CRCs (and the same core start time).
-dragon_core #(.RAM_INIT(RAM_INIT), .RAM_CLEAR(1), .D64(STANDALONE == 0), .XROM(STANDALONE == 0)) core (
+dragon_core #(.RAM_INIT(RAM_INIT), .RAM_CLEAR(1), .D64(STANDALONE == 0 && COCO == 0), .XROM(STANDALONE == 0),
+              .COCO(COCO), .COCO_PAL(COCO_PAL), .VDG_T1(VDG_T1)) core (
     .clk(clk_sys), .ce(ce), .reset(core_reset), .reset_warm(warm_reset),
     .rom_we(rom_we), .rom_addr(rom_addr), .rom_din(rom_din),
     .cart_we(cart_we), .cart_addr(rom_addr[13:0]), .cart_din(rom_din),
@@ -934,6 +949,10 @@ wire [127:0] diag_bv = {40'd0, ~btn_drive_n, bmf, brst, cas_motor, mic, cas_in, 
 // ce clks, so the core sees whole ticks.  The pause starts only once the
 // write side is aligned with the core's frame (a core frame start since the
 // last cold reset); a cold reset (re-phases the Dragon's video) ends it.
+// Video standard (M7): NTSC CoCo 262 input lines a frame, 240 shown; else 312 / 288.
+localparam       NTSC  = COCO != 0 && COCO_PAL == 0;
+localparam [8:0] FL    = NTSC ? 9'd262 : 9'd312;     // input lines per frame
+localparam [8:0] VIS_L = NTSC ? 9'd240 : 9'd288;     // visible input lines (window from V_START)
 // write side position (also used by the line buffers and the frame buffer)
 reg  [9:0] wx = 10'd0;
 reg  [8:0] wl = 9'd0;
@@ -943,7 +962,7 @@ reg  [3:0] bord = 4'd8;
 reg        fs_seen = 1'b0;                    // a core frame start since the last cold reset
 wire       v_ls = wx >= 10'd911;
 wire       e_ls = c_pause ? v_ls : line_start;
-wire       e_fs = c_pause ? v_ls && wl >= 9'd311 : frame_start;
+wire       e_fs = c_pause ? v_ls && wl >= FL - 9'd1 : frame_start;
 wire [9:0] wx_n = e_ls ? 10'd0 : wx + 10'd1;
 wire [8:0] wl_n = !e_ls ? wl : e_fs ? 9'd0 : wl + 9'd1;
 wire       wr   = ce && (c_pause || pix_valid);
@@ -956,7 +975,7 @@ always @(posedge clk_sys) begin
             c_pause <= 1'b1;
             pz_x <= wr ? wx_n : wx; pz_l <= wr ? wl_n : wl;
         end
-        if (c_pause && !h_pause && wx_n == pz_x && (wl_n == pz_l || pz_l > 9'd311)) c_pause <= 1'b0;
+        if (c_pause && !h_pause && wx_n == pz_x && (wl_n == pz_l || pz_l > FL - 9'd1)) c_pause <= 1'b0;
     end
     if (core_reset) begin c_pause <= 1'b0; fs_seen <= 1'b0; end
 end
@@ -979,7 +998,7 @@ diag_rom #(.VIDEO_FB(VIDEO_FB), .STANDALONE(STANDALONE)) drom (
     .ch(d_ch), .gy(d_gy), .bits(d_bits));
 always @(posedge clk_sys)
     if (wr) begin
-        d_on <= dx < 10'd720 && dy < 9'd288;
+        d_on <= dx < 10'd720 && dy < VIS_L;
         d_gy <= dy[2:0]; d_gx <= dx[3:1];
         d_solid <= !d_code[8] && d_code[7];
         d_ch <= d_code[5:0];
@@ -1011,7 +1030,7 @@ wire [9:0]  ox   = dx - 10'd40;
 /* verilator lint_off UNUSEDSIGNAL */
 wire [9:0]  ox2  = dx2 - 10'd40;              // cell read: only the column [9:4]
 /* verilator lint_on UNUSEDSIGNAL */
-wire [8:0]  oy   = dy - 9'd48;
+wire [8:0]  oy   = dy - (VIS_L - 9'd192) / 9'd2;   // OSD centred: 48 (NTSC 24) lines down
 wire [9:0]  o_ra = {oy[7:3], 5'd0} + {2'd0, oy[7:3], 3'd0} + {4'd0, ox2[9:4]};   // row * 40 + col
 wire [15:0] o_rq;
 wire [7:0]  o_fq;
@@ -1033,7 +1052,7 @@ wire [3:0] o_pix = o_bit ? o_at[4:1] : o_at[8:5];
 wire       o_vis = o_on && o_pix != 4'd15;
 
 wire       h_ack = s_done && gnt == 3'd4;
-helper #(.MEM_KB(HELPER_KB), .FW_HEX(FW_HEX)) hlp (
+helper #(.MEM_KB(HELPER_KB), .FW_HEX(FW_HEX), .VID_ART(COCO != 0 && COCO_PAL == 0 ? 2'd1 : 2'd0)) hlp (
     .clk(clk_sys), .reset(por),
     .sd_sclk(sd_sclk), .sd_mosi(sd_mosi), .sd_miso(sd_miso), .sd_cs0_n(sd_cs0_n), .sd_cs1_n(sd_cs1_n),
     .s_req(h_req), .s_we(h_we), .s_wide(h_wide), .s_addr(h_addr), .s_wdata(h_wdata),
@@ -1045,7 +1064,8 @@ helper #(.MEM_KB(HELPER_KB), .FW_HEX(FW_HEX)) hlp (
     .mr_req(h_mr_req), .mr_we(h_mr_we), .mr_addr(h_mr_addr), .mr_wdata(h_mr_wdata),
     .mr_ack(h_mr_ack), .mr_rdata(h_mr_rdata),
     .cart_base(h_cart_base), .cart_go(h_cart_go), .cart_rom(h_cart_rom), .loading(loading),
-    .rom_st({m64, no_dos, DOS_GO != 0, STANDALONE != 0, hold}), .rom_crc(~rom_crc), .cart_crc(~cart_crc),
+    .rom_st({COCO_PAL != 0, COCO != 0, m64, no_dos, DOS_GO != 0, STANDALONE != 0, hold}), .rom_crc(~rom_crc), .cart_crc(~cart_crc),
+    .vid_art(h_vid_art),
     .rom_go(h_rom_go), .rom_nodos(h_rom_nodos), .rom_rel(h_rom_rel), .rom_d64(h_rom_d64),
     .reboot_rq(key_reboot | btn_reboot), .reboot(h_reboot), .trap(h_trap));
 
@@ -1055,15 +1075,60 @@ helper #(.MEM_KB(HELPER_KB), .FW_HEX(FW_HEX)) hlp (
 // ===========================================================================
 
 reg        fs_tog = 1'b0;
+/* verilator lint_off UNUSEDSIGNAL */
+wire       wnat = !diag && !o_vis && !c_pause && !pix_blank;   // the Dragon's own picture
+/* verilator lint_on UNUSEDSIGNAL */
 wire [3:0] wpix = diag ? d_pix : o_vis ? o_pix : c_pause ? bord : pix_blank ? 4'd8 : pixel;
+
+// Artefact colours (COCO builds, M7): XRoar 1.12.1's simple cross-colour
+// renderer (vo_render_tmpl.c render_cmp_2bit, vo_render.c cmp_lut_2bit),
+// which XRoar applies to whole lines in groups of 4 ticks aligned on the
+// active area (tick 254: wx[1:0] = 2 at a group's first tick): if its ticks
+// 0 and 2 are both BLACK or WHITE (XRoar's is_black_or_white of the palette:
+// only those two, tools/board/xroar_palette.c), all 4 ticks become the LUT
+// colour of {tick 0 white, tick 2 white}: 00 index 14 (0,0,0), 01 index 12,
+// 10 index 13, 11 WHITE; any other group passes through.  The phase (KBRW,
+// XRoar's NTSC default, or KRBW) swaps 12 and 13 at the palette.  Only the
+// Dragon's picture takes part (the OSD, diagnostics and pause border don't).
+// To see tick 2 the stream (colour and address) is delayed by 2 ticks; with
+// the mode off the colours pass through, so the frames are unchanged.
+// Dragon builds (COCO = 0): none of this, no delay.
+wire [3:0] apix;                              // colour, line and tick written (delayed when COCO)
+wire [8:0] al;
+wire [9:0] ax;
+generate if (COCO != 0) begin : g_art
+    reg  [3:0] a1 = 4'd8, a2 = 4'd8, ag = 4'd8;
+    reg  [1:0] an = 2'b00;                    // naturals of the 2 delayed ticks
+    reg        agv = 1'b0;                    // group decided (ticks 1..3)
+    reg  [8:0] l1 = 9'd0, l2 = 9'd0;
+    reg  [9:0] x1 = 10'd0, x2 = 10'd0;
+    wire       g0 = x2[1:0] == 2'd2;          // delayed tick = a group's first
+    wire       bw = wnat && an[1] && (wpix == 4'd8 || wpix == 4'd4) && (a2 == 4'd8 || a2 == 4'd4);
+    wire [3:0] gi = {a2 == 4'd4, wpix == 4'd4} == 2'b00 ? 4'd14 : {a2 == 4'd4, wpix == 4'd4} == 2'b01 ? 4'd12 :
+                    {a2 == 4'd4, wpix == 4'd4} == 2'b10 ? 4'd13 : 4'd4;
+    always @(posedge clk_sys)
+        if (wr) begin
+            a1 <= wpix; a2 <= a1; an <= {an[0], wnat};
+            l1 <= wl_n; l2 <= l1; x1 <= wx_n; x2 <= x1;
+            if (g0) begin agv <= bw && h_vid_art != 2'd0; ag <= gi; end
+        end
+    assign apix = h_vid_art == 2'd0 ? a2 : g0 ? (bw ? gi : a2) : agv ? ag : a2;
+    assign al = l2;
+    assign ax = x2;
+end else begin : g_noart
+    assign apix = wpix;
+    assign al = wl_n;
+    assign ax = wx_n;
+end endgenerate
+
 reg  [3:0] lbuf  [0:4095];
 reg  [3:0] lbuf2 [0:4095];
 always @(posedge clk_sys)
     if (wr) begin
         wx <= wx_n; wl <= wl_n;
         if (e_ls && e_fs) begin fs_tog <= ~fs_tog; in_fr <= in_fr + 16'd1; end
-        lbuf [{wl_n[1:0], wx_n}] <= wpix;
-        lbuf2[{wl_n[1:0], wx_n}] <= wpix;
+        lbuf [{al[1:0], ax}] <= apix;
+        lbuf2[{al[1:0], ax}] <= apix;
     end
 
 // ===========================================================================
@@ -1071,8 +1136,8 @@ always @(posedge clk_sys)
 // into buffer W through the FIFO), buffer rotation, line reader into rbuf.
 // ===========================================================================
 
-wire [9:0]  fx = wx_n - H_START;
-wire [8:0]  fy = wl_n - V_START;
+wire [9:0]  fx = ax - H_START;
+wire [8:0]  fy = al - V_START;
 reg  [11:0] f_acc = 12'd0;
 reg  [1:0]  fb_w = 2'd0, fb_l = 2'd1, fb_r = 2'd2;
 reg         fb_run = 1'b0;
@@ -1081,19 +1146,19 @@ reg         fr_pend = 1'b0;
 reg  [8:0]  fr_jn = 9'd0;
 reg  [8:0]  j_req = 9'd0;                     // clk_pix: line wanted next (stable 64 us)
 reg         rq_tog = 1'b0;
-wire        ff_push = VIDEO_FB != 0 && wr && fb_run && fx < 10'd720 && fy < 9'd288 && fx[2:0] == 3'd6;
+wire        ff_push = VIDEO_FB != 0 && wr && fb_run && fx < 10'd720 && fy < VIS_L && fx[2:0] == 3'd6;
 wire        ff_pop  = s_done && gnt == 3'd2;
 reg  [15:0] rbuf [0:511];                     // 4 lines x 128 words
 always @(posedge clk_sys) begin
     if (ff_push) begin
-        ff_mem[ff_wp] <= {fb_w, fy, fx[9:3], wpix, f_acc};
+        ff_mem[ff_wp] <= {fb_w, fy, fx[9:3], apix, f_acc};
         ff_wp <= ff_wp + 5'd1;
     end
     if (s_done && gnt == 3'd3) rbuf[{fr_j[1:0], fr_x}] <= s_rdata;
 end
 always @(posedge clk_sys) begin : fb_ctl
     reg [1:0] r_n;
-    if (wr && !fx[0]) f_acc <= {wpix, f_acc[11:4]};
+    if (wr && !fx[0]) f_acc <= {apix, f_acc[11:4]};
     if (ff_pop) ff_rp <= ff_rp + 5'd1;
     ff_n <= ff_n + {5'd0, ff_push} - {5'd0, ff_pop};
     // line requests from clk_pix
@@ -1124,20 +1189,27 @@ end
 // 31 kHz: hsync hc 12..75, active hc 144..863; vsync vc 5..9, active VACT..
 // 15 kHz: h15 = hc + 864*vc[0] (0..1727), line15 = vc/2; hsync h15 32..159,
 //         active h15 288..1727 (2 px per tick); vsync line15 2..4, active 24..311
+// NTSC CoCo (M7): 858 x 524 (genlock) or 858 x 525 (VIDEO_FB), CEA 480p:
+// hsync hc 16..77, active hc 138..857; vsync vc 9..14, active VACT.. (480
+// lines); 15 kHz: 1716-px lines, active h15 276..1715, line15 22..261.
 // ===========================================================================
 
-localparam [9:0] VACT = VIDEO_FB != 0 ? 10'd49 : 10'd48;
-localparam [9:0] VLAST = VIDEO_FB != 0 ? 10'd624 : 10'd623;
-localparam [9:0] LOCK_VC = 10'd48 - {V_START, 1'b0} - 10'd2;   // 2*(V_START+1) lines before vc 48
+localparam [9:0] VACT  = NTSC ? (VIDEO_FB != 0 ? 10'd45 : 10'd44) : VIDEO_FB != 0 ? 10'd49 : 10'd48;
+localparam [9:0] VLAST = NTSC ? (VIDEO_FB != 0 ? 10'd524 : 10'd523) : VIDEO_FB != 0 ? 10'd624 : 10'd623;
+localparam [9:0] LOCK_VC = VACT - {V_START, 1'b0} - 10'd2;   // 2*(V_START+1) lines before vc VACT (genlock)
+localparam [9:0] HLAST = NTSC ? 10'd857 : 10'd863;             // pixels per line - 1
+localparam [9:0] HACT  = NTSC ? 10'd138 : 10'd144;             // first active pixel
+localparam [9:0] HS0 = NTSC ? 10'd16 : 10'd12, HS1 = NTSC ? 10'd78 : 10'd76;   // hsync [HS0, HS1)
+localparam [9:0] VS0 = NTSC ? 10'd9 : 10'd5,   VS1 = NTSC ? 10'd15 : 10'd10;   // vsync [VS0, VS1)
 
 reg  [9:0] hc = 10'd0, vc = 10'd0;
 reg  [2:0] fs_s = 3'b000, fv_s = 3'b000;
 wire       fs_ev = fs_s[2] ^ fs_s[1];
-wire       in_tol = (vc == LOCK_VC && hc <= 10'd4) || (vc == LOCK_VC - 10'd1 && hc >= 10'd859);
+wire       in_tol = (vc == LOCK_VC && hc <= 10'd4) || (vc == LOCK_VC - 10'd1 && hc >= HLAST - 10'd4);
 always @(posedge clk_pix) begin
     fs_s <= {fs_s[1:0], fs_tog};
     fv_s <= {fv_s[1:0], fb_valid};
-    if (hc == 10'd863) begin
+    if (hc == HLAST) begin
         hc <= 10'd0;
         vc <= vc == VLAST ? 10'd0 : vc + 10'd1;
     end else hc <= hc + 10'd1;
@@ -1147,8 +1219,8 @@ always @(posedge clk_pix) begin
     if (VIDEO_FB != 0) begin
         lockd <= fv_s[2];
         // request input line j two output line pairs before it is shown
-        if (hc == 10'd0 && vc[0] && vc >= 10'd45 && vc <= 10'd619) begin
-            j_req <= vc[9:1] - 9'd22; rq_tog <= ~rq_tog;
+        if (hc == 10'd0 && vc[0] && vc >= VACT - 10'd4 && vc <= VLAST - 10'd5) begin
+            j_req <= vc[9:1] - (VACT[9:1] - 9'd2); rq_tog <= ~rq_tog;
         end
     end else if (fs_ev) begin
         lockd <= in_tol;
@@ -1160,9 +1232,11 @@ assign vid_locked = lockd;
 // quasi-static settings / audio into clk_pix
 reg [1:0] scan_p0 = 2'd0, scan_p = 2'd0;
 reg       v15_p0 = 1'b0, v15_p = 1'b0, hsnd_p0 = 1'b0;
+reg       art_p0 = 1'b0, art_sw = 1'b0;      // artefact phase KRBW (COCO)
 reg [2:0] a_s = 3'b000;
 always @(posedge clk_pix) begin
     scan_p0 <= scan_w;  scan_p <= scan_p0;
+    art_p0 <= COCO != 0 && h_vid_art == 2'd2; art_sw <= art_p0;
     v15_p0  <= vga_15k; v15_p  <= v15_p0;
     hsnd_p0 <= cfg_hsnd; hd_audio_en <= hsnd_p0;
     a_s <= {a_s[1:0], a_tog};
@@ -1172,9 +1246,44 @@ end
 // XRoar 1.12.1 default palette ("ideal", vo_render cmp palette with the
 // default brightness 52, contrast 52, saturation 50, PAL colourspace;
 // computed by tools/board/xroar_palette.c).  Index = enum vdg_colour.
+// CoCo (M7): the same with the CoCo's 100 deg chroma lead/lag (dragon.c,
+// MC1372), NTSC colourspace (xroar_palette 100 ntsc) or, PAL CoCo, PAL
+// (100 pal); 12..14: the artefact LUT colours (cmp_lut_2bit, above).
 function [23:0] pal;
     input [3:0] c;
-    case (c)
+    if (NTSC) case (c)
+    4'd0:  pal = {8'd46,  8'd188, 8'd36 };   // GREEN
+    4'd1:  pal = {8'd255, 8'd255, 8'd151};   // YELLOW
+    4'd2:  pal = {8'd44,  8'd37,  8'd129};   // BLUE
+    4'd3:  pal = {8'd131, 8'd26,  8'd55 };   // RED
+    4'd4:  pal = {8'd255, 8'd255, 8'd255};   // WHITE (buff)
+    4'd5:  pal = {8'd46,  8'd173, 8'd115};   // CYAN
+    4'd6:  pal = {8'd255, 8'd90,  8'd255};   // MAGENTA
+    4'd7:  pal = {8'd255, 8'd112, 8'd59 };   // ORANGE
+    4'd8:  pal = {8'd13,  8'd13,  8'd13 };   // BLACK
+    4'd9:  pal = {8'd0,   8'd31,  8'd0  };   // DARK GREEN
+    4'd10: pal = {8'd68,  8'd7,   8'd0  };   // DARK ORANGE
+    4'd11: pal = {8'd255, 8'd255, 8'd173};   // BRIGHT ORANGE
+    4'd12: pal = {8'd0,   8'd128, 8'd255};   // artefact 01 (KBRW: blue)
+    4'd13: pal = {8'd255, 8'd128, 8'd0  };   // artefact 10 (KBRW: orange-red)
+    default: pal = 24'd0;                    // 14: artefact 00
+    endcase else if (COCO != 0) case (c)
+    4'd0:  pal = {8'd29,  8'd174, 8'd21 };   // GREEN
+    4'd1:  pal = {8'd255, 8'd255, 8'd131};   // YELLOW
+    4'd2:  pal = {8'd27,  8'd22,  8'd107};   // BLUE
+    4'd3:  pal = {8'd109, 8'd14,  8'd36 };   // RED
+    4'd4:  pal = {8'd255, 8'd255, 8'd255};   // WHITE (buff)
+    4'd5:  pal = {8'd29,  8'd156, 8'd93 };   // CYAN
+    4'd6:  pal = {8'd255, 8'd68,  8'd255};   // MAGENTA
+    4'd7:  pal = {8'd255, 8'd89,  8'd39 };   // ORANGE
+    4'd8:  pal = {8'd5,   8'd5,   8'd5  };   // BLACK
+    4'd9:  pal = {8'd0,   8'd17,  8'd0  };   // DARK GREEN
+    4'd10: pal = {8'd47,  8'd2,   8'd0  };   // DARK ORANGE
+    4'd11: pal = {8'd255, 8'd255, 8'd155};   // BRIGHT ORANGE
+    4'd12: pal = {8'd0,   8'd128, 8'd255};
+    4'd13: pal = {8'd255, 8'd128, 8'd0  };
+    default: pal = 24'd0;
+    endcase else case (c)
     4'd0:  pal = {8'd29,  8'd170, 8'd29 };   // GREEN
     4'd1:  pal = {8'd255, 8'd255, 8'd131};   // YELLOW
     4'd2:  pal = {8'd27,  8'd22,  8'd107};   // BLUE
@@ -1205,12 +1314,12 @@ endfunction
 
 // stage A: addresses and syncs from the counters
 wire [9:0]  vo      = vc - VACT;
-wire [9:0]  xo      = hc - 10'd144;
+wire [9:0]  xo      = hc - HACT;
 /* verilator lint_off UNUSEDSIGNAL */
 wire [8:0]  line_in = V_START + vo[9:1];      // only [1:0] (ring slot) is used
 /* verilator lint_on UNUSEDSIGNAL */
-wire [10:0] h15     = vc[0] ? {1'b0, hc} + 11'd864 : {1'b0, hc};
-wire [9:0]  x15     = h15[10:1] - 10'd144;
+wire [10:0] h15     = vc[0] ? {1'b0, hc} + {1'b0, HLAST} + 11'd1 : {1'b0, hc};
+wire [9:0]  x15     = h15[10:1] - HACT;
 reg  [11:0] ra = 12'd0, ra15 = 12'd0;
 reg  [8:0]  rfa = 9'd0;
 reg  [1:0]  nib_a = 2'd0, nib_b = 2'd0;
@@ -1225,8 +1334,8 @@ always @(posedge clk_pix) begin
     ra15 <= {line_in[1:0], H_START + x15};
     rfa  <= {vo[2:1], xo[9:3]};
     nib_a <= xo[2:1];
-    c31  <= {hc >= 10'd144 && vc >= VACT, hc >= 10'd12 && hc < 10'd76, vc >= 10'd5 && vc < 10'd10};
-    c15  <= {h15 >= 11'd288 && vc >= 10'd48, h15 >= 11'd32 && h15 < 11'd160,
+    c31  <= {hc >= HACT && vc >= VACT, hc >= HS0 && hc < HS1, vc >= VS0 && vc < VS1};
+    c15  <= {h15 >= {HACT, 1'b0} && vc >= (NTSC ? VACT : 10'd48), h15 >= 11'd32 && h15 < 11'd160,
              vc[9:1] >= 9'd2 && vc[9:1] < 9'd5};
     odd  <= vo[0];
     // B
@@ -1240,8 +1349,8 @@ always @(posedge clk_pix) begin
     hd_de <= c31b[2]; hd_hs_n <= ~c31b[1]; hd_vs_n <= ~c31b[0];
 end
 wire [3:0]  q31x  = VIDEO_FB != 0 ? fw[{nib_b, 2'b00} +: 4] : q31;
-wire [23:0] p31   = pal(q31x);
-wire [23:0] p15   = pal(q15);
+wire [23:0] p31   = pal(q31x ^ {3'd0, art_sw && q31x[3:1] == 3'b110});   // KRBW: 12 <-> 13
+wire [23:0] p15   = pal(q15 ^ {3'd0, art_sw && q15[3:1] == 3'b110});
 wire [1:0]  w31   = oddb ? scan_p : 2'd0;
 wire [23:0] rgb31 = c31b[2] && lockd ? {dim(p31[23:16], w31), dim(p31[15:8], w31), dim(p31[7:0], w31)} : 24'd0;
 

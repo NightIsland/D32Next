@@ -392,6 +392,28 @@ d. Build B (HDMI fallback), and with build A the 15 kHz RGB mode (F2, only
    with a SCART TV / 15 kHz monitor): a and b once each. **Success:** as
    above; build B always reports 50 Hz.
 
+## 19. Tandy CoCo core (M7 package, machines/coco)
+
+Start "Tandy CoCo 1/2" from the extra-cores menu (machines/coco/, ROMs
+extbas11.rom, bas13.rom, disk11.rom in that folder).
+1. HDMI shows 720x480 at 60 Hz (the TV's info: 480p/59.9 Hz); the banner
+   reads DISK EXTENDED COLOR BASIC 1.1 and OK.  Photograph it.  If HDMI shows
+   nothing, try the CoCo HDMI-FB build (machines/cocofb).
+2. VGA: 31 kHz and, after F2, 15.7 kHz RGB (262 lines).
+3. Type `PRINT 1+1` (2), and a line using every key (letters, digits,
+   `!"#$%&'()*+,-./:;<=>?@`): the characters must match the legends as on the
+   Dragon core.  Esc = BREAK, Home = CLEAR.
+4. Artefact colours: `PMODE 4,1:PCLS:SCREEN 1,1:LINE(0,0)-(255,191),PSET` and
+   `CIRCLE(128,96),60`: diagonal lines show red/blue fringes; the menu row
+   "Artefacts" switches off / blue-red / red-blue (photograph each).
+5. Disk: menu "New disk" (35 tracks) on drive 1, `DSKINI0`, then
+   `10 PRINT"DISK OK"`, `SAVE"HELLO"`, `DIR`, `LOAD"HELLO"`, `RUN`.  Power
+   cycle: the disk is remounted and `DIR` still lists HELLO.
+6. Tape: tapes/TESTMC.CAS on the Tape slot, `CLOADM`, `EXEC` -> MC LOADED OK.
+   Record: "New tape", `CSAVE"A"`; eject; mount it on Tape; `CLOAD"A"`.
+7. Cartridge carts/TESTAUTO.ROM starts by itself (keys shown on screen).
+8. HDMI sound with `SOUND 100,10`.
+
 ## Summary to send back
 
 1. Firmware version, how the core was started, builds used.

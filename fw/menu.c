@@ -16,6 +16,10 @@
 // shows Dragon 32 / 64 (what the core runs); Enter switches to the other
 // (saved as machine=, ROMs loaded, cold reset).  Main screen rows: the six
 // media slots, Rewind tape, New disk, Record, New tape, ROMs, Machine.
+// M7 (CoCo bitstream): "Machine" shows the CoCo (no choice), an extra row
+// "Artefacts" cycles off / KBRW / KRBW (HW_VIDEO, saved as artefact=); "New
+// disk" makes <name>.DSK (JVC: 35/40/80 tracks; double-sided with the
+// 2-byte header) instead of a VDK.
 #include "menu.h"
 #include "media.h"
 #include "blockdev.h"
@@ -46,12 +50,14 @@ static uint8_t mounted[BOARD_VOLUMES];
 static const char *status = "";
 static int slot = -1;                        // browsing for this slot; -1: main screen
 static int msel;                             // main screen row
-#define MROWS (M_SLOTS + 5)
-#define R_ROMS (MROWS - 2)
-#define R_MACH (MROWS - 1)
+#define MROWS (M_SLOTS + 5 + coco)
+#define R_ROMS (M_SLOTS + 3)
+#define R_MACH (M_SLOTS + 4)
+#define R_ART  (M_SLOTS + 5)                 // CoCo only
 #define S_DOS M_SLOTS                        // browsing for the DOS ROM
-static const char *mlabel[MROWS] = { "Drive 1", "Drive 2", "Drive 3", "Drive 4", "Tape", "Cart", "Rewind tape",
-                                     "New disk", "Record", "New tape", "ROMs", "Machine" };
+static const char *mlabel[M_SLOTS + 6] = { "Drive 1", "Drive 2", "Drive 3", "Drive 4", "Tape", "Cart", "Rewind tape",
+                                           "New disk", "Record", "New tape", "ROMs", "Machine", "Artefacts" };
+static const char *art_txt[3] = { "off", "on, blue/red (KBRW)", "on, red/blue (KRBW)" };
 #define ROW_SLOT(r) ((r) < M_REC ? (r) : (r) == M_REC + 2 ? M_REC : -1)   // main row -> media slot
 // new blank disk / tape form: open (1 disk, 2 tape), row, name, tracks 40/80, sides 1/2, drive 0-3
 static int nf, nrow, ntr = 40, nsd = 1, ndrv;
@@ -132,13 +138,14 @@ static void new_draw(void)
     static const char *lab[5] = { "Name", "Tracks", "Sides", "Drive", "Create" };
     char v[4][13];
     strcpy(v[0], nname); strcat(v[0], nrow == 0 ? "_" : "");
-    v[1][0] = '0' + ntr / 10; v[1][1] = '0'; v[1][2] = 0;
+    v[1][0] = '0' + ntr / 10; v[1][1] = '0' + ntr % 10; v[1][2] = 0;
     v[2][0] = '0' + nsd; v[2][1] = 0;
     v[3][0] = '1' + ndrv; v[3][1] = 0;
     osd_clear(A_BG);
     osd_text(0, 0, OSD_W, " D32Next media", A_BAR);
     osd_rtext(30, 0, 10, "F11 close ", A_BAR);
-    osd_text(1, 1, 38, nf == 1 ? "New blank disk (External card, .VDK)" : "New tape to record (External, .CAS)", A_BG);
+    osd_text(1, 1, 38, nf == 2 ? "New tape to record (External, .CAS)" : coco ? "New blank disk (External card, .DSK)"
+                                : "New blank disk (External card, .VDK)", A_BG);
     for (int r = 0; r < 5; r++) {
         if (nf == 2 && r && r < 4) continue;
         uint8_t a = r == nrow ? A_CUR : A_BG;
@@ -163,8 +170,11 @@ static void main_draw(void)
             osd_text(12, 3 + r, 27, m->path[0] ? m->name : "-", r == msel ? A_CUR : A_DIR);
             if (m->path[0] && m->ro && r < 4) osd_text(36, 3 + r, 3, "RO", r == msel ? A_CUR : A_INFO);
         } else if (r == R_MACH) {
-            osd_text(12, 3 + r, 27, HW_ROM & ROM_SA ? "Dragon 32 (standalone)" : HW_ROM & ROM_D64 ? "Dragon 64" : "Dragon 32",
+            osd_text(12, 3 + r, 27, coco ? (HW_ROM & ROM_COCOPAL ? "Tandy CoCo 2, 64K (PAL)" : "Tandy CoCo 2, 64K (NTSC)") :
+                     HW_ROM & ROM_SA ? "Dragon 32 (standalone)" : HW_ROM & ROM_D64 ? "Dragon 64" : "Dragon 32",
                      r == msel ? A_CUR : A_DIR);
+        } else if (r == R_ART) {
+            osd_text(12, 3 + r, 27, art_txt[art_mode], r == msel ? A_CUR : A_DIR);
         } else if (r == R_ROMS) {
             char b[28];
             strcpy(b, HW_ROM & ROM_D64 ? "d64_1+d64_2" : rom_name);
@@ -174,7 +184,7 @@ static void main_draw(void)
             osd_text(12, 3 + r, 27, b, r == msel ? A_CUR : A_DIR);
         } else osd_text(12, 3 + r, 27, "", a);
     }
-    if (rom_err) osd_text(1, 20, 38, "No BASIC ROM in " ROM_DIR, A_BAR);
+    if (rom_err) osd_text(1, 20, 38, coco ? "No BASIC ROM in 0:/machines/coco/" : "No BASIC ROM in 0:/machines/dragon/", A_BAR);
     osd_text(1, 21, 38, rom_msg, A_INFO);
     if (status[0]) osd_text(1, 22, 38, status, A_INFO);
     osd_text(1, 23, 38, "Enter choose  Bksp eject  Esc close", A_INFO);
@@ -284,6 +294,12 @@ static void main_key(int k)
         if (msel == M_REC) { media_rewind(); status = media_msg; break; }
         if (msel == M_REC + 1 || msel == M_REC + 3) { nf = msel == M_REC + 1 ? 1 : 2; nrow = 0; new_draw(); return; }
         if (msel >= R_ROMS && (HW_ROM & ROM_SA)) break;
+        if (msel == R_ART) {                 // CoCo: artefact colours off / KBRW / KRBW (saved)
+            HW_VIDEO = art_mode = (art_mode + 1) % 3;
+            media_save();
+            break;
+        }
+        if (msel == R_MACH && coco) break;   // one CoCo
         if (msel == R_MACH) {                // the other machine: saved, ROMs loaded, cold reset
             machine64 = !(HW_ROM & ROM_D64);
             osd_text(1, 22, 38, "Loading...", A_INFO);
@@ -312,7 +328,7 @@ void menu_key(int k)
             else { nf = 0; main_draw(); return; }
         } else if (k == K_ENTER) {
             if (nrow == 0) nrow = nf == 2 ? 4 : 1;
-            else if (nrow == 1) ntr = ntr == 40 ? 80 : 40;
+            else if (nrow == 1) ntr = ntr == 40 ? 80 : ntr == 80 && coco ? 35 : 40;
             else if (nrow == 2) nsd = 3 - nsd;
             else if (nrow == 3) ndrv = (ndrv + 1) & 3;
             else if (!l) status = "Type a name";

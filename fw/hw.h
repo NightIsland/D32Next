@@ -23,6 +23,9 @@
 #define ROM_DOS     8           // DragonDOS built in (DOS_LOAD)
 #define ROM_NODOS   16          // no DOS chosen
 #define ROM_D64     32          // the core is a Dragon 64 (M6)
+#define ROM_COCO    64          // CoCo bitstream (M7): machines/coco, RS-DOS
+#define ROM_COCOPAL 128         // ... a PAL CoCo
+#define HW_VIDEO    REG(0x38)   // (M7) [1:0] artefact colours: 0 off, 1 KBRW, 2 KRBW
 
 // dragon_core media register port (map: dragon_core.v header)
 #define MR(i)       (*(volatile uint32_t *)(0x30000000u + 4u * (i)))
