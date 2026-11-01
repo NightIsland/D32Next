@@ -228,7 +228,8 @@ module dragon_core #(
     parameter XROM = 1,                // 1: ROM/cartridge via xm_* (external memory); 0: BRAM + load ports
     parameter COCO = 0,                // 1: Tandy CoCo 1/2, 64K (M7, see above)
     parameter COCO_PAL = 0,            // COCO: 1 = PAL CoCo (XRoar "coco"), 0 = NTSC ("cocous")
-    parameter VDG_T1 = 0               // 1: MC6847T1 VDG (XRoar coco2b/coco2bus)
+    parameter VDG_T1 = 0,              // 1: MC6847T1 VDG (XRoar coco2b/coco2bus)
+    parameter DEBUG = 1                // 1: CPU debug unit (M11, below); 0: none
 ) (
     input  wire        clk,
     input  wire        ce,
@@ -293,7 +294,8 @@ module dragon_core #(
     output wire        irq,
     output wire        firq,
     output wire [15:0] sam_cr,
-    output wire [7:0]  vmode
+    output wire [7:0]  vmode,
+    output wire        dbg_stop
 );
 
 // ---------------------------------------------------------------------------
@@ -302,8 +304,10 @@ module dragon_core #(
 // (nRESET=1), leaving it in its RESET state with /RESET latched high, so its
 // first bus cycle is the $FFFF dead cycle ending at tick 16.
 
-// pause (D32Next M5b): the machine's tick enable
-wire cep = ce & ~pause;
+// pause (D32Next M5b) and the debug unit's stop (M11, dbg_hold): the
+// machine's tick enable
+wire dbg_hold;
+wire cep = ce & ~(pause | dbg_hold);
 
 reg started = 1'b0;
 always @(posedge clk)
@@ -390,10 +394,10 @@ reg [3:0] tst_lines /*verilator public_flat_rw*/ = 4'd0;
 /* verilator lint_off PINCONNECTEMPTY */
 mc6809i cpu (
     .D(rnw_cyc ? rd : dout_cyc), .DOut(cpu_dout), .ADDR(a), .RnW(rnw),
-    .clk(clk), .e_fall(e_fall | reset | ((ce & (~started | warm_d)) & ~pause)), .q_fall(q_fall),
+    .clk(clk), .e_fall(e_fall | reset | ((ce & (~started | warm_d)) & ~(pause | dbg_hold))), .q_fall(q_fall),
     .BS(), .BA(), .nIRQ(~(irq | tst_lines[0])), .nFIRQ(~(firq | tst_lines[1])), .nNMI(~(tst_lines[2] | dos_nmi)),
     .AVMA(), .BUSY(), .LIC(), .nHALT(~(tst_lines[3] | (dos_halt & cart_dos))), .nRESET(~(reset | warm)), .nDMABREQ(1'b1),
-    .RegData());
+    .RegData(dbg_regs), .BOUNDARY(dbg_bnd), .dbg_we(dbg_we), .dbg_sel(dbg_sel), .dbg_wd(mr_wdata[15:0]));
 
 sam6883 sam (
     .clk(clk), .ce(cep), .reset(reset | ~started | warm),
@@ -468,13 +472,15 @@ end
 reg  [15:0] rclr_a = 16'd0;
 wire        rclr = RAM_CLEAR != 0 && reset;
 always @(posedge clk) if (rclr) rclr_a <= rclr_a + 16'd1;
-wire [15:0] ra = rclr ? {rclr_a[15] & r64, rclr_a[14:0]} : {zcol[7] & r64, zcol[6:0], zrow};
+wire [15:0] ra = rclr ? {rclr_a[15] & r64, rclr_a[14:0]} : DEBUG != 0 && dbg_stopped ? dbg_ra :
+                {zcol[7] & r64, zcol[6:0], zrow};
 
 always @(posedge clk) begin
     ram_q <= ram[ra];
     vdata <= ram[{vcol[7] & r64, vcol[6:0], vrow}];
     if (rclr) ram[ra] <= {8{rclr_a[8] ^ (|rclr_a[7:2] & ~rclr_a[2])}};
     else if (e_fall && !ram_we_n && ras0) ram[ra] <= xfer;
+    else if (dbg_rw) ram[ra] <= mr_wdata[7:0];
 end
 
 // CART line (XRoar cart_rom_attach/do_firq, autorun): a toggle every
@@ -565,6 +571,7 @@ always @(posedge clk) begin
                     !mr_bs ? 32'd0 : {10'd0, mr_addr[0] ? mp_size[mr_m * 22 +: 22] : mp_base[mr_m * 22 +: 22]};
     end
     if (mp_dst == 2'd2 && mp_dop) begin mr_ack <= 1'b1; mr_rdata <= mp_dq; end
+    if (mr_req && dbg_mr) begin mr_ack <= 1'b1; mr_rdata <= dbg_q; end
 end
 
 // SRAM port: requests from the FDC (registered strobe) and the CAS player
@@ -639,7 +646,7 @@ wd2797 #(.RSDOS(COCO)) fdc (
     .dsk_req(fdc_req), .dsk_we(fdc_we), .dsk_drv(fdc_drv), .dsk_addr(fdc_addr), .dsk_wdata(fdc_wdata),
     .dsk_rdata(med_rdata), .dsk_ack(med_ack && mp_own == 2'd0),
     .dsk_present(mp_dp & {4{cart_dos}}), .dsk_wp(mp_wp), .dsk_size(mp_size[87:0]),
-    .dsk_ins(dsk_ins), .dsk_bad(dsk_bad), .dsk_geom(dsk_geom));
+    .dsk_ins(dsk_ins), .dsk_bad(dsk_bad), .dsk_geom(dsk_geom), .regs(fdc_regs));
 
 // ---------------------------------------------------------------------------
 // PIAs
@@ -655,6 +662,7 @@ wire [7:0] p0_pa_in_sink, p0_pb_in_source, p0_pb_in_sink;
 wire [7:0] p1_pb_in_source, p1_pb_in_sink;
 /* verilator lint_off UNUSEDSIGNAL */
 wire [7:0] p1_ddra, p1_ora, p1_cra;       // recorder: PA7 after a PA write
+wire [7:0] p0_ddra, p0_ora, p0_cra, p0_ddrb, p0_orb, p0_crb, p1_ddrb, p1_orb, p1_crb;   // debug shadows
 /* verilator lint_on UNUSEDSIGNAL */
 
 // CB1 = FS.  XRoar's PIA0 CB1 latch is 0 at power-on and its first FS event
@@ -679,7 +687,7 @@ pia6821 pia0 (
     .irqa(p0_irqa), .irqb(p0_irqb),
     .pa_preread(), .pb_preread(), .pa_postwrite(), .pb_postwrite(),
     .ca_postwrite(), .cb_postwrite(),
-    .ddra(), .ora(), .cra(), .ddrb(), .orb(), .crb());
+    .ddra(p0_ddra), .ora(p0_ora), .cra(p0_cra), .ddrb(p0_ddrb), .orb(p0_orb), .crb(p0_crb));
 
 pia6821 pia1 (
     .clk(clk), .ce(cep), .reset(reset | (warm & ~pia_rd[1]) | pia_late[1]),
@@ -693,7 +701,7 @@ pia6821 pia1 (
     .irqa(p1_irqa), .irqb(p1_irqb),
     .pa_preread(), .pb_preread(), .pa_postwrite(), .pb_postwrite(),
     .ca_postwrite(), .cb_postwrite(),
-    .ddra(p1_ddra), .ora(p1_ora), .cra(p1_cra), .ddrb(), .orb(), .crb());
+    .ddra(p1_ddra), .ora(p1_ora), .cra(p1_cra), .ddrb(p1_ddrb), .orb(p1_orb), .crb(p1_crb));
 /* verilator lint_on PINCONNECTEMPTY */
 
 assign irq  = p0_irqa | p0_irqb;
@@ -1066,6 +1074,150 @@ assign cyc_end  = e_fall;
 assign cyc_addr = a;
 assign cyc_rnw  = rnw_cyc;
 assign cyc_data = rnw_cyc ? rd : xfer;
+
+// ---------------------------------------------------------------------------
+// CPU debug unit (D32Next M11, DEBUG = 1; docs/investigations/debug-monitor.md
+// section 1; register map in the header, "DEBUG").  It stops the whole machine
+// through cep, at XRoar's instruction_hook point: the CPU's BOUNDARY (FETCH_I1
+// fetching an opcode, interrupt check passed) in the window from the clk
+// after an e_fall up to the next tick (dbg_bwin), before the SAM starts the
+// opcode fetch cycle.  From the Dragon's view time stops, as with `pause`.
+// hit is combinational from the CPU registers (they change only at e_fall),
+// so the stop is in the first tick of the window; dbg_stopped keeps it (an
+// edit that ends the boundary, e.g. CC.I cleared with an IRQ pending, does
+// not restart the machine).  GO clears it and sets dbg_skip, which masks
+// the current boundary until the CPU's next e_fall.  The one-shot stops
+// (BRK, STEP, TBP, FINISH, TICK) are cleared by any stop.  Every flop here
+// is dbg_* and runs every clk (ks3_timing.xdc ce_excl); the CPU registers
+// change through the write port only while stopped at a boundary (sim/board
+// ce check exception), thousands of clks before the next tick.  Not reset by
+// `reset`, except the stop state and the counters, so breakpoints survive a
+// cold reset.  With nothing armed dbg_hold = 0, dbg_we = 0 and the RAM port
+// has the SAM address: normal operation is unchanged.
+/* verilator lint_off UNUSEDSIGNAL */
+wire [111:0] dbg_regs;                     // mc6809i RegData {pc, dp, cc, u, s, y, x, b, a}
+wire [39:0]  fdc_regs;                     // wd2797 {cr, dr, sr, tr, st}
+/* verilator lint_on UNUSEDSIGNAL */
+wire         dbg_bnd;
+wire [15:0]  dbg_pc = dbg_regs[111:96], dbg_s = dbg_regs[63:48];
+reg          dbg_bwin = 1'b0, dbg_stopped = 1'b0, dbg_skip = 1'b0;
+reg          dbg_brk = 1'b0, dbg_step = 1'b0, dbg_tbp = 1'b0, dbg_tbs = 1'b0, dbg_fin = 1'b0, dbg_tick = 1'b0;
+reg  [3:0]   dbg_why = 4'd0;               // stop reason: 1 BRK, 2 BP, 3 STEP, 4 TBP, 5 FINISH, 7 TICK, 8 mid-instr
+reg  [2:0]   dbg_idx = 3'd0;               // breakpoint of a BP stop
+reg  [15:0]  dbg_cnt = 16'd0, dbg_tba = 16'd0, dbg_tbv = 16'd0, dbg_fs = 16'd0, dbg_ra = 16'd0;
+reg  [135:0] dbg_bp = 136'd0;              // 8 x {enable, address}
+reg  [39:0]  dbg_tk = 40'd0, dbg_tstop = 40'd0;
+reg  [31:0]  dbg_cyc = 32'd0;
+reg  [18:0]  dbg_age = 19'd0;              // ticks since BRK without a boundary
+localparam [18:0] DBG_MID = 19'd284544;    // one PAL frame
+reg  [7:0]   dbg_bpm;
+reg  [2:0]   dbg_bpi;
+integer      dbg_i;
+always @* begin
+    dbg_bpi = 3'd0;
+    for (dbg_i = 7; dbg_i >= 0; dbg_i = dbg_i - 1) begin
+        dbg_bpm[dbg_i] = dbg_bp[dbg_i*17 + 16] && dbg_bp[dbg_i*17 +: 16] == dbg_pc;
+        if (dbg_bpm[dbg_i]) dbg_bpi = dbg_i[2:0];
+    end
+end
+wire dbg_at  = dbg_bwin && dbg_bnd;        // at a boundary (registers writable when stopped)
+wire dbg_b   = dbg_at && !dbg_skip;
+wire h_bp    = dbg_b && |dbg_bpm;
+wire h_tbp   = dbg_b && dbg_tbp && dbg_pc == dbg_tba && (!dbg_tbs || dbg_s >= dbg_tbv);
+wire h_fin   = dbg_b && dbg_fin && dbg_s > dbg_fs;
+wire h_step  = dbg_b && dbg_step && dbg_cnt == 16'd0;
+wire h_tick  = dbg_b && dbg_tick && dbg_tk >= dbg_tstop;
+wire h_brk   = dbg_b && dbg_brk;
+wire h_mid   = dbg_bwin && !dbg_skip && dbg_brk && dbg_age == DBG_MID;
+wire dbg_hit = DEBUG != 0 && !reset && (h_bp | h_tbp | h_fin | h_step | h_tick | h_brk | h_mid);
+assign dbg_hold = dbg_hit | dbg_stopped;
+assign dbg_stop = dbg_hold;
+
+// register port: words 0x080-0x0FF
+wire        dbg_mr = DEBUG != 0 && mr_addr[9:7] == 3'd1;
+wire        dbg_w  = mr_req && mr_we && dbg_mr;
+wire        dbg_we = dbg_w && mr_addr[6:0] >= 7'h04 && mr_addr[6:0] <= 7'h0a && dbg_stopped && dbg_at;
+wire [2:0]  dbg_sel = mr_addr[2:0] - 3'd4;
+wire        dbg_rw = dbg_w && mr_addr[6:0] == 7'h29 && dbg_stopped;
+wire [7:0]  p0_pa = p0_pa_out_sink & p0_pa_in_sink;
+wire [7:0]  p0_pb = (p0_pb_out_source | p0_pb_in_source) & p0_pb_out_sink & p0_pb_in_sink;
+wire [7:0]  p1_pa = p1_pa_out_sink & {7'h7f, ~(cas_in & tape_level)};
+wire [7:0]  p1_pb = (p1_pb_out_source | p1_pb_in_source) & p1_pb_out_sink & p1_pb_in_sink;
+reg  [31:0] dbg_q;
+always @* case (mr_addr[6:0])
+    7'h00:   dbg_q = {3'd0, dbg_tick, dbg_fin, dbg_tbp, dbg_step, dbg_brk, 7'd0, 1'b1, 4'd0,
+                      1'b0, dbg_idx, dbg_why, 1'b0, pause, dbg_at, dbg_stopped};
+    7'h01:   dbg_q = {16'd0, dbg_cnt};
+    7'h02:   dbg_q = {dbg_tbv, dbg_tba};
+    7'h03:   dbg_q = {16'd0, dbg_fs};
+    7'h04:   dbg_q = {16'd0, dbg_regs[7:0], dbg_regs[15:8]};        // D = {A, B}
+    7'h05:   dbg_q = {16'd0, dbg_regs[31:16]};                      // X
+    7'h06:   dbg_q = {16'd0, dbg_regs[47:32]};                      // Y
+    7'h07:   dbg_q = {16'd0, dbg_regs[79:64]};                      // U
+    7'h08:   dbg_q = {16'd0, dbg_s};
+    7'h09:   dbg_q = {16'd0, dbg_pc};
+    7'h0a:   dbg_q = {16'd0, dbg_regs[95:88], dbg_regs[87:80]};     // {DP, CC}
+    7'h10, 7'h11, 7'h12, 7'h13, 7'h14, 7'h15, 7'h16, 7'h17:
+             dbg_q = {15'd0, dbg_bp[mr_addr[2:0]*17 +: 17]};
+    7'h22:   dbg_q = dbg_tstop[31:0];
+    7'h23:   dbg_q = {24'd0, dbg_tstop[39:32]};
+    7'h24:   dbg_q = dbg_cyc;
+    7'h25:   dbg_q = dbg_tk[31:0];
+    7'h26:   dbg_q = {24'd0, dbg_tk[39:32]};
+    7'h28:   dbg_q = {16'd0, dbg_ra};
+    7'h29:   dbg_q = {24'd0, ram_q};
+    7'h30:   dbg_q = {p0_pa, p0_cra, p0_ora, p0_ddra};
+    7'h31:   dbg_q = {p0_pb, p0_crb, p0_orb, p0_ddrb};
+    7'h32:   dbg_q = {p1_pa, p1_cra, p1_ora, p1_ddra};
+    7'h33:   dbg_q = {p1_pb, p1_crb, p1_orb, p1_ddrb};
+    7'h34:   dbg_q = {8'd0, vmode, sam_cr};
+    7'h35:   dbg_q = fdc_regs[31:0];
+    7'h36:   dbg_q = {24'd0, fdc_regs[39:32]};
+    7'h37:   dbg_q = {10'd0, XROM != 0, rom_hi, cart_dos, cart_present, COCO != 0, m64, acia_ctl, acia_cmd};
+    default: dbg_q = 32'd0;
+endcase
+
+always @(posedge clk) begin
+    dbg_bwin <= !reset && (e_fall || (dbg_bwin && !cep));
+    if (e_fall) dbg_skip <= 1'b0;
+    if (cep) dbg_tk <= dbg_tk + 40'd1;
+    if (e_fall) dbg_cyc <= dbg_cyc + 32'd1;
+    if (dbg_at && cep && dbg_step) dbg_cnt <= dbg_cnt - 16'd1;   // an instruction starts
+    if (!dbg_brk || dbg_stopped) dbg_age <= 19'd0;
+    else if (cep && dbg_age != DBG_MID) dbg_age <= dbg_age + 19'd1;
+    if (dbg_hit && !dbg_stopped) begin
+        dbg_stopped <= 1'b1;
+        dbg_why <= h_bp ? 4'd2 : h_tbp ? 4'd4 : h_fin ? 4'd5 : h_step ? 4'd3 : h_tick ? 4'd7 : h_brk ? 4'd1 : 4'd8;
+        dbg_idx <= dbg_bpi;
+        {dbg_brk, dbg_step, dbg_tbp, dbg_fin, dbg_tick} <= 5'd0;
+    end
+    if (dbg_w)
+        case (mr_addr[6:0])
+        7'h00: begin
+            if (mr_wdata[8]) {dbg_brk, dbg_step, dbg_tbp, dbg_fin, dbg_tick} <= 5'd0;
+            if (mr_wdata[0]) dbg_brk <= 1'b1;
+            if (mr_wdata[1] && dbg_stopped) begin dbg_stopped <= 1'b0; dbg_skip <= 1'b1; end
+            if (mr_wdata[2]) dbg_step <= 1'b1;
+            if (mr_wdata[3]) begin dbg_tbp <= 1'b1; dbg_tbs <= mr_wdata[4]; end
+            if (mr_wdata[5]) dbg_fin <= 1'b1;
+            if (mr_wdata[6]) dbg_tick <= 1'b1;
+            if (mr_wdata[7]) dbg_cyc <= 32'd0;
+        end
+        7'h01: dbg_cnt <= mr_wdata[15:0];
+        7'h02: {dbg_tbv, dbg_tba} <= mr_wdata;
+        7'h03: dbg_fs <= mr_wdata[15:0];
+        7'h10, 7'h11, 7'h12, 7'h13, 7'h14, 7'h15, 7'h16, 7'h17:
+               dbg_bp[mr_addr[2:0]*17 +: 17] <= mr_wdata[16:0];
+        7'h22: dbg_tstop[31:0] <= mr_wdata;
+        7'h23: dbg_tstop[39:32] <= mr_wdata[7:0];
+        7'h28: dbg_ra <= mr_wdata[15:0];
+        default: ;
+        endcase
+    if (mr_req && dbg_mr && mr_addr[6:0] == 7'h29 && dbg_stopped) dbg_ra <= dbg_ra + 16'd1;   // RDATA read or write
+    if (reset) begin
+        dbg_stopped <= 1'b0; dbg_skip <= 1'b0; dbg_tk <= {40{1'b1}}; dbg_cyc <= 32'd0;
+    end
+end
 
 endmodule
 

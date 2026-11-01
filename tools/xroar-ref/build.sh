@@ -9,7 +9,9 @@
 # Applies 0*.patch in order: 0001 headless configure, 0002 trace hooks,
 # 0003 scripted CPU IRQ/FIRQ/NMI/HALT lines (cputest stimulus), 0004 scripted
 # soft reset and cartridge line trace, 0005 DragonDOS FDC event trace, 0006 tape
-# level/motor trace, 0007 HAZARD tags for fetches XRoar makes late with a new GM0.
+# level/motor trace, 0007 HAZARD tags for fetches XRoar makes late with a new GM0,
+# 0008 debug monitor reference (XREF_DBG*: register log and edits at the
+# instruction hook).
 #
 # Result: $BUILD_DIR/src/xroar.  Needs only gcc + make (zlib/libpng optional).
 set -eu
