@@ -25,6 +25,7 @@
 // the stop was mid-instruction).  Script lines ('#' comments, "K*cmd"
 // repeats cmd K times):
 //   bp N ADDR | bc N            set / clear breakpoint N (hex address)
+//   at ADDR N                   go until the N-th stop at PC ADDR (counted from the start)
 //   e EDITS                     register/RAM edits as XREF_DBG_EDIT ("A=12,
 //                               CC&=ef,X|=1,M3000=55 aa"), logged "<tick> EDIT EDITS"
 //   go | s N | u ADDR | n | fin | tk T | fr N    resume: go, step N, until,
@@ -114,6 +115,7 @@
 #include <string>
 #include <algorithm>
 #include <vector>
+#include <map>
 
 static void die(const char *m, const char *a = "") { fprintf(stderr, "tb: %s%s\n", m, a); exit(1); }
 
@@ -516,6 +518,7 @@ int main(int argc, char **argv) {
 	size_t dpos = 0, dti = 0;
 	uint64_t dlast_brk = 0, drng = dbg_seed * 2654435761u + 1, dstops = 0, dheld = 0;
 	std::string dtag = "go";
+	std::map<unsigned, unsigned> dhits;       // stops per PC
 	int dchk = 0, dchk_pc = -1, dgo_pc = 0;   // check the first tick after a resume (pc: -1 = any)
 	auto drand = [&](unsigned n) { drng = drng * 6364136223846793005ull + 1442695040888963407ull; return (unsigned)(drng >> 33) % n; };
 	auto didle = [&](unsigned n) { for (unsigned k = 0; k < n; k++) clock(); dheld += n; };
@@ -530,7 +533,10 @@ int main(int argc, char **argv) {
 			if (dpos >= dcmd.size()) { dbg_hw.go(DBG_GO, 0, 0); return std::string("go"); }
 			DCmd &c = dcmd[dpos++];
 			auto arg = [&](size_t i, int base) { if (i >= c.a.size()) die("--dbg: missing argument for ", c.op.c_str()); return strtoull(c.a[i].c_str(), nullptr, base); };
-			if (c.op == "bp") dbg_hw.bp(arg(0, 0), 1, arg(1, 16));
+			if (c.op == "at") {
+				if (r.pc != arg(0, 16) || dhits[r.pc] != arg(1, 0)) { dpos--; dbg_hw.go(DBG_GO, 0, 0); return std::string("go"); }
+			}
+			else if (c.op == "bp") dbg_hw.bp(arg(0, 0), 1, arg(1, 16));
 			else if (c.op == "bc") dbg_hw.bp(arg(0, 0), 0, 0);
 			else if (c.op == "e") {
 				const char *p = c.a.at(0).c_str();
@@ -599,6 +605,7 @@ int main(int argc, char **argv) {
 		fprintf(dlog, "%llu DBG %04x %02x %02x %04x %04x %04x %04x %02x %02x r=%d c=%s\n", (unsigned long long)st.tick,
 		        r.pc, r.d >> 8, r.d & 0xff, r.x, r.y, r.u, r.s, r.dp, r.cc, st.why, dtag.c_str());
 		dstops++;
+		dhits[r.pc]++;
 		dtag = drun(t);
 		dchk = 1;
 		dchk_pc = st.why == WHY_MID ? -1 : dgo_pc;

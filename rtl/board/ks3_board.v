@@ -811,6 +811,8 @@ wire        h_mr_req, h_mr_we, h_mr_ack;      // helper -> dragon_core media reg
 wire [9:0]  h_mr_addr;
 wire [31:0] h_mr_wdata, h_mr_rdata;
 reg         c_pause = 1'b0;                   // dragon_core pause (below: video write side)
+wire        dbg_stop;                         // dragon_core debug unit stop (M11)
+wire        c_stop = c_pause | dbg_stop;      // the core does not tick
 
 /* verilator lint_off PINCONNECTEMPTY */
 // ROMs: STANDALONE in the core's BRAM (the loader copies them); else read
@@ -840,7 +842,7 @@ dragon_core #(.RAM_INIT(RAM_INIT), .RAM_CLEAR(1), .D64(STANDALONE == 0 && COCO =
     .dac(dac), .sbs_enabled(sbs_enabled), .sbs_level(sbs_level),
     .mux_enabled(mux_enabled), .mux_source(mux_source), .cas_motor(cas_motor),
     .cyc_end(), .cyc_addr(), .cyc_rnw(), .cyc_data(), .irq(), .firq(),
-    .sam_cr(), .vmode());
+    .sam_cr(), .vmode(), .dbg_stop(dbg_stop));
 /* verilator lint_on PINCONNECTEMPTY */
 // drive / tape flags for the diagnostics screen (the helper's CTRL writes)
 reg [4:0] mr_ctrl = 5'd0;
@@ -949,6 +951,14 @@ wire [127:0] diag_bv = {40'd0, ~btn_drive_n, bmf, brst, cas_motor, mic, cas_in, 
 // ce clks, so the core sees whole ticks.  The pause starts only once the
 // write side is aligned with the core's frame (a core frame start since the
 // last cold reset); a cold reset (re-phases the Dragon's video) ends it.
+// M11: a debug stop (dragon_core dbg_stop) is timed by the core: it holds
+// itself in a ce clk at an instruction boundary (dbg_stop is high in that clk
+// already, so c_stop takes over the stream there, with no gap), c_pause is
+// set in that clk with pz = the core's last written position, and it is
+// released by the same rule once the stop has ended (GO), so the stream is
+// seamless again.  No fs_seen wait: a breakpoint at the first instruction
+// (tick 64) works; the replacement stream is continuous before the first
+// frame start too (sim/board dbg.script "boot bp").
 // Video standard (M7): NTSC CoCo 262 input lines a frame, 240 shown; else 312 / 288.
 localparam       NTSC  = COCO != 0 && COCO_PAL == 0;
 localparam [8:0] FL    = NTSC ? 9'd262 : 9'd312;     // input lines per frame
@@ -961,21 +971,24 @@ reg  [8:0] pz_l = 9'd0;
 reg  [3:0] bord = 4'd8;
 reg        fs_seen = 1'b0;                    // a core frame start since the last cold reset
 wire       v_ls = wx >= 10'd911;
-wire       e_ls = c_pause ? v_ls : line_start;
-wire       e_fs = c_pause ? v_ls && wl >= FL - 9'd1 : frame_start;
+wire       e_ls = c_stop ? v_ls : line_start;
+wire       e_fs = c_stop ? v_ls && wl >= FL - 9'd1 : frame_start;
 wire [9:0] wx_n = e_ls ? 10'd0 : wx + 10'd1;
 wire [8:0] wl_n = !e_ls ? wl : e_fs ? 9'd0 : wl + 9'd1;
-wire       wr   = ce && (c_pause || pix_valid);
+wire       wr   = ce && (c_stop || pix_valid);
 
 always @(posedge clk_sys) begin
-    if (wr && !c_pause && wx_n == H_START && wl_n == V_START + 9'd8 && !pix_blank) bord <= pixel;
-    if (wr && !c_pause && line_start && frame_start) fs_seen <= 1'b1;
+    if (wr && !c_stop && wx_n == H_START && wl_n == V_START + 9'd8 && !pix_blank) bord <= pixel;
+    if (wr && !c_stop && line_start && frame_start) fs_seen <= 1'b1;
     if (ce) begin
-        if (!c_pause && h_pause && fs_seen) begin
+        if (!c_pause && dbg_stop) begin
+            c_pause <= 1'b1;
+            pz_x <= wx; pz_l <= wl;
+        end else if (!c_pause && h_pause && fs_seen) begin
             c_pause <= 1'b1;
             pz_x <= wr ? wx_n : wx; pz_l <= wr ? wl_n : wl;
         end
-        if (c_pause && !h_pause && wx_n == pz_x && (wl_n == pz_l || pz_l > FL - 9'd1)) c_pause <= 1'b0;
+        if (c_pause && !h_pause && !dbg_stop && wx_n == pz_x && (wl_n == pz_l || pz_l > FL - 9'd1)) c_pause <= 1'b0;
     end
     if (core_reset) begin c_pause <= 1'b0; fs_seen <= 1'b0; end
 end
@@ -1058,7 +1071,7 @@ helper #(.MEM_KB(HELPER_KB), .FW_HEX(FW_HEX), .VID_ART(COCO != 0 && COCO_PAL == 
     .s_req(h_req), .s_we(h_we), .s_wide(h_wide), .s_addr(h_addr), .s_wdata(h_wdata),
     .s_ack(h_ack), .s_rdata(s_rdata),
     .ps2_stb(p_stb), .ps2_byte(p_hist[7:0]), .mem_keys({mem_x, mem_k}),
-    .hotkey(p_down[8'h78] | (bmf & mem_k[37])),
+    .hotkey(p_down[8'h78] | (bmf & mem_k[37])), .hotkey_mon(p_down[8'h01] | (bmf & mem_k[21])),   // F11 / NMI+M, F9 / NMI+9
     .osd_re(wr), .osd_ra(o_ra), .osd_rq(o_rq), .menu(menu),
     .pause(h_pause), .paused(c_pause),
     .mr_req(h_mr_req), .mr_we(h_mr_we), .mr_addr(h_mr_addr), .mr_wdata(h_mr_wdata),
@@ -1076,9 +1089,9 @@ helper #(.MEM_KB(HELPER_KB), .FW_HEX(FW_HEX), .VID_ART(COCO != 0 && COCO_PAL == 
 
 reg        fs_tog = 1'b0;
 /* verilator lint_off UNUSEDSIGNAL */
-wire       wnat = !diag && !o_vis && !c_pause && !pix_blank;   // the Dragon's own picture
+wire       wnat = !diag && !o_vis && !c_stop && !pix_blank;    // the Dragon's own picture
 /* verilator lint_on UNUSEDSIGNAL */
-wire [3:0] wpix = diag ? d_pix : o_vis ? o_pix : c_pause ? bord : pix_blank ? 4'd8 : pixel;
+wire [3:0] wpix = diag ? d_pix : o_vis ? o_pix : c_stop ? bord : pix_blank ? 4'd8 : pixel;
 
 // Artefact colours (COCO builds, M7): XRoar 1.12.1's simple cross-colour
 // renderer (vo_render_tmpl.c render_cmp_2bit, vo_render.c cmp_lut_2bit),
