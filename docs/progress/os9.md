@@ -13,7 +13,7 @@ shared with the M7 agent: run ours one at a time (J=1).
    skips scenarios whose log already says PASS; delete a partial one's log).
 3. Restart what is missing, e.g.
    `cd sim/system && setsid nohup make J=1 os9 OS9S='nitro b09' > out_os9/run.log 2>&1 &`
-   or the gate run `GFMT=1 setsid nohup sh tools/gates_os9.sh > sim/gates/run.log 2>&1 &`
+   or the gate run `GATES='sim/system:os9 sim/board:os9' setsid nohup sh tools/gates.sh > sim/gates/run.log 2>&1 &`
    (skips gates already PASS).
 
 ## Disks ($D32_REF/os9; LSN0 / boot track / module scan)
@@ -42,7 +42,7 @@ DragonDOS 1.0 has no `DOS` command; `BOOT` reads T0 S3-18 to $2600, checks "OS".
   (cfg machine=d64), BOOT, TIME, COPY STARTUP X, DIR, idle write-back; card
   image vs XRoar after the same commands; WD2797 accesses. tb: `vbase <hex>`
   (OS-9 screen at $B800), PS/2 '/' and '.'.
-- tools/gates_os9.sh: every gate + os9, one lane; GFMT=1 adds fmt gates (not FMT: make's fmt list).
+- tools/gates_os9.sh (replaced by tools/gates.sh, 1 Nov): every gate + os9, one lane; GFMT=1 added the fmt gates.
 
 ## Results
 | scenario | frames | cycles | RTL time | result |
@@ -83,7 +83,8 @@ xroar-build rebuild at merge).
 ## Bug 2 (XRoar artefact, masked): fetches XRoar makes late with a new GM0
 See ISSUES M9.1 #4.  xroar-ref patch 0007 tags them HAZARD gm0; built in
 $D32_REF/xroar-build-os9 (`build.sh $D32_REF/xroar-1.12.1 $D32_REF/xroar-build-os9`);
-gates_os9.sh exports XROAR to it.  Re-run nitro51 with XROAR set.
+gates_os9.sh exported XROAR to it.  Since the merge $D32_REF/xroar-build has 0001-0007
+(tools/gates.sh uses it).
 
 ## Other changes
 - sim/board rom64.script: d64_1.rom CRC 84f68bf9 (XRoar's preferred IC17), crc line e6f290da.

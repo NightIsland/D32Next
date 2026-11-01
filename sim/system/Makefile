@@ -44,9 +44,11 @@
 #                   64K mode + RAM test, ACIA, warm reset, DragonDOS (below)
 #   make coco       M7 Tandy CoCo (dragon_core COCO = 1) vs XRoar -machine
 #                   cocous / coco / coco2bus (below); COS='...' selects
+#   make fmt-short / os9-short / media-short / coco-short: the smoke-tier
+#                   subsets of fmt / os9 / media / coco (5-15 min each)
 #   FRAMES=n KEYS='F:TEXT' OUT=dir TBARGS='extra tb options'
 #   J=1: the scenarios of a target one at a time (default 2: two at once;
-#   tools/gates_m5h.sh uses 1 so that at most two heavy sims run)
+#   tools/gates.sh uses 1 so that at most two heavy sims run)
 #   Every scenario deletes its bus/event/frame traces once compared.
 ROOT    := $(abspath ../..)
 FRAMES  ?= 70
@@ -345,6 +347,11 @@ media: $(B)/Vdragon_core
 	  if [ -n "$$p2" ]; then wait $$p2 || fail=1; cat $(MO)/$$b.log; fi; \
 	done; exit $$fail
 
+# media-short (smoke tier): dtp only, tape + disk arbitration with pauses
+.PHONY: media-short
+media-short:
+	$(MAKE) media MEDIA=dtp
+
 # M5e disk formatting (D32Next): DSKINIT on a blank disk (all bytes 0: raw
 # 40 x 1 b.dsk, or a VDK with XRoar's header b.vdk, as the menu's "New blank
 # disk" makes), until DSKINIT has printed OK.  The bus traces must be
@@ -354,21 +361,30 @@ media: $(B)/Vdragon_core
 #   t12    DSKINIT1,2 (40 x 2) on b.dsk: grows a side (split layout, JVC header)
 #   s12    DSKINIT1,1,80 (80 x 1) on b.dsk: grows cylinders
 #   g10    DSKINIT1,2,80 (80 x 2) on b.vdk: both, VDK header rewritten
+#   q10    short (fmt-short): DSKINIT1,2 on b4.vdk (4 x 1), stopped at frame
+#          485, between Write Tracks: 7 cylinders x 2 sides formatted, grows
+#          sides and cylinders (VDK header); q12 the same with DragonDOS 1.2a
+#          on b4.dsk (JVC header).  No verify reads, no directory, no OK.
+#   w      short: tools/cart/mkcart.py wtrack as the DOS ROM (DSKINIT's Write
+#          Track loop, cylinders 0-2 both sides) on b.vdk: grows a side
 FO := out_fmt
 FMT ?= g10 s12 t12 f10 f12v
 fmt: $(B)/Vdragon_core
 	@mkdir -p $(FO); python3 -c "open('$(FO)/b.dsk','wb').write(bytes(184320)); \
-	  open('$(FO)/b.vdk','wb').write(bytes([0x64,0x6b,12,0,0x10,0x10,0x58,0,40,1,0,0])+bytes(184320))" || exit 1; \
-	one() { n=$$1; fr=$$2; rom=$$3; k=$$4; img=$(FO)/b.$$5; \
-	  $(ROOT)/tools/xroar-ref/run.sh --frames $$fr --dos $(ROOT)/roms/$$rom.rom --disk $$img --keys "130:$$k\n" \
+	  open('$(FO)/b.vdk','wb').write(bytes([0x64,0x6b,12,0,0x10,0x10,0x58,0,40,1,0,0])+bytes(184320)); \
+	  open('$(FO)/b4.dsk','wb').write(bytes(18432)); \
+	  open('$(FO)/b4.vdk','wb').write(bytes([0x64,0x6b,12,0,0x10,0x10,0x58,0,4,1,0,0])+bytes(18432))" && \
+	python3 $(ROOT)/tools/cart/mkcart.py wtrack $(FO)/wt.rom || exit 1; \
+	one() { n=$$1; fr=$$2; rom=$(ROOT)/roms/$$3.rom; k=$$4; img=$(FO)/$${6:-b}.$$5; [ $$3 = wt ] && rom=$(FO)/wt.rom; \
+	  $(ROOT)/tools/xroar-ref/run.sh --frames $$fr --dos $$rom --disk $$img --keys "130:$$k\n" \
 	    --no-frames --no-events --out $(FO)/x$$n > /dev/null 2>&1 || { echo "$$n: xroar failed"; return 1; }; \
-	  mkdir -p $(FO)/r$$n; $(B)/Vdragon_core --rom $(ROM) --frames $$fr --dos $(ROOT)/roms/$$rom.rom --keys "130:$$k\n" \
+	  mkdir -p $(FO)/r$$n; $(B)/Vdragon_core --rom $(ROM) --frames $$fr --dos $$rom --keys "130:$$k\n" \
 	    --disk $$img --disk0-out $(FO)/r$$n/disk.$$5 --dsk-seed 13 --no-frames --out $(FO)/r$$n > $(FO)/r$$n/tb.log 2>&1 \
 	    || { tail -2 $(FO)/r$$n/tb.log; return 1; }; \
 	  python3 $(ROOT)/tools/tracediff --bus $(FO)/x$$n/bus.txt $(FO)/r$$n/bus.txt > $(FO)/r$$n/diff.txt; r=$$?; \
 	  if cmp -s $(FO)/x$$n/disk.$$5 $(FO)/r$$n/disk.$$5; then echo "image ($$(wc -c < $(FO)/x$$n/disk.$$5) bytes): IDENTICAL" >> $(FO)/r$$n/diff.txt; \
 	  else echo "image: DIFFERENT ($$(wc -c < $(FO)/x$$n/disk.$$5) / $$(wc -c < $(FO)/r$$n/disk.$$5) bytes)" >> $(FO)/r$$n/diff.txt; r=1; fi; \
-	  echo "$$n ($$rom $$k, $$5): $$(grep -c ' ff4[0-3] [RW]' $(FO)/x$$n/bus.txt) FDC accesses"; \
+	  echo "$$n ($$3 $$k, $$5): $$(grep -c ' ff4[0-3] [RW]' $(FO)/x$$n/bus.txt) FDC accesses"; \
 	  sed 's/^/    /' $(FO)/r$$n/diff.txt; grep -h 'wd2797\|tb: drive' $(FO)/r$$n/tb.log | sed 's/^/    /'; \
 	  rm -f $(FO)/x$$n/bus.txt $(FO)/r$$n/bus.txt; return $$r; }; \
 	sc() { case $$1 in \
@@ -377,6 +393,9 @@ fmt: $(B)/Vdragon_core
 	  t12)  one t12 4500 ddos12a DSKINIT1,2 dsk ;; \
 	  s12)  one s12 6500 ddos12a DSKINIT1,1,80 dsk ;; \
 	  g10)  one g10 8500 ddos10 DSKINIT1,2,80 vdk ;; \
+	  q10)  one q10 485 ddos10 DSKINIT1,2 vdk b4 ;; \
+	  q12)  one q12 485 ddos12a DSKINIT1,2 dsk b4 ;; \
+	  w)    one w 260 wt G vdk ;; \
 	  *) echo "fmt: unknown scenario $$1"; false ;; esac; }; \
 	fail=0; set -- $(FMT); \
 	while [ $$# -gt 0 ]; do \
@@ -385,6 +404,11 @@ fmt: $(B)/Vdragon_core
 	  wait $$p1 || fail=1; cat $(FO)/$$a.log; \
 	  if [ -n "$$p2" ]; then wait $$p2 || fail=1; cat $(FO)/$$b.log; fi; \
 	done; exit $$fail
+
+# fmt-short (smoke tier): q10 q12 w, a few cylinders formatted, image growth
+.PHONY: fmt-short
+fmt-short:
+	$(MAKE) fmt FMT='q10 q12 w'
 
 # M5f tape recording (D32Next): XRoar writes DIR/tapeout.cas (-tape-write,
 # opened after the start-up reset, closed at exit); the RTL's recorder,
@@ -663,6 +687,14 @@ coco: $(COROM) $(foreach m,$(sort $(if $(filter-out pal t1,$(COS)),cocous) $(if 
 	  if [ -n "$$p2" ]; then wait $$p2 || fail=1; cat $(CO)/$$b.log; fi; \
 	done; exit $$fail
 
+# coco-short (smoke tier): boot, rsdos (no dskini: DSKINI0 runs on XRoar only)
+# os9-short (smoke tier): seek, v12s (OS-9 boot to the shell + one DIR)
+.PHONY: coco-short os9-short
+coco-short:
+	$(MAKE) coco COS='boot rsdos'
+os9-short:
+	$(MAKE) os9 OS9S='seek v12s'
+
 # M9.1 OS-9 (D32Next): the user's OS-9 disks (never committed; $(OS9D), the
 # Architect's copy in $D32_REF/os9) booted with DragonDOS 1.0's BOOT on XRoar
 # -machine dragon64 and the RTL; the shell script typed with the screen idle
@@ -682,13 +714,15 @@ coco: $(COROM) $(foreach m,$(sort $(if $(filter-out pal t1,$(COS)),cocous) $(if 
 #           DIR, MEM, $DIR /D1, BYE (both images compared)
 #   flex    FLEXV132.DSK, Compusense FLEX 1.2.0 for the Dragon 64 (a BOOT disk,
 #           not OS-9): date, the welcome pages
+#   v12s    short (os9-short, with seek): v12's BOOT, date and DIR, to frame
+#           1460 (DIR done)
 #   seek    regression for ISSUES M9.1 (no user disk): tools/dos/mkdisk.py
 #           --seekpoll, BOOTed: 34 seeks polled every 17 cycles at all phases,
 #           status and track reads at the ticks of stepping and final events
 # OS9S='...' selects; J as above.  Restart-safe: a scenario whose
 # out_os9/<name>.log already says PASS (an interrupted run) is not run again
-# (make clean or rm -rf out_os9 for a fresh run; the gate scripts do).  ~1 h each on the RTL: not in any gate list
-# but tools/gates_os9.sh.
+# (make clean or rm -rf out_os9 for a fresh run; the gate scripts do).  ~1 h each on the RTL: in the
+# full tier of tools/gates.sh (os9-short in the smoke tier).
 O9 := out_os9
 OS9D ?= $(or $(D32_REF),$(ROOT)/../ref)/os9
 OS9S ?= seek v12 nitro nitro51 b09 flex
@@ -696,6 +730,7 @@ K9V := 130:BOOT\n;1089:86/10/31 12:00:00\n;1224:DIR\n;1477:MDIR\n;1674:FREE\n;19
 K9N := 130:BOOT\n;1114:2004/11/28 12:00:00\n;1450:DIR\n;1730:MDIR\n;1942:FREE\n;2218:COPY STARTUP X\n;2987:DIR\n;3286:LIST X\n;3582:PROCS\n
 K9M := 130:BOOT\n;1111:2004/11/28 12:00:00\n;1454:DIR\n;1750:FREE\n;2013:COPY STARTUP X\n;2797:DIR\n;3106:PROCS\n
 K9B := 130:BOOT\n;1089:86/10/31 12:00:00\n;1224:LOAD /D1/CMDS/BASIC09\n;1965:BASIC09\n;2045:DIR\n;2095:MEM\n;2145:$$DIR /D1\n;2436:BYE\n
+K9S := 130:BOOT\n;1089:86/10/31 12:00:00\n;1224:DIR\n
 K9F := 130:BOOT\n;420:10,31,86\n;1050:\n
 os9: $(B)/Vdragon_core
 	@mkdir -p $(O9); python3 $(ROOT)/tools/dos/mkdisk.py $(O9)/SEEK.dsk --seekpoll || exit 1; \
@@ -724,6 +759,7 @@ os9: $(B)/Vdragon_core
 	  rm -f $(O9)/[xr]$$n/*.gz $(O9)/x$$n/last.bin; return $$e; }; \
 	sc() { case $$1 in \
 	  v12)     one v12 3160 '$(K9V)' OS9-1 ;; \
+	  v12s)    one v12s 1460 '$(K9S)' OS9-1 ;; \
 	  nitro)   one nitro 3835 '$(K9N)' NITR09 ;; \
 	  nitro51) one nitro51 3340 '$(K9M)' NITR0951 ;; \
 	  b09)     one b09 2490 '$(K9B)' OS9-1 BASIC09 ;; \

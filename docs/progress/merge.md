@@ -4,7 +4,8 @@
 1. `cd /home/claude/merge && rm -rf sim/*/build`
 2. Check `sim/gates/summary.txt` (PASS lines are kept) and `git log -3`.
 3. `roms` is a symlink to /home/claude/d32next/roms (untracked; recreate if gone).
-4. Restart remaining runs: `setsid nohup sh tools/gates_merge.sh > sim/gates/run.log 2>&1 &`
+4. Restart remaining runs: `setsid nohup sh tools/gates.sh full > sim/gates/full.log 2>&1 &`
+   (tools/gates.sh since 1 Nov; summary sim/gates/full.txt)
    (skips PASS gates; a FAIL line is retried: delete it first, or leave it).
 
 ## Done
@@ -25,7 +26,7 @@
   output == m7's on both; == os9's on Dragon (bar m7's "Dragon:" wording).
 
 ## In progress / next
-- Full gates: tools/gates_merge.sh, LANES=2 (default), started 1 Nov ~08:40.
+- Full gates: tools/gates_merge.sh (now tools/gates.sh full), LANES=2 (default), started 1 Nov ~08:40.
 - Then ROADMAP (M7 done in sim, Vivado pending; M9.1 done), report.
 
 ## Gates passed
