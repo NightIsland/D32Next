@@ -12,7 +12,7 @@ wait rom: 0:/machines/dragon/ddos10.rom b44536f6
 wait rom: loaded, reset
 wait ready
 sleep 2500
-crc 018ae3d1 6db4b13a
+crc e6f290da 6db4b13a
 screen OK
 ps2 78 f0 78
 wait osd ready
