@@ -40,6 +40,11 @@
 #                      padding traps), -no-tape-rewrite; TAPE/MOTOR events (0006)
 #   --tape-write F     tape output (-tape-write DIR/tapeout.cas): F = new (a new
 #                      file) or a .CAS whose copy is appended to, as XRoar does
+#   --dbg-pc SPEC, --dbg-ticks SPEC, --dbg-edit SPEC   (0008) debug monitor
+#                      reference: DIR/dbg.txt logs the CPU registers at the
+#                      instruction hooks at these PCs ("P[@A-B],..") / in
+#                      these tick intervals ("A-B,.."), and applies the edits
+#                      "P:N:E,..;.." (README, XREF_DBG*)
 #   --key-hold N, --key-gap N   frames per key down / up       [3, 3]
 #   --frames-from-reset   frame dump also contains the lines before frame 0
 #   --no-bus, --no-events, --no-frames   skip that output
@@ -59,6 +64,7 @@ MACHINE=dragon32
 ROM= ALTBAS= OUT= FRAMES=10 TICKS= RAMINIT=pattern KEYS= HOLD=3 GAP=3
 SIRQ= SFIRQ= SNMI= SHALT=
 DOS= DISK= DISK1= DISK2= DISK3= CART= CARTAUTO=0 SRESET= SRVDG=1 KEYDOWN= TAPE= TAPEW=
+DBGPC= DBGTK= DBGED=
 FROMRESET=0 BUS=1 EVENTS=1 DUMP=1 GZIP=0 GZLIVE=0 PPM=0
 
 while [ $# -gt 0 ]; do
@@ -86,6 +92,9 @@ while [ $# -gt 0 ]; do
 	--disk3) DISK3=$2; shift ;;
 	--soft-reset) SRESET=$2; shift ;;
 	--soft-reset-vdg) SRVDG=$2; shift ;;
+	--dbg-pc) DBGPC=$2; shift ;;
+	--dbg-ticks) DBGTK=$2; shift ;;
+	--dbg-edit) DBGED=$2; shift ;;
 	--key-hold) HOLD=$2; shift ;;
 	--key-gap) GAP=$2; shift ;;
 	--frames-from-reset) FROMRESET=1 ;;
@@ -135,7 +144,7 @@ case $MACHINE in coco*) COCO=1; case $MACHINE in *us) TV=ntsc LINES=262 ;; *) TV
 [ -f "$ROM" ] || { echo "run.sh: ROM $ROM not found" >&2; exit 1; }
 mkdir -p "$OUT"
 OUT=$(cd "$OUT" && pwd)
-rm -f "$OUT"/bus.txt* "$OUT"/events.txt* "$OUT"/frames.bin* "$OUT"/ram_init.bin "$OUT"/last_frame.ppm
+rm -f "$OUT"/dbg.txt "$OUT"/bus.txt* "$OUT"/events.txt* "$OUT"/frames.bin* "$OUT"/ram_init.bin "$OUT"/last_frame.ppm
 
 # ROMs are given explicitly; -rompath points nowhere so nothing else (e.g. a
 # DOS ROM picked up as a default cartridge) can be found.
@@ -206,6 +215,7 @@ XREF_STOP_TICKS=$TICKS \
 XREF_KEYS=$KEYS XREF_KEY_HOLD=$HOLD XREF_KEY_GAP=$GAP \
 XREF_IRQ=$SIRQ XREF_FIRQ=$SFIRQ XREF_NMI=$SNMI XREF_HALT=$SHALT \
 XREF_SOFT_RESET=$SRESET XREF_SOFT_RESET_VDG=$SRVDG XREF_KEYDOWN=$KEYDOWN \
+XREF_DBG=$([ -n "$DBGPC$DBGTK$DBGED" ] && echo "$OUT/dbg.txt") XREF_DBG_PC=$DBGPC XREF_DBG_TICKS=$DBGTK XREF_DBG_EDIT=$DBGED \
 	"$XROAR" "$@" || XRC=$?
 if [ -n "$GZP" ]; then
 	if [ -n "${XRC:-}" ]; then kill $GZP 2> /dev/null || :; fi

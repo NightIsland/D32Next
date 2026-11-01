@@ -47,6 +47,11 @@
 //     after SYNC uses the interrupt state from before (stale *_active); SYNC
 //     exits without a HALT check, halts in sync_check_halt; CWAI wait cycles
 //     dispatch only with HALT released
+//   - M11 debug port: BOUNDARY = XRoar's instruction_hook point (label_b with
+//     no interrupt taken: FETCH_I1 that fetches an opcode); while e_fall is
+//     low, dbg_we writes register dbg_sel (0 D, 1 X, 2 Y, 3 U, 4 S, 5 PC,
+//     6 {DP, CC}) with dbg_wd (the machine is stopped at a boundary: the
+//     glue enables it only then, so normal operation is unchanged)
 // Copyright (c) 2016, Greg Miller
 // 
 // Create Date:    14:26:59 08/13/2016 
@@ -107,7 +112,11 @@ module mc6809i
     input   nHALT,
     input   nRESET,
     input   nDMABREQ,
-    output  [111:0] RegData
+    output  [111:0] RegData,
+    output  BOUNDARY,         // D32Next M11 (see the header)
+    input   dbg_we,
+    input   [2:0] dbg_sel,
+    input   [15:0] dbg_wd
 );
 
 reg     [7:0]  DOutput;
@@ -753,11 +762,24 @@ begin
         IdxArm <= 1'b0;
     end
 end
+else if (dbg_we)   // D32Next M11: debug register write (machine stopped at a boundary)
+    case (dbg_sel)
+    3'd0:    begin a <= dbg_wd[15:8]; b <= dbg_wd[7:0]; end
+    3'd1:    x <= dbg_wd;
+    3'd2:    y <= dbg_wd;
+    3'd3:    u <= dbg_wd;
+    3'd4:    s <= dbg_wd;
+    3'd5:    pc <= dbg_wd;
+    default: begin dp <= dbg_wd[15:8]; cc <= dbg_wd[7:0]; end
+    endcase
 
 // D32Next: XRoar's *_active at a decision point (active high)
 wire nmi_eff  = UseHeld ? HeldNMI  : NmiLatchD;
 wire firq_eff = UseHeld ? HeldFIRQ : ~FIRQLatched;
 wire irq_eff  = UseHeld ? HeldIRQ  : ~IRQLatched;
+// D32Next M11: XRoar's instruction_hook point (FETCH_I1, the branch that fetches an opcode)
+assign BOUNDARY = CpuState == CPUSTATE_FETCH_I1 && DMABREQLatched && !(~HALTLatched && !SkipHalt) &&
+                  !(!SwiNoInt && (nmi_eff || (firq_eff && !cc[CC_F_BIT]) || (irq_eff && !cc[CC_I_BIT])));
 
 
 /////////////////////////////////////////////////////////////////
