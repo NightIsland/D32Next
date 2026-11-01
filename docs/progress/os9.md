@@ -59,7 +59,7 @@ DragonDOS 1.0 has no `DOS` command; `BOOT` reads T0 S3-18 to $2600, checks "OS".
 | flex (fixed) | 1700 | 30 249 159 | 723 s | PASS |
 | sim/board os9 | 2440 | | ~48 min | PASS: card image written back = XRoar's, 44 000 WD2797 accesses = XRoar's |
 | gate run 1 | | | | tools/gates_os9.sh 19:25-23:30: sim/system cmp..d64 PASS (summary.txt); fmt FAIL 0 s (FMT=1 leaked into make's FMT list: now GFMT=1); container restart during sim/system os9 (seek, v12, nitro PASS, logs kept) |
-| gate run 2 | | | | 23:45 `GFMT=1 tools/gates_os9.sh`: sim/system fmt PASS 10 228 s; os9 PASS 6 254 s (all 6 scenarios incl. nitro51 with 0007: 59 414 919 cycles, frames identical); board lint PASS; sim/board all..depth + units running (04:45) |
+| gate run 2 | | | | DONE 01 Nov 08:30: every gate PASS (table below); unit sims re-run once (XROAR leaked into their source-dir variable: gates_os9.sh unsets it for them) |
 
 ## Bug 1 (fixed in c7242f4, being verified): event chain visible to a status read
 XRoar runs T11 -> V1 -> done (or T11 -> T12 -> T13) zero-time at the event
@@ -69,6 +69,16 @@ OS-9 V1.2's driver polls $FF40 every 320 ticks during a seek.  Fix: state T11
 runs V1 / T12+T13 in its own clk (tasks t13, v1).  Regression: os9 `seek`
 (mkdisk.py --seekpoll BOOT disk).  Old binary kept in the scratchpad for the
 before/after run.
+
+## Gate run (tools/gates_os9.sh GFMT=1, sim/gates/summary.txt)
+sim/system: cmp 30 s, m2 61, cart 215, warm 104, ghost 72, cputest 223, tape 912,
+dos 1203, media 2443, fmt 10 228, rec 1432, cue 1394, rate 334, d64 1562,
+os9 6254 (seek v12 nitro nitro51 b09 flex).  sim/board: lint 3, all 1665, e2e
+1897, fmt 5513, rec 1195, roms 1077, os9 2856, ce-mutant 22, synth 277, depth
+228.  sim/vdg 58, sim/hdmi 4, sim/pia 49, sim/sam 55.  All PASS.
+
+## State: M9.1 DONE on branch os9 (ready to merge; see ISSUES M9.1 #4 for the
+xroar-build rebuild at merge).
 
 ## Bug 2 (XRoar artefact, masked): fetches XRoar makes late with a new GM0
 See ISSUES M9.1 #4.  xroar-ref patch 0007 tags them HAZARD gm0; built in

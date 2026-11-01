@@ -35,6 +35,8 @@ for t in lint all e2e $F rec roms os9 ce-mutant synth depth; do
     gate sim/board $t
     find "$R/sim/board/out" \( -name 'bus*.txt' -o -name 'frames.bin' -o -name 'events.txt' -o -name '*.img' \) -print0 | xargs -0 rm -f
 done
+# the unit sims use XROAR as the XRoar source directory: not the binary
+unset XROAR
 gate sim/vdg test; gate sim/hdmi all; gate sim/pia test; gate sim/sam test
 rm -rf "$R"/sim/*/build/obj "$R"/sim/*/build/*/obj
 echo "DONE $(( $(date +%s) - s0 ))s wall; sim/ $(du -sh "$R/sim" | cut -f1)" >> "$G/summary.txt"
