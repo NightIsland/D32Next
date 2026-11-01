@@ -7,7 +7,7 @@ Completed work, with its results and history, is in
 
 1. **HW:** fixes from Tim's test. He has the 27 Oct package; package 2
    (`D32Next-KS3-pkg2.zip`, tag tester-pkg2) is ready to send after that.
-2. **M7 CoCo 1/2** and **M9.1 OS-9 validation** (both in progress, 31 Oct).
+2. **M7 CoCo 1/2** done in sim, Vivado builds (CoCo main + FB) pending; **M9.1 OS-9 validation** done (both merged 1 Nov, merge-m7-os9).
 3. **M11** CPU debug monitor, phase 1.
 4. **M10.2** turbo.
 5. **M9.2** MMU + 2 MB, then **M9.3** HD6309.
@@ -21,8 +21,8 @@ Completed work, with its results and history, is in
 | # | milestone | content |
 |---|---|---|
 | HW | KS3 test feedback | fixes from the tester's session, on master first |
-| M7 | CoCo 1/2 (in progress, branch m7) | second bitstream from the same tree (MACHINE parameter); NTSC timing + 60 Hz output, CoCo keyboard, RS-DOS (WD1793 FDC), artefact colours |
-| M9 | OS-9 validation + MMU / 6309 | release gate; see below |
+| M7 | CoCo 1/2 (done in sim, 1 Nov; Vivado builds pending) | second bitstream from the same tree (MACHINE parameter); NTSC timing + 60 Hz output, CoCo keyboard, RS-DOS (WD1793 FDC), artefact colours |
+| M9 | OS-9 validation + MMU / 6309 | release gate; M9.1 done (1 Nov); see below |
 | M10 | Speed: turbo | CPU-only turbo; see below |
 | M11 | CPU debug monitor | regs/mem/dis/asm, breakpoints, step, save/load blocks, kept outside the Dragon's memory (helper OSD first, Pi front end later); docs/investigations/debug-monitor.md |
 | M12 | Hotspot/JIT CPU + ROM flag markup | investigation, much later; see below |
@@ -30,7 +30,7 @@ Completed work, with its results and history, is in
 | R | release | docs, package, offer to the Next team; needs M9.1 green |
 | M13 | KS2 basic Dragon 64 build, **after release, if wanted** (KS1 dropped; user 31 Oct: KS3 releases first) | separate Artix-7 XC7A15T bitstream: D64 + tape/disk/cart/SD media only, no later features; first a D64-only Vivado synthesis for real LUT numbers, then groundwork (Dragon RAM in SRAM, WD2797 diet, helper trim, multicycle CPU paths), then the issue 4 board top + 2 MB SRAM map; docs/investigations/ks1-ks2.md |
 
-## M7 — CoCo 1/2 (in progress)
+## M7 — CoCo 1/2 (done in sim; Vivado builds pending)
 
 * Video standards (agreed 31 Oct): Dragon PAL only; CoCo NTSC by default with
   PAL CoCo as a build option; artefact colours as a display option (on for CoCo,
@@ -45,7 +45,7 @@ Completed work, with its results and history, is in
 
 ## M9 — OS-9
 
-1. **Validation (release gate, in progress, branch os9):**
+1. **Validation (release gate, done 1 Nov):**
    - On the Dragon 64: OS-9 Level 1 v1.2/v2.0 and NitrOS-9 Level 1 (64K mode,
      DragonDOS controller, ACIA): boot, shell, disk I/O, multitasking.
    - Bus traces compared with XRoar running the same images.
