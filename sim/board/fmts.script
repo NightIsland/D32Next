@@ -63,5 +63,7 @@ sleep 300
 type G
 timeout 20000
 screen WT OK
+# 2 s idle, then the grown write-back (~720 blocks; wait gives up after 5 s)
+sleep 4000
 wait grown image
 end
