@@ -1034,6 +1034,20 @@ diagnostics screen shows them, and MIC = DAC bit 5.
   relax to the idle `cas_in` = 1 after 1.15 ms).
 * `dac`: `sd_dac.v` bit for bit against a C model of the XAPP154 DAC it
   replaced (every level, square, sine, random input, resets; 24M clks).
+* `dbg` (M11; slow, not in `all`): `dbg.script` with the `mkcards.py` cards
+  and `fw/d32mon.bin` on the internal card: the overlay loads; F9 breaks
+  in; a breakpoint (`b bbcc`, `g`) re-opens the monitor; register and memory
+  edits (the poke is checked in the core's RAM), disassembly, `s 10`, `n`,
+  `fin`, `u`, `fr 2`; `save` in BIN, S19, CAS and raw, `load` back and
+  `cmp`; the I/O and text-screen pages; `g`, then the Dragon takes keys
+  again (`?1+1`); NMI + 9 breaks in, F9 resumes; a breakpoint at $B3B4
+  after a power cycle (the core stops at tick 64, before the board's
+  `fs_seen`). Every frame checked as in `video` (seamless stops and
+  resumes), the ce check with the debug-write exception, the helper's
+  stack high-water printed. On the host: the four files (mtools) against
+  the ROM (`tools/helper/dbgfiles.py`), `fsck.fat -n` clean. The core-level
+  checks against XRoar are sim/system `make dbgbp dbgstep dbgedit dbgbrk
+  dbgmut` (see its Makefile: patch 0008, `tools/dbgcheck.py`).
 * `e2e` (= `dos` = `cas`; slow, not in `all`; DOS_LOAD build, `--no-ce`):
   `e2e.script` with the `mkcards.py` cards: F11, Drive 1, browse to
   `TEST.DSK`, mount; `DIR`, `LOAD"HELLO"`, `RUN` (`LOADED OK`), `SAVE"NEW"`
