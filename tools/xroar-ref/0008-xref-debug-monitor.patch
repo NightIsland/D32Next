@@ -12,7 +12,7 @@
 +//                          while A <= tick < B (decimal), and
 +//   XREF_DBG_TICKS="A-B[,..]"  every hook with A <= tick < B (decimal)
 +//   XREF_DBG_EDIT="P:N:E[,E..][;...]"  at the N-th hook with PC = P (hex),
-+//                          apply edits E: A= B= D= X= Y= U= S= PC= DP= CC=
++//                          apply edits E: A B D X Y U S PC DP CC with = &= |=
 +//                          (hex) and Maddr=bb[ bb..] (RAM bytes from CPU
 +//                          address addr, translated by the SAM, no bus
 +//                          cycle and no time), logged "<tick> EDIT <E..>";
@@ -116,7 +116,7 @@
  	if (!hard) {
  		if (xref.events)
  			fprintf(xref.events, "%llu RESET soft sam=%04x vdgline=%u vdg=%d\n", xref_tick(),
-@@ -684,6 +769,78 @@
+@@ -684,6 +769,77 @@
  	}
  }
  
@@ -165,19 +165,18 @@
 +						while (*p == ' ') p++;
 +					}
 +				} else {
-+					size_t n = strcspn(p, "=");
-+					unsigned v = strtoul(p + n + 1, &end, 16);
-+					if (n == 1 && *p == 'A') MC6809_REG_A(cpu) = v;
-+					else if (n == 1 && *p == 'B') MC6809_REG_B(cpu) = v;
-+					else if (n == 1 && *p == 'D') cpu->reg_d = v;
-+					else if (n == 1 && *p == 'X') cpu->reg_x = v;
-+					else if (n == 1 && *p == 'Y') cpu->reg_y = v;
-+					else if (n == 1 && *p == 'U') cpu->reg_u = v;
-+					else if (n == 1 && *p == 'S') cpu->reg_s = v;
-+					else if (n == 2 && !strncmp(p, "PC", 2)) cpu->reg_pc = v;
-+					else if (n == 2 && !strncmp(p, "DP", 2)) cpu->reg_dp = v;
-+					else if (n == 2 && !strncmp(p, "CC", 2)) cpu->reg_cc = v;
-+					else { LOG_ERROR("xref: XREF_DBG_EDIT: bad edit '%s'\n", p); exit(EXIT_FAILURE); }
++					size_t n = strcspn(p, "&|=");
++					char o = p[n];
++					unsigned v = strtoul(p + n + (o == '=' ? 1 : 2), &end, 16);
++					uint8_t *r8 = n == 1 && *p == 'A' ? &MC6809_REG_A(cpu) : n == 1 && *p == 'B' ? &MC6809_REG_B(cpu) :
++					              n == 2 && !strncmp(p, "DP", 2) ? &cpu->reg_dp : n == 2 && !strncmp(p, "CC", 2) ? &cpu->reg_cc : NULL;
++					uint16_t *r16 = n == 1 && *p == 'D' ? &cpu->reg_d : n == 1 && *p == 'X' ? &cpu->reg_x :
++					                n == 1 && *p == 'Y' ? &cpu->reg_y : n == 1 && *p == 'U' ? &cpu->reg_u :
++					                n == 1 && *p == 'S' ? &cpu->reg_s : n == 2 && !strncmp(p, "PC", 2) ? &cpu->reg_pc : NULL;
++					if (!r8 && !r16) { LOG_ERROR("xref: XREF_DBG_EDIT: bad edit '%s'\n", p); exit(EXIT_FAILURE); }
++					unsigned w = r8 ? *r8 : *r16;
++					w = o == '&' ? w & v : o == '|' ? w | v : v;
++					if (r8) *r8 = w; else *r16 = w;
 +					p = end;
 +				}
 +				if (*p == ',') p++;
@@ -195,7 +194,7 @@
  static void xref_irqs(struct dragon *md) {
  	bool irq = md->PIA0->a.irq || md->PIA0->b.irq;
  	bool firq = md->PIA1->a.irq || md->PIA1->b.irq;
-@@ -1865,13 +2022,15 @@
+@@ -1865,13 +2021,15 @@
  	if (md->breakpoint_set.nbreakpoints) {
  		md->CPU->instruction_hook = DELEGATE_AS1(void, uint32, bp_instruction_hook, &md->breakpoint_set);
  	}
