@@ -1132,6 +1132,11 @@ wire h_mid   = dbg_bwin && !dbg_skip && dbg_brk && dbg_age == DBG_MID;
 wire dbg_hit = DEBUG != 0 && !reset && (h_bp | h_tbp | h_fin | h_step | h_tick | h_brk | h_mid);
 assign dbg_hold = dbg_hit | dbg_stopped;
 assign dbg_stop = dbg_hold;
+`ifdef VERILATOR
+// sim/system tb --dbg check: the first tick after a stop starts the opcode fetch cycle
+wire        tb_cs /*verilator public_flat_rd*/ = cycle_start;
+wire [15:0] tb_a  /*verilator public_flat_rd*/ = a_bus;
+`endif
 
 // register port: words 0x080-0x0FF
 wire        dbg_mr = DEBUG != 0 && mr_addr[9:7] == 3'd1;
