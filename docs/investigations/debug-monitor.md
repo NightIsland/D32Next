@@ -1,5 +1,29 @@
 # M11 — CPU debug monitor (investigation, 31 Oct 2026)
 
+**As built (phase 1, 1 Nov, branch m11).** Use and the board side:
+docs/BOARD.md "CPU debug monitor (M11)"; register map: dragon_core.v header
+("DEBUG"). Differences from the design below:
+* The XRoar reference patch is **0008** (0007 is the gm0 hazard tags). Its
+  edits re-run label_b (the RTL re-decides at the boundary where it stopped),
+  and the hook chains to XRoar's breakpoint hook. `XREF_DBG_PC` takes
+  `P@A-B` windows, edits take `=`, `&=`, `|=`.
+* A debug CC write also clears mc6809i's SwiNoInt, so clearing CC.I at a
+  handler's first instruction takes the pending IRQ there (as XRoar's
+  re-run of label_b with its stale `*_active`).
+* Map: TSTOP at 0x0A2/0x0A3 (40 bits); RDATA is one byte per access with
+  auto-increment (reads and writes); the RAM window works only while
+  stopped (not while merely paused); DCTL [8] cancels the one-shots and DCTL
+  R [28:24] shows what is armed; 0x0B7 = machine flags + ACIA. No FDC latch
+  shadow.
+* Overlay ABI: the resident passes an API table (`fw/mon.h`) to the entry
+  instead of `--just-symbols` (no LTO pinning); the build id is a checksum
+  of the fw sources (`build/build_id.h`). Resident +0.5 KiB, overlay 22 KiB;
+  the stack assert is 4 KiB (high-water < 1 KiB).
+* Not in phase 1 besides phases 2/3: the `e` full-screen editor, `reset`,
+  Intel HEX, symbols. Expressions need `.a .b .d .cc` for the registers
+  whose names are hex digits.
+* Cost (yosys): +832 LUT, +367 FF in the Dragon top (design: ~450 / ~275).
+
 Request (user, 31 Oct): Phoebus Dokos wants CPU debugging in every core. The
 user wants a full machine-code monitor, not GDB: registers and memory view/edit,
 a 6809 disassembler and a line assembler for patching live code, breakpoints,

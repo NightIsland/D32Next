@@ -243,7 +243,7 @@ every FD* cell under `board/core` (CPU, SAM, PIAs, VDG and glue) except the
 | `pia*/side_*/{data,control}_postwrite` | one-clk hook strobes (unused, removed by synthesis) |
 | `fdc/{dsk_*, q_st, h, h_i, h_pres, h_rem, f_q, f_done, g_*}` | wd2797's disk-port sequencer, which runs every clk against the board's media port |
 | `tape/{rbyte, rvalid, rbusy, rdrop}` | the CAS player's media-port side (loads on `dsk_ack` / `dsk_req` in any clk) |
-| `dbg_*` | the CPU debug unit (M11): register port, stop state and window, in any clk. Its write port changes the CPU registers (which stay in the set) only while the machine is stopped, thousands of clks before the next ce; the sim/board check allows exactly those changes, in clks with `dbg_we` |
+| `dbgx_*` | the CPU debug unit (M11): a register write from a clk without ce, held for the next ce clk, and the RAM window index. Its other flops (`dbg_*`: stop state, breakpoints) change only in ce clks and stay in the set, so `hit` -> `cep` (into the SAM cone) is multicycle. Its write port changes the CPU registers (in the set too) only while the machine is stopped, thousands of clks before the next ce; the sim/board check allows exactly those changes, in clks with `dbg_we` |
 
 Memories (BRAM, LUTRAM, SRL) are not FD* cells, so they keep single-cycle
 timing, e.g. the CPU -> SAM -> RAM port A/B address paths (7 ns slack in
