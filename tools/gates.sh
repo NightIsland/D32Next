@@ -1,14 +1,15 @@
 #!/bin/sh
-# gates.sh - the D32Next gate runner (replaces gates_m7/os9/merge.sh).
-#   sh tools/gates.sh smoke     smoke tier: every feature branch and merge (~25 min)
+# gates.sh - the D32Next gate runner (replaces the per-branch gates_*.sh).
+#   sh tools/gates.sh smoke     smoke tier: every feature branch and merge (~30 min)
 #   sh tools/gates.sh full      every gate (periodic, before packages/Vivado/
 #                               release; ~8 h): setsid nohup sh tools/gates.sh
 #                               full > sim/gates/full.log 2>&1 &
 #   GATES='sim/system:dos sim/board:roms' sh tools/gates.sh
 #                               targeted gates (pick them from the table)
-# Lane A: the sim/system gates; lane B: the rest.  LANES=2 (default) runs both
-# in parallel, J=1 each; LANES=1 runs A then B.  Results: one line per gate in
-# sim/gates/<smoke|full|gates>.txt as soon as it ends, logs sim/gates/*.log.
+# Lane A: the sim/system gates; lane B: the rest (smoke: balanced by hand).
+# LANES=2 (default) runs both in parallel, J=1 each; LANES=1 runs A then B.
+# Results: one line per gate in sim/gates/<smoke|full|gates>.txt as soon as
+# it ends, logs sim/gates/*.log.  board:os9-short (~13 min) is targeted only.
 # Restart-safe: gates already PASS there are skipped (after a container
 # restart: rm -rf sim/*/build first); delete the file for a new run.
 #
@@ -31,8 +32,8 @@ G=$R/sim/gates
 T=${1:-gates}
 U="sim/vdg:test sim/hdmi:all sim/pia:test sim/sam:test"
 case $T in
-smoke) A="sim/system:cmp sim/system:m2 sim/system:fmt-short sim/system:os9-short sim/system:media-short"
-       B="sim/board:lint sim/board:lint-coco sim/board:synth sim/board:depth sim/board:fmt-short sim/system:coco-short $U" ;;
+smoke) A="sim/system:cmp sim/system:m2 sim/system:fmt-short sim/system:os9-short sim/system:media-short $U"
+       B="sim/board:lint sim/board:lint-coco sim/board:synth sim/board:depth sim/board:fmt-short sim/system:coco-short" ;;
 full)  A=$(for t in cmp m2 cart warm ghost cputest tape dos media rec cue rate d64 coco fmt os9; do printf 'sim/system:%s ' $t; done)
        B="$(for t in lint lint-coco all cocoall roms e2e rec ce-mutant synth synth-coco depth depth-coco os9 fmt; do printf 'sim/board:%s ' $t; done)$U" ;;
 gates) [ -n "$GATES" ] || { sed -n '2,8p' "$0"; exit 2; }
