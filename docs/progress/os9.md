@@ -59,7 +59,7 @@ DragonDOS 1.0 has no `DOS` command; `BOOT` reads T0 S3-18 to $2600, checks "OS".
 | flex (fixed) | 1700 | 30 249 159 | 723 s | PASS |
 | sim/board os9 | 2440 | | ~48 min | PASS: card image written back = XRoar's, 44 000 WD2797 accesses = XRoar's |
 | gate run 1 | | | | tools/gates_os9.sh 19:25-23:30: sim/system cmp..d64 PASS (summary.txt); fmt FAIL 0 s (FMT=1 leaked into make's FMT list: now GFMT=1); container restart during sim/system os9 (seek, v12, nitro PASS, logs kept) |
-| gate run 2 | | | | 23:45 `GFMT=1 tools/gates_os9.sh`: resumes (fmt, os9 from nitro51, sim/board, units) |
+| gate run 2 | | | | 23:45 `GFMT=1 tools/gates_os9.sh`: sim/system fmt PASS 10 228 s (02:35); os9 runs whole again (the lane cleans out_* after each gate); then sim/board, units |
 
 ## Bug 1 (fixed in c7242f4, being verified): event chain visible to a status read
 XRoar runs T11 -> V1 -> done (or T11 -> T12 -> T13) zero-time at the event
