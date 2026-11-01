@@ -1,0 +1,36 @@
+--- a/src/dragon/dragon.c
++++ b/src/dragon/dragon.c
+@@ -321,6 +321,11 @@
+ 	unsigned nkeys, nkeys_alloc;
+ 	unsigned key_hold, key_gap;
+ } xref;
++// D32Next 0007: inside dragon_update_vdg_mode with GM0 (¬INT/EXT) changed,
++// mc6847_set_mode renders the line so far and XRoar's lazy fetch tags those
++// bytes with the new GM0; on hardware (and the RTL) they were fetched
++// before the change.  Such fetches are marked HAZARD (events only).
++static int xref_gm0_late;
+ 
+ struct xref_fdc_hooks xref_fdc;
+ 
+@@ -782,6 +787,9 @@
+ 		if (xref.fs_count > 0)
+ 			xref.hazards_in_frames++;
+ 		snprintf(hz, sizeof(hz), " HAZARD wt=%llu old=%02x", xref.wtick[0][idx], old);
++	} else if (xref_gm0_late) {
++		xref.hazards++;
++		snprintf(hz, sizeof(hz), " HAZARD gm0");
+ 	}
+ 	if (xref.events)
+ 		fprintf(xref.events, "%llu VF lt=%llu vdgline=%u k=%u V=%04x phys=%04lx D=%02x%s\n",
+@@ -1927,7 +1935,11 @@
+ 	vmode |= (vmode & 0x10) << 4;
+ 	if (xref.events)
+ 		fprintf(xref.events, "%llu VMODE %02x\n", xref_tick(), vmode & 0xff);
++	static unsigned xref_vmode_prev;
++	xref_gm0_late = ((vmode ^ xref_vmode_prev) & 0x10) != 0;
++	xref_vmode_prev = vmode;
+ 	mc6847_set_mode(md->VDG, vmode);
++	xref_gm0_late = 0;
+ }
+ 
+ // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -

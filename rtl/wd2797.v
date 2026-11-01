@@ -498,6 +498,32 @@ task done;   // command complete: BUSY off, INTRQ
     end
 endtask
 
+// type I states T13 (step, then the step delay) and V1 (verify or done).
+// D32Next M9.1: state T11 runs them in its own clk instead of continuing
+// into them (XRoar's chain T11 -> V1 or T11 -> T12 -> T13 is zero-time; one
+// state per clk left an event's chain visibly unfinished to a status read at
+// the event's tick: OS-9's driver polls status during a seek, ISSUES M9.1).
+task t13(input d);
+    begin
+        sk = K_DT;
+        sk_dt = sdel == 2'd0 ? 32'd85909 : sdel == 2'd1 ? 32'd171818 : sdel == 2'd2 ? 32'd286363 : MS30;
+        if (tr00 && !d) begin
+            n_tr = 8'd0; n_state = S_V1;
+        end else begin
+            if (rdy && (d || cyl != 8'd0))
+                n_cyl = d ? (cyl == 8'hff ? 8'hff : cyl + 8'd1) : cyl - 8'd1;
+            upd(nw, rdy, c_wp);
+            n_state = is_step ? S_V1 : S_T11;
+        end
+    end
+endtask
+task v1;
+    begin
+        if (!cr[2]) done;
+        else begin n_holes = 3'd0; ttni(S_V2); end
+    end
+endtask
+
 task fetch;  // look-ahead read of the data byte under the head (e_hk, e_hr)
     begin
         n_fr_go = 1'b1; n_fr_we = 1'b0; n_fr_k = e_hk; n_fr_r = e_hr;
@@ -704,30 +730,16 @@ always @* begin
             else cont(cr[6] ? S_T31 : S_T21);
         end
     end
-    S_T11: begin
-        if (dr == tr) cont(S_V1);
-        else begin n_dir = dr > tr; cont(S_T12); end
+    S_T11: begin                 // M9.1: V1 / T12+T13 in the same clk (see t13)
+        if (dr == tr) v1;
+        else begin n_dir = dr > tr; n_tr = dr > tr ? tr + 8'd1 : tr - 8'd1; t13(dr > tr); end
     end
     S_T12: begin
         n_tr = dir ? tr + 8'd1 : tr - 8'd1;
         cont(S_T13);
     end
-    S_T13: begin
-        sk = K_DT;
-        sk_dt = sdel == 2'd0 ? 32'd85909 : sdel == 2'd1 ? 32'd171818 : sdel == 2'd2 ? 32'd286363 : MS30;
-        if (tr00 && !dir) begin
-            n_tr = 8'd0; n_state = S_V1;
-        end else begin
-            if (rdy && (dir || cyl != 8'd0))
-                n_cyl = dir ? (cyl == 8'hff ? 8'hff : cyl + 8'd1) : cyl - 8'd1;
-            upd(nw, rdy, c_wp);
-            n_state = is_step ? S_V1 : S_T11;
-        end
-    end
-    S_V1: begin
-        if (!cr[2]) done;
-        else begin n_holes = 3'd0; ttni(S_V2); end
-    end
+    S_T13: t13(dir);
+    S_V1: v1;
     S_V2: begin
         nid(hk, hr);
         if (nid_ok) begin n_hk = nid_k; n_hr = 9'd11; end

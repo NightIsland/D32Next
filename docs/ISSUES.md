@@ -1300,3 +1300,54 @@ ships it; tests should switch to it).
 15. **rom64 gate data**: rom64.script expected the old IC17 dump's CRCs (60A4634C, IC17+IC18
    018AE3D1); since roms/d64_1.rom became 84F68BF9 (31 Oct) they are 84F68BF9 / E6F290DA.
    Harness only; the D64 machine select is bus-identical to XRoar.
+
+## 2026-10-31 — M9.1 OS-9 validation (branch os9, from master 07615d7)
+
+Progress note: docs/progress/os9.md (disks, scenarios, results).
+
+1. **The user's disks.** OS9-1.DSK (= OS9-2) is OS-9 Level One V1.2 (Dragon Data);
+   NITR09 (= NITROS64) and NITR0951 (= NITR5164) are NitrOS-9/6809 Level 1 V03.02.05
+   (32-column CO32 / 51-column CO51, 40T DS 360K headerless); BASIC09, DYNACALC,
+   OS9-RMS, OS9-C-1/-2 are application disks without a boot track.  OS9-3, OS9-131,
+   OS9-132, OS9-200 are **not OS-9**: they are Compusense FLEX disks (as FLEXV132).
+   There is no OS-9 V2.0 disk (Dragon Data shipped V1.2).  All boot with DragonDOS
+   `BOOT` (T0 S3-18 to $2600, "OS", entry $2602); DragonDOS has no `DOS` command.
+2. **Bug (fixed): an FDC event's zero-time chain was visible to a CPU read at the
+   event's tick.**  XRoar runs an event and its "continue" states at one instant
+   (T11 -> V1 -> done; T11 -> T12 -> T13); wd2797.v ran one state per clk, so a
+   status or track read with its cycle end at the event tick saw BUSY / TR / TR00
+   of before the chain's later states (reported in simulation as "access/event
+   ordering not modelled").  DragonDOS never reads then (INTRQ -> NMI); OS-9's
+   driver polls status during seeks (V1.2: every 320 ticks), and the first OS-9
+   runs diverged there (v12: status 04 vs 05 at cycle 51 142 716; nitro: 05 vs 01).
+   Fix: state T11 runs V1, or T12 + T13, in its own clk (tasks `t13`, `v1`; S_T12,
+   S_T13, S_V1 still exist for the command chains and the step-delay event).
+   Regression: sim/system `make os9 OS9S=seek` (tools/dos/mkdisk.py --seekpoll
+   BOOT disk: 34 seeks polled every 17 cycles over all phases; status and TR
+   reads land on stepping and final events).  The old RTL fails it (TR 09 vs 08 at
+   cycle 4 182 018), the fixed one is identical to XRoar.  Other chains (command
+   writes, type II/III ends) are not reachable this way: a command's chain starts
+   at the CPU's own write (next access >= 8 ticks later) and the other event
+   states schedule rather than continue.
+3. **Test plumbing.** OS-9 runs are ~1.2 MB/frame of raw traces: run.sh
+   `--gzip-live` writes them gzip'd through FIFOs (the os9 target does the same
+   for the tb), and tracediff compares frame dumps one frame at a time (same
+   output as before).  Keys typed while OS-9 does disk I/O are lost (IRQ masked
+   during transfers) on XRoar and the RTL alike, so the key scripts were planned
+   on XRoar with the screen idle.
+4. **XRoar doubt (masked, not followed): late fetches with a new GM0.**  NitrOS-9's
+   CO51 switches PIA1 to graphics ($F0) mid-line (frame 396, vdgline 206, beam 448).
+   XRoar's PIA hook calls `mc6847_set_mode`, which first renders the line so far,
+   and its lazy fetch of those 17 bytes happens only then, so `vdg_fetch_handler`
+   tags them with the *new* PB4 (¬INT/EXT = GM0): they show as external
+   (semigraphics-like) characters.  On hardware the VDG had already fetched and
+   displayed them with the old value; the RTL fetches at the true tick (as decided
+   in ARCHITECTURE §7) and shows the text.  52 bytes of one frame differ; bus and
+   everything else are identical.  xroar-ref patch 0007 marks fetches made inside
+   `dragon_update_vdg_mode` with GM0 changed as `HAZARD gm0` (events only), so
+   tracediff masks them.  The shared `$D32_REF/xroar-build` was not rebuilt
+   (another agent uses it); tools/gates_os9.sh uses `$D32_REF/xroar-build-os9`.
+   **To do at merge:** rebuild `xroar-build` with build.sh (0007 changes no
+   emulation, only adds HAZARD tags, which can only mask more).
+5. **sim/board rom64**: d64_1.rom on master is now 84F68BF9, so rom64.script
+   expects that CRC (and the ROM CRC e6f290da).
