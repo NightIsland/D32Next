@@ -1,2 +1,4 @@
 out/
 out_*/
+out_coco_run*.log
+out_coco_*.log

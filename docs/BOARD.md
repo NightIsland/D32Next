@@ -179,6 +179,50 @@ player, ROM cartridges, EAR/MIC.
   directory. The same works in the Tcl console with
   `source <repo>/tools/vivado/build.tcl`.
 
+## CoCo bitstream (M7)
+
+The same tree builds a **Tandy CoCo 1/2** bitstream (`D32_MACHINE=coco` in
+build.tcl, or `set gui(D32_MACHINE) coco`): ks3_top/ks3_board/dragon_core
+parameter COCO = 1 (docs/ISSUES.md M7).  Options: `D32_COCO_PAL=1` (PAL CoCo),
+`D32_COCO_T1=1` (MC6847T1, CoCo 2B), `D32_FB=1` (HDMI frame-buffer fallback).
+Output directories: build/coco, build/coco-fb, build/cocopal, build/cocot1...
+SD card: `MACHINE=coco tools/next/package.sh build/coco/ks3_top.bit <romdir>
+<out>` makes `machines/coco/` (extbas11.rom, bas13.rom, disk11.rom; core.cfg
+without resource= lines; d32next.cfg there).
+
+| | NTSC CoCo (default) | PAL CoCo (option) |
+|---|---|---|
+| crystal tick | 14.31818 MHz (XRoar) | 14.237534 MHz (the user's board) |
+| MMCM3 | 50 / 2 x 55.125 = 1378.125 MHz | 50 x 25.625 = 1281.25 MHz |
+| clk_sys | /48.125 = **28.636364 MHz** (exact) | /45 = **28.472222 MHz** (-99.9 ppm) |
+| clk_x -> MMCM4 | /19 = 72.533 MHz, x39/3 = 942.93 MHz | /19 = 67.434 MHz, x60/3 = 1348.68 MHz |
+| clk_pix5 / clk_pix | /7 134.70 / /35 **26.940789 MHz** = 143/152 clk_sys | /10 134.87 / /50 **26.973684 MHz** = 18/19 |
+| clk_pix_ph | +29.571 deg (+3.05 ns) | +29.7 deg (+3.06 ns) |
+| VDG frame | 262 x 912 ticks, 59.923 Hz, no padding | 312 lines (padding 16/24, 256/26), 50.04 Hz |
+| HDMI | 720x480p, 858 x **524** genlocked (CEA 525), VIC 2, 31.40 kHz | 720x576p 864 x 624 as the Dragon |
+| FB fallback | 858 x 525 at 27.000 MHz (59.94 Hz) | 864 x 625 at 27.000 MHz |
+| VGA 15 kHz | 1716-px lines, 262 lines, csync | as the Dragon |
+| visible input lines | 240 from line 14 | 288 from line 14 |
+
+480p timing (clk_pix): hsync hc 16..77 (62 px), active hc 138..857; vsync vc
+9..14; active vc 44..523 (FB 45..524).  Genlock as the PAL path: an input line
+= two output lines, the frame periods are equal.  NTSC artefact colours:
+XRoar's simple 2-bit renderer on the write side (ks3_board "Artefact colours";
+menu row "Artefacts": off / KBRW / KRBW, default KBRW on NTSC, off on PAL);
+palettes: XRoar "ideal" with the CoCo's 100 deg lead/lag.
+
+**Keyboard (CoCo).** The board's PS/2 and membrane tables are the Dragon's
+(both keyboards have the same legends; XRoar uses the same chord table):
+`keys[]` stays in Dragon scan codes and dragon_core wires them to the CoCo
+matrix (XRoar dkbd.c: CoCo row = (Dragon row + 4) mod 6).  So every key in the
+Keyboard tables below types the same character on the CoCo: Esc = BREAK, Home
+= CLEAR, arrows, Caps Lock = SHIFT+0 (upper/lower case on a T1).
+
+**Disk (CoCo).** RS-DOS cartridge (disk11.rom in page 13, WD2793 at $FF48,
+latch $FF40, NMI and HALT): JVC/.DSK (35/40/80 tracks, headerless or with a
+JVC header) and VDK images; DSKINI formats through the write-track path.
+Menu, write-back, New disk (.DSK) as for the Dragon.
+
 ## Timing: multicycle paths in the core
 
 `ce` is high in every other clk_sys clk, and the core advances only on

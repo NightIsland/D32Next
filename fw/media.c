@@ -82,10 +82,11 @@ static uint32_t core_stop(void)
 
 // ---- settings file ----------------------------------------------------------
 
-static void cfg_save(void)
+void media_save(void)
 {
     char *t = (char *)buf, *p = t;           // (the transfer buffer is free here)
-    p = cpy(cpy(cpy(cpy(cpy(cpy(cpy(p, "machine="), machine64 ? "d64" : "d32"), "\nrom="), rom_name), "\ndos="), dos_name), "\n");
+    p = cpy(cpy(cpy(cpy(cpy(cpy(cpy(p, "machine="), coco ? "coco" : machine64 ? "d64" : "d32"), "\nrom="), rom_name), "\ndos="), dos_name), "\n");
+    if (coco) { p = cpy(cpy(cpy(p, "ext="), ext_name), "\nartefact="); *p++ = '0' + art_mode; *p++ = '\n'; }
     for (int s = 0; s < M_SLOTS; s++) {
         p = cpy(p, slot_key[s]);
         *p++ = '=';
@@ -93,7 +94,7 @@ static void cfg_save(void)
         *p++ = '\n';
     }
     int h = bd_open(BOARD_CFG_PATH, BD_WRITE | BD_CREATE);
-    if (h < 0) { con_puts("cfg: cannot write " BOARD_CFG_PATH "\n"); return; }
+    if (h < 0) { con_puts("cfg: cannot write settings\n"); return; }
     bd_write(h, 0, t, p - t);
     bd_close(h);
     con_puts("cfg: saved\n");
@@ -112,10 +113,11 @@ void media_init(int pass)                      // 0: machine=, rom=, dos= (the R
         o += e ? (uint32_t)(e - l) + 1 : (uint32_t)n;
         if (!v) continue;
         *v++ = 0;
-        if (!pass && !strcmp(l, "machine")) machine64 = !strncmp(v, "d64", 3);
-        for (int k = 0; k < 2 && !pass; k++)
-            if (!strcmp(l, k ? "dos" : "rom")) {
-                char *d = k ? dos_name : rom_name;
+        if (!pass && !strcmp(l, "machine")) machine64 = !coco && !strncmp(v, "d64", 3);
+        if (!pass && coco && !strcmp(l, "artefact") && *v >= '0' && *v <= '2') HW_VIDEO = art_mode = *v - '0';
+        for (int k = 0; k < 3 && !pass; k++)
+            if (!strcmp(l, k == 2 ? "ext" : k ? "dos" : "rom")) {
+                char *d = k == 2 ? ext_name : k ? dos_name : rom_name;
                 int i = 0;
                 for (; i < 12 && v[i] > ' '; i++) d[i] = v[i];
                 d[i] = 0;
@@ -357,7 +359,7 @@ void media_eject(int s, int save)
     con_putc('\n');
     mslot[s].path[0] = mslot[s].name[0] = 0;
     media_msg = "Ejected";
-    if (save) cfg_save();
+    if (save) media_save();
 }
 
 void media_rewind(void)
@@ -458,7 +460,7 @@ int media_mount(int s, const char *path, const char *name, int save)
     con_putc(' ');
     con_puts(path);
     con_puts(ro ? " ro\n" : "\n");
-    if (save) cfg_save();
+    if (save) media_save();
     return 0;
 }
 
@@ -486,9 +488,9 @@ int media_mount(int s, const char *path, const char *name, int save)
 #define PG_ROM  0x030000u                      // page 12 (ks3_board ROM_PAGE)
 #define PG_DOS  0x034000u                      // page 13 (DOS_PAGE), 8 KiB
 #define PG_ROM2 0x03C000u                      // page 15 (ROM2_PAGE): Dragon 64 IC18
-char rom_name[13] = "d32.rom", dos_name[13] = "ddos10.rom";
+char rom_name[13] = "d32.rom", dos_name[13] = "ddos10.rom", ext_name[13] = "extbas11.rom";
 char rom_msg[48];
-uint8_t rom_err, machine64;
+uint8_t rom_err, machine64, coco, art_mode;
 
 int rom_known(uint32_t crc, int kind)
 {
@@ -497,7 +499,12 @@ int rom_known(uint32_t crc, int kind)
         0x84f68bf9, 0x60a4634c, 0xee33ae92, 0,                                                  // D64 IC17
         0x17893a42, 0x1660ae35, 0,                                                              // D64 IC18
         0xb44536f6, 0xd4041f0a /* DragonDOS 1.2a */, 0x67bd6e27, 0x0d1b492c, 0x14f4c54a, 0x16d25658,
-        0x6bb0b4bb, 0xd4d954a0, 0x7c6dfca8, 0x8023c1c8, 0x460b703a, 0x8c1d6c45, 0 };          // 8 KiB DOS
+        0x6bb0b4bb, 0xd4d954a0, 0x7c6dfca8, 0x8023c1c8, 0x460b703a, 0x8c1d6c45, 0,             // 8 KiB DOS
+        // M7, XRoar crclist cocoext, coco; rom.c RS-DOS; extbas11 + bas13 (the 16 KiB ROM page)
+        0xa82a6254, 0xe031d076, 0x6111a086, 0,                                                  // 4 Extended BASIC
+        0xd8f4d15e, 0x54368805, 0x6270955a, 0x00b50aaa, 0,                                      // 5 Colour BASIC
+        0x0b9c5415, 0xb4f9968e, 0,                                                              // 6 RS-DOS
+        0xa262a224, 0 };                                                                        // 7 CoCo ROM page
     const uint32_t *p = k;
     for (; kind; p++) if (!*p) kind--;
     for (; *p; p++) if (*p == crc) return 1;
@@ -512,10 +519,11 @@ int media_roms(int force)                      // force: the menu changed the ch
     static char path[32];
     uint32_t st = HW_ROM, lcrc[2] = { HW_ROMCRC, HW_CARTCRC }, c = ~0u, cc = 0, pz = 2;
     if (st & ROM_SA) return 0;                 // standalone: the ROMs are in the bitstream
-    if (force) cfg_save();
-    int fw = (st & ROM_D64) || rom_known(lcrc[0], 0), dos = (st & ROM_DOS) && strcmp(dos_name, "none"), reload = force;
-    int d64 = machine64;
-    if (fw && !d64 && !strcmp(rom_name, "d32.rom") && (!(st & ROM_DOS) || !strcmp(dos_name, "ddos10.rom")))
+    if (force) media_save();
+    int fw = (st & ROM_D64) || rom_known(lcrc[0], coco ? 7 : 0), dos = (st & ROM_DOS) && strcmp(dos_name, "none"), reload = force;
+    int d64 = machine64 && !coco, two = d64 || coco;   // CoCo (M7): ext + bas in the ROM page, as the D64's two ROMs
+    if (fw && !d64 && !strcmp(rom_name, coco ? "bas13.rom" : "d32.rom") && (!coco || !strcmp(ext_name, "extbas11.rom")) &&
+        (!(st & ROM_DOS) || !strcmp(dos_name, coco ? "disk11.rom" : "ddos10.rom")))
         HW_ROM = 1;                            // the firmware's defaults: start the core now (a changed file reloads below)
     rom_msg[0] = 0;
     rom_err = 0;
@@ -523,13 +531,13 @@ int media_roms(int force)                      // force: the menu changed the ch
         cpy(cpy(path, ROM_DIR), k ? "d64_2.rom" : "d64_1.rom");
         int h = bd_open(path, BD_READ), bad = h < 0 || bd_size(h) != 16384;
         if (h >= 0) bd_close(h);
-        if (bad) { cpy(cpy(cpy(rom_msg, path + sizeof ROM_DIR - 1), h < 0 ? ": missing" : ": wrong size"), ", D32"); d64 = 0; }
+        if (bad) { cpy(cpy(cpy(rom_msg, path + strlen(ROM_DIR)), h < 0 ? ": missing" : ": wrong size"), ", D32"); d64 = 0; two = 0; }
     }
-    for (int k = 0; k < 3; k++) {              // BASIC (D64: IC17), D64 IC18, DOS
-        if ((k == 1 && !d64) || (k == 2 && !dos)) continue;
-        const char *nm = k == 2 ? dos_name : k ? "d64_2.rom" : d64 ? "d64_1.rom" : rom_name, *why = 0;
-        uint32_t n = k == 2 ? 8192 : 16384, base = k == 2 ? PG_DOS : k ? PG_ROM2 : PG_ROM, fc = 0;
-        cc = c;                                // D64 IC18: cc goes on over IC17 + IC18 (the board's ROMCRC)
+    for (int k = 0; k < 3; k++) {              // BASIC (D64: IC17; CoCo: Extended BASIC), D64 IC18 (CoCo: Colour BASIC), DOS
+        if ((k == 1 && !two) || (k == 2 && !dos)) continue;
+        const char *nm = k == 2 ? dos_name : coco ? (k ? rom_name : ext_name) : k ? "d64_2.rom" : d64 ? "d64_1.rom" : rom_name, *why = 0;
+        uint32_t n = k == 2 || coco ? 8192 : 16384, base = k == 2 ? PG_DOS : !k ? PG_ROM : coco ? PG_ROM + 8192 : PG_ROM2, fc = 0;
+        cc = c;                                // D64 IC18 / CoCo BASIC: cc goes on over both (the board's ROMCRC)
         c = ~0u;
         cpy(cpy(path, ROM_DIR), nm);
         int h = bd_open(path, BD_READ);
@@ -557,15 +565,15 @@ int media_roms(int force)                      // force: the menu changed the ch
             if (p) cpy(cpy(cpy(cpy(p, nm), ": "), why), fw ? ", firmware's kept" : k == 2 ? ", no DOS" : "");
             if (!fw) { if (k == 2) dos = 0; else rom_err = 1; }
             else if (why[0] == 'r') reload = -1;       // a page is half written: no reload now
-            if (k == 0) d64 = 0;
+            if (k == 0) { d64 = 0; if (!coco) two = 0; }
             continue;
         }
-        if (p && !rom_known(fc, k == 2 ? 3 : k ? 2 : d64)) {
+        if (p && !rom_known(fc, coco ? 4 + k : k == 2 ? 3 : k ? 2 : d64)) {
             p = cpy(cpy(p, nm), ": unknown CRC ");
             for (int i = 7; i >= 0; i--) *p++ = "0123456789ABCDEF"[fc >> 4 * i & 15];
             *p = 0;
         }
-        if ((k == 2 && (~c != lcrc[1] || (st & ROM_NODOS))) || (k == d64 && ~(k ? cc : c) != lcrc[0])) reload |= 1;
+        if ((k == 2 && (~c != lcrc[1] || (st & ROM_NODOS))) || (k == two && ~(k ? cc : c) != lcrc[0])) reload |= 1;
     }
     if (rom_err) {                             // no BASIC ROM: say so on the OSD (the core runs whatever it has)
         HW_ROM = 1;
@@ -591,7 +599,7 @@ int media_new(int d, const char *name, int tracks, int sides)
     char *p = path;
     *p++ = '0' + BOARD_START_VOL; *p++ = ':'; *p++ = '/';
     p = cpy(p, name);
-    cpy(p, ".VDK");
+    cpy(p, coco ? ".DSK" : ".VDK");
     int h = bd_open(path, BD_READ);
     if (h >= 0) { bd_close(h); media_msg = "File exists"; return -1; }
     if ((h = bd_open(path, BD_WRITE | BD_CREATE)) < 0) { media_msg = "Cannot create file"; return -1; }
@@ -600,7 +608,9 @@ int media_new(int d, const char *name, int tracks, int sides)
     memset(buf, 0, HBUF_SIZE);
     memcpy(b, hd, 12);
     b[8] = tracks; b[9] = sides;
-    uint32_t n = 12 + (uint32_t)tracks * sides * 4608, bad = 0;
+    // M7 CoCo: a JVC .DSK, headerless single-sided, else the 2-byte header (18 sectors, 2 sides)
+    uint32_t hl = !coco ? 12 : sides == 2 ? 2 : 0, n = hl + (uint32_t)tracks * sides * 4608, bad = 0;
+    if (coco) { memset(b, 0, 12); b[0] = hl ? 18 : 0; b[1] = hl ? 2 : 0; }
     for (uint32_t o = 0; o < n && !bad; o += HBUF_SIZE) {
         uint32_t k = n - o < HBUF_SIZE ? n - o : HBUF_SIZE;
         bad = bd_write(h, o, b, k) != (int)k;

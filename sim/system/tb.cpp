@@ -9,8 +9,13 @@
 //      [--dos ROM [--disk[N] IMAGE [--disk[N]-out FILE] [--wp N] [--dsk-seed N]]]
 //      [--tape FILE [--tape-size] [--tape-cue] [--tape-fill B] [--tape-seed N]]
 //      [--pause N[,SEED]] [--base0] [--rec FILE [--rec-in FILE]]
-//      [--machine dragon32|dragon64 [--altbas FILE]]
+//      [--machine dragon32|dragon64 [--altbas FILE]|coco|cocous|coco2b|coco2bus]
 //
+// --machine coco* (D32Next M7): Tandy CoCo 1/2; the model must be built with
+// dragon_core COCO = 1 (COCO_PAL, VDG_T1 to match; sim/system Makefile
+// build/<machine>/), --rom is Extended Colour BASIC + Colour BASIC (16K, as
+// XRoar's two 8K slots at $8000/$A000).  Keys stay Dragon DSCAN codes (the
+// core wires them to the CoCo matrix).
 // --machine dragon64 (D32Next M6; as xroar-ref run.sh --machine): d64 = 1,
 // --rom is the IC17 "32K BASIC" (ROM 0), --altbas the IC18 "64K BASIC"
 // (ROM 1, default roms/d64_2.rom next to --rom), loaded at ROM 16384.
@@ -232,7 +237,10 @@ int main(int argc, char **argv) {
 		std::string a = argv[i];
 		auto next = [&]() { if (i + 1 >= argc) die("missing value for ", argv[i]); return argv[++i]; };
 		if (a == "--rom") rom_fn = next();
-		else if (a == "--machine") { std::string m = next(); d64 = m == "dragon64"; if (!d64 && m != "dragon32") die("unknown machine ", m.c_str()); }
+		else if (a == "--machine") {   // CoCo (M7): the model must be built with COCO = 1 (Makefile), --rom = extbas + bas (16K)
+			std::string m = next(); d64 = m == "dragon64";
+			if (!d64 && m != "dragon32" && m != "coco" && m != "cocous" && m != "coco2b" && m != "coco2bus") die("unknown machine ", m.c_str());
+		}
 		else if (a == "--altbas") alt_fn = next();
 		else if (a == "--frames") frames = atoi(next());
 		else if (a == "--out") out = next();

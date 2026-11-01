@@ -17,6 +17,11 @@
 #              keep a second build on the same card
 #   RESOURCES=0  (environment) core.cfg without the resource= lines: the
 #              core's helper loads the ROMs from the card (M5d; README.txt)
+#   MACHINE=coco (environment, M7) a CoCo bitstream (D32_MACHINE=coco):
+#              DIR default coco, NAME "Tandy CoCo 1/2", ROMDIR must hold
+#              extbas11.rom, bas13.rom and disk11.rom (8 KiB each), core.cfg
+#              from tools/next/core_coco.cfg (no resource= lines), media:
+#              carts/TESTAUTO.ROM, TESTEXEC.ROM, tapes/TESTMC.CAS
 #
 # The media directories get our own test files (docs/TESTPLAN.md):
 # carts/TESTAUTO.ROM, TESTEXEC.ROM (tools/cart/mkcart.py), disks/TEST.DSK
@@ -26,15 +31,51 @@
 #
 # Copy OUTDIR/machines onto the root of the Next SD card.
 set -e
-[ $# -ge 3 ] && [ $# -le 5 ] || { sed -n '2,23p' "$0"; exit 2; }
-bit=$1; roms=$2; out=$3; dir=${4:-dragon}; name=${5:-Dragon 32/64}
+[ $# -ge 3 ] && [ $# -le 5 ] || { sed -n '2,29p' "$0"; exit 2; }
+bit=$1; roms=$2; out=$3
 here=$(cd "$(dirname "$0")" && pwd)
 root=$here/../..
+size() { wc -c < "$1" | tr -d ' '; }
+crc() { python3 -c 'import sys, zlib; print("%08X" % zlib.crc32(open(sys.argv[1], "rb").read()))' "$1"; }
+if [ "${MACHINE:-dragon}" = coco ]; then           # M7: the CoCo bitstream
+    dir=${4:-coco}; name=${5:-Tandy CoCo 1/2}; d=$out/machines/$dir
+    [ -f "$bit" ] || { echo "no bitstream: $bit" >&2; exit 1; }
+    for r in extbas11.rom:A82A6254 bas13.rom:D8F4D15E disk11.rom:0B9C5415; do
+        f=$roms/${r%%:*}
+        [ -f "$f" ] || { echo "missing $f" >&2; exit 1; }
+        [ "$(size "$f")" = 8192 ] && [ "$(crc "$f")" = "${r##*:}" ] || { echo "$f: want 8192 bytes, CRC-32 ${r##*:}" >&2; exit 1; }
+    done
+    mkdir -p "$d/carts" "$d/disks" "$d/tapes"
+    cp "$bit" "$d/core.bit"; cp "$bit" "$d/core2.bit"
+    sed "s|^name=.*|name=$name|" "$here/core_coco.cfg" > "$d/core.cfg"
+    python3 "$root/tools/cart/mkcart.py" auto "$d/carts/TESTAUTO.ROM"
+    python3 "$root/tools/cart/mkcart.py" exec "$d/carts/TESTEXEC.ROM"
+    python3 "$root/tools/tape/mkcas.py" mc "$d/tapes/TESTMC.CAS"
+    install -m 644 "$roms/extbas11.rom" "$roms/bas13.rom" "$roms/disk11.rom" "$d/"
+    cat > "$d/README.txt" <<EOF
+D32Next - Tandy CoCo 1/2 core for the ZX Spectrum Next (KS3), GPLv3
+Built $(date -u +%Y-%m-%d) from $(cd "$here/../.." && git describe --always --dirty 2>/dev/null || echo unknown)
+Bitstream: $(basename "$bit"), $(size "$bit") bytes
+
+A 64K CoCo 2 (XRoar's "cocous": NTSC, 720x480p60 on HDMI; or a PAL build).
+ROMs, loaded by the core from this folder: extbas11.rom (Extended Colour
+BASIC 1.1), bas13.rom (Colour BASIC 1.3), disk11.rom (RS-DOS / Disk Extended
+Colour BASIC 1.1); others may be named in d32next.cfg (ext=, rom=, dos=), the
+DOS also in the media menu's "ROMs" row.
+Media menu: F11 or NMI+M, as on the Dragon core.  "New disk" makes a blank
+.DSK (35/40/80 tracks); DSKINI0 formats it.  "Artefacts" switches the PMODE 4
+artefact colours (off, blue/red, red/blue).
+carts/  TESTAUTO.ROM starts by itself; TESTEXEC.ROM: EXEC 49152
+tapes/  TESTMC.CAS: CLOADM then EXEC (prints MC LOADED OK)
+Keys: as the Dragon core (F1 back to the Next, F4/F12 reset, F2 VGA 15/31
+kHz, F7 scanlines, F10 diagnostics).  BREAK = Esc, CLEAR = Home.
+EOF
+    echo "SD tree in $d:"; ls -lR "$d"; exit 0
+fi
+dir=${4:-dragon}; name=${5:-Dragon 32/64}
 d=$out/machines/$dir
 
 [ -f "$bit" ] || { echo "no bitstream: $bit" >&2; exit 1; }
-size() { wc -c < "$1" | tr -d ' '; }
-crc() { python3 -c 'import sys, zlib; print("%08X" % zlib.crc32(open(sys.argv[1], "rb").read()))' "$1"; }
 opt=
 [ -f "$roms/ddos12a.rom" ] && opt=ddos12a.rom:8192:D4041F0A
 # Dragon 64 (M6): XRoar's crclist d64_1 / d64_2 (60A4634C is the one tested)

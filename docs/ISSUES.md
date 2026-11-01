@@ -1215,3 +1215,139 @@ the image). Identical on a 6809 (sim/system make d64 with 84F68BF9: all 6 scenar
 PASS, bus identical to XRoar, disk image identical). On an HD6309, $FFF0 is the
 illegal-op / divide-by-zero trap vector, so use 84F68BF9 from now on (package 2
 ships it; tests should switch to it).
+
+## 2026-10-31 — M7 Tandy CoCo 1/2 (branch m7, from master 07615d7)
+
+1. **Model = XRoar 1.12.1 `-machine cocous`** (coco.c on dragon.c; NTSC, ram 64): dragon_core
+   COCO = 1 (COCO_PAL = 1: `-machine coco`; VDG_T1 = 1: coco2b/coco2bus).  64K as one
+   RAM_ORG_64Kx1 bank (as the D64; XRoar's 64K power-on pattern checked = the 32K one twice),
+   SAM '783 (XRoar takes the '785 only for RAM_ORG_16Kx4, not for its CoCo 2 configs; the
+   user's PAL board has a '785 but XRoar wins), relaxed decode on both PIAs, writes to S1-S3
+   keep the CPU byte (no unexpanded_dragon32), no printer BUSY pull-up on PIA1 PB0, the 64K
+   link PIA0 PB6 <-> PIA1 PB2 (each port B read sees the other's output bit), no ACIA, no
+   ROM banking.  ROM = XRoar's two 8K slots as one 16K image: extbas at $8000, bas at $A000.
+2. **Keyboard**: dragon_core's `keys[]` stays in Dragon DSCAN codes (the board's PS/2 and
+   membrane tables unchanged: both machines have the same legends and XRoar uses the same
+   chord table for both); the core wires rows to the CoCo matrix (dkbd.c: row (r+4)%6,
+   row 6 kept).  sim/system keys/ghost are bus-identical to XRoar.
+3. **Not modelled (as before / XRoar UI-only)**: coco.c's serial printer ROM trap
+   (`serial.printchr` breakpoint: skips the bit-banged printer routine when XRoar has a
+   symbol table for the ROM; a speed-up trap, not hardware), RAM sizes other than 64K (XRoar
+   allows 4/16/32K; the menu shows a fixed "CoCo 2, 64K": "at most a RAM-size option" -
+   left out), the CoCo 3, Becker port.
+4. **RS-DOS** (rsdos.c + wd279x.c WD2793) in wd2797.v behind RSDOS = 1: FDC at A3 = 1, latch
+   at A3 = 0 (D0/D1/D2/D6 drive select, D6 side, D5 inverted = double density + NMI
+   enable, D7 HALT enable), no SSO (side from the latch), no length flag (always 256
+   bytes: a first version took CR bit 3 as the 2797's length flag -> 512-byte reads,
+   fixed), HALT = enable & !DRQ combinational to the CPU like NMI (post-access value at
+   e_fall; a write-track or immediate-INTRQ command clears it in its own access), INTRQ
+   clears the enable, a latch write enabling NMI with INTRQ pending raises NMI, CoCo
+   interleave 5 (xroar.c sets 5 for coco machines; slot s = sector 11 s mod 18 + 1).
+   Reset: single density, drive 0 (rsdos_reset's latch_write(0)).  The C-flag side
+   compare of the WD2793 is not modelled (RS-DOS never sets C).
+5. **Video (NTSC)**: 262 lines x 912 ticks, no padding; HDMI 720x480p genlocked: one input
+   line = two 858-px lines, clk_pix = clk_sys x 143/152 exactly; 524 output lines (CEA 525:
+   one back-porch line dropped, as PAL 624/625); 240 visible input lines from 14 (active
+   38..229 centred); VIC 2.  Clocks: MMCM3 50/2 x 55.125 = 1378.125 MHz, /48.125 =
+   28.636364 MHz = 2 x 315/22 exactly (0 ppm), /19 -> MMCM4 x39/3 = 942.93 MHz, /7
+   clk_pix5, /35 clk_pix 26.940789 MHz: -0.22 % vs 27 MHz, -0.12 % vs 27/1.001 (CEA
+   +-0.5 %), line 31.399 kHz, frame 59.923 Hz.  FB: 858 x 525 at 27.000 MHz (the existing
+   MMCM2 setting, 59.94 Hz; one input frame repeated about every 60 s).  15 kHz VGA:
+   1716-px lines, 262 lines.
+6. **PAL CoCo** (build option D32_COCO_PAL): XRoar padding 16/24 + 256/26, hs_invert to PIA0
+   CA1, 576p as the Dragon (V_START 14: XRoar's active area is one line earlier than the
+   Dragon's); the user's crystal 2 x 14.237534 MHz: best chain 50 x 25.625 = 1281.25 MHz,
+   /45 = 28.472222 MHz (-99.9 ppm; nothing closer exists under the MMCM limits,
+   tools/board/mmcm_chain.py), MMCM4 x60/3 = 1348.68, /10, /50 = 26.973684 MHz (18/19).
+7. **Artefact colours (decided)**: XRoar's "simple" 2-bit renderer (vo_render_tmpl.c
+   render_cmp_2bit, cmp_lut_2bit), not XRoar's default 5-bit LUT (the brief asked for the
+   simple one).  Applied on the board's write side in 4-tick groups aligned on tick 254;
+   a group whose ticks 0 and 2 are BLACK/WHITE (XRoar's is_black_or_white of the CoCo
+   palette: only those two, xroar_palette.c) takes the LUT colour; phase KBRW (XRoar's NTSC
+   default, cmp phase 180) or KRBW swaps the blue/orange entries at the palette.  The OSD,
+   diagnostics and pause border are excluded.  Built only into CoCo bitstreams (Dragon:
+   no logic, no delay); default on for NTSC, off for PAL CoCo; menu row "Artefacts".
+   sim/board checks every output frame against a C model of render_cmp_2bit on the core's
+   stream (cocoart: PMODE 4 typed in BASIC).  XRoar's renderer runs in its video output
+   (no headless dump), so the palette source is documented rather than frame-compared.
+8. **CoCo palettes**: XRoar's "ideal" palette with the CoCo's 100 deg chroma lead/lag
+   (dragon.c, MC1372) and the NTSC colourspace (PAL CoCo: PAL colourspace), brightness/
+   contrast 52 as before (tools/board/xroar_palette.c 100 ntsc / 100 pal).
+9. **tracediff**: HAZARD masks are placed through the LINE events (a soft reset re-phases
+   the VDG lines, so tick - frame base no longer indexes the dump; CoCo `warm` hit a hazard
+   after the reset).  Frame size from the events (262 NTSC lines).
+10. **Firmware**: one helper_fw.hex for both families (HW_ROM bit 6 = CoCo, bit 7 = PAL
+   CoCo): settings/ROMs in 0:/machines/coco/ (ext=, rom=, dos=, artefact=), "New disk" makes
+   a JVC .DSK (35/40/80 tracks; 2-byte header when double-sided).  The firmware grew ~1.1
+   KiB: link.ld's stack guard is now 5 KiB (was 6; measured high-water 0.6-1.3 KiB) rather
+   than a 44 KiB helper (+1 RAMB36).  core.cfg for the CoCo has no resource= lines (the
+   firmware loads a file at a page start only; the two 8K BASIC ROMs share page 12).
+11. **Board**: `m64` never set in CoCo builds; the cold reset is the 64K-clear length; chain
+   A (Dragon 64) stays instantiated in the CoCo bitstream but is never selected (it still
+   gives clk_icap); the helper VIDEO register (0x38) is new.
+12. **RS-DOS HALT and the write-track chain**: at the index the WT2B -> WT3 zero-time chain
+   step (first track byte, DRQ set) runs one clk after its tick; the HALT seen by the CPU
+   counts a pending WT3 step as DRQ set (else the CPU left HALT one cycle late: dskini,
+   35 x 1 tracks, found and fixed; now bus-identical over 38.8M cycles).
+13. **Diagnostics screen on the NTSC CoCo**: the 36-row template is cut to the 30 rows of
+   the 240-line window (tape pins, buttons and the tone line are below it).  Left as is
+   (a hardware-test aid; the PAL CoCo and the Dragon show all rows).
+14. **Not run at board level for the CoCo**: the SD-card e2e (menu -> RS-DOS disk ->
+   write-back), roms (CoCo ROM loading from the card), rec/fmt through the helper.  The
+   paths are shared with the Dragon (gated there) and RS-DOS/tape/cartridge are gated in
+   sim/system against XRoar; the firmware's CoCo branches (ROM pair load, .DSK New disk,
+   Artefacts row) are exercised only by `make coco` (firmware ROM known, card missing).
+15. **rom64 gate data**: rom64.script expected the old IC17 dump's CRCs (60A4634C, IC17+IC18
+   018AE3D1); since roms/d64_1.rom became 84F68BF9 (31 Oct) they are 84F68BF9 / E6F290DA.
+   Harness only; the D64 machine select is bus-identical to XRoar.
+
+## 2026-10-31 — M9.1 OS-9 validation (branch os9, from master 07615d7)
+
+Progress note: docs/progress/os9.md (disks, scenarios, results).
+
+1. **The user's disks.** OS9-1.DSK (= OS9-2) is OS-9 Level One V1.2 (Dragon Data);
+   NITR09 (= NITROS64) and NITR0951 (= NITR5164) are NitrOS-9/6809 Level 1 V03.02.05
+   (32-column CO32 / 51-column CO51, 40T DS 360K headerless); BASIC09, DYNACALC,
+   OS9-RMS, OS9-C-1/-2 are application disks without a boot track.  OS9-3, OS9-131,
+   OS9-132, OS9-200 are **not OS-9**: they are Compusense FLEX disks (as FLEXV132).
+   There is no OS-9 V2.0 disk (Dragon Data shipped V1.2).  All boot with DragonDOS
+   `BOOT` (T0 S3-18 to $2600, "OS", entry $2602); DragonDOS has no `DOS` command.
+2. **Bug (fixed): an FDC event's zero-time chain was visible to a CPU read at the
+   event's tick.**  XRoar runs an event and its "continue" states at one instant
+   (T11 -> V1 -> done; T11 -> T12 -> T13); wd2797.v ran one state per clk, so a
+   status or track read with its cycle end at the event tick saw BUSY / TR / TR00
+   of before the chain's later states (reported in simulation as "access/event
+   ordering not modelled").  DragonDOS never reads then (INTRQ -> NMI); OS-9's
+   driver polls status during seeks (V1.2: every 320 ticks), and the first OS-9
+   runs diverged there (v12: status 04 vs 05 at cycle 51 142 716; nitro: 05 vs 01).
+   Fix: state T11 runs V1, or T12 + T13, in its own clk (tasks `t13`, `v1`; S_T12,
+   S_T13, S_V1 still exist for the command chains and the step-delay event).
+   Regression: sim/system `make os9 OS9S=seek` (tools/dos/mkdisk.py --seekpoll
+   BOOT disk: 34 seeks polled every 17 cycles over all phases; status and TR
+   reads land on stepping and final events).  The old RTL fails it (TR 09 vs 08 at
+   cycle 4 182 018), the fixed one is identical to XRoar.  Other chains (command
+   writes, type II/III ends) are not reachable this way: a command's chain starts
+   at the CPU's own write (next access >= 8 ticks later) and the other event
+   states schedule rather than continue.
+3. **Test plumbing.** OS-9 runs are ~1.2 MB/frame of raw traces: run.sh
+   `--gzip-live` writes them gzip'd through FIFOs (the os9 target does the same
+   for the tb), and tracediff compares frame dumps one frame at a time (same
+   output as before).  Keys typed while OS-9 does disk I/O are lost (IRQ masked
+   during transfers) on XRoar and the RTL alike, so the key scripts were planned
+   on XRoar with the screen idle.
+4. **XRoar doubt (masked, not followed): late fetches with a new GM0.**  NitrOS-9's
+   CO51 switches PIA1 to graphics ($F0) mid-line (frame 396, vdgline 206, beam 448).
+   XRoar's PIA hook calls `mc6847_set_mode`, which first renders the line so far,
+   and its lazy fetch of those 17 bytes happens only then, so `vdg_fetch_handler`
+   tags them with the *new* PB4 (¬INT/EXT = GM0): they show as external
+   (semigraphics-like) characters.  On hardware the VDG had already fetched and
+   displayed them with the old value; the RTL fetches at the true tick (as decided
+   in ARCHITECTURE §7) and shows the text.  52 bytes of one frame differ; bus and
+   everything else are identical.  xroar-ref patch 0007 marks fetches made inside
+   `dragon_update_vdg_mode` with GM0 changed as `HAZARD gm0` (events only), so
+   tracediff masks them.  The shared `$D32_REF/xroar-build` was not rebuilt
+   (another agent uses it); tools/gates_os9.sh uses `$D32_REF/xroar-build-os9`.
+   **To do at merge:** rebuild `xroar-build` with build.sh (0007 changes no
+   emulation, only adds HAZARD tags, which can only mask more).
+5. **sim/board rom64**: d64_1.rom on master is now 84F68BF9, so rom64.script
+   expects that CRC (and the ROM CRC e6f290da).

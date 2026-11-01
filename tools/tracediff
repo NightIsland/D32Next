@@ -21,7 +21,7 @@ lt+70..lt+85 (32-byte modes) or lt+54..lt+85 (16-byte modes); the mask is
 
 Exit status 0 if everything compared is identical (outside the masks).
 """
-import argparse, gzip, sys
+import argparse, bisect, gzip, sys
 from itertools import zip_longest
 
 W, LINES = 912, 312
@@ -69,8 +69,10 @@ def diff_bus(gold, test, ctx):
 
 
 def read_events(fn):
-    """Return (frame_base, hazard list [(lt, line_tick0)], fast intervals)."""
+    """Return (frame_base, hazard list [(lt, line_tick0)], fast intervals, frame lines)."""
     base = None
+    lines = None
+    lticks = []        # LINE events (render ticks) from the first FS rise on
     hazards = []
     fast = []          # (start_tick, end_tick or None)
     with fopen(fn) as f:
@@ -80,6 +82,10 @@ def read_events(fn):
                 continue
             if p[1] == 'FS' and p[2] == '1' and base is None:
                 base = int(p[0])
+            elif p[1] == 'FS' and p[2] == '1' and lines is None:
+                lines = (int(p[0]) - base) // W     # 312 PAL, 262 NTSC CoCo
+            elif p[1] == 'LINE' and base is not None:
+                lticks.append(int(p[0]))
             elif p[1] == 'VF' and 'HAZARD' in l:
                 lt = int(p[2].split('=')[1])
                 hazards.append(lt)
@@ -91,59 +97,101 @@ def read_events(fn):
                     fast.append([t, None])
                 elif not r1 and fast and fast[-1][1] is None:
                     fast[-1][1] = t
-    return base, hazards, fast
+    return base, hazards, fast, lines, lticks
 
 
-def diff_frames(gold, test, events, base, ctx, maxrep):
+def diff_frames(gold, test, events, base, ctx, maxrep, nlines):
+    # Streams both dumps one frame at a time (OS-9 runs have thousands of
+    # frames); the output is the same as comparing them whole.
     print(f"frames: {gold} vs {test}")
-    with fopen(gold, 'rb') as f:
-        g = f.read()
-    with fopen(test, 'rb') as f:
-        t = f.read()
-    mask = bytearray(len(g))
-    nh = 0
+    hz, fast, nh, lticks = [], [], 0, []
     if events:
-        b, hazards, fast = read_events(events)
+        b, hazards, fast, el, lticks = read_events(events)
         if base is None:
             base = b
-        for lt in hazards:
-            i0 = lt - base
-            line0 = (i0 // W) * W if i0 >= 0 else 0
-            lo, hi = max(i0 + 54, line0), min(i0 + 94, line0 + W)
-            for i in range(max(lo, 0), min(hi, len(mask))):
-                mask[i] = 1
-            nh += 1
-        for s, e in fast:
-            # whole lines touched by fast-rate operation
-            lo = max(0, ((s - base) // W) * W)
-            hi = len(mask) if e is None else min(len(mask), ((e - base) // W + 2) * W)
-            for i in range(lo, hi):
-                mask[i] = 1
-        print(f"  mask: {nh} HAZARD fetches, {len(fast)} fast-rate interval(s), {sum(mask)} bytes skipped")
+        if nlines is None:
+            nlines = el
+    ibase = base if base is not None else 0
+    for lt in (hazards if events else []):
+        i0 = lt - ibase
+        line0 = (i0 // W) * W if i0 >= 0 else 0
+        # M7: place the mask by the LINE events (a soft reset re-phases the
+        # VDG lines, so tick - base no longer indexes the dump after one)
+        j = bisect.bisect_left(lticks, lt + 1) if lticks else 0
+        if lticks and 0 < j < len(lticks):
+            line0 = j * W
+            i0 = line0 + lt - lticks[j - 1]
+        lo, hi = max(i0 + 54, line0, 0), min(i0 + 94, line0 + W)
+        nh += 1
+        if hi > lo:
+            hz.append((lo, hi))
+    hz.sort()
+    fz = []
+    for s, e in fast:
+        # whole lines touched by fast-rate operation
+        fz.append((max(0, ((s - ibase) // W) * W), None if e is None else ((e - ibase) // W + 2) * W))
     if base is None:
         base = 261744
-    fsz = W * LINES
-    ok = True
-    if len(g) != len(t):
-        print(f"  SIZE differs: golden {len(g)} bytes ({len(g) / fsz:.2f} frames), test {len(t)} ({len(t) / fsz:.2f} frames)")
-        ok = False
-    n = min(len(g), len(t))
-    bad_frames = {}
+    fsz = W * (nlines or LINES)
+    out = []
     first = None
-    ndiff = 0
-    # fast path: compare per line
-    for lo in range(0, n, W):
-        hi = min(lo + W, n)
-        if g[lo:hi] == t[lo:hi]:
-            continue
-        for i in range(lo, hi):
-            if g[i] != t[i] and not mask[i]:
-                ndiff += 1
-                fr = i // fsz
-                bad_frames[fr] = bad_frames.get(fr, 0) + 1
-                if first is None:
-                    first = i
-    nmasked_diff = sum(1 for i in range(n) if mask[i] and g[i] != t[i]) if events else 0
+    ndiff = nmasked_diff = nmask = 0
+    bad_frames = {}
+    lg = lt_ = 0
+    hp = 0
+    with fopen(gold, 'rb') as gf, fopen(test, 'rb') as tf:
+        c0 = 0
+        while True:
+            g = gf.read(fsz)
+            t = tf.read(fsz)
+            if not g and not t:
+                break
+            lg += len(g)
+            lt_ += len(t)
+            mask = bytearray(len(g))
+            c1 = c0 + len(g)
+            while hp < len(hz) and hz[hp][1] <= c0:
+                hp += 1
+            k = hp
+            while k < len(hz) and hz[k][0] < c1:
+                lo, hi = max(hz[k][0], c0), min(hz[k][1], c1)
+                for i in range(lo - c0, hi - c0):
+                    mask[i] = 1
+                k += 1
+            for lo, hi in fz:
+                lo, hi = max(lo, c0), c1 if hi is None else min(hi, c1)
+                for i in range(lo - c0, hi - c0):
+                    mask[i] = 1
+            nmask += sum(mask)
+            n = min(len(g), len(t))
+            for lo in range(0, n, W):
+                hi = min(lo + W, n)
+                if g[lo:hi] == t[lo:hi]:
+                    continue
+                for i in range(lo, hi):
+                    if g[i] != t[i]:
+                        if mask[i]:
+                            nmasked_diff += 1
+                            continue
+                        ndiff += 1
+                        fr = (c0 + i) // fsz
+                        bad_frames[fr] = bad_frames.get(fr, 0) + 1
+                        if first is None:
+                            first = c0 + i
+                            ln, x = divmod(i, W)
+                            flo = max(ln * W, i - ctx * 4)
+                            fhi = min((ln + 1) * W, i + ctx * 4)
+                            ctxs = (flo - ln * W, fhi - ln * W - 1,
+                                    ''.join('%x' % g[j] if g[j] < 16 else '?' for j in range(flo, fhi)),
+                                    ''.join('%x' % t[j] if t[j] < 16 else '?' for j in range(flo, fhi)))
+            c0 += fsz
+    if events:
+        print(f"  mask: {nh} HAZARD fetches, {len(fast)} fast-rate interval(s), {nmask} bytes skipped")
+    ok = True
+    if lg != lt_:
+        print(f"  SIZE differs: golden {lg} bytes ({lg / fsz:.2f} frames), test {lt_} ({lt_ / fsz:.2f} frames)")
+        ok = False
+    n = min(lg, lt_)
     frames_cmp = n // fsz
     if first is None:
         print(f"  IDENTICAL: {frames_cmp} frames ({n} bytes)" + (f"; {nmasked_diff} masked bytes differ" if events else ""))
@@ -151,12 +199,10 @@ def diff_frames(gold, test, events, base, ctx, maxrep):
     fr, rem = divmod(first, fsz)
     ln, x = divmod(rem, W)
     tick = base + first
-    print(f"  FIRST DIVERGENCE: byte {first} = frame {fr} line {ln} x {x} (tick {tick}; frame lines 25-278 = VDG scanlines 0-253)")
-    lo = max(ln * W + fr * fsz, first - ctx * 4)
-    hi = min((ln + 1) * W + fr * fsz, first + ctx * 4)
-    print(f"  x {lo - fr * fsz - ln * W}..{hi - fr * fsz - ln * W - 1}")
-    print("  golden: " + ''.join('%x' % g[i] if g[i] < 16 else '?' for i in range(lo, hi)))
-    print("  test:   " + ''.join('%x' % t[i] if t[i] < 16 else '?' for i in range(lo, hi)))
+    print(f"  FIRST DIVERGENCE: byte {first} = frame {fr} line {ln} x {x} (tick {tick}; Dragon: frame lines 25-278 = VDG scanlines 0-253)")
+    print(f"  x {ctxs[0]}..{ctxs[1]}")
+    print("  golden: " + ctxs[2])
+    print("  test:   " + ctxs[3])
     print(f"  {ndiff} differing bytes outside the mask, in {len(bad_frames)} frame(s): " +
           ', '.join(f"f{k}:{v}" for k, v in sorted(bad_frames.items())[:maxrep]))
     return False
@@ -168,6 +214,7 @@ def main():
     ap.add_argument('--frames', nargs=2, metavar=('GOLD', 'TEST'))
     ap.add_argument('--events', metavar='GOLD_EVENTS')
     ap.add_argument('--frame-base', type=int)
+    ap.add_argument('--lines', type=int, help='lines per frame (default: from the events, else 312)')
     ap.add_argument('--context', type=int, default=8)
     ap.add_argument('--max-report', type=int, default=20)
     a = ap.parse_args()
@@ -177,7 +224,7 @@ def main():
     if a.bus:
         ok &= diff_bus(*a.bus, a.context)
     if a.frames:
-        ok &= diff_frames(*a.frames, a.events, a.frame_base, a.context, a.max_report)
+        ok &= diff_frames(*a.frames, a.events, a.frame_base, a.context, a.max_report, a.lines)
     print("tracediff: " + ("PASS" if ok else "FAIL"))
     sys.exit(0 if ok else 1)
 
