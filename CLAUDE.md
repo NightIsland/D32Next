@@ -7,3 +7,7 @@
   code only. Minimalist style: no single-use helper functions.
 * After a container restart: `rm -rf sim/*/build`, then resume from
   docs/progress/*.md.
+* Testing (user, 1 Nov): during a task, an agent runs only the gates its change
+  can affect (e.g. an FDC change: dos, fmt, media, os9, board roms, lint, synth;
+  not tape/rec/cue/rate). The full gate suite runs once, on the merged result,
+  before master moves. Put this in every agent brief.
