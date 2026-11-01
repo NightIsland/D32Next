@@ -17,10 +17,15 @@
   so it applies to RS-DOS too); m7 RSDOS paths unchanged.
 - rom64.script: identical on both sides (84F68BF9 / E6F290DA).
 
+- $D32_REF/xroar-build rebuilt with 0001-0007 (old binary kept as
+  $D32_REF/xroar-build-pre-merge.bin).  Dragon 32 (300 fr, PMODE4) and CoCo
+  NTSC warm (soft reset): bus.txt and frames.bin byte-identical to the old
+  binary; events differ only by 6 added "HAZARD gm0" tags (Dragon).
+- tracediff check on those traces (40 flipped bytes, truncated dump): merged
+  output == m7's on both; == os9's on Dragon (bar m7's "Dragon:" wording).
+
 ## In progress / next
-- Rebuild $D32_REF/xroar-build with 0001-0007; check Dragon + CoCo outputs
-  against the old binary (saved as $D32_REF/xroar-build-pre-merge.bin).
-- Full gates: tools/gates_merge.sh LANES=2 (~6-8 h).
+- Full gates: tools/gates_merge.sh, LANES=2 (default), started 1 Nov ~08:40.
 - Then ROADMAP (M7 done in sim, Vivado pending; M9.1 done), report.
 
 ## Gates passed
