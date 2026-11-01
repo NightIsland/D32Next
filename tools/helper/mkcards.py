@@ -36,7 +36,7 @@ def put(img, path, data, tmp):
     with open(tmp, 'wb') as f: f.write(data)
     run('mcopy', '-i', img, tmp, '::' + path)
 
-def main(od, roms=None, d64=False):
+def main(od, roms=None, d64=False, mon=None):
     os.makedirs(od, exist_ok=True)
     tmp = os.path.join(od, '.mkcards.tmp')
     # internal: superfloppy
@@ -49,6 +49,8 @@ def main(od, roms=None, d64=False):
             run('mcopy', '-i', i, os.path.join(roms, n), '::/machines/dragon/' + n)
     put(i, '/machines/dragon/d32next.cfg', b'# D32Next settings\n', tmp)
     put(i, '/machines/dragon/core.bit', blob(3000, 3), tmp)
+    if mon:                                     # M11: the debug monitor overlay
+        run('mcopy', '-i', i, mon, '::/machines/dragon/d32mon.bin')
     # external: MBR + FAT32 partition at sector 2048
     e = os.path.join(od, 'external.img')
     size = 41 << 20
@@ -72,4 +74,5 @@ def main(od, roms=None, d64=False):
     os.remove(tmp)
 
 if __name__ == '__main__':
-    main(sys.argv[1], sys.argv[3] if len(sys.argv) > 3 and sys.argv[2] == '--roms' else None, '--d64' in sys.argv)
+    main(sys.argv[1], sys.argv[3] if len(sys.argv) > 3 and sys.argv[2] == '--roms' else None, '--d64' in sys.argv,
+         sys.argv[sys.argv.index('--mon') + 1] if '--mon' in sys.argv else None)

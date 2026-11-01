@@ -51,7 +51,9 @@
 //     no interrupt taken: FETCH_I1 that fetches an opcode); while e_fall is
 //     low, dbg_we writes register dbg_sel (0 D, 1 X, 2 Y, 3 U, 4 S, 5 PC,
 //     6 {DP, CC}) with dbg_wd (the machine is stopped at a boundary: the
-//     glue enables it only then, so normal operation is unchanged)
+//     glue enables it only then, so normal operation is unchanged); a CC
+//     write also re-enables the interrupt check at a handler's first
+//     instruction (as XRoar re-running label_b after a debugger edit)
 // Copyright (c) 2016, Greg Miller
 // 
 // Create Date:    14:26:59 08/13/2016 
@@ -770,7 +772,7 @@ else if (dbg_we)   // D32Next M11: debug register write (machine stopped at a bo
     3'd3:    u <= dbg_wd;
     3'd4:    s <= dbg_wd;
     3'd5:    pc <= dbg_wd;
-    default: begin dp <= dbg_wd[15:8]; cc <= dbg_wd[7:0]; end
+    default: begin dp <= dbg_wd[15:8]; cc <= dbg_wd[7:0]; SwiNoInt <= 1'b0; end   // re-decide with the new masks
     endcase
 
 // D32Next: XRoar's *_active at a decision point (active high)

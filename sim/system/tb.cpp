@@ -600,7 +600,7 @@ int main(int argc, char **argv) {
 		struct dbg_regs r = dregs();
 		if (!st.stopped) die("--dbg: DCTL not stopped");
 		if (st.tick != t - 1) { fprintf(stderr, "tb: TICK %llu at tick %llu\n", (unsigned long long)st.tick, (unsigned long long)t); die("--dbg: TICK"); }
-		if (st.why != WHY_MID && !st.at_bnd) die("--dbg: stopped, not at a boundary");
+		if (st.why != WHY_MID && !st.at_bnd) die("--dbg: stopped, not at a boundary (late stop: the cycle has started)");
 		if (st.why == WHY_BRK || st.why == WHY_MID) { char b[32]; snprintf(b, sizeof b, "brk:%llu", (unsigned long long)dlast_brk); dtag = b; }
 		fprintf(dlog, "%llu DBG %04x %02x %02x %04x %04x %04x %04x %02x %02x r=%d c=%s\n", (unsigned long long)st.tick,
 		        r.pc, r.d >> 8, r.d & 0xff, r.x, r.y, r.u, r.s, r.dp, r.cc, st.why, dtag.c_str());

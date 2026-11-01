@@ -111,6 +111,12 @@ set_false_path -from [get_ports sd_miso_i]
 #   xm_*          D32Next M5h ROM port (dragon_core.v XROM = 1): the request
 #                 goes out in the clk after cycle_start and the answer
 #                 (rom_q/cart_q) comes on xm_ack, in any clk
+#   dbg_*         D32Next M11 CPU debug unit (dragon_core.v): register port
+#                 writes, the stop state and its window (cep = ce & ~(pause |
+#                 dbg_hold)) in any clk.  The CPU registers stay in the set:
+#                 the debug write port changes them only while the machine is
+#                 stopped, thousands of clks before the next ce (sim/board's
+#                 check allows exactly that, in clks with dbg_we)
 set ce_excl {
     board/core/kin_reg*
     board/core/r_low_reg*
@@ -122,6 +128,7 @@ set ce_excl {
     board/core/ram_q_reg*
     board/core/rclr_a_reg*
     board/core/xm_*_reg*
+    board/core/dbg_*_reg*
     board/core/vdata_reg*
     board/core/rom_q_reg*
     board/core/cart_q_reg*

@@ -47,6 +47,7 @@ if [ "${MACHINE:-dragon}" = coco ]; then           # M7: the CoCo bitstream
     done
     mkdir -p "$d/carts" "$d/disks" "$d/tapes"
     cp "$bit" "$d/core.bit"; cp "$bit" "$d/core2.bit"
+    cp "$root/fw/d32mon.bin" "$d/"              # M11: the CPU debug monitor (F9)
     sed "s|^name=.*|name=$name|" "$here/core_coco.cfg" > "$d/core.cfg"
     python3 "$root/tools/cart/mkcart.py" auto "$d/carts/TESTAUTO.ROM"
     python3 "$root/tools/cart/mkcart.py" exec "$d/carts/TESTEXEC.ROM"
@@ -90,6 +91,7 @@ done
 mkdir -p "$d/carts" "$d/disks" "$d/tapes"
 cp "$bit" "$d/core.bit"
 cp "$bit" "$d/core2.bit"            # name used by KS2 forked firmware (QL core)
+cp "$root/fw/d32mon.bin" "$d/"       # M11: the CPU debug monitor overlay (F9; fw/Makefile)
 sed "s|^name=.*|name=$name|" "$here/core.cfg" | { [ "${RESOURCES:-1}" = 0 ] && grep -v '^resource=' || cat; } > "$d/core.cfg"
 grep -q "^name=$name\$" "$d/core.cfg" || { echo "core.cfg: name line missing" >&2; exit 1; }
 python3 "$root/tools/cart/mkcart.py" auto "$d/carts/TESTAUTO.ROM"
