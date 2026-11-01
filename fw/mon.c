@@ -209,7 +209,7 @@ static const char *const why_txt[] = { "", "BREAK", "BP", "STEP", "UNTIL", "FINI
 
 static void draw_regs(void)
 {
-    char b[48], *p = b;
+    char b[64], *p = b;                       // status row: up to 54 chars (cut at 40)
     p = st_(p, " D32MON  ");
     if (!st.stopped) p = st_(p, "running");
     else {
