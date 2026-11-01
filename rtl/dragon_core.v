@@ -516,7 +516,7 @@ end
 reg  [15:0] rclr_a = 16'd0;
 wire        rclr = RAM_CLEAR != 0 && reset;
 always @(posedge clk) if (rclr) rclr_a <= rclr_a + 16'd1;
-wire [15:0] ra = rclr ? {rclr_a[15] & r64, rclr_a[14:0]} : DEBUG != 0 && dbg_stopped ? dbg_ra :
+wire [15:0] ra = rclr ? {rclr_a[15] & r64, rclr_a[14:0]} : DEBUG != 0 && dbg_stopped ? dbgx_ra :
                 {zcol[7] & r64, zcol[6:0], zrow};
 
 always @(posedge clk) begin
@@ -1131,10 +1131,13 @@ assign cyc_data = rnw_cyc ? rd : xfer;
 // edit that ends the boundary, e.g. CC.I cleared with an IRQ pending, does
 // not restart the machine).  GO clears it and sets dbg_skip, which masks
 // the current boundary until the CPU's next e_fall.  The one-shot stops
-// (BRK, STEP, TBP, FINISH, TICK) are cleared by any stop.  Every flop here
-// is dbg_* and runs every clk (ks3_timing.xdc ce_excl); the CPU registers
-// change through the write port only while stopped at a boundary (sim/board
-// ce check exception), thousands of clks before the next tick.  Not reset by
+// (BRK, STEP, TBP, FINISH, TICK) are cleared by any stop.  Every dbg_*
+// flop changes only in ce clks, so the paths through hit and cep (into the
+// SAM's register-write cone, among others) stay multicycle: a register write
+// in a clk without ce waits one clk in dbgx_* (ks3_timing.xdc ce_excl, with
+// the RAM window index dbgx_ra).  The CPU registers change through the
+// write port only while stopped at a boundary (sim/board ce check
+// exception), thousands of clks before the next tick.  Not reset by
 // `reset`, except the stop state and the counters, so breakpoints survive a
 // cold reset.  With nothing armed dbg_hold = 0, dbg_we = 0 and the RAM port
 // has the SAM address: normal operation is unchanged.
@@ -1144,11 +1147,17 @@ wire [39:0]  fdc_regs;                     // wd2797 {cr, dr, sr, tr, st}
 /* verilator lint_on UNUSEDSIGNAL */
 wire         dbg_bnd;
 wire [15:0]  dbg_pc = dbg_regs[111:96], dbg_s = dbg_regs[63:48];
+wire         dbg_aw;                       // a register write applies in this (ce) clk
+wire [6:0]   dbg_wa;
+wire [31:0]  dbg_wv;
 reg          dbg_bwin = 1'b0, dbg_stopped = 1'b0, dbg_skip = 1'b0;
 reg          dbg_brk = 1'b0, dbg_step = 1'b0, dbg_tbp = 1'b0, dbg_tbs = 1'b0, dbg_fin = 1'b0, dbg_tick = 1'b0;
 reg  [3:0]   dbg_why = 4'd0;               // stop reason: 1 BRK, 2 BP, 3 STEP, 4 TBP, 5 FINISH, 7 TICK, 8 mid-instr
 reg  [2:0]   dbg_idx = 3'd0;               // breakpoint of a BP stop
-reg  [15:0]  dbg_cnt = 16'd0, dbg_tba = 16'd0, dbg_tbv = 16'd0, dbg_fs = 16'd0, dbg_ra = 16'd0;
+reg  [15:0]  dbg_cnt = 16'd0, dbg_tba = 16'd0, dbg_tbv = 16'd0, dbg_fs = 16'd0, dbgx_ra = 16'd0;
+reg          dbgx_p = 1'b0;                // a register write from a clk without ce, applied in the next ce clk
+reg  [6:0]   dbgx_a = 7'd0;
+reg  [31:0]  dbgx_d = 32'd0;
 reg  [135:0] dbg_bp = 136'd0;              // 8 x {enable, address}
 reg  [39:0]  dbg_tk = 40'd0, dbg_tstop = 40'd0;
 reg  [31:0]  dbg_cyc = 32'd0;
@@ -1173,7 +1182,7 @@ wire h_step  = dbg_b && dbg_step && dbg_cnt == 16'd0;
 wire h_tick  = dbg_b && dbg_tick && dbg_tk >= dbg_tstop;
 wire h_brk   = dbg_b && dbg_brk;
 wire h_mid   = dbg_bwin && !dbg_skip && dbg_brk && dbg_age == DBG_MID;
-wire dbg_hit = DEBUG != 0 && !reset && (h_bp | h_tbp | h_fin | h_step | h_tick | h_brk | h_mid);
+wire dbg_hit = DEBUG != 0 && (h_bp | h_tbp | h_fin | h_step | h_tick | h_brk | h_mid);
 assign dbg_hold = dbg_hit | dbg_stopped;
 assign dbg_stop = dbg_hold;
 `ifdef VERILATOR
@@ -1188,6 +1197,9 @@ wire        dbg_w  = mr_req && mr_we && dbg_mr;
 wire        dbg_we = dbg_w && mr_addr[6:0] >= 7'h04 && mr_addr[6:0] <= 7'h0a && dbg_stopped && dbg_at;
 wire [2:0]  dbg_sel = mr_addr[2:0] - 3'd4;
 wire        dbg_rw = dbg_w && mr_addr[6:0] == 7'h29 && dbg_stopped;
+assign      dbg_aw = ce && (dbg_w || dbgx_p);
+assign      dbg_wa = dbg_w ? mr_addr[6:0] : dbgx_a;
+assign      dbg_wv = dbg_w ? mr_wdata : dbgx_d;
 wire [7:0]  p0_pa = p0_pa_out_sink & p0_pa_in_sink;
 wire [7:0]  p0_pb = (p0_pb_out_source | p0_pb_in_source) & p0_pb_out_sink & p0_pb_in_sink;
 wire [7:0]  p1_pa = p1_pa_out_sink & {7'h7f, ~(cas_in & tape_level)};
@@ -1213,7 +1225,7 @@ always @* case (mr_addr[6:0])
     7'h24:   dbg_q = dbg_cyc;
     7'h25:   dbg_q = dbg_tk[31:0];
     7'h26:   dbg_q = {24'd0, dbg_tk[39:32]};
-    7'h28:   dbg_q = {16'd0, dbg_ra};
+    7'h28:   dbg_q = {16'd0, dbgx_ra};
     7'h29:   dbg_q = {24'd0, ram_q};
     7'h30:   dbg_q = {p0_pa, p0_cra, p0_ora, p0_ddra};
     7'h31:   dbg_q = {p0_pb, p0_crb, p0_orb, p0_ddrb};
@@ -1232,37 +1244,41 @@ always @(posedge clk) begin
     if (cep) dbg_tk <= dbg_tk + 40'd1;
     if (e_fall) dbg_cyc <= dbg_cyc + 32'd1;
     if (dbg_at && cep && dbg_step) dbg_cnt <= dbg_cnt - 16'd1;   // an instruction starts
-    if (!dbg_brk || dbg_stopped) dbg_age <= 19'd0;
-    else if (cep && dbg_age != DBG_MID) dbg_age <= dbg_age + 19'd1;
-    if (dbg_hit && !dbg_stopped) begin
+    if (ce) begin
+        if (!dbg_brk || dbg_stopped) dbg_age <= 19'd0;
+        else if (cep && dbg_age != DBG_MID) dbg_age <= dbg_age + 19'd1;
+    end
+    if (dbg_hit && !dbg_stopped && ce) begin
         dbg_stopped <= 1'b1;
         dbg_why <= h_bp ? 4'd2 : h_tbp ? 4'd4 : h_fin ? 4'd5 : h_step ? 4'd3 : h_tick ? 4'd7 : h_brk ? 4'd1 : 4'd8;
         dbg_idx <= dbg_bpi;
         {dbg_brk, dbg_step, dbg_tbp, dbg_fin, dbg_tick} <= 5'd0;
     end
-    if (dbg_w)
-        case (mr_addr[6:0])
+    if (dbg_w && !ce) begin dbgx_p <= 1'b1; dbgx_a <= mr_addr[6:0]; dbgx_d <= mr_wdata; end
+    else if (ce) dbgx_p <= 1'b0;
+    if (dbg_aw)
+        case (dbg_wa)
         7'h00: begin
-            if (mr_wdata[8]) {dbg_brk, dbg_step, dbg_tbp, dbg_fin, dbg_tick} <= 5'd0;
-            if (mr_wdata[0]) dbg_brk <= 1'b1;
-            if (mr_wdata[1] && dbg_stopped) begin dbg_stopped <= 1'b0; dbg_skip <= 1'b1; end
-            if (mr_wdata[2]) dbg_step <= 1'b1;
-            if (mr_wdata[3]) begin dbg_tbp <= 1'b1; dbg_tbs <= mr_wdata[4]; end
-            if (mr_wdata[5]) dbg_fin <= 1'b1;
-            if (mr_wdata[6]) dbg_tick <= 1'b1;
-            if (mr_wdata[7]) dbg_cyc <= 32'd0;
+            if (dbg_wv[8]) {dbg_brk, dbg_step, dbg_tbp, dbg_fin, dbg_tick} <= 5'd0;
+            if (dbg_wv[0]) dbg_brk <= 1'b1;
+            if (dbg_wv[1] && dbg_stopped) begin dbg_stopped <= 1'b0; dbg_skip <= 1'b1; end
+            if (dbg_wv[2]) dbg_step <= 1'b1;
+            if (dbg_wv[3]) begin dbg_tbp <= 1'b1; dbg_tbs <= dbg_wv[4]; end
+            if (dbg_wv[5]) dbg_fin <= 1'b1;
+            if (dbg_wv[6]) dbg_tick <= 1'b1;
+            if (dbg_wv[7]) dbg_cyc <= 32'd0;
         end
-        7'h01: dbg_cnt <= mr_wdata[15:0];
-        7'h02: {dbg_tbv, dbg_tba} <= mr_wdata;
-        7'h03: dbg_fs <= mr_wdata[15:0];
-        7'h22: dbg_tstop[31:0] <= mr_wdata;
-        7'h23: dbg_tstop[39:32] <= mr_wdata[7:0];
-        7'h28: dbg_ra <= mr_wdata[15:0];
+        7'h01: dbg_cnt <= dbg_wv[15:0];
+        7'h02: {dbg_tbv, dbg_tba} <= dbg_wv;
+        7'h03: dbg_fs <= dbg_wv[15:0];
+        7'h22: dbg_tstop[31:0] <= dbg_wv;
+        7'h23: dbg_tstop[39:32] <= dbg_wv[7:0];
         default: ;
         endcase
     for (dbg_j = 0; dbg_j < 8; dbg_j = dbg_j + 1)
-        if (dbg_w && mr_addr[6:0] == 7'h10 + dbg_j[6:0]) dbg_bp[dbg_j*17 +: 17] <= mr_wdata[16:0];
-    if (mr_req && dbg_mr && mr_addr[6:0] == 7'h29 && dbg_stopped) dbg_ra <= dbg_ra + 16'd1;   // RDATA read or write
+        if (dbg_aw && dbg_wa == 7'h10 + dbg_j[6:0]) dbg_bp[dbg_j*17 +: 17] <= dbg_wv[16:0];
+    if (dbg_w && mr_addr[6:0] == 7'h28) dbgx_ra <= mr_wdata[15:0];
+    if (mr_req && dbg_mr && mr_addr[6:0] == 7'h29 && dbg_stopped) dbgx_ra <= dbgx_ra + 16'd1;   // RDATA read or write
     if (reset) begin
         dbg_stopped <= 1'b0; dbg_skip <= 1'b0; dbg_tk <= {40{1'b1}}; dbg_cyc <= 32'd0;
     end

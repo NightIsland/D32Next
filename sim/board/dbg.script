@@ -24,16 +24,20 @@ mkey g|
 wait monitor: go
 wait monitor: BP BBCC
 dump bp
+osd 1 PC=BBCC A=0D B=01 DP=00 CC=E....Z..
+osd 2 X=0000 Y=B39B U=82EC S=7F2A [S]=B53D0102
 osd 4 >BBCC 39       RTS
 # register edit and back; memory edit (screen RAM), seen in the pane and on the Dragon's screen
 mkey r y=1234|
 wait mon: r y=1234
 dump regs
+osd 2 X=0000 Y=1234 U=82EC S=7F2A [S]=B53D0102
 mkey r y=b39b|
 wait mon: r y=b39b
 mkey m 400 = 48 49|
 wait mon: m 400
 dump mem
+osd 16 0400 48 49 69 60 71 79 78 72 HIi`qyxr
 screen HI
 # disassembly of the reset entry
 mkey d b3b4|
