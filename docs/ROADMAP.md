@@ -22,7 +22,7 @@ machines arriving later in November; everything else is a post-v1.0 extra.
 Post-v1.0 extras, in order: **M10.2** turbo; **M9.2** MMU + 2 MB, then
 **M9.3** HD6309; **M11** phases 2-3; **M8** Pi Zero back end; **M13** KS2
 basic Dragon 64 build, if wanted (on-chip media manager or Pi Zero, decided
-then); **M12** when suitable; investigations **M14** serial and **M15** network (below).
+then); **M12** when suitable; investigations **M14** serial, **M15** network and **M16** Dragon Beta (below).
 
 ## Milestones
 
@@ -145,6 +145,27 @@ then); **M12** when suitable; investigations **M14** serial and **M15** network 
   over serial (NitrOS-9 has Dragon DriveWire drivers); the ESP or Pi doing the
   heavy lifting (TCP, TLS, HTTP) behind a simple byte or block protocol.
   Shares the UART plumbing with M14 and M8.
+
+* **M16 Dragon Beta / Dragon 128** (user, 1 Nov; first look by the Architect).
+  - Hardware (MAME dgn_beta driver notes; World of Dragon forum, Phill's
+    research): two 6809E at 2 MHz sharing one bus (TSC arbitration). CPU 2 is
+    a DMA engine for the WD2797, woken by NMI through a PIA. A TTL/PAL MMU
+    gives 16 task sets × 16 pages of 4K into 1 MB (256 blocks), with registers
+    at $FE00-$FE0F and the task select in PIA 2 at $FCC0. 256K RAM (up to 768K).
+    MC6845 CRTC with 80-column attribute text and 16-colour graphics; no SAM or
+    VDG. 3 PIAs, a 6551 (address unknown), a 16K boot ROM with the OS-9 Level 2
+    bootstrap, and an 8K character ROM.
+  - FPGA cost is modest: a second mc6809i, a 6845, the MMU and a new video
+    path; RAM in KS3 SRAM. It's a separate bitstream.
+  - Blocker: no trustworthy reference. XRoar doesn't do the Beta. MAME's
+    driver has been "not working" since MESS 0.138, and its open points
+    include the system task, $C0, the palette, the graphics modes, the ACIA
+    address and the CRTC clock. Schematics are partial, and only one or two
+    boards are known.
+  - So it can't be "XRoar-exact". First step: collect the boot/char ROMs, a
+    bootable Beta OS-9 L2 disk in the right format, Phill's notes and the
+    partial schematics, and ask the board owner (Richard) whether he can do
+    checks. Then get a software model to boot OS-9 L2 before any RTL.
 
 ## Later pile
 
