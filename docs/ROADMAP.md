@@ -166,6 +166,11 @@ then); **M12** when suitable; investigations **M14** serial, **M15** network and
     bootable Beta OS-9 L2 disk in the right format, Phill's notes and the
     partial schematics, and ask the board owner (Richard) whether he can do
     checks. Then get a software model to boot OS-9 L2 before any RTL.
+  - Update (user, 2 Nov): John Whitworth is currently bringing MAME's Beta
+    driver back to working order. His videos show it booted and running
+    graphical demos of the various modes. His fixed driver is the natural
+    reference and software model; it answers most of the open points above.
+    Ask him for his findings, and check its licence before porting from it.
 
 ## Later pile
 
