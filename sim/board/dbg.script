@@ -42,7 +42,7 @@ screen HI
 # disassembly of the reset entry
 mkey d b3b4|
 wait mon: d b3b4
-osd 4  B3B4 10CE03D7 LDS   #$03d7
+osd 4  B3B4 318CE4   LEAY  <$b39b,PCR
 # step, next, finish, until, frames
 mkey s 10|
 wait monitor: STEP
@@ -50,8 +50,8 @@ mkey n|
 wait monitor:
 mkey fin|
 wait monitor: FINISH
-mkey u bbcc|
-wait monitor: UNTIL BBCC
+mkey u bbca|
+wait monitor: UNTIL BBCA
 mkey fr 2|
 wait monitor: TICK
 # save: BIN, S19, CAS, raw (the Makefile compares them with the ROM)
@@ -127,7 +127,7 @@ restart
 wait monitor: loaded
 wait monitor: BP B3B4
 dump boot
-osd 4 >B3B4 10CE03D7 LDS   #$03d7
+osd 4 >B3B4 318CE4   LEAY  <$b39b,PCR
 mkey bc *|
 wait mon: bc
 mkey g|
