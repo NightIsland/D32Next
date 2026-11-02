@@ -21,7 +21,8 @@
 - smoke run: started 22:08, killed 22:22 after 5 PASS (restart test),
   resumed 22:23, DONE 23:09: 15/15 PASS (sim/gates/smoke.txt; ~60 min wall
   with m11 sims on the same 2 cores).  Units then moved to lane A (balance).
-- Long runs started ~23:15 (GATES=..., sim/gates/gates.txt, long.log); a
+- Long runs started 23:09 (GATES=..., sim/gates/gates.txt, long.log): board
+  fmt PASS 11278 s, board os9 PASS 5272 s (loaded); system lane running; a
   run_in_background waiter on it.  Then: report.
 
 ## Re-run commands
