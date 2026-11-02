@@ -548,7 +548,7 @@ int main(int argc, char **argv) {
 	size_t sp = 0;
 	uint64_t s_until = 0, s_deadline = 0, restart_t = 0, s_scr_ms = 8000;   // screen/ram wait (timeout <ms>)
 	unsigned s_vbase = 0x400;                    // screen window (vbase <hex>)
-	int restarts = 0, cold_resets = 0, relock_ok = 0;
+	int restarts = 0, cold_resets = 0, relock_ok = 0, dbg_early = 0;   // dbg_early: debug stops before the first frame (M11)
 	uint64_t last_dwrite = 0;                    // last core disk write (script diskidle)
 	bool s_end = false, h_trap = false;
 	uint64_t mem_hold = 0, mem_rel_t = 0;
@@ -802,6 +802,16 @@ int main(int argc, char **argv) {
 				static int pr = 1;
 				int r = R->ks3_board__DOT__core_reset;
 				if (r && !pr && load_done_seen) { cold_resets++; relock_ok++; }
+				// M11, known limitation (BOARD.md "CPU debug monitor"): a debug stop before the
+				// first frame since a cold reset runs the board's stream from its stale position,
+				// so the output relocks once more when the core's first frame comes
+				static int dh_p = 0;
+				int dh = R->ks3_board__DOT__core__DOT__dbg_hold;
+				if (dh && !dh_p && !R->ks3_board__DOT__fs_seen && load_done_seen) {
+					relock_ok++; skip_frames = 3; dbg_early++;
+					printf("video: debug stop before the first frame since a cold reset: one more relock allowed\n");
+				}
+				dh_p = dh;
 				// skip the frames of a later cold reset and 3 after it: a power cycle ("restart")
 				// holds the core until the helper has read the card (M6 #10), not 1023 clks
 				if (r && started_clk) skip_frames = 3;
@@ -1224,7 +1234,7 @@ done:
 	if (!keytest && !btntest && !diagtest && !tapetest) {
 		printf("video: %ld input frames, %ld output frames checked, lock acquired %d time(s), lost %d\n",
 		       frames_seen, frames_checked, lock_events, relocks);
-		if (lock_events < 1 || lock_events > 1 + cold_resets) FAIL("lock acquired %d times (%d later cold resets)", lock_events, cold_resets);
+		if (lock_events < 1 || lock_events > 1 + cold_resets + dbg_early) FAIL("lock acquired %d times (%d later cold resets)", lock_events, cold_resets);
 		if (frames_checked + frames_skipped < (fb ? frames / 2 : frames - 2)) FAIL("only %ld frames checked", frames_checked);
 		if (frames_skipped) printf("video: %ld output frames after core cold resets not compared\n", frames_skipped);
 	}
