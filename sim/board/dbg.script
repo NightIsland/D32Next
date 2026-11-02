@@ -111,7 +111,7 @@ mkey bc *|
 wait mon: bc
 mkey g|
 wait monitor: go
-type ?1+1|
+type PRINT 1+1|
 screen  2
 # NMI + 9 breaks in, F9 resumes
 nmi 1
