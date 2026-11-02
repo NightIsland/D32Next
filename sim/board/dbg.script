@@ -95,16 +95,17 @@ wait mon: cmp 3200
 osd 23 same
 # the I/O page and the text screen, any key returns
 mkey io|
-wait mon: io
+sleep 300
 osd 0  I/O (no side effects)            any key
+osd 7 SAM  V=0 F=0400 P=0 R=0 M=2 TY=0
 dump io
-mkey
-sleep 20
+ps2 29 f0 29
+wait mon: io
 mkey scr|
-wait mon: scr
+sleep 300
 dump scr
-mkey
-sleep 20
+ps2 29 f0 29
+wait mon: scr
 # go: the Dragon runs on and takes keys again
 mkey bc *|
 wait mon: bc
