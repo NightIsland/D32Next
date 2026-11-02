@@ -321,7 +321,7 @@ static void page_io(void)
 {
     static const char *const pn[4] = { "PIA0 A", "PIA0 B", "PIA1 A", "PIA1 B" };
     osd_clear(A_N);
-    row(0, " I/O (no side effects)            any key", A_S);
+    row(0, " I/O (no side effects)           any key", A_S);
     row(1, "        DDR OR  CR  pins  data  flags", A_H);
     for (int i = 0; i < 4; i++) {
         uint32_t w = D->io(IO_PIA0A + i);

@@ -96,7 +96,7 @@ osd 23 same
 # the I/O page and the text screen, any key returns
 mkey io|
 sleep 300
-osd 0  I/O (no side effects)            any key
+osd 0  I/O (no side effects)           any key
 osd 7 SAM  V=0 F=0400 P=0 R=0 M=2 TY=0
 dump io
 ps2 29 f0 29

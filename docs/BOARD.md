@@ -886,7 +886,13 @@ mode and the Pi server are phases 2-3).
   alignment rule after GO, so a stop and a resume are seamless (genlock /
   frame buffer never see a gap; one alignment, <= 20 ms, per go / step). A
   debug stop does not wait for `fs_seen` (a breakpoint at the first
-  instruction, tick 64, works).
+  instruction, tick 64, works). **Known limitation:** such a stop before the
+  first frame since a cold reset runs the stream from the write side's stale
+  position (frozen through the reset), so the output relocks to it, and once
+  more at the core's first frame after go: one extra picture roll at boot
+  (sim/board allows exactly that relock and says so). Fix to consider: keep
+  the write-side counters running while the core produces no pixels after
+  a cold reset, so the stream stays in phase.
 * **Helper**: MENU [1] is set by **F9 / NMI+9** (press edge), [2] "no
   pause": with [0] the OSD and keys go to the helper but the board does not
   pause (the debug unit holds the core, and a step can run it while the
