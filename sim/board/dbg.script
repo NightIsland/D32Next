@@ -115,7 +115,9 @@ type PRINT 1+1|
 screen  2
 # NMI + 9 breaks in, F9 resumes
 nmi 1
+sleep 30
 mem 21
+sleep 5
 nmi 0
 wait monitor: BREAK
 ps2 01 f0 01
