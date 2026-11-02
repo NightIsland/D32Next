@@ -52,8 +52,12 @@ mkey fin|
 wait monitor: FINISH
 mkey u bbca|
 wait monitor: UNTIL BBCA
+mkey bc 0|
+wait mon: bc 0
 mkey fr 2|
 wait monitor: TICK
+mkey b bbcc|
+wait mon: b bbcc
 # save: BIN, S19, CAS, raw (the Makefile compares them with the ROM)
 mkey save "MON.BIN" 8000 80ff|
 wait mon: save "MON.BIN"
