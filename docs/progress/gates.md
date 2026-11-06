@@ -14,7 +14,7 @@
   wtrack ROM as the card's DOS), os9-short (os9s.script, cut 11 s into boot).
 - tools/gates.sh; gates_m5h/m6/m7/merge/os9/pkg2.sh deleted; notes updated.
 
-## In progress / next
+## Status (6 Nov): DONE
 - Short variants timed alone (sim/gates/t_*.log, PASS; machine shared with
   m11, so ~2x slow): system fmt-short 502 s (q10 q12 w), os9-short 1872 s;
   board fmt-short 1843 s, os9-short 1658 s.  q12 then dropped (smoke budget).
@@ -24,8 +24,8 @@
 - Long runs started 23:09 (GATES=..., sim/gates/gates.txt, long.log): board
   fmt PASS 11278 s, board os9 PASS 5272 s, system fmt PASS 17590 s, system
   os9 PASS 6089 s (all loaded by m11); container restart during media.
-  Resumed 6 Nov 20:45 (long2.log): media + coco remain.  Waiter exits on
-  DONE or when the gates.sh pid is gone.  Then: report.
+  Resumed 6 Nov 20:45 (long2.log): media PASS 2145 s, coco PASS 2074 s,
+  DONE 0 FAIL.  All six long gates unchanged and green.  Branch done.
 
 ## Re-run commands
 - smoke: `sh tools/gates.sh smoke` (sim/gates/smoke.txt)
