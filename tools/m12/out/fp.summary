@@ -1,0 +1,79 @@
+# fp: window 107072640-158492768 (3213758 1x cycles), waits bbc0-bbcf
+# run.sh  --frames 2000 --keys '66:10 POKE1535,1:FORI=1TO30:A=SIN(I)*SQR(I)+LOG(I):NEXT:POKE1535,2
+;362:RUN
+'
+cycles 3213758 (3.611 s at 0.89 MHz), instructions 787315, CPI 4.08
+  fetch        1478380  46.0%
+  read          409113  12.7%
+  write         305017   9.5%
+  dead          866935  27.0%
+  dummy         150874   4.7%
+  int_entry       3439   0.1%
+  io               585   0.0%
+memory cycles by region: IO R   0.0%, IO W   0.0%, RAM R  12.7%, RAM W   9.5%, ROM R  50.7%
+I/O accesses: ff00:585
+instruction mix (top 25 by cycles): mnem n cycles% CPI dead%
+  ROR      116541  22.0%  6.08  34.2%
+  LDA      112522  13.9%  3.98  25.0%
+  STA       97474  12.2%  4.03  25.5%
+  ADCA      44871   5.6%  3.98  24.9%
+  BEQ       38649   3.6%  3.00  33.3%
+  BCC       33881   3.2%  3.00  33.3%
+  BRA       32126   3.0%  3.00  33.3%
+  ROL       16006   3.0%  6.00  33.3%
+  RTS       14899   2.3%  5.00  40.0%
+  RORA      30800   1.9%  2.00  50.0%
+  RORB      30485   1.9%  2.00  50.0%
+  ADDA      15708   1.9%  3.86  24.2%
+  BSR        8310   1.8%  7.00  42.9%
+  CLRA      28038   1.7%  2.00  50.0%
+  JSR        6938   1.7%  7.88  25.5%
+  LDB       13951   1.7%  3.86  24.3%
+  TFR        7336   1.4%  6.00  66.7%
+  ASL        6669   1.2%  6.00  33.3%
+  LDX        8896   1.2%  4.25  14.4%
+  STB        7035   0.9%  4.13  27.3%
+  BCS        9499   0.9%  3.00  33.3%
+  BNE        9208   0.9%  3.00  33.3%
+  LDD        4378   0.8%  5.89  32.1%
+  STX        4894   0.8%  5.04  19.9%
+  LBEQ       4162   0.7%  5.08  21.3%
+hot routines (exclusive, by call target): addr cycles%% inst dead%% io
+  92ad  59.4%   487014  31.3%      0  cum  59.4%
+  9116  10.0%    78545  32.7%      0  cum  69.4%
+  933a   7.9%    59961  35.8%      0  cum  77.3%
+  9273   3.3%    22266  30.9%      0  cum  80.6%
+  92da   3.2%    23803  26.3%      0  cum  83.8%
+  9203   2.7%    18685  42.7%      0  cum  86.5%
+  91cc   1.3%     8640  36.1%      0  cum  87.8%
+  92f3   1.2%    11760  33.4%      0  cum  89.0%
+  9754   0.8%     5040  30.9%      0  cum  89.8%
+  91f7   0.8%     5436  35.3%      0  cum  90.6%
+  93b6   0.7%     4730  24.0%      0  cum  91.3%
+  93e0   0.6%     4413  29.1%      0  cum  91.9%
+  bb00   0.6%     5378  23.5%      0  cum  92.5%
+  8887   0.6%     3874  29.1%      0  cum  93.1%
+  910b   0.5%     3760  26.6%      0  cum  93.6%
+  8a94   0.5%     3322  31.5%      0  cum  94.1%
+  92a9   0.4%     2568  20.4%      0  cum  94.5%
+  89ac   0.4%     2439  30.3%      0  cum  94.9%
+  00a5   0.3%     2458  22.2%      0  cum  95.2%
+  8917   0.3%     2312  27.7%      0  cum  95.6%
+  8954   0.3%     2540  25.5%      0  cum  95.9%
+  93bf   0.3%     1991  26.8%      0  cum  96.2%
+  8335   0.3%     1680  28.7%      0  cum  96.4%
+  009f   0.2%     1600  33.3%      0  cum  96.7%
+  8adf   0.2%     2218  24.1%      0  cum  96.9%
+wait loops:   0.0%; compute part: mem 2195337 (fetch 1478353), dead+dummy 1017800, io 576
+speed-up vs 1x: (a)2x 2.00, (a)4x 4.00, (a)8x 7.98, (a)16x 15.93, (b)16x+dead@1clk 18.91, (b)8x+dead@1clk 10.46, (d)1clk/mem,no dead 46.23, (d)+16-bit fetch 69.24, (a)16x+posted IO writes 15.94, (b)16x+dead@0 23.27, (e)decoded-inst cache 67.07, (a)16x,no wait 15.93
+io reads 504 writes 72
+groups: fpmul 63.0%, fpadd 15.0%, fpdiv 8.7%, fpmove 5.8%, interp 3.4%, fpother 2.2%, kbd_irq 0.7%, chrget 0.6%, other 0.3%, ram 0.1%, screen 0.0%
+hot PCs: 92ce:5.0% 92d0:5.0% 92d2:5.0% 92d4:5.0% 92ae:3.8% 92cc:3.3% 92b1:2.8% 92b3:2.5% 92d7:2.5% 92b0:1.9% 92b5:1.7% 92b7:1.7%
+flag liveness (dynamic): flag-writing instructions 603966 (76.7% of instructions)
+  C written   331165: dead  16.5%  read  83.5%
+  V written   420952: dead  98.6%  read   1.4%
+  Z written   603598: dead  90.6%  read   9.4%
+  N written   601769: dead  97.9%  read   2.1%
+  H written    64631: dead  95.3%  read   4.7%
+  instructions whose flag results are all overwritten unread: 295762 = 49.0% of flag writers
+adjacent pairs (top 12 by count): ROR+ROR:11.0%, STA+LDA:6.7%, LDA+ADCA:5.6%, ADCA+STA:4.0%, RORB+BEQ:3.8%, LDA+RORB:3.8%, BRA+LDA:3.4%, BEQ+BCC:3.4%, RORA+STA:3.4%, CLRA+BRA:3.4%, ROR+CLRA:3.4%, STA+ROR:3.4%

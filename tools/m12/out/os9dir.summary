@@ -1,0 +1,79 @@
+# os9dir: window 352527216-415695984 (3948048 1x cycles), waits c000-dfff
+# run.sh --machine dragon64 --rom roms/d64_1.rom --altbas roms/d64_2.rom --dos roms/ddos10.rom --disk /home/claude/ref/os9/OS9-1.DSK --frames 1460 --keys '130:BOOT
+;1089:86/10/31 12:00:00
+;1224:DIR
+'
+cycles 3948025 (4.436 s at 0.89 MHz), instructions 944645, CPI 4.18
+  fetch        1990627  50.4%
+  read          210279   5.3%
+  write          90338   2.3%
+  dead         1439022  36.4%
+  dummy         215289   5.5%
+  int_entry       2470   0.1%
+  io            159763   4.0%
+memory cycles by region: CART R  55.8%, CART W   0.0%, IO R   4.0%, IO W   0.0%, RAM R   1.0%, RAM W   2.0%, ROM R   0.4%, ROM W   0.3%, VEC R   0.0%
+I/O accesses: ff20:97174, ff40:61358, ff00:1131, ff04:100
+instruction mix (top 25 by cycles): mnem n cycles% CPI dead%
+  LDA      158501  13.3%  3.31  20.1%
+  BNE      165486  12.6%  3.00  33.3%
+  LEAY      92863  11.8%  5.00  60.0%
+  CWAI         23  10.0% 17203.74  99.9%
+  LEAX      70507   8.9%  5.01  60.0%
+  STA       64834   8.3%  5.05  23.2%
+  LDB       63222   7.9%  4.90  20.7%
+  BMI       92479   7.0%  3.00  33.3%
+  BRA       61737   4.7%  3.00  33.3%
+  BEQ       58172   4.4%  3.00  33.3%
+  BITB      56233   2.9%  2.00   0.0%
+  SYNC       5120   1.5% 11.89  91.1%
+  STD        3758   0.6%  5.91  26.7%
+  EORA       4601   0.5%  4.61  35.4%
+  LDD        3110   0.5%  6.37  38.5%
+  PSHS       2143   0.4%  8.05  24.9%
+  PULS       1398   0.4% 10.12  19.8%
+  CMPX       1795   0.3%  6.76  29.9%
+  BSR        1612   0.3%  7.00  42.9%
+  LDX        1849   0.3%  5.65  25.4%
+  ASLA       4672   0.2%  2.00  50.0%
+  BCS        2968   0.2%  3.00  33.3%
+  RTS        1669   0.2%  5.00  40.0%
+  JMP         724   0.1%  7.42  26.1%
+  LBSR        564   0.1%  9.00  44.4%
+hot routines (exclusive, by call target): addr cycles%% inst dead%% io
+  d37f  38.7%   393495  41.8% 102194  cum  38.7%
+  d562  28.4%   336582  20.0%  56099  cum  67.1%
+  d49a  14.3%   140851  49.9%     45  cum  81.4%
+  f310  10.1%      487  99.5%      0  cum  91.5%
+  f45a   2.2%    24236  36.0%      0  cum  93.7%
+  de64   0.8%     5435  34.1%      0  cum  94.5%
+  dae3   0.4%     4242  28.6%   1071  cum  94.9%
+  f2ce   0.4%     3257  33.0%      0  cum  95.3%
+  f421   0.4%     2668  47.5%      0  cum  95.6%
+  f499   0.3%     2298  33.1%      0  cum  96.0%
+  c9ea   0.3%     1763  37.4%      0  cum  96.2%
+  f7f5   0.2%     1843  30.3%      0  cum  96.5%
+  f633   0.2%     1799  35.2%      0  cum  96.7%
+  de00   0.2%     2162  29.2%      0  cum  96.9%
+  dab1   0.2%     1019  33.8%      0  cum  97.1%
+  f270   0.2%     1318  30.6%      0  cum  97.3%
+  d9d9   0.2%     1571  39.1%      0  cum  97.5%
+  f200   0.2%     1136  21.0%      0  cum  97.6%
+  da54   0.1%      726  27.3%      0  cum  97.7%
+  c3a1   0.1%      616  38.4%      0  cum  97.8%
+  e700   0.1%      786  39.7%      0  cum  97.9%
+  cb9f   0.1%      649  36.3%      0  cum  98.0%
+  c057   0.1%      732  38.8%      0  cum  98.1%
+  c9a7   0.1%      717  36.6%      0  cum  98.2%
+  f905   0.1%      695  36.4%      0  cum  98.3%
+wait loops:  95.0%; compute part: mem 130366 (fetch 82486), dead+dummy 68962, io 0
+speed-up vs 1x: (a)2x 1.03, (a)4x 1.04, (a)8x 1.05, (a)16x 1.05, (b)16x+dead@1clk 1.05, (b)8x+dead@1clk 1.05, (d)1clk/mem,no dead 1.05, (d)+16-bit fetch 1.05, (a)16x+posted IO writes 1.05, (b)16x+dead@0 1.05, (e)decoded-inst cache 1.05, (a)16x,no wait 16.00
+io reads 0 writes 0
+hot PCs: d390:11.6% f316:10.0% d38c:9.3% d4fd:8.9% d564:7.1% d56d:7.1% d38e:7.0% d392:7.0% d4ff:5.3% d569:4.3% d570:4.3% d567:2.8%
+flag liveness (dynamic): flag-writing instructions 545579 (57.8% of instructions)
+  C written    18086: dead  62.3%  read  37.7%
+  V written   378730: dead  99.9%  read   0.1%
+  Z written   545118: dead  58.8%  read  41.2%
+  N written   381699: dead  75.4%  read  24.6%
+  H written      392: dead  43.6%  read  56.4%
+  instructions whose flag results are all overwritten unread: 221483 = 40.6% of flag writers
+adjacent pairs (top 12 by count): BNE+LDA:9.8%, LEAY+BNE:9.8%, LDA+BMI:9.8%, BMI+LEAY:9.7%, LEAX+BNE:7.4%, BNE+LEAX:7.4%, STA+BRA:6.5%, LDA+STA:6.0%, BEQ+LDA:6.0%, BITB+BEQ:5.9%, LDB+BITB:5.9%, BRA+LDB:5.9%

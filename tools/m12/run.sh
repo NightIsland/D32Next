@@ -5,8 +5,9 @@
 #   NM=1 ...: the mark scenarios on an HD6309 in native mode (window lengths -> out/nm.txt;
 #   needs $D32_REF/xroar-build-m12 = build.sh + 6309-native-reset.patch)
 # Window modes: mark = POKE1535,1 .. POKE1535,2 (bus writes $05FF);
-#   boot = reset .. first hook at $BBC8; enter = last key release .. first hook at the Dragon 32 BASIC input wait
-#   loop ($BBC8); kev:I:J = KEYS event I .. KEYS event J (J empty = run end).
+#   boot = reset .. first hook at $BBC8; enter = last key release .. first hook
+#   at $BBC8 after the last FDC access (the Dragon 32 BASIC input wait loop,
+#   also DragonDOS's delay routine); kev:I:J = KEYS event I .. KEYS event J (J empty = run end).
 set -eu
 cd "$(dirname "$0")/../.."
 R=tools/xroar-ref/run.sh
@@ -27,7 +28,7 @@ chrget:009f-00b5,ram:0000-7fff,interp:8000-90ff,gfx:a600-a8ff,vidmode:a93a-a9ff,
 
 one() {
 	n=$1 mode=$2 waits=$3 frames=$4 keys=$5; shift 5
-	[ -s $O/$n.summary ] && return 0
+	[ -z "${NM:-}" ] && [ -s $O/$n.summary ] && return 0
 	# "|"-separated BASIC lines: each typed 40 frames after the previous ENTER, then RUN
 	case $keys in *\|*) keys=$(python3 -c '
 import sys; f, out = 66, []
@@ -71,7 +72,8 @@ print(";".join(out))' "$keys") ;; esac
 		# ticks without it (the command ran)
 		case $mode in
 		boot) B=$(awk '$3=="bbc8" {print $1; exit}' $d/dbg.txt) ;;
-		enter) B=$(awk '$3=="bbc8" {if (l && $1 - l > 200000) {print $1; exit} l=$1}' $d/dbg.txt) ;;
+		enter) L=$(zcat $d/bus.txt.gz | awk '$2 ~ /^ff4[0-3]$/ {t=$1} END {print t + 0}')
+			B=$(awk -v l=$L '$3=="bbc8" && $1 > l {print $1; exit}' $d/dbg.txt) ;;
 		esac
 		[ -n "$B" ] || B=$(tail -1 $d/dbg.txt | cut -d' ' -f1)
 		gzip -f $d/dbg.txt
@@ -94,11 +96,11 @@ print)  one print mark $WT 2000 '10 POKE1535,1:FORI=1TO40:PRINT"HELLO WORLD"\;I:
 str)    one str mark $WT 2000 '10 CLEAR1000:POKE1535,1:FORI=1TO100:A$=A$+"X":B$=MID$(A$,I,1)+LEFT$(A$,5):NEXT:POKE1535,2|' ;;
 gfx)    one gfx mark $WT 2000 '10 POKE1535,1:PMODE4,1:PCLS:FORI=0TO255STEP8:LINE(0,0)-(I,191),PSET:NEXT:CIRCLE(128,96),80:POKE1535,2|' ;;
 sort)   one sort mark $WT 6000 '10 POKE1535,1:DIMA(30):FORI=1TO30:A(I)=RND(100):NEXT:FORI=1TO29:FORJ=I+1TO30:IFA(I)>A(J)THENT=A(I):A(I)=A(J):A(J)=T|20 NEXTJ,I:POKE1535,2|' ;;
-dosdir) one dosdir enter $WT 400 '90:DIR\n' --dos roms/ddos10.rom --disk $O/big.dsk ;;
-dosload) one dosload enter $WT 600 '90:LOAD"BIG.BIN"\n' --dos roms/ddos10.rom --disk $O/big.dsk ;;
-dossave) one dossave enter $WT 900 '90:SAVE"X.BIN",&H3000,&H4FFF,&H3000\n' --dos roms/ddos10.rom --disk $O/big.dsk ;;
-os9boot) one os9boot kev:9:10 ffff-ffff 1100 '130:BOOT\n;1089:86/10/31 12:00:00\n' $D64 --dos roms/ddos10.rom --disk /home/claude/ref/os9/OS9-1.DSK ;;
-os9dir) one os9dir kev:53: ffff-ffff 1460 '130:BOOT\n;1089:86/10/31 12:00:00\n;1224:DIR\n' $D64 --dos roms/ddos10.rom --disk /home/claude/ref/os9/OS9-1.DSK ;;
+dosdir) one dosdir enter $WT,c2a7-c3ff 700 '200:DIR\n' --dos roms/ddos10.rom --disk $O/big.dsk ;;
+dosload) one dosload enter $WT,c2a7-c3ff 1000 '200:LOAD"BIG.BIN"\n' --dos roms/ddos10.rom --disk $O/big.dsk ;;
+dossave) one dossave enter $WT,c2a7-c3ff 1400 '200:SAVE"X.BIN",&H3000,&H4FFF,&H3000\n' --dos roms/ddos10.rom --disk $O/big.dsk ;;
+os9boot) one os9boot kev:9:10 c000-dfff 1100 '130:BOOT\n;1089:86/10/31 12:00:00\n' $D64 --dos roms/ddos10.rom --disk /home/claude/ref/os9/OS9-1.DSK ;;
+os9dir) one os9dir kev:53: c000-dfff 1460 '130:BOOT\n;1089:86/10/31 12:00:00\n;1224:DIR\n' $D64 --dos roms/ddos10.rom --disk /home/claude/ref/os9/OS9-1.DSK ;;
 *) echo "unknown $1"; exit 2 ;;
 esac; }
 

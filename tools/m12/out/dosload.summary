@@ -1,0 +1,78 @@
+# dosload: window 72535920-96802208 (1516643 1x cycles), waits bbc0-bbcf,c2a7-c3ff
+# run.sh --dos roms/ddos10.rom --disk tools/m12/out/big.dsk --frames 1000 --keys '200:LOAD"BIG.BIN"
+'
+cycles 1516636 (1.704 s at 0.89 MHz), instructions 324098, CPI 4.68
+  fetch         615335  40.6%
+  read           81522   5.4%
+  write          15338   1.0%
+  dead          688244  45.4%
+  dummy         115361   7.6%
+  int_entry        836   0.1%
+  io             72086   4.8%
+memory cycles by region: CART R  48.0%, IO R   4.7%, IO W   0.1%, RAM R   0.7%, RAM W   0.9%, ROM R   0.2%, VEC R   0.0%
+I/O accesses: ff20:62101, ff40:9417, ff00:538, ffc0:24, ffd0:6
+instruction mix (top 25 by cycles): mnem n cycles% CPI dead%
+  LEAY      65446  21.6%  5.00  60.0%
+  MUL       25707  18.6% 11.00  90.9%
+  LDA       63478  16.8%  4.00  25.1%
+  BNE       66246  13.1%  3.00  33.3%
+  BMI       52709  10.4%  3.00  33.3%
+  SYNC       8960   7.0% 11.88  91.1%
+  STA       10345   4.0%  5.92  48.6%
+  LDB        9647   2.5%  3.95  24.8%
+  BRA        9070   1.8%  3.00  33.3%
+  SUBD        799   0.4%  7.01  42.3%
+  INC         805   0.3%  6.04  33.8%
+  PSHS        660   0.3%  7.18  27.9%
+  TFR         649   0.3%  6.00  66.7%
+  PULS        492   0.3%  7.89  25.4%
+  LDX         883   0.2%  3.80   9.5%
+  JSR         363   0.2%  8.57  27.8%
+  BPL         844   0.2%  3.00  33.3%
+  STB         471   0.2%  5.14  37.1%
+  EXG         278   0.1%  8.00  75.0%
+  RTS         374   0.1%  5.00  40.0%
+  CLR         232   0.1%  6.81  34.3%
+  TST         229   0.1%  6.58  49.0%
+  BEQ         494   0.1%  3.00  33.3%
+  LDU         393   0.1%  3.30   3.3%
+  LEAS        218   0.1%  5.00  60.0%
+hot routines (exclusive, by call target): addr cycles%% inst dead%% io
+  c2d3  69.2%   255540  44.5%  70605  cum  69.2%
+  c2a7  25.4%    51559  79.9%     38  cum  94.6%
+  c169   1.2%     4028  32.0%    208  cum  95.8%
+  d311   1.0%     2796  37.6%      0  cum  96.8%
+  df00   0.7%     2014  40.5%    832  cum  97.5%
+  c991   0.7%     2150  39.2%      0  cum  98.2%
+  c26e   0.4%     1520  25.3%    207  cum  98.5%
+  c734   0.2%      582  36.6%      0  cum  98.7%
+  c104   0.2%      518  33.3%      0  cum  98.9%
+  c67d   0.2%      582  40.4%     38  cum  99.0%
+  ceac   0.2%      356  48.8%      0  cum  99.2%
+  ca8b   0.1%      410  35.8%      0  cum  99.3%
+  9d00   0.1%      287  26.5%     82  cum  99.4%
+  bb00   0.1%      133  12.8%      0  cum  99.5%
+  bca0   0.1%      201  37.7%      0  cum  99.5%
+  af00   0.1%      164  42.1%      0  cum  99.6%
+  d30a   0.0%      103  33.3%      0  cum  99.6%
+  d21b   0.0%      138  39.7%      0  cum  99.6%
+  bbec   0.0%      115  37.2%     22  cum  99.7%
+  d2b4   0.0%      121  39.6%      0  cum  99.7%
+  d247   0.0%       66  30.7%      0  cum  99.7%
+  c162   0.0%      102  20.0%      0  cum  99.8%
+  00a5   0.0%       81  24.9%      0  cum  99.8%
+  d6fb   0.0%       59  32.1%      0  cum  99.8%
+  ced3   0.0%       52  40.4%      0  cum  99.8%
+wait loops:  94.6%; compute part: mem 51601 (fetch 35647), dead+dummy 28687, io 1434
+speed-up vs 1x: (a)2x 1.03, (a)4x 1.04, (a)8x 1.05, (a)16x 1.05, (b)16x+dead@1clk 1.05, (b)8x+dead@1clk 1.05, (d)1clk/mem,no dead 1.05, (d)+16-bit fetch 1.05, (a)16x+posted IO writes 1.05, (b)16x+dead@0 1.05, (e)decoded-inst cache 1.05, (a)16x,no wait 11.40
+io reads 489 writes 945
+groups: other 99.7%, kbd_irq 0.1%, screen 0.1%, interp 0.0%, ram 0.0%, vidmode 0.0%, chrget 0.0%
+hot PCs: c2e5:17.3% c2e1:13.9% c2e3:10.4% c2e7:10.4% c2c8:9.3% c2c9:9.3% c2f2:7.0% c2ca:4.2% c2f7:3.5% c2cc:2.5% c2f3:2.4% c2f5:2.4%
+flag liveness (dynamic): flag-writing instructions 181562 (56.0% of instructions)
+  C written    28018: dead  97.9%  read   2.1%
+  V written    90108: dead  99.9%  read   0.1%
+  Z written   181517: dead  63.0%  read  37.0%
+  N written    90177: dead  40.5%  read  59.5%
+  H written      104: dead  36.5%  read  63.5%
+  instructions whose flag results are all overwritten unread: 60471 = 33.3% of flag writers
+adjacent pairs (top 12 by count): LEAY+BNE:20.2%, BNE+LDA:16.3%, LDA+BMI:16.3%, BMI+LEAY:16.2%, MUL+MUL:4.0%, BNE+MUL:4.0%, MUL+LEAY:4.0%, LDA+LDB:2.8%, STA+BRA:2.8%, LDB+STA:2.8%, BRA+SYNC:2.8%, SYNC+LDA:2.8%
