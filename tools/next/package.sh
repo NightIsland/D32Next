@@ -10,7 +10,7 @@
 #              copied if both are there)
 #              (ROMs are never in git; a standalone bitstream already holds
 #              them, the files are copied anyway)
-#   OUTDIR     created: OUTDIR/machines/DIR/{core.bit, core2.bit, core.cfg,
+#   OUTDIR     created: OUTDIR/machines/DIR/{core.bit, core3.bit, core.cfg,
 #              README.txt, d32.rom, ddos10.rom, carts/, disks/, tapes/}
 #   DIR, NAME  optional: core directory (default dragon) and menu name
 #              (default "Dragon 32/64"), e.g. dragonfb "Dragon HDMI-FB" to
@@ -46,7 +46,7 @@ if [ "${MACHINE:-dragon}" = coco ]; then           # M7: the CoCo bitstream
         [ "$(size "$f")" = 8192 ] && [ "$(crc "$f")" = "${r##*:}" ] || { echo "$f: want 8192 bytes, CRC-32 ${r##*:}" >&2; exit 1; }
     done
     mkdir -p "$d/carts" "$d/disks" "$d/tapes"
-    cp "$bit" "$d/core.bit"; cp "$bit" "$d/core2.bit"
+    cp "$bit" "$d/core.bit"; cp "$bit" "$d/core3.bit"
     sed "s|^name=.*|name=$name|" "$here/core_coco.cfg" > "$d/core.cfg"
     python3 "$root/tools/cart/mkcart.py" auto "$d/carts/TESTAUTO.ROM"
     python3 "$root/tools/cart/mkcart.py" exec "$d/carts/TESTEXEC.ROM"
@@ -89,7 +89,7 @@ done
 
 mkdir -p "$d/carts" "$d/disks" "$d/tapes"
 cp "$bit" "$d/core.bit"
-cp "$bit" "$d/core2.bit"            # name used by KS2 forked firmware (QL core)
+cp "$bit" "$d/core3.bit"            # System/Next 26.11 firmware: issue 5 (KS3) loads core3.bit
 sed "s|^name=.*|name=$name|" "$here/core.cfg" | { [ "${RESOURCES:-1}" = 0 ] && grep -v '^resource=' || cat; } > "$d/core.cfg"
 grep -q "^name=$name\$" "$d/core.cfg" || { echo "core.cfg: name line missing" >&2; exit 1; }
 python3 "$root/tools/cart/mkcart.py" auto "$d/carts/TESTAUTO.ROM"
@@ -102,7 +102,7 @@ D32Next - Dragon 32 core for the ZX Spectrum Next (KS3), GPLv3
 Built $(date -u +%Y-%m-%d) from $(cd "$here/../.." && git describe --always --dirty 2>/dev/null || echo unknown)
 Bitstream: $(basename "$bit"), $(size "$bit") bytes
 
-Files: core.bit (core2.bit = same, for firmware that expects that name),
+Files: core3.bit (System/Next 26.11 firmware on KS3), core.bit (same, for older firmware),
 core.cfg, d32.rom (Dragon 32 BASIC, CRC-32 E3879310), ddos10.rom
 (DragonDOS 1.0, CRC-32 B44536F6)$(case "$opt" in *ddos12a*) echo ", ddos12a.rom (DragonDOS 1.2a, D4041F0A)";; esac)$(case "$opt" in *d64_1*) echo ", d64_1.rom + d64_2.rom (Dragon 64 BASIC)";; esac).
 core.cfg $( [ "${RESOURCES:-1}" = 0 ] && echo "has no resource= lines" || echo "has the resource= lines").

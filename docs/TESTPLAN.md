@@ -19,7 +19,7 @@ Time: about 2 hours for everything; steps 1-8 (about 45 minutes) matter most.
 * The SD card we prepared, with up to two builds:
   * `machines/dragon/` - **build A, default** ("Dragon 32")
   * `machines/dragonfb/` - **build B, HDMI fallback** ("Dragon 32 HDMI-FB")
-  Each folder has `core.bit` (and an identical `core2.bit`), `core.cfg`,
+  Each folder has `core3.bit` (and an identical `core.bit`), `core.cfg`,
   `d32.rom`, `ddos10.rom`, `README.txt`, and test media:
   `carts/TESTAUTO.ROM`, `carts/TESTEXEC.ROM`, `disks/TEST.DSK`,
   `tapes/TEST.CAS`.
