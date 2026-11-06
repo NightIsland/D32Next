@@ -100,7 +100,7 @@ in principle) and about 9 BRAM36.
 - Clocking: 4 MMCMs (chains A and B) fit the 15T's 5. Speed grade -1 needs
   item A4.
 - Bitstream and slot: same device family. The firmware is the KS2 fork (QL core
-  ships `core2.bit`); confirm with the Next team which name and slot size it
+  ships `core2.bit`; System/Next 26.11 firmware loads `core2.bit` on issue 4, `core3.bit` on issue 5); confirm with the Next team which name and slot size it
   expects.
 - Testing: needs a KS2 owner, since all our hardware tests so far are KS3.
 - Effort: about 10-15 agent-hours after A, plus the user's Vivado runs.

@@ -871,8 +871,10 @@ is committed and read by `$readmemh`; build.tcl passes it as `D32_FW_HEX`).
    32-bit address, 40 MHz, fall edge, no fallback) come from `ks3.xdc`.
 2. **SD card:** `tools/next/package.sh build/ks3/ks3_top.bit <romdir> <outdir>`
    makes `<outdir>/machines/dragon/` with:
-   * the bitstream as `core.bit`, and again as `core2.bit` (the QL core ships
-     `core2.bit` for KS2 with forked firmware 1.44db);
+   * the bitstream as `core3.bit` (System/Next 26.11 firmware picks the file
+     by board: issue 2/3 `core.bit`, issue 4 `core2.bit`, issue 5 `core3.bit`,
+     and refuses a bitstream for another FPGA) and again as `core.bit` for
+     older firmware. No `core2.bit`: an issue 4 board (A15T) must not get it;
    * `tools/next/core.cfg`, a `README.txt` (build, keys);
    * `d32.rom` (16 KiB, CRC-32 E3879310) and `ddos10.rom` (8 KiB, B44536F6)
      from `<romdir>` (`roms/` is not in git; sizes and CRCs are checked), and
