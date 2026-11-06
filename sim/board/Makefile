@@ -541,3 +541,21 @@ helper: $(B)/Vks3_board
 	dd if=out/helper/external.img of=out/helper/ext_part.img bs=1M skip=1 status=none
 	fsck.fat -n out/helper/ext_part.img > out/helper/fsck_ext.txt && fsck.fat -n out/helper/internal.img > out/helper/fsck_int.txt
 	echo "helper: fsck.fat -n clean on both images"
+
+# ---------------------------------------------------------------------------
+# M11 CPU debug monitor on the board (dbg.script; fw/d32mon.bin on the
+# internal card's machines/dragon/): F9 / NMI+9, breakpoints, edits, steps,
+# save / load in every format (files checked against the ROM with mtools:
+# tools/helper/dbgfiles.py), a breakpoint at the first instruction after a
+# power cycle; video, frames and the ce check throughout (~1 h).
+.PHONY: dbg
+dbg: $(B)/Vks3_board
+	rm -rf out/dbg && mkdir -p out/dbg
+	python3 $(ROOT)/tools/helper/mkcards.py out/dbg --roms $(ROOT)/roms --mon $(ROOT)/fw/d32mon.bin
+	$(B)/Vks3_board --rom $(ROM) --frames 100000 --sd0 out/dbg/internal.img:sdsc --sd1 out/dbg/external.img \
+	  --script dbg.script --out out/dbg
+	for f in MON.BIN MON.S19 MON.CAS MON.RAW; do MTOOLS_SKIP_CHECK=1 mcopy -n -i out/dbg/external.img@@1M ::/$$f out/dbg/$$f || exit 1; done
+	python3 $(ROOT)/tools/helper/dbgfiles.py $(ROM) out/dbg
+	dd if=out/dbg/external.img of=out/dbg/ext_part.img bs=1M skip=1 status=none
+	fsck.fat -n out/dbg/ext_part.img > out/dbg/fsck_ext.txt && rm -f out/dbg/ext_part.img out/dbg/frames.bin
+	echo "dbg: fsck.fat -n clean on the external card"

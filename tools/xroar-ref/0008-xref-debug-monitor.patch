@@ -1,0 +1,247 @@
+--- a/src/dragon/dragon.c
++++ b/src/dragon/dragon.c
+@@ -544,6 +544,85 @@
+ 	}
+ }
+ 
++// D32Next 0008: debug monitor reference (sim/system make dbg*).  At the
++// CPU's instruction_hook (label_b, no interrupt taken: the RTL's BOUNDARY):
++//   XREF_DBG=file          log "<tick> DBG <pc> <a> <b> <x> <y> <u> <s> <dp> <cc>"
++//                          (hex) for the hooks selected by
++//   XREF_DBG_PC="P[@A-B][,..]"  ... these PCs (hex), each optionally only
++//                          while A <= tick < B (decimal), and
++//   XREF_DBG_TICKS="A-B[,..]"  every hook with A <= tick < B (decimal)
++//   XREF_DBG_EDIT="P:N:E[,E..][;...]"  at the N-th hook with PC = P (hex),
++//                          apply edits E: A B D X Y U S PC DP CC with = &= |=
++//                          (hex) and Maddr=bb[ bb..] (RAM bytes from CPU
++//                          address addr, translated by the SAM, no bus
++//                          cycle and no time), logged "<tick> EDIT <E..>";
++//                          then label_b runs again (the RTL stays stopped at
++//                          the boundary and re-decides there: an interrupt
++//                          now enabled is taken), and its hook is not
++//                          counted, logged or edited again.
++// Inactive unless XREF_DBG is set; chains to the breakpoint hook.
++struct xref_dbg_edit { unsigned pc, n, cnt; char *spec; };
++static struct {
++	FILE *log;
++	unsigned *pc, npc;
++	unsigned long long *pciv;
++	unsigned long long *iv;
++	unsigned niv, ivi;
++	struct xref_dbg_edit *ed;
++	unsigned ned;
++	bool skip;
++	unsigned long long skip_tick;
++} xref_dbg;
++
++static void xref_dbg_parse(void) {
++	const char *v = getenv("XREF_DBG"), *p;
++	char *end;
++	if (!v || !*v)
++		return;
++	if (!(xref_dbg.log = fopen(v, "w"))) {
++		LOG_ERROR("xref: XREF_DBG: can't open '%s'\n", v);
++		exit(EXIT_FAILURE);
++	}
++	xref.enabled = 1;
++	for (p = getenv("XREF_DBG_PC"); p && *p; p = *end == ',' ? end + 1 : end) {
++		xref_dbg.pc = xrealloc(xref_dbg.pc, (xref_dbg.npc + 1) * sizeof(*xref_dbg.pc));
++		xref_dbg.pciv = xrealloc(xref_dbg.pciv, 2 * (xref_dbg.npc + 1) * sizeof(*xref_dbg.pciv));
++		xref_dbg.pc[xref_dbg.npc] = strtoul(p, &end, 16);
++		if (end == p) break;
++		xref_dbg.pciv[2 * xref_dbg.npc] = 0;
++		xref_dbg.pciv[2 * xref_dbg.npc + 1] = ~0ull;
++		if (*end == '@') {
++			xref_dbg.pciv[2 * xref_dbg.npc] = strtoull(end + 1, &end, 0);
++			if (*end != '-') { LOG_ERROR("xref: XREF_DBG_PC: expected P@A-B\n"); exit(EXIT_FAILURE); }
++			xref_dbg.pciv[2 * xref_dbg.npc + 1] = strtoull(end + 1, &end, 0);
++		}
++		xref_dbg.npc++;
++	}
++	for (p = getenv("XREF_DBG_TICKS"); p && *p; p = *end == ',' ? end + 1 : end) {
++		xref_dbg.iv = xrealloc(xref_dbg.iv, 2 * (xref_dbg.niv + 1) * sizeof(*xref_dbg.iv));
++		xref_dbg.iv[2 * xref_dbg.niv] = strtoull(p, &end, 0);
++		if (*end != '-') { LOG_ERROR("xref: XREF_DBG_TICKS: expected A-B at '%s'\n", p); exit(EXIT_FAILURE); }
++		xref_dbg.iv[2 * xref_dbg.niv + 1] = strtoull(end + 1, &end, 0);
++		xref_dbg.niv++;
++	}
++	for (p = getenv("XREF_DBG_EDIT"); p && *p; ) {
++		struct xref_dbg_edit e = { 0 };
++		e.pc = strtoul(p, &end, 16);
++		if (*end != ':') { LOG_ERROR("xref: XREF_DBG_EDIT: expected P:N:EDITS at '%s'\n", p); exit(EXIT_FAILURE); }
++		e.n = strtoul(end + 1, &end, 0);
++		if (*end != ':') { LOG_ERROR("xref: XREF_DBG_EDIT: expected P:N:EDITS at '%s'\n", p); exit(EXIT_FAILURE); }
++		p = end + 1;
++		size_t n = strcspn(p, ";");
++		e.spec = xmalloc(n + 1);
++		memcpy(e.spec, p, n);
++		e.spec[n] = 0;
++		xref_dbg.ed = xrealloc(xref_dbg.ed, (xref_dbg.ned + 1) * sizeof(*xref_dbg.ed));
++		xref_dbg.ed[xref_dbg.ned++] = e;
++		p += n;
++		if (*p == ';') p++;
++	}
++}
++
+ static void xref_init(void) {
+ 	static bool done = 0;
+ 	if (done)
+@@ -576,6 +655,7 @@
+ 		xref.enabled = 1;
+ 	xref_parse_stim();
+ 	xref_parse_soft_reset();
++	xref_dbg_parse();
+ }
+ 
+ static void xref_exit(void) {
+@@ -586,16 +666,21 @@
+ 	if (xref.bus) fclose(xref.bus);
+ 	if (xref.frames) fclose(xref.frames);
+ 	if (xref.events) fclose(xref.events);
++	if (xref_dbg.log) fclose(xref_dbg.log);
+ 	xref.bus = xref.frames = xref.events = NULL;
+ 	fprintf(stderr, "xref: stopped at tick %llu after %ld frames; VDG late-fetch hazards: %llu (%llu with changed data, %llu in dumped frames)\n",
+ 		xref.now, xref.fs_count > 0 ? xref.fs_count - 1 : 0, xref.hazards, xref.hazards_visible, xref.hazards_in_frames);
+ 	exit(EXIT_SUCCESS);
+ }
+ 
++static void xref_dbg_hook(void *sptr, uint32_t pc);
++
+ static void xref_reset(struct dragon *md, bool hard) {
+ 	xref_init();
+ 	if (!xref.enabled)
+ 		return;
++	if (xref_dbg.log)
++		md->CPU->instruction_hook = DELEGATE_AS1(void, uint32, xref_dbg_hook, md);
+ 	if (!hard) {
+ 		if (xref.events)
+ 			fprintf(xref.events, "%llu RESET soft sam=%04x vdgline=%u vdg=%d\n", xref_tick(),
+@@ -684,6 +769,77 @@
+ 	}
+ }
+ 
++// D32Next 0008: the debug hook (see xref_dbg_parse)
++static void xref_dbg_hook(void *sptr, uint32_t pc) {
++	struct dragon *md = sptr;
++	struct MC6809 *cpu = md->CPU;
++	unsigned long long t = xref_tick();
++	if (xref_dbg.skip && t == xref_dbg.skip_tick) {
++		xref_dbg.skip = 0;
++	} else {
++		xref_dbg.skip = 0;
++		bool log = 0;
++		for (unsigned i = 0; i < xref_dbg.npc; i++)
++			log |= xref_dbg.pc[i] == pc && t >= xref_dbg.pciv[2 * i] && t < xref_dbg.pciv[2 * i + 1];
++		while (xref_dbg.ivi < xref_dbg.niv && t >= xref_dbg.iv[2 * xref_dbg.ivi + 1])
++			xref_dbg.ivi++;
++		log |= xref_dbg.ivi < xref_dbg.niv && t >= xref_dbg.iv[2 * xref_dbg.ivi];
++		if (log)
++			fprintf(xref_dbg.log, "%llu DBG %04x %02x %02x %04x %04x %04x %04x %02x %02x\n", t, (unsigned)pc,
++				MC6809_REG_A(cpu), MC6809_REG_B(cpu), cpu->reg_x, cpu->reg_y, cpu->reg_u, cpu->reg_s,
++				cpu->reg_dp, cpu->reg_cc);
++		for (unsigned i = 0; i < xref_dbg.ned; i++) {
++			struct xref_dbg_edit *e = &xref_dbg.ed[i];
++			if (e->pc != pc || ++e->cnt != e->n)
++				continue;
++			for (const char *p = e->spec; *p; ) {
++				char *end;
++				if (*p == 'M') {
++					unsigned a = strtoul(p + 1, &end, 16);
++					for (p = end + 1; ; a++) {
++						unsigned v = strtoul(p, &end, 16), row, col;
++						if (end == p) break;
++						p = end;
++						if (!mc6883_xref_ram(md->SAM, a & 0xffff, &row, &col)) {
++							LOG_ERROR("xref: XREF_DBG_EDIT: %04x is not RAM\n", a & 0xffff);
++							exit(EXIT_FAILURE);
++						}
++						uint8_t *m = ram_a8(md->RAM, 0, row, col);
++						long ri = m ? (long)(m - (uint8_t *)md->RAM->d[0]) : -1;
++						if (ri >= 0 && (size_t)ri < xref.wtick_n) {
++							xref.wtick[0][ri] = t;
++							xref.wold[0][ri] = *m;
++						}
++						if (m) *m = v;
++						while (*p == ' ') p++;
++					}
++				} else {
++					size_t n = strcspn(p, "&|=");
++					char o = p[n];
++					unsigned v = strtoul(p + n + (o == '=' ? 1 : 2), &end, 16);
++					uint8_t *r8 = n == 1 && *p == 'A' ? &MC6809_REG_A(cpu) : n == 1 && *p == 'B' ? &MC6809_REG_B(cpu) :
++					              n == 2 && !strncmp(p, "DP", 2) ? &cpu->reg_dp : n == 2 && !strncmp(p, "CC", 2) ? &cpu->reg_cc : NULL;
++					uint16_t *r16 = n == 1 && *p == 'D' ? &cpu->reg_d : n == 1 && *p == 'X' ? &cpu->reg_x :
++					                n == 1 && *p == 'Y' ? &cpu->reg_y : n == 1 && *p == 'U' ? &cpu->reg_u :
++					                n == 1 && *p == 'S' ? &cpu->reg_s : n == 2 && !strncmp(p, "PC", 2) ? &cpu->reg_pc : NULL;
++					if (!r8 && !r16) { LOG_ERROR("xref: XREF_DBG_EDIT: bad edit '%s'\n", p); exit(EXIT_FAILURE); }
++					unsigned w = r8 ? *r8 : *r16;
++					w = o == '&' ? w & v : o == '|' ? w | v : v;
++					if (r8) *r8 = w; else *r16 = w;
++					p = end;
++				}
++				if (*p == ',') p++;
++			}
++			fprintf(xref_dbg.log, "%llu EDIT %s\n", t, e->spec);
++			cpu->state = mc6809_state_label_b;
++			xref_dbg.skip = 1;
++			xref_dbg.skip_tick = t;
++		}
++	}
++	if (md->breakpoint_set.nbreakpoints)
++		bp_instruction_hook(&md->breakpoint_set, pc);
++}
++
+ static void xref_irqs(struct dragon *md) {
+ 	bool irq = md->PIA0->a.irq || md->PIA0->b.irq;
+ 	bool firq = md->PIA1->a.irq || md->PIA1->b.irq;
+@@ -1865,13 +2021,15 @@
+ 	if (md->breakpoint_set.nbreakpoints) {
+ 		md->CPU->instruction_hook = DELEGATE_AS1(void, uint32, bp_instruction_hook, &md->breakpoint_set);
+ 	}
++	if (xref_dbg.log)  // D32Next 0008: the debug hook stays (it chains)
++		md->CPU->instruction_hook = DELEGATE_AS1(void, uint32, xref_dbg_hook, md);
+ }
+ 
+ static void dragon_remove_breakpoint(struct machine *m, int32_t A,
+ 				     DELEGATE_T2(void, bool, uint32) handler) {
+ 	struct dragon *md = (struct dragon *)m;
+ 	bp_breakpoint_remove(&md->breakpoint_set, A, handler);
+-	if (!md->breakpoint_set.nbreakpoints) {
++	if (!md->breakpoint_set.nbreakpoints && !xref_dbg.log) {  // D32Next 0008: not the debug hook
+ 		md->CPU->instruction_hook.func = NULL;
+ 	}
+ }
+--- a/src/mc6883.c
++++ b/src/mc6883.c
+@@ -577,6 +577,17 @@
+ 	return RnW ? 0 : data_S[A >> 13];
+ }
+ 
++// D32Next xroar-ref 0008 (see mc6883.h)
++int mc6883_xref_ram(struct MC6883 *samp, uint16_t A, unsigned *row, unsigned *col) {
++	struct MC6883_private *sam = (struct MC6883_private *)samp;
++	bool is_RAM = !(A & 0x8000) || (sam->TY && (A >> 8) != 0xff);
++	if (!is_RAM || (A & sam->ram_ras1_bit))
++		return 0;
++	*row = RAM_TRANSLATE_ROW(A);
++	*col = RAM_TRANSLATE_COL(A);
++	return 1;
++}
++
+ static void vcounter_set(struct MC6883_private *sam, int i, int val);
+ 
+ static void vcounter_update(struct MC6883_private *sam, int i) {
+--- a/src/mc6883.h
++++ b/src/mc6883.h
+@@ -63,6 +63,11 @@
+ 	} debug;
+ };
+ 
++// D32Next xroar-ref 0008: RAM row/col of CPU address A as a RAM write cycle
++// would select it (no SAM state change); returns 0 if not RAM bank 0 (RAS0).
++int mc6883_xref_ram(struct MC6883 *samp, uint16_t A, unsigned *row, unsigned *col);
++
++
+ bool mc6883_is_a(struct part *p, const char *name);
+ 
+ #endif

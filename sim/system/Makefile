@@ -739,3 +739,31 @@ os9: $(B)/Vdragon_core
 	  wait $$p1 || fail=1; cat $(O9)/$$a.log; \
 	  if [ -n "$$p2" ]; then wait $$p2 || fail=1; cat $(O9)/$$b.log; fi; \
 	done; rm -f $(O9)/*.dsk; exit $$fail
+
+# ---------------------------------------------------------------------------
+# M11 CPU debug monitor (dbg.sh: tb --dbg, tools/dbgcheck.py, XRoar with
+# tools/xroar-ref patch 0008 = XDBG).  Every stop is held 1..20000 clks; the
+# bus trace, frames and events must equal XRoar's (a stop changes nothing),
+# no cycle ends while stopped, and the first tick after a resume starts the
+# opcode fetch at PC; and:
+#   dbgbp    breakpoints in ROM, RAM, the IRQ handler, BASIC's poll loop (just
+#            after an RTI) and at the reset entry: the stops (tick, registers,
+#            hits per PC) = XRoar's hooks at those PCs; Dragon 32 and CoCo
+#   dbgstep  2000 single steps through a cputest ROM under the random
+#            IRQ/FIRQ/NMI/HALT schedule, then step N; next / finish / until /
+#            step N in BASIC: every stop = the hook its command selects in
+#            XRoar's per-instruction log; dis6809 = XRoar's -trace listing of
+#            the cputest ROMs
+#   dbgedit  register and RAM edits at breakpoints = XRoar's XREF_DBG_EDIT
+#            (Dragon 32 SAM M=2; Dragon 64 in 64K mode, map type 1)
+#   dbgbrk   break requests at random ticks (BASIC, a SYNC loop); in HCF the
+#            stop is mid-instruction after a frame
+#   dbgmut   mutant: a stop one tick late must fail the resume check
+# DBGS='...' selects scenarios (see dbg.sh).
+XDBG ?= $(or $(D32_REF),$(ROOT)/../ref)/xroar-build-dbg/src/xroar
+DBGT := dbgbp dbgstep dbgedit dbgbrk dbgmut
+.PHONY: $(DBGT)
+$(B)/Vdragon_core $(B)/cocous/Vdragon_core: $(ROOT)/fw/dbg.h $(ROOT)/fw/dbg_hw.c $(ROOT)/fw/dis6809.c $(ROOT)/fw/dis6809.h
+dbgbp: $(B)/cocous/Vdragon_core $(COROM)
+$(DBGT): $(B)/Vdragon_core
+	ROOT=$(ROOT) B=$(B) XDBG=$(XDBG) J=$(J) sh dbg.sh $@

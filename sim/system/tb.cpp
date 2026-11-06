@@ -10,6 +10,32 @@
 //      [--tape FILE [--tape-size] [--tape-cue] [--tape-fill B] [--tape-seed N]]
 //      [--pause N[,SEED]] [--base0] [--rec FILE [--rec-in FILE]]
 //      [--machine dragon32|dragon64 [--altbas FILE]|coco|cocous|coco2b|coco2bus]
+//      [--dbg SCRIPT [--dbg-log FILE] [--dbg-seed N] [--dbg-hold N]]
+//
+// --dbg SCRIPT (D32Next M11): the CPU debug unit driven through the mr_*
+// port as the helper's monitor does (fw/dbg_hw.c, linked in, and
+// fw/dis6809.c for "n").  At each stop the tb waits 1..--dbg-hold (20000)
+// clks (random, --dbg-seed), logs "<tick> DBG <pc> <a> <b> <x> <y> <u> <s>
+// <dp> <cc> r=<reason> c=<command that led here>" (as xroar-ref patch 0008's
+// XREF_DBG lines plus the two tags; default OUT/dbg.txt), then runs script
+// commands, a few random clks apart, up to the next one that resumes (none
+// left: go).  Checks: the stop is at the tick after the last cycle end (TICK =
+// t - 1), registers writable unless mid-instruction, no cycle ends while
+// stopped, and the first tick after a resume starts a cycle (at PC, unless
+// the stop was mid-instruction).  Script lines ('#' comments, "K*cmd"
+// repeats cmd K times):
+//   bp N ADDR | bc N            set / clear breakpoint N (hex address)
+//   at ADDR N                   go until the N-th stop at PC ADDR (counted from the start)
+//   e EDITS                     register/RAM edits as XREF_DBG_EDIT ("A=12,
+//                               CC&=ef,X|=1,M3000=55 aa"), logged "<tick> EDIT EDITS"
+//   go | s N | u ADDR | n | fin | tk T | fr N    resume: go, step N, until,
+//                               next (over JSR/BSR/LBSR/SWIx: tbp PC+len with
+//                               S >= S, else s 1), finish (S > S), stop at
+//                               tick >= T, N frames from now
+//   @T brk | @T bp N ADDR | @T bc N   one register write in the clk of tick T
+//                               while running (a break request is seen from
+//                               tick T + 1, as XRoar's first hook at tick >= T)
+// At the end "<tick> END c=<pending command>" is logged.
 //
 // --machine coco* (D32Next M7): Tandy CoCo 1/2; the model must be built with
 // dragon_core COCO = 1 (COCO_PAL, VDG_T1 to match; sim/system Makefile
@@ -80,6 +106,7 @@
 #include "Vdragon_core___024root.h"
 #include "verilated.h"
 #include "../../fw/caswr.h"
+#include <functional>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -88,8 +115,18 @@
 #include <string>
 #include <algorithm>
 #include <vector>
+#include <map>
 
 static void die(const char *m, const char *a = "") { fprintf(stderr, "tb: %s%s\n", m, a); exit(1); }
+
+// fw/dbg_hw.c host interface (--dbg)
+static std::function<uint32_t(bool, unsigned, uint32_t)> g_mreg;
+uint32_t dbg_mrd(unsigned w) { return g_mreg(false, w, 0); }
+void dbg_mwr(unsigned w, uint32_t v) { g_mreg(true, w, v); }
+uint8_t *dbg_sram;
+#define DBG_HOST
+#include "../../fw/dbg_hw.c"
+#include "../../fw/dis6809.c"
 
 // ---- scripted keys (same semantics as the xroar-ref XREF_KEYS patch) ----
 // Dragon scan code = row*8 + col (XRoar dkbd.h DSCAN_*).
@@ -224,6 +261,9 @@ int main(int argc, char **argv) {
 	unsigned dsk_seed = 1;
 	bool cart_autorun = false;
 	const char *tape_fn = nullptr, *rec_fn = nullptr, *rec_in = nullptr;
+	const char *dbg_fn = nullptr, *dbg_log_fn = nullptr;
+	unsigned dbg_seed = 1, dbg_hold = 20000;
+	bool ntsc = false;
 	bool tape_size = false, tape_cue = false;
 	unsigned tape_fill = 0, tape_seed = 1;
 	std::vector<uint64_t> warm;
@@ -238,7 +278,7 @@ int main(int argc, char **argv) {
 		auto next = [&]() { if (i + 1 >= argc) die("missing value for ", argv[i]); return argv[++i]; };
 		if (a == "--rom") rom_fn = next();
 		else if (a == "--machine") {   // CoCo (M7): the model must be built with COCO = 1 (Makefile), --rom = extbas + bas (16K)
-			std::string m = next(); d64 = m == "dragon64";
+			std::string m = next(); d64 = m == "dragon64"; ntsc = m == "cocous" || m == "coco2bus";
 			if (!d64 && m != "dragon32" && m != "coco" && m != "cocous" && m != "coco2b" && m != "coco2bus") die("unknown machine ", m.c_str());
 		}
 		else if (a == "--altbas") alt_fn = next();
@@ -271,6 +311,10 @@ int main(int argc, char **argv) {
 		else if (a == "--dsk-seed") dsk_seed = atoi(next());
 		else if (a == "--keydown") keydown = next();
 		else if (a == "--tape") tape_fn = next();
+		else if (a == "--dbg") dbg_fn = next();
+		else if (a == "--dbg-log") dbg_log_fn = next();
+		else if (a == "--dbg-seed") dbg_seed = strtoul(next(), nullptr, 0);
+		else if (a == "--dbg-hold") dbg_hold = strtoul(next(), nullptr, 0);
 		else if (a == "--rec") rec_fn = next();
 		else if (a == "--rec-in") rec_in = next();
 		else if (a == "--tape-size") tape_size = true;
@@ -418,8 +462,10 @@ int main(int argc, char **argv) {
 		xm_cnt = 1 + (xm_rng >> 16) % 5;
 		xm_n++;
 	};
+	bool in_stop = false;                     // --dbg: the machine is stopped (no cycle may end)
 	auto clock = [&]() {
 		top->clk = 0; top->eval();
+		if (in_stop && top->cyc_end) die("--dbg: a cycle ended while stopped");
 		media_ack(); xm_ack();
 		top->clk = 1; top->eval();
 		media_req(); xm_req();
@@ -432,6 +478,140 @@ int main(int argc, char **argv) {
 		top->mr_req = 0;
 		for (int n = 0; !top->mr_ack; n++) { if (n > 8) die("mr_ack missing"); clock(); }
 		return top->mr_rdata;
+	};
+
+	// --dbg: script (see the header)
+	struct DCmd { std::string op; std::vector<std::string> a; };
+	std::vector<DCmd> dcmd;
+	std::vector<std::pair<uint64_t, DCmd>> dtimed;
+	FILE *dlog = nullptr;
+	if (dbg_fn) {
+		if (!(f = fopen(dbg_fn, "r"))) die("can't open ", dbg_fn);
+		char l[512];
+		while (fgets(l, sizeof l, f)) {
+			if (char *h = strchr(l, '#')) *h = 0;
+			std::vector<std::string> w;
+			for (char *p = strtok(l, " \t\r\n"); p; p = strtok(nullptr, " \t\r\n")) w.push_back(p);
+			if (w.empty()) continue;
+			unsigned rep = 1;
+			if (w[0].find('*') != std::string::npos) {
+				rep = strtoul(w[0].c_str(), nullptr, 0); w[0] = w[0].substr(w[0].find('*') + 1);
+			}
+			if (w[0] == "e") {                    // the edits: the rest of the line, as one argument
+				std::string e;
+				for (size_t i = 1; i < w.size(); i++) e += (i > 1 ? " " : "") + w[i];
+				w.resize(1); w.push_back(e);
+			}
+			if (w[0][0] == '@') {
+				dtimed.push_back({ strtoull(w[0].c_str() + 1, nullptr, 0), { w.at(1), std::vector<std::string>(w.begin() + 2, w.end()) } });
+				continue;
+			}
+			for (unsigned k = 0; k < rep; k++) dcmd.push_back({ w[0], std::vector<std::string>(w.begin() + 1, w.end()) });
+		}
+		fclose(f);
+		std::stable_sort(dtimed.begin(), dtimed.end(), [](auto &x, auto &y) { return x.first < y.first; });
+		std::string lf = dbg_log_fn ? dbg_log_fn : std::string(out) + "/dbg.txt";
+		if (!(dlog = fopen(lf.c_str(), "w"))) die("can't write ", lf.c_str());
+		g_mreg = mreg;
+		dbg_map = { 12 * 16384, 15 * 16384, 47 * 16384, 0 };
+	}
+	size_t dpos = 0, dti = 0;
+	uint64_t dlast_brk = 0, drng = dbg_seed * 2654435761u + 1, dstops = 0, dheld = 0;
+	std::string dtag = "go";
+	std::map<unsigned, unsigned> dhits;       // stops per PC
+	int dchk = 0, dchk_pc = -1, dgo_pc = 0;   // check the first tick after a resume (pc: -1 = any)
+	auto drand = [&](unsigned n) { drng = drng * 6364136223846793005ull + 1442695040888963407ull; return (unsigned)(drng >> 33) % n; };
+	auto didle = [&](unsigned n) { for (unsigned k = 0; k < n; k++) clock(); dheld += n; };
+	auto dregs = [&]() { struct dbg_regs r; dbg_hw.get(&r); return r; };
+	// run script commands up to one that resumes; returns its tag
+	auto drun = [&](uint64_t t) {
+		char tag[64];
+		for (;;) {
+			if (in_stop) didle(1 + drand(50));
+			struct dbg_regs r = dregs();
+			dgo_pc = r.pc;                        // (no register access after a resume: the machine runs)
+			if (dpos >= dcmd.size()) { dbg_hw.go(DBG_GO, 0, 0); return std::string("go"); }
+			DCmd &c = dcmd[dpos++];
+			auto arg = [&](size_t i, int base) { if (i >= c.a.size()) die("--dbg: missing argument for ", c.op.c_str()); return strtoull(c.a[i].c_str(), nullptr, base); };
+			if (c.op == "at") {
+				if (r.pc != arg(0, 16) || dhits[r.pc] != arg(1, 0)) { dpos--; dbg_hw.go(DBG_GO, 0, 0); return std::string("go"); }
+			}
+			else if (c.op == "bp") dbg_hw.bp(arg(0, 0), 1, arg(1, 16));
+			else if (c.op == "bc") dbg_hw.bp(arg(0, 0), 0, 0);
+			else if (c.op == "e") {
+				const char *p = c.a.at(0).c_str();
+				while (*p) {
+					char *end;
+					if (*p == 'M') {
+						unsigned a = strtoul(p + 1, &end, 16);
+						for (p = end + 1; ; a++) {
+							unsigned v = strtoul(p, &end, 16);
+							if (end == p) break;
+							if (dbg_hw.poke(a, v)) die("--dbg: poke failed at ", p);
+							for (p = end; *p == ' '; p++) ;
+						}
+					} else {
+						size_t n = strcspn(p, "&|=");
+						int o = p[n];
+						unsigned v = strtoul(p + n + (o == '=' ? 1 : 2), &end, 16);
+						std::string reg(p, n);
+						uint16_t *q = reg == "D" ? &r.d : reg == "X" ? &r.x : reg == "Y" ? &r.y : reg == "U" ? &r.u :
+						              reg == "S" ? &r.s : reg == "PC" ? &r.pc : nullptr;
+						int w = q ? *q : reg == "A" ? r.d >> 8 : reg == "B" ? r.d & 0xff : reg == "DP" ? r.dp : reg == "CC" ? r.cc : -1;
+						if (w < 0) die("--dbg: bad edit ", p);
+						w = o == '&' ? w & v : o == '|' ? w | v : v;
+						if (q) *q = w;
+						else if (reg == "A") r.d = (r.d & 0xff) | w << 8;
+						else if (reg == "B") r.d = (r.d & 0xff00) | (w & 0xff);
+						else if (reg == "DP") r.dp = w;
+						else r.cc = w;
+						p = end;
+					}
+					if (*p == ',') p++;
+				}
+				if (dbg_hw.set(&r)) die("--dbg: registers not writable");
+				fprintf(dlog, "%llu EDIT %s\n", (unsigned long long)(t - 1), c.a[0].c_str());
+			}
+			else if (c.op == "go") { dbg_hw.go(DBG_GO, 0, 0); return std::string("go"); }
+			else if (c.op == "s") { unsigned n = arg(0, 0); dbg_hw.go(DBG_STEP, n, 0); snprintf(tag, sizeof tag, "s:%u", n); return std::string(tag); }
+			else if (c.op == "u") { unsigned a = arg(0, 16); dbg_hw.go(DBG_UNTIL, a, 0); snprintf(tag, sizeof tag, "u:%04x", a); return std::string(tag); }
+			else if (c.op == "n") {
+				uint8_t b[8];
+				for (int k = 0; k < 8; k++) { int v = dbg_hw.peek(r.pc + k); b[k] = v < 0 ? 0xff : v; }
+				int l = dis6809(r.pc, b, nullptr);
+				if (!(l & DIS_CALL)) { dbg_hw.go(DBG_STEP, 1, 0); return std::string("s:1"); }
+				unsigned a = (r.pc + (l & 0xff)) & 0xffff;
+				dbg_hw.go(DBG_OVER, a, r.s); snprintf(tag, sizeof tag, "tbp:%04x:%04x", a, r.s); return std::string(tag);
+			}
+			else if (c.op == "fin") { dbg_hw.go(DBG_FINISH, r.s, 0); snprintf(tag, sizeof tag, "fin:%04x", r.s); return std::string(tag); }
+			else if (c.op == "tk" || c.op == "fr") {
+				uint64_t tt = c.op == "tk" ? arg(0, 0) : t - 1 + arg(0, 0) * (ntsc ? 238944 : 284544);
+				dbg_hw.go(DBG_TICK, (uint32_t)tt, tt >> 32); snprintf(tag, sizeof tag, "tk:%llu", (unsigned long long)tt); return std::string(tag);
+			}
+			else die("--dbg: unknown command ", c.op.c_str());
+		}
+	};
+	// a stop: log it, run the script, resume
+	auto dstop = [&](uint64_t t) {
+		in_stop = true;
+		top->mr_req = 0;                          // (a timed write was for the tick's clk only)
+		didle(1 + drand(dbg_hold));
+		struct dbg_stat st;
+		dbg_hw.status(&st);
+		struct dbg_regs r = dregs();
+		if (!st.stopped) die("--dbg: DCTL not stopped");
+		if (st.tick != t - 1) { fprintf(stderr, "tb: TICK %llu at tick %llu\n", (unsigned long long)st.tick, (unsigned long long)t); die("--dbg: TICK"); }
+		if (st.why != WHY_MID && !st.at_bnd) die("--dbg: stopped, not at a boundary (late stop: the cycle has started)");
+		if (st.why == WHY_BRK || st.why == WHY_MID) { char b[32]; snprintf(b, sizeof b, "brk:%llu", (unsigned long long)dlast_brk); dtag = b; }
+		fprintf(dlog, "%llu DBG %04x %02x %02x %04x %04x %04x %04x %02x %02x r=%d c=%s\n", (unsigned long long)st.tick,
+		        r.pc, r.d >> 8, r.d & 0xff, r.x, r.y, r.u, r.s, r.dp, r.cc, st.why, dtag.c_str());
+		dstops++;
+		dhits[r.pc]++;
+		dtag = drun(t);
+		dchk = 1;
+		dchk_pc = st.why == WHY_MID ? -1 : dgo_pc;
+		if (top->dbg_stop) die("--dbg: still stopped after go");
+		in_stop = false;
 	};
 
 	// reset, writing the media descriptors and loading the ROM meanwhile
@@ -480,6 +660,11 @@ int main(int argc, char **argv) {
 	for (int n = 0; ((stat = mreg(false, 1, 0)) & 15 | stat >> 8 & 15) != want; n++)
 		if (n > 20000) die("drives not decoded during the reset");
 	if (stat >> 8 & 15) printf("tb: STAT %03x: image not loadable\n", stat);
+	if (dbg_fn) {
+		dbg_sram = xs.data();
+		if (!dbg_hw.present()) die("--dbg: no debug unit (DEBUG = 0)");
+		dtag = drun(0);
+	}
 	top->reset = 0;
 
 	// random pauses (--pause): sorted (tick, clks)
@@ -505,6 +690,8 @@ int main(int argc, char **argv) {
 	auto t0 = std::chrono::steady_clock::now();
 
 	for (;;) {
+		// --dbg: a stop before tick t (the machine holds; t does not advance)
+		if (dbg_fn && top->dbg_stop) dstop(t);
 		// Pauses before tick t: nothing may happen to the machine.
 		for (; pause_i < pauses.size() && pauses[pause_i].first <= t; pause_i++) {
 			top->pause = 1;
@@ -599,10 +786,32 @@ int main(int argc, char **argv) {
 			}
 		}
 
+		// --dbg: timed register writes in the clk of tick t (one per tick)
+		if (dbg_fn) {
+			top->mr_req = 0;
+			if (dti < dtimed.size() && dtimed[dti].first <= t) {
+				DCmd &c = dtimed[dti++].second;
+				top->mr_req = 1; top->mr_we = 1;
+				if (c.op == "brk") { top->mr_addr = 0x80; top->mr_wdata = 1; dlast_brk = t; }
+				else if (c.op == "bp") { top->mr_addr = 0x90 + strtoul(c.a.at(0).c_str(), nullptr, 0); top->mr_wdata = 1 << 16 | strtoul(c.a.at(1).c_str(), nullptr, 16); }
+				else if (c.op == "bc") { top->mr_addr = 0x90 + strtoul(c.a.at(0).c_str(), nullptr, 0); top->mr_wdata = 0; }
+				else die("--dbg: not a timed command: ", c.op.c_str());
+			}
+		}
 		// Combinational outputs for tick t.
 		top->reset_warm = warm_i < warm.size() && warm[warm_i] == t;
 		top->clk = 0;
 		top->eval();
+		if (dchk) {                               // the first tick after a resume starts the cycle (at PC)
+			uint16_t a = top->rootp->dragon_core__DOT__tb_a;
+			if (!top->rootp->dragon_core__DOT__tb_cs || (dchk_pc >= 0 && a != dchk_pc)) {
+				fprintf(stderr, "tb: tick %llu after a resume: cycle_start %d, A %04x, PC %04x\n", (unsigned long long)t,
+				        top->rootp->dragon_core__DOT__tb_cs, a, dchk_pc);
+				die("--dbg: the resume is not at a cycle start (late stop)");
+			}
+			dchk = 0;
+		}
+
 		if (top->reset_warm) {
 			if (!top->cyc_end) die("--warm-reset tick is not a cycle end");
 			if (fev) fprintf(fev, "%llu RESET soft\n", (unsigned long long)t);
@@ -698,6 +907,11 @@ int main(int argc, char **argv) {
 	       (int)top->rootp->dragon_core__DOT__xm_lmax);
 	if (top->rootp->dragon_core__DOT__xm_late) { fprintf(stderr, "tb: %u ROM port reads late\n", top->rootp->dragon_core__DOT__xm_late); return 1; }
 	if (npause) printf("tb: %zu pauses, %llu clks paused\n", pauses.size(), (unsigned long long)paused_clks);
+	if (dlog) {
+		fprintf(dlog, "%llu END c=%s\n", (unsigned long long)t, dtag.c_str());
+		fclose(dlog);
+		printf("tb: --dbg: %llu stops, %llu clks stopped\n", (unsigned long long)dstops, (unsigned long long)dheld);
+	}
 	printf("tb: %llu ticks, %llu cycles, %llu lines, %ld frames in %.2f s (%.2f Mticks/s, %.2fx real time)\n",
 	       (unsigned long long)t, (unsigned long long)ncyc, (unsigned long long)nlines, frames_seen - 1,
 	       secs, t / secs / 1e6, t / secs / 14.218e6);

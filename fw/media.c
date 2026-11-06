@@ -14,7 +14,9 @@
 //   pages  16-21   Next firmware pages - not used
 //   pages  22-46   tape image + its CUE table, <= 400 KiB  0x058000-0x0BBFFF
 //   page   47      cartridge image, 16 KiB             0x0BC000-0x0BFFFF
-//   pages  48-71   frame buffer (VIDEO_FB builds)      0x0C0000-0x11FFFF
+//   pages  48-71   frame buffer (VIDEO_FB builds)      0x0C0000-0x11FFFF; its
+//                  third buffer uses only 0x100000-0x111FFF (288 lines), so
+//   pages  69-71   from 0x114000: the debug monitor overlay (M11, mon.h)
 //   pages  72-255  drives 1-4, 46 pages (736 KiB) each 0x120000 + d * 0xB8000
 // A drive slot holds a 720 KiB image plus up to 16 KiB of header (VDK).  The
 // slot beyond the file is kept 0: a format may grow the image there (M5e,
@@ -37,9 +39,12 @@
 #include "hw.h"
 #include "con.h"
 #include "caswr.h"
+#include "mon.h"
 #include <string.h>
 
 #define SLOT_DRV(d)  (0x120000u + (uint32_t)(d) * 0xB8000u)
+// M11: the monitor overlay sits between the frame buffer's used lines and drive 1
+_Static_assert(MON_BASE >= 0x112000u && MON_BASE + MON_MAX <= SLOT_DRV(0), "monitor overlay overlaps the SRAM map");
 #define DRV_MAX      0xB8000u
 #define SLOT_TAPE    0x058000u
 #define TAPE_MAX     0x064000u
