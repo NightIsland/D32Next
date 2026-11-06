@@ -1,0 +1,80 @@
+# sort: window 202607008-292986640 (5648727 1x cycles), waits bbc0-bbcf
+# run.sh  --frames 6000 --keys '66:10 POKE1535,1:DIMA(30):FORI=1TO30:A(I)=RND(100):NEXT:FORI=1TO29:FORJ=I+1TO30:IFA(I)>A(J)THENT=A(I):A(I)=A(J):A(J)=T
+;570:20 NEXTJ,I:POKE1535,2
+;698:RUN
+'
+cycles 5648727 (6.347 s at 0.89 MHz), instructions 1305635, CPI 4.33
+  fetch        2640152  46.7%
+  read          755899  13.4%
+  write         497427   8.8%
+  dead         1419179  25.1%
+  dummy         330047   5.8%
+  int_entry       6023   0.1%
+  io              4796   0.1%
+memory cycles by region: IO R   0.1%, IO W   0.0%, RAM R  17.2%, RAM W   8.8%, ROM R  48.7%
+I/O accesses: ff00:4796
+instruction mix (top 25 by cycles): mnem n cycles% CPI dead%
+  JSR       69072   9.3%  7.60  26.3%
+  LDA      113061   9.1%  4.53  28.1%
+  RTS       85911   7.6%  5.00  40.0%
+  STA       66037   5.1%  4.37  31.3%
+  ROR       34069   4.1%  6.77  40.9%
+  BNE       67794   3.6%  3.00  33.3%
+  CMPA      80041   3.2%  2.29   9.3%
+  JMP       45747   3.2%  3.97  25.7%
+  BEQ       58298   3.1%  3.00  33.3%
+  BSR       23911   3.0%  7.00  42.9%
+  LDX       32251   2.8%  4.85  19.9%
+  PSHS      22962   2.7%  6.69  29.9%
+  BCC       45746   2.4%  3.00  33.3%
+  LDB       38655   2.4%  3.55  22.5%
+  BCS       44268   2.4%  3.00  33.3%
+  STX       25237   2.2%  5.01  19.9%
+  PULS      15405   2.2%  7.94  25.2%
+  CLR       19606   2.1%  6.07  32.9%
+  STB       27226   1.9%  4.00  25.0%
+  CMPD      11642   1.7%  8.38  40.4%
+  INC       16027   1.7%  6.00  33.3%
+  LEAX      18016   1.7%  5.29  62.2%
+  TST       13522   1.5%  6.46  46.4%
+  SUBA      42073   1.5%  2.05   1.7%
+  CMPX      15461   1.4%  4.99  30.0%
+hot routines (exclusive, by call target): addr cycles%% inst dead%% io
+  8b26   9.8%   114482  31.8%      0  cum   9.8%
+  8a97   8.6%   105969  32.1%      0  cum  18.4%
+  bb00   6.8%   124815  26.1%      0  cum  25.2%
+  9116   5.5%    77308  30.5%      0  cum  30.7%
+  8887   5.2%    65224  28.5%      0  cum  35.9%
+  861b   4.9%    75233  34.7%      0  cum  40.8%
+  00a5   4.9%    60904  22.2%      0  cum  45.6%
+  91cc   4.7%    55458  37.4%      0  cum  50.3%
+  9203   4.6%    55011  42.7%      0  cum  54.9%
+  93bf   3.7%    41426  26.8%      0  cum  58.6%
+  8adf   3.2%    57356  24.7%      0  cum  61.8%
+  8335   3.2%    36616  29.4%      0  cum  64.9%
+  89ac   2.6%    31749  25.4%      0  cum  67.6%
+  009f   2.5%    31774  33.3%      0  cum  70.1%
+  92ad   2.4%    34503  31.4%      0  cum  72.5%
+  8917   2.2%    27439  30.3%      0  cum  74.7%
+  8954   2.1%    20581  28.5%      0  cum  76.8%
+  91f7   1.9%    27776  32.3%      0  cum  78.7%
+  9473   1.7%    24332  25.9%      0  cum  80.4%
+  8879   1.6%    21939  41.7%      0  cum  82.0%
+  86bc   1.4%    15307  33.0%      0  cum  83.4%
+  93de   1.4%    17497  28.3%      0  cum  84.8%
+  851b   1.3%    14136  37.3%      0  cum  86.1%
+  84dc   1.1%    13788  35.1%      0  cum  87.2%
+  8874   1.1%    12398  40.0%      0  cum  88.3%
+wait loops:   0.0%; compute part: mem 3894678 (fetch 2640125), dead+dummy 1749217, io 4787
+speed-up vs 1x: (a)2x 2.00, (a)4x 3.98, (a)8x 7.93, (a)16x 15.69, (b)16x+dead@1clk 18.50, (b)8x+dead@1clk 10.29, (d)1clk/mem,no dead 43.81, (d)+16-bit fetch 64.42, (a)16x+posted IO writes 15.78, (b)16x+dead@0 22.54, (e)decoded-inst cache 64.76, (a)16x,no wait 15.69
+io reads 3402 writes 1385
+groups: interp 53.9%, fpadd 16.8%, kbd_irq 8.2%, fpmove 7.7%, chrget 7.4%, fpmul 2.5%, fpother 2.1%, ram 0.6%, other 0.3%, screen 0.3%, fpdiv 0.0%
+hot PCs: 00a5:2.7% bb34:2.7% 00a8:2.2% 009f:1.7% bb28:1.6% 9203:1.1% 9205:1.1% 9207:1.1% bb26:1.1% 8ae7:1.1% 9201:1.0% 8ad6:0.8%
+flag liveness (dynamic): flag-writing instructions 764571 (58.6% of instructions)
+  C written   332607: dead  53.3%  read  46.7%
+  V written   682327: dead  98.3%  read   1.7%
+  Z written   758054: dead  81.0%  read  19.0%
+  N written   740038: dead  96.1%  read   3.9%
+  H written    18939: dead 100.0%  read   0.0%
+  instructions whose flag results are all overwritten unread: 453176 = 59.3% of flag writers
+adjacent pairs (top 12 by count): LDA+STA:3.1%, STA+LDA:2.8%, CMPA+BCC:2.4%, LDA+JMP:2.3%, JMP+CMPA:2.3%, BNE+LDA:1.8%, BCC+RTS:1.8%, ROR+ROR:1.8%, CMPA+BNE:1.4%, SUBA+RTS:1.2%, SUBA+SUBA:1.2%, INC+BNE:1.2%
