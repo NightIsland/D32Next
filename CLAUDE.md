@@ -8,13 +8,14 @@
 * After a container restart: `rm -rf sim/*/build`, then resume from
   docs/progress/*.md.
 * Testing (user, 1 Nov; revised the same day):
-  - Per feature branch: only the gates the change can affect, plus the smoke
-    tier (lint, lint-coco, synth, depth, cmp, m2, unit sims; ~15 min). E.g. an
+  - Per feature branch: only the gates the change can affect (area table at
+    the top of tools/gates.sh; GATES='dir:target ...' sh tools/gates.sh),
+    plus `sh tools/gates.sh smoke` (~30-45 min). E.g. an
     FDC change: dos, fmt, media, os9, board roms; not tape/rec/cue/rate.
   - Merge to master: the same targeted gates + smoke, on the merged result.
   - Full suite: periodic, not per merge: before any tester package, Vivado
     build for hardware or release, and otherwise about weekly, run in the
-    background while work continues. Tag a fully green master `green-<date>`;
+    background while work continues (`sh tools/gates.sh full`). Tag a fully green master `green-<date>`;
     a failure is bisected between green tags.
   Put this in every agent brief.
 * Idle containers are reclaimed (1 Nov: two lost gate runs). A detached

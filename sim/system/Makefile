@@ -794,7 +794,7 @@ os9: $(B)/Vdragon_core
 #            stop is mid-instruction after a frame
 #   dbgmut   mutant: a stop one tick late must fail the resume check
 # DBGS='...' selects scenarios (see dbg.sh).
-XDBG ?= $(or $(D32_REF),$(ROOT)/../ref)/xroar-build-dbg/src/xroar
+XDBG ?= $(or $(D32_REF),$(ROOT)/../ref)/xroar-build/src/xroar   # 0001-0008 (merged 6 Nov)
 DBGT := dbgbp dbgstep dbgedit dbgbrk dbgmut
 .PHONY: $(DBGT)
 $(B)/Vdragon_core $(B)/cocous/Vdragon_core: $(ROOT)/fw/dbg.h $(ROOT)/fw/dbg_hw.c $(ROOT)/fw/dis6809.c $(ROOT)/fw/dis6809.h

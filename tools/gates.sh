@@ -24,6 +24,8 @@
 # PIA, keyboard                    pia:test, system:ghost m2 cart, board:all
 # CoCo (COCO = 1)                  system:coco, board:cocoall
 # board glue, helper, firmware     board:all e2e roms rec fmt os9 ce-mutant
+# debug unit, monitor (M11)       system:dbgbp dbgstep dbgedit dbgbrk dbgmut,
+#                                  board:dbg
 # timing, ce, multicycle           board:all ce-mutant synth depth
 # The CoCo bitstream's synth/depth/lint: board:synth-coco depth-coco lint-coco.
 export D32_REF=${D32_REF:-/home/claude/ref}
@@ -32,10 +34,10 @@ G=$R/sim/gates
 T=${1:-gates}
 U="sim/vdg:test sim/hdmi:all sim/pia:test sim/sam:test"
 case $T in
-smoke) A="sim/system:cmp sim/system:m2 sim/system:fmt-short sim/system:os9-short sim/system:media-short $U"
+smoke) A="sim/system:cmp sim/system:m2 sim/system:dbgbp sim/system:fmt-short sim/system:os9-short sim/system:media-short $U"
        B="sim/board:lint sim/board:lint-coco sim/board:synth sim/board:depth sim/board:fmt-short sim/system:coco-short" ;;
-full)  A=$(for t in cmp m2 cart warm ghost cputest tape dos media rec cue rate d64 coco fmt os9; do printf 'sim/system:%s ' $t; done)
-       B="$(for t in lint lint-coco all cocoall roms e2e rec ce-mutant synth synth-coco depth depth-coco os9 fmt; do printf 'sim/board:%s ' $t; done)$U" ;;
+full)  A=$(for t in cmp m2 cart warm ghost cputest dbgbp dbgstep dbgedit dbgbrk dbgmut tape dos media rec cue rate d64 coco fmt os9; do printf 'sim/system:%s ' $t; done)
+       B="$(for t in lint lint-coco all cocoall roms e2e rec ce-mutant dbg synth synth-coco depth depth-coco os9 fmt; do printf 'sim/board:%s ' $t; done)$U" ;;
 gates) [ -n "$GATES" ] || { sed -n '2,8p' "$0"; exit 2; }
        A=; B=; for g in $GATES; do case $g in sim/system:*) A="$A $g" ;; *) B="$B $g" ;; esac; done ;;
 *)     sed -n '2,8p' "$0"; exit 2 ;;
@@ -50,7 +52,7 @@ lane() { for g; do d=${g%%:*}; t=${g#*:}; l=$G/$(basename "$d")_$t.log; s=$(date
     then r=PASS; else r=FAIL; fi
     echo "$r $d $t $(( $(date +%s) - s ))s" >> "$S"
     # a gate's own outputs only (coco-short runs in lane B in the smoke tier)
-    case $d:$t in sim/system:cmp) o=out ;; sim/system:cputest) o=out_cpu ;; sim/system:*) o=out_${t%-short} ;; *) o= ;; esac
+    case $d:$t in sim/system:cmp) o=out ;; sim/system:cputest) o=out_cpu ;; sim/system:dbg*) o=out_dbg ;; sim/system:*) o=out_${t%-short} ;; *) o= ;; esac
     [ -n "$o" ] && rm -rf "$R/sim/system/$o"
     [ $d = sim/board ] && find "$R/sim/board/out" \( -name 'bus*.txt' -o -name 'frames.bin' -o -name 'events.txt' -o -name '*.img' \) -print0 2>/dev/null | xargs -0 rm -f
     done; }
