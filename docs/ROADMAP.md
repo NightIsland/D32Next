@@ -13,8 +13,10 @@ machines arriving later in November; everything else is a post-v1.0 extra.
    Plus the user's CoCo hardware checks (480p/524-line HDMI, artefact phase,
    60 Hz VGA 15 kHz).
    Plus System/Next 26.11 (docs/investigations/distro-26.11.md): core3.bit
-   naming done 6 Nov; still open: author=, a core.nxi splash, C:/D: card
-   labels, and a hardware check of the config block and core browser.
+   naming, author= and core.nxi (mknxi.py) done 6 Nov. Before release: the
+   user replaces the test splashes (Wikipedia photos, private package only)
+   with photos of his own machines (NXI_IMAGE=). Still open: a hardware check
+   of the config block and the core browser.
 2. **M7 CoCo 1/2** and **M9.1 OS-9 validation** done (merged 1 Nov,
    merge-m7-os9; CoCo main + FB meet timing in Vivado).
 3. **M11** CPU debug monitor, phase 1: **done in sim 6 Nov (merged aa213b5; Vivado pending)** (the one extra kept before v1.0: the
