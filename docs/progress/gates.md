@@ -22,8 +22,10 @@
   resumed 22:23, DONE 23:09: 15/15 PASS (sim/gates/smoke.txt; ~60 min wall
   with m11 sims on the same 2 cores).  Units then moved to lane A (balance).
 - Long runs started 23:09 (GATES=..., sim/gates/gates.txt, long.log): board
-  fmt PASS 11278 s, board os9 PASS 5272 s (loaded); system lane running; a
-  run_in_background waiter on it.  Then: report.
+  fmt PASS 11278 s, board os9 PASS 5272 s, system fmt PASS 17590 s, system
+  os9 PASS 6089 s (all loaded by m11); container restart during media.
+  Resumed 6 Nov 20:45 (long2.log): media + coco remain.  Waiter exits on
+  DONE or when the gates.sh pid is gone.  Then: report.
 
 ## Re-run commands
 - smoke: `sh tools/gates.sh smoke` (sim/gates/smoke.txt)
