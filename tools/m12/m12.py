@@ -127,12 +127,16 @@ def prof(args):
     win = (0, 1 << 62)
     top = 25
     waits = []
+    groups = []
     i = 2
     while i < len(args):
         if args[i] == '--win':
             a, b = args[i + 1].split('-'); win = (int(a), int(b)); i += 2
         elif args[i] == '--top':
             top = int(args[i + 1]); i += 2
+        elif args[i] == '--groups':
+            groups = [(g.split(':')[0], [tuple(int(x, 16) for x in r.split('-')) for r in g.split(':')[1].split('+')])
+                      for g in args[i + 1].split(',')]; i += 2
         elif args[i] == '--wait':
             waits = [tuple(int(x, 16) for x in r.split('-')) for r in args[i + 1].split(',')]; i += 2
         else:
@@ -229,6 +233,7 @@ def prof(args):
             if 0xff00 <= a < 0xfff0:
                 ioa[a & 0xfff0 if a >= 0xff40 else a & 0xfffc] += 1
                 pcx[pc]['io'] += 1
+                pcx[pc]['io' + rw] += 1
                 cyc['io'] += 1
         mix[m] += 1
         mixc[m] += len(body)
@@ -293,6 +298,7 @@ def prof(args):
             continue
         for c, v in x.items():
             s[c] += v
+        s['inst'] += pcn[p]
     io = s['io']
     mem = s['fetch'] + s['read'] + s['write'] + s['int_entry'] - io
     dd = s['dead'] + s['dummy']
@@ -305,8 +311,18 @@ def prof(args):
     out.append('(b)8x+dead@1clk %.2f' % (base / (32.0 * wt + 4.0 * mem + dd + 48.0 * io)))
     out.append('(d)1clk/mem,no dead %.2f' % (base / (32.0 * wt + mem + 48.0 * io)))
     out.append('(d)+16-bit fetch %.2f' % (base / (32.0 * wt + mem - s['fetch'] / 2.0 + 48.0 * io)))
-    out.append('(a)16x,no wait %.2f' % (32.0 * (tot - wt) / ((mem + dd) * 2.0 + 48.0 * io)))
+    out.append('(a)16x+posted IO writes %.2f' % (base / (32.0 * wt + (mem + dd) * 2.0 + 48.0 * s['ioR'] + 2.0 * s['ioW'])))
+    out.append('(b)16x+dead@0 %.2f' % (base / (32.0 * wt + 2.0 * mem + 48.0 * io)))
+    out.append('(e)decoded-inst cache %.2f' % (base / (32.0 * wt + s['inst'] + s['read'] + s['write'] + s['int_entry'] - io + 48.0 * io)))
+    out.append('(a)16x,no wait %.2f' % (32.0 * (tot - wt) / max(1, (mem + dd) * 2.0 + 48.0 * io)))
     print('speed-up vs 1x: ' + ', '.join(out))
+    print('io reads %d writes %d' % (s['ioR'], s['ioW']))
+    if groups:
+        gc = collections.Counter()
+        for p, c in pcc.items():
+            g = next((nm for nm, rs in groups if any(lo <= p <= hi for lo, hi in rs)), 'other')
+            gc[g] += c
+        print('groups: ' + ', '.join('%s %s' % (g, P(c).strip()) for g, c in gc.most_common()))
     print('hot PCs: ' + ' '.join('%04x:%s' % (p, P(c).strip()) for p, c in pcc.most_common(12)))
     tw = sum(inst_w.values())
     print('flag liveness (dynamic): flag-writing instructions %d (%s of instructions)' % (tw, '%.1f%%' % (100.0 * tw / max(ninst, 1))))
@@ -415,5 +431,18 @@ def static(args):
     print('  per flag dead/written: ' + ', '.join('%s %d/%d=%.0f%%' % (nm, fd[nm], fw[nm], 100.0 * fd[nm] / max(fw[nm], 1)) for _, nm in FN))
 
 
+def dis(args):
+    """dis ROM@ADDR[,ROM@ADDR] START N: plain listing (mnemonic, mode, bytes)."""
+    mem = bytearray(0x10000)
+    for r in args[0].split(','):
+        f, base = r.split('@'); d = open(f, 'rb').read(); mem[int(base, 16):int(base, 16) + len(d)] = d
+    p = int(args[1], 16)
+    for _ in range(int(args[2])):
+        k, n = oplen(mem[p:p + 6])
+        t = T.get(k, ('???', ''))
+        print('%04x  %-14s %-6s %s' % (p, mem[p:p + n].hex(), t[0], t[1]))
+        p += n
+
+
 if __name__ == '__main__':
-    {'prof': prof, 'static': static}[sys.argv[1]](sys.argv[2:])
+    {'prof': prof, 'static': static, 'dis': dis}[sys.argv[1]](sys.argv[2:])

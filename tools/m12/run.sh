@@ -21,6 +21,9 @@ open('tools/m12/out/big.bin', 'wb').write(d)
 subprocess.check_call(['python3', 'tools/dos/mkdisk.py', 'tools/m12/out/big.dsk', 'BIG.BIN=tools/m12/out/big.bin'])
 EOF
 WT=bbc0-bbcf    # Dragon 32 BASIC keyboard wait loop
+# Dragon 32 ROM routine groups (from the profiles; tools/m12/m12.py dis)
+G32=fpmul:9273-92d9,fpdiv:933a-93be,fpadd:9116-9272,fpmove:92da-9339+93bf-9472,fpother:9100-9115+9473-9cff,\
+chrget:009f-00b5,ram:0000-7fff,interp:8000-90ff,gfx:a600-a8ff,vidmode:a93a-a9ff,kbd_irq:bb00-bbff,screen:bc00-bdff
 
 one() {
 	n=$1 mode=$2 waits=$3 frames=$4 keys=$5; shift 5
@@ -31,10 +34,11 @@ import sys; f, out = 66, []
 for l in [x for x in sys.argv[1].split("|") if x] + ["RUN"]:
     out.append("%d:%s\\n" % (f, l)); f += 4 * (len(l.replace("\\;", ";")) + 1) + 40
 print(";".join(out))' "$keys") ;; esac
-	d=$O/$n; rm -rf $d
+	d=$O/$n
 	if [ -n "${NM:-}" ]; then
 		# HD6309 in native mode from reset (6309-native-reset.patch): window length only
 		grep -q "^$n " $O/nm.txt 2> /dev/null && return 0
+		rm -rf $d.nm
 		XREF_6309_NM=1 sh $R "$@" $K --frames $frames --keys "$keys" --no-frames --no-events --gzip-live --out $d.nm \
 			--xroar $D32_REF/xroar-build-m12/src/xroar -- -machine-cpu 6309 > /dev/null 2>&1
 		A=$(zcat $d.nm/bus.txt.gz | awk '$2=="05ff" && $3=="W" && $4=="01" {print $1; exit}')
@@ -42,32 +46,41 @@ print(";".join(out))' "$keys") ;; esac
 		echo "$n $A $B $(( (B - A) / 16 ))" >> $O/nm.txt; rm -rf $d.nm
 		return 0
 	fi
-	sh $R "$@" $K --frames $frames --keys "$keys" --no-frames --gzip-live --out $d > /dev/null 2>&1
-	case $mode in
-	mark)
-		A=$(zcat $d/bus.txt.gz | awk '$2=="05ff" && $3=="W" && $4=="01" {print $1; exit}')
-		B=$(zcat $d/bus.txt.gz | awk '$2=="05ff" && $3=="W" && $4=="02" {print $1; exit}')
-		[ -n "$A" ] && [ -n "$B" ] || { echo "$n: markers missing"; return 0; } ;;
-	boot) A=0 B= ;;
-	enter)
-		A=$(zcat $d/events.txt.gz | awk '$2=="KEYS" {t=$1} END {print t}')
-		B= ;;
-	kev:*)
-		I=$(echo $mode | cut -d: -f2) J=$(echo $mode | cut -d: -f3)
-		A=$(zcat $d/events.txt.gz | awk -v i=$I '$2=="KEYS" {if (k++==i) {print $1; exit}}')
-		B=$( [ -n "$J" ] && zcat $d/events.txt.gz | awk -v i=$J '$2=="KEYS" {if (k++==i) {print $1; exit}}' || :) ;;
-	esac
-	[ -n "$B" ] || B=$(zcat $d/bus.txt.gz | tail -1 | cut -d' ' -f1)
-	# pass 2: instruction hooks in the window only
-	sh $R "$@" $K --frames $frames --keys "$keys" --no-frames --no-events --gzip-live \
-		--dbg-ticks "$A-$B" --ticks $B --out $d > /dev/null 2>&1
-	if [ $mode = enter ] || [ $mode = boot ]; then
-		B=$(awk '$3=="bbc8" {print $1; exit}' $d/dbg.txt)
+	if [ ! -s $d/win ]; then	# traces of a finished run are reused
+		rm -rf $d
+		sh $R "$@" $K --frames $frames --keys "$keys" --no-frames --gzip-live --out $d > /dev/null 2>&1
+		case $mode in
+		mark)
+			A=$(zcat $d/bus.txt.gz | awk '$2=="05ff" && $3=="W" && $4=="01" {print $1; exit}')
+			B=$(zcat $d/bus.txt.gz | awk '$2=="05ff" && $3=="W" && $4=="02" {print $1; exit}')
+			[ -n "$A" ] && [ -n "$B" ] || { echo "$n: markers missing"; return 0; } ;;
+		boot) A=0 B= ;;
+		enter)
+			A=$(zcat $d/events.txt.gz | awk '$2=="KEYS" {t=$1} END {print t}')
+			B= ;;
+		kev:*)
+			I=$(echo $mode | cut -d: -f2) J=$(echo $mode | cut -d: -f3)
+			A=$(zcat $d/events.txt.gz | awk -v i=$I '$2=="KEYS" {if (k++==i) {print $1; exit}}')
+			B=$( [ -n "$J" ] && zcat $d/events.txt.gz | awk -v i=$J '$2=="KEYS" {if (k++==i) {print $1; exit}}' || :) ;;
+		esac
+		[ -n "$B" ] || B=$(zcat $d/bus.txt.gz | tail -1 | cut -d' ' -f1)
+		# pass 2: instruction hooks in the window only
+		sh $R "$@" $K --frames $frames --keys "$keys" --no-frames --no-events --gzip-live \
+			--dbg-ticks "$A-$B" --ticks $B --out $d > /dev/null 2>&1
+		# boot: first input wait; enter: the input wait loop again after > 200000
+		# ticks without it (the command ran)
+		case $mode in
+		boot) B=$(awk '$3=="bbc8" {print $1; exit}' $d/dbg.txt) ;;
+		enter) B=$(awk '$3=="bbc8" {if (l && $1 - l > 200000) {print $1; exit} l=$1}' $d/dbg.txt) ;;
+		esac
 		[ -n "$B" ] || B=$(tail -1 $d/dbg.txt | cut -d' ' -f1)
+		gzip -f $d/dbg.txt
+		echo "$A $B" > $d/win
 	fi
-	gzip -f $d/dbg.txt
+	read A B < $d/win
+	case "$*" in *dragon64*) G= ;; *) G=$G32 ;; esac
 	{ echo "# $n: window $A-$B ($(( (B - A) / 16 )) 1x cycles), waits $waits"; echo "# run.sh $* --frames $frames --keys '$keys'"
-	  python3 tools/m12/m12.py prof $d/dbg.txt.gz $d/bus.txt.gz --win $A-$B --wait $waits; } > $O/$n.tmp
+	  python3 tools/m12/m12.py prof $d/dbg.txt.gz $d/bus.txt.gz --win $A-$B --wait $waits ${G:+--groups $G}; } > $O/$n.tmp
 	mv $O/$n.tmp $O/$n.summary
 	echo "$n: done"
 }
@@ -77,8 +90,8 @@ boot)   one boot boot $WT 66 '' ;;
 for)    one for mark $WT 2000 '10 POKE1535,1:FORI=1TO1000:NEXT:POKE1535,2|' ;;
 arith)  one arith mark $WT 2000 '10 POKE1535,1:FORI=1TO200:A=A+I*2-I/3:NEXT:POKE1535,2|' ;;
 fp)     one fp mark $WT 2000 '10 POKE1535,1:FORI=1TO30:A=SIN(I)*SQR(I)+LOG(I):NEXT:POKE1535,2|' ;;
-print)  one print mark $WT 2000 '10 POKE1535,1:FORI=1TO40:PRINT"HELLO WORLD";I:NEXT:POKE1535,2|' ;;
-str)    one str mark $WT 2000 '10 POKE1535,1:FORI=1TO100:A$=A$+"X":B$=MID$(A$,I,1)+LEFT$(A$,5):NEXT:POKE1535,2|' ;;
+print)  one print mark $WT 2000 '10 POKE1535,1:FORI=1TO40:PRINT"HELLO WORLD"\;I:NEXT:POKE1535,2|' ;;
+str)    one str mark $WT 2000 '10 CLEAR1000:POKE1535,1:FORI=1TO100:A$=A$+"X":B$=MID$(A$,I,1)+LEFT$(A$,5):NEXT:POKE1535,2|' ;;
 gfx)    one gfx mark $WT 2000 '10 POKE1535,1:PMODE4,1:PCLS:FORI=0TO255STEP8:LINE(0,0)-(I,191),PSET:NEXT:CIRCLE(128,96),80:POKE1535,2|' ;;
 sort)   one sort mark $WT 6000 '10 POKE1535,1:DIMA(30):FORI=1TO30:A(I)=RND(100):NEXT:FORI=1TO29:FORJ=I+1TO30:IFA(I)>A(J)THENT=A(I):A(I)=A(J):A(J)=T|20 NEXTJ,I:POKE1535,2|' ;;
 dosdir) one dosdir enter $WT 400 '90:DIR\n' --dos roms/ddos10.rom --disk $O/big.dsk ;;
