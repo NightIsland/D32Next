@@ -35,7 +35,10 @@
 //                dropped when full).
 //   0x14 MENU    [0] menu open: OSD shown, keys go to the helper, not the
 //                Dragon, pause requested.  The hotkey (F11 / NMI+M) toggles
-//                it; W sets it.
+//                it; W sets it.  (M11) [1] monitor request: set by the
+//                monitor hotkey (F9 / NMI+9, press edge), W 0 clears it;
+//                [2] no pause: with [0], OSD and keys only (the CPU debug
+//                unit holds the core); W sets it, cleared when [0] clears
 //   0x18 PAUSE   [0] extra pause request (pause = menu | this); R [1] the
 //                core is paused (ks3_board: within a tick of the request; the
 //                resume follows the release by <= 1 frame)
@@ -94,6 +97,7 @@ module helper #(
     input  wire [7:0]  ps2_byte,
     input  wire [55:0] mem_keys,        // membrane + extended keys, 1 = pressed
     input  wire        hotkey,          // F11 | NMI+M (level)
+    input  wire        hotkey_mon,      // F9 | NMI+9 (level, M11)
     // OSD video read port
     input  wire        osd_re,
     input  wire [9:0]  osd_ra,
@@ -202,7 +206,8 @@ reg [3:0]  kw = 4'd0, kr = 4'd0;
 reg [4:0]  kn = 5'd0;
 reg [5:0]  ki = 6'd0;
 reg [55:0] kprev = 56'd0;
-reg        hk_q = 1'b0;
+reg        hk_q = 1'b0, hm_q = 1'b0;
+reg        mon = 1'b0, nopause = 1'b0;   // MENU [1], [2] (M11)
 wire       kchg = mem_keys[ki] != kprev[ki];
 wire       kpush = menu && kn != 5'd16 && (ps2_stb || kchg);
 wire [9:0] kev = ps2_stb ? {2'd0, ps2_byte} : {kprev[ki] ? 2'd2 : 2'd1, 2'd0, ki};
@@ -234,7 +239,7 @@ reg [3:0]  m_to = 4'd0;
 assign sd_mosi  = sp_o[7];
 assign sd_cs0_n = !spi_cs[0];
 assign sd_cs1_n = !spi_cs[1];
-assign pause    = menu | fw_pause;
+assign pause    = (menu & ~nopause) | fw_pause;
 
 // SRAM half h of the current word: wide unless a single byte is written
 wire [1:0]  hs  = s_h ? mem_wstrb[3:2] : mem_wstrb[1:0];
@@ -279,6 +284,9 @@ always @(posedge clk) begin
     kn <= kn + {4'd0, kpush} - {4'd0, kpop};
     hk_q <= hotkey;
     if (hotkey && !hk_q) menu <= !menu;
+    hm_q <= hotkey_mon;
+    if (hotkey_mon && !hm_q) mon <= 1'b1;
+    if (!menu) nopause <= 1'b0;
 
     if (req) case (rgn)
     4'h0: begin rsel <= 2'd0; mem_ready <= 1'b1; end
@@ -298,7 +306,10 @@ always @(posedge clk) begin
                    if (wr) begin spi_cs <= mem_wdata[1:0]; spi_div <= mem_wdata[15:8]; end
                end
         6'h04: io_q <= {kn != 5'd0, 21'd0, kq[kr]};
-        6'h05: begin io_q <= {31'd0, menu}; if (wr) menu <= mem_wdata[0]; end
+        6'h05: begin
+                   io_q <= {29'd0, nopause, mon, menu};
+                   if (wr) begin menu <= mem_wdata[0]; nopause <= mem_wdata[2]; if (!mem_wdata[1]) mon <= 1'b0; end
+               end
         6'h06: begin io_q <= {30'd0, paused, fw_pause}; if (wr) fw_pause <= mem_wdata[0]; end
         6'h07: io_q <= tb_test;
         6'h08: begin io_q <= {31'd0, loading}; if (wr && mem_wdata[0]) begin cart_go <= 1'b1; cart_rom <= mem_wdata[1]; end end
@@ -347,7 +358,7 @@ always @(posedge clk) begin
     endcase
 
     if (reset) begin
-        menu <= 1'b0; fw_pause <= 1'b0; spi_cs <= 2'b00; spi_div <= 8'd35;
+        menu <= 1'b0; fw_pause <= 1'b0; spi_cs <= 2'b00; spi_div <= 8'd35; mon <= 1'b0; nopause <= 1'b0;
         sp_busy <= 1'b0; sd_sclk <= 1'b0; sp_o <= 8'hff;
         s_run <= 1'b0; s_req <= 1'b0; kn <= 5'd0; kw <= 4'd0; kr <= 4'd0;
         m_run <= 1'b0; mr_req <= 1'b0; reboot <= 1'b0;

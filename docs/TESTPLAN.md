@@ -322,6 +322,32 @@ CLOADM "BYTES"
 * **Note:** anything that isn't a clean warm start (garbage, the program
   gone, a cold start).
 
+## 15a. CPU debug monitor (F9; M11 builds)
+
+`d32mon.bin` must be in `machines/dragon/` (the package has it). At the `OK`
+prompt:
+
+* **F9** (or **NMI + 9**): the monitor opens over the Dragon's border
+  ("D32MON  BREAK", registers, a disassembly at PC, memory). **Note:** if
+  it doesn't open, or row 23 says "monitor not installed".
+* Type `b bbcc` Enter, then `g` Enter: the monitor closes and opens again at
+  once ("BP0", `>BBCC  39  RTS`). The picture must not roll or lose lock on
+  either transition.
+* `r y=1234` Enter: Y shows 1234; `r y=b39b` Enter puts it back.
+* `m 400 = 48 49` Enter: the memory pane shows `0400 48 49 ...`; `v` Enter
+  hides the OSD: the Dragon's screen starts with `HI` (any key returns).
+* `s` Enter, then Enter a few times (steps); `n`, `fin`, `fr 50` (one
+  second of Dragon time).
+* `save "MON.BIN" 8000 80ff` Enter: "saved 256 bytes, BIN"; then `load
+  "MON.BIN" 3000` and `cmp 3000 30ff 8000`: "same". The file is on the
+  external card.
+* `bc *` Enter, `g` Enter: BASIC runs on and takes keys normally (no stray
+  Enter). Also try PS/2 symbols (`"`, `$`, `=`) and on the membrane SYMBOL
+  SHIFT + P / L / J.
+* **Success:** all of the above, the Dragon unharmed afterwards (`LIST`,
+  `PRINT 1+1`). **Note:** anything odd, especially video glitches at a stop
+  or a resume, and keys the monitor doesn't take.
+
 ## 16. Back to the Next
 
 * **F1**, **NMI + 1**, or **hold RESET for 1 s**: the Next restarts into its

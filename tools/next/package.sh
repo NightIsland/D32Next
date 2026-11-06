@@ -49,6 +49,7 @@ if [ "${MACHINE:-dragon}" = coco ]; then           # M7: the CoCo bitstream
     done
     mkdir -p "$d/carts" "$d/disks" "$d/tapes"
     cp "$bit" "$d/core.bit"; cp "$bit" "$d/core3.bit"
+    cp "$root/fw/d32mon.bin" "$d/"              # M11: the CPU debug monitor (F9)
     sed "s|^name=.*|name=$name|" "$here/core_coco.cfg" > "$d/core.cfg"
     if [ -n "$NXI_IMAGE" ]; then python3 "$here/mknxi.py" "$NXI_IMAGE" "$d/core.nxi"; else python3 "$here/mknxi.py" --title coco "$d/core.nxi"; fi
     python3 "$root/tools/cart/mkcart.py" auto "$d/carts/TESTAUTO.ROM"
@@ -93,6 +94,7 @@ done
 mkdir -p "$d/carts" "$d/disks" "$d/tapes"
 cp "$bit" "$d/core.bit"
 cp "$bit" "$d/core3.bit"            # System/Next 26.11 firmware: issue 5 (KS3) loads core3.bit
+cp "$root/fw/d32mon.bin" "$d/"       # M11: the CPU debug monitor overlay (F9; fw/Makefile)
 sed "s|^name=.*|name=$name|" "$here/core.cfg" | { [ "${RESOURCES:-1}" = 0 ] && grep -v '^resource=' || cat; } > "$d/core.cfg"
 grep -q "^name=$name\$" "$d/core.cfg" || { echo "core.cfg: name line missing" >&2; exit 1; }
 if [ -n "$NXI_IMAGE" ]; then python3 "$here/mknxi.py" "$NXI_IMAGE" "$d/core.nxi"; else python3 "$here/mknxi.py" --title dragon "$d/core.nxi"; fi

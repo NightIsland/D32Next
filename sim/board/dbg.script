@@ -1,0 +1,143 @@
+# sim/board dbg.script (make dbg, M11): the CPU debug monitor on the board.
+# The overlay (fw/d32mon.bin) is loaded from the internal card's
+# machines/dragon/; F9 breaks in, a breakpoint re-opens the monitor after
+# go; register and memory edits, step / next / finish / until / frames;
+# disassembly; save in all four formats to the external card and load back
+# (the Makefile then checks the files against the ROM with mtools); the
+# I/O and text-screen pages; NMI + 9; a breakpoint at the first instruction
+# after a power cycle (before the board's fs_seen).  Throughout: genlock and
+# every output frame = the input frame it shows (resumes are seamless), the
+# ce check (CPU registers only in debug-write clks).
+# Commands: see menu.script and e2e.script; mkey <text> types to the helper
+# over PS/2 at once ('|' = Enter).
+wait monitor: loaded
+wait ready
+screen OK
+# F9: break in (BASIC's key wait), then a breakpoint at the end of the
+# cursor-blink delay loop (X = 0 there) and go: the bp re-opens the monitor
+ps2 01 f0 01
+wait monitor: BREAK
+mkey b bbcc|
+wait mon: b bbcc
+osd 23 bp 0:BBCC
+mkey g|
+wait monitor: go
+wait monitor: BP BBCC
+dump bp
+osd 1 PC=BBCC A=0D B=01 DP=00 CC=E....Z..
+osd 2 X=0000 Y=B39B U=82EC S=7F2A [S]=B53D0102
+osd 4 >BBCC 39       RTS
+# register edit and back; memory edit (screen RAM), seen in the pane and on the Dragon's screen
+mkey r y=1234|
+wait mon: r y=1234
+dump regs
+osd 2 X=0000 Y=1234 U=82EC S=7F2A [S]=B53D0102
+mkey r y=b39b|
+wait mon: r y=b39b
+mkey m 400 = 48 49|
+wait mon: m 400
+dump mem
+osd 16 0400 48 49 69 60 71 79 78 72 HIi`qyxr
+screen HI
+# disassembly of the reset entry
+mkey d b3b4|
+wait mon: d b3b4
+osd 4  B3B4 318CE4   LEAY  <$b39b,PCR
+# step, next, finish, until, frames
+mkey s 10|
+wait monitor: STEP
+mkey n|
+wait monitor:
+mkey fin|
+wait monitor: FINISH
+mkey u bbca|
+wait monitor: UNTIL BBCA
+mkey bc 0|
+wait mon: bc 0
+mkey fr 2|
+wait monitor: TICK
+mkey b bbcc|
+wait mon: b bbcc
+# save: BIN, S19, CAS, raw (the Makefile compares them with the ROM)
+mkey save "MON.BIN" 8000 80ff|
+wait mon: save "MON.BIN"
+osd 23 saved 256 bytes, BIN
+mkey save "MON.S19" 8000 801f 8000 s19|
+wait mon: save "MON.S19"
+osd 23 saved 32 bytes, S19
+mkey save "MON.CAS" 8000 80ff b3b4|
+wait mon: save "MON.CAS"
+osd 23 saved 256 bytes, CAS
+mkey save "MON.RAW" 8000 800f|
+wait mon: save "MON.RAW"
+osd 23 saved 16 bytes, raw
+# load back into RAM: BIN at 3000, CAS at 3100, raw at 3200; S19 onto the ROM itself (a live patch, same bytes)
+mkey load "MON.BIN" 3000|
+wait mon: load "MON.BIN"
+osd 23 loaded 256 at 3000 exec 8000
+mkey load "MON.CAS" 3100|
+wait mon: load "MON.CAS"
+osd 23 loaded 256 at 3100 exec B3B4
+mkey load "MON.RAW" 3200|
+wait mon: load "MON.RAW"
+osd 23 loaded 16 at 3200
+mkey load "MON.S19"|
+wait mon: load "MON.S19"
+osd 23 loaded 32 at 8000 exec 8000
+mkey cmp 3000 30ff 8000|
+wait mon: cmp
+osd 23 same
+mkey cmp 3100 31ff 8000|
+wait mon: cmp 3100
+osd 23 same
+mkey cmp 3200 320f 8000|
+wait mon: cmp 3200
+osd 23 same
+# the I/O page and the text screen, any key returns
+mkey io|
+sleep 300
+osd 0  I/O (no side effects)           any key
+osd 7 SAM  V=0 F=0400 P=0 R=0 M=2 TY=0
+dump io
+ps2 29 f0 29
+wait mon: io
+mkey scr|
+sleep 300
+dump scr
+ps2 29 f0 29
+wait mon: scr
+# go: the Dragon runs on and takes keys again
+mkey bc *|
+wait mon: bc
+mkey g|
+wait monitor: go
+type PRINT 1+1|
+screen  2
+# NMI + 9 breaks in, F9 resumes
+nmi 1
+sleep 30
+mem 21
+sleep 5
+nmi 0
+wait monitor: BREAK
+ps2 01 f0 01
+wait monitor: go
+# a breakpoint at the first instruction, after a power cycle: the core
+# stops at tick 64, before the board has seen a frame start
+ps2 01 f0 01
+wait monitor: BREAK
+mkey b b3b4|
+wait mon: b b3b4
+mkey g|
+wait monitor: go
+restart
+wait monitor: loaded
+wait monitor: BP B3B4
+dump boot
+osd 4 >B3B4 318CE4   LEAY  <$b39b,PCR
+mkey bc *|
+wait mon: bc
+mkey g|
+wait monitor: go
+screen OK
+end

@@ -2,6 +2,8 @@
 // media (settings file), runs the OSD media menu while it is open (hotkey F11
 // / NMI+M in hardware) and the media manager's write-back at all times; on
 // testbench request (HW_TEST) a FatFs write test and an SRAM window test.
+// M11: loads the CPU debug monitor overlay (d32mon.bin, mon.h) into SRAM and
+// runs it on F9 / NMI+9 (MENU [1]) or when the core stops at a breakpoint.
 #include "hw.h"
 #include "board_cfg.h"
 #include "blockdev.h"
@@ -9,6 +11,8 @@
 #include "media.h"
 #include "con.h"
 #include "sd.h"
+#include "mon.h"
+#include "build_id.h"
 #include <string.h>
 
 const struct board_vol board_vols[BOARD_VOLUMES] = BOARD_VOL_TABLE;
@@ -46,10 +50,9 @@ static int mem_key(int i)
     return i < 40 && m[i] ? K_CHR | m[i] : K_NONE;
 }
 
-static int next_key(void)
+static int key_ev(uint32_t ev)                 // one HW_KBD event -> menu key
 {
     static int e0, f0;
-    uint32_t ev = HW_KBD;
     if (!(ev & KEV_VALID)) return K_NONE;
     int t = (ev >> 8) & 3, c = ev & 0xff;
     if (t == KEV_MPRESS) return mem_key(c);
@@ -59,6 +62,29 @@ static int next_key(void)
     int k = f0 ? K_NONE : ps2_key(c | e0 << 8);
     e0 = f0 = 0;
     return k;
+}
+static int next_key(void) { return key_ev(HW_KBD); }
+
+// ---- M11: the CPU debug monitor overlay ---------------------------------------
+static struct mon_api mon_api = { bd_open, bd_read, bd_write, bd_size, bd_close, media_poll,
+                                  menu_show, menu_key, key_ev, con_puts, 0, 0 };
+static int mon_ok;
+#define MON_HDR ((const struct mon_hdr *)(SRAM + MON_BASE))
+static void mon_load(void)
+{
+    char path[48];
+    strcpy(path, ROM_DIR);
+    strcat(path, "d32mon.bin");
+    int h = bd_open(path, BD_READ);
+    if (h >= 0) {
+        uint32_t n = bd_size(h);
+        mon_ok = n >= sizeof(struct mon_hdr) && n <= MON_MAX && bd_read(h, 0, (void *)(SRAM + MON_BASE), n) == (int)n &&
+             MON_HDR->magic == MON_MAGIC && MON_HDR->id == BUILD_ID && MON_HDR->end <= 0x40000000u + MON_BASE + MON_MAX;
+        bd_close(h);
+    }
+    con_puts(mon_ok ? "monitor: loaded\n" : h < 0 ? "monitor: not installed\n" : "monitor: wrong version\n");
+    mon_api.coco = coco;
+    mon_api.ntsc = coco && !(HW_ROM & ROM_COCOPAL);
 }
 
 // ---- testbench requests ----------------------------------------------------
@@ -170,11 +196,19 @@ int main(void)
     if (t & 2) sram_test();
     if (t & 4) raw_test();
     media_init(1);
+    mon_load();
     con_puts("ready\n");
     int was = 0;
     for (;;) {
         media_poll();
-        int open = HW_MENU & 1;
+        uint32_t mn = HW_MENU;
+        int open = mn & 1;
+        // M11: F9 / NMI+9, or a stop at a breakpoint (DCTL [0]) with the menu closed
+        if (!open && ((mn & 2) || (MR(0x080) & 1))) {
+            if (mon_ok) MON_HDR->entry(&mon_api);
+            else HW_MENU = mn & ~2u;
+            continue;
+        }
         if (open != was) {
             was = open;
             if (!open) { con_puts("menu closed\n"); continue; }
