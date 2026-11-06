@@ -33,8 +33,8 @@ small items for the tester's second package). Decisions: docs/ISSUES.md "pkg2".
 - dev runs: helper PASS (stack 1264 B as before), video PASS, rom64 PASS (2
   switches, bus = XRoar d64 then d32, lock 2x, lost 0), lint clean, synth OK
   (4 MMCME2_BASE, 4 BUFGMUX_CTRL, RAMB36 26, RAMB18 6).
-- gates: `setsid nohup sh tools/gates_pkg2.sh > sim/gates/run.log 2>&1 &`
-  (restart-safe; summary in sim/gates/summary.txt).
+- gates: `setsid nohup sh tools/gates.sh full > sim/gates/full.log 2>&1 &`
+  (tools/gates.sh since 1 Nov; restart-safe; summary in sim/gates/full.txt).
 
 ## Gate results
 (filled in at the end)
