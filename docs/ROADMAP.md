@@ -17,7 +17,7 @@ machines arriving later in November; everything else is a post-v1.0 extra.
    labels, and a hardware check of the config block and core browser.
 2. **M7 CoCo 1/2** and **M9.1 OS-9 validation** done (merged 1 Nov,
    merge-m7-os9; CoCo main + FB meet timing in Vivado).
-3. **M11** CPU debug monitor, phase 1 (the one extra kept before v1.0: the
+3. **M11** CPU debug monitor, phase 1: **done in sim 6 Nov (merged aa213b5; Vivado pending)** (the one extra kept before v1.0: the
    Next team want CPU debugging in every core), alongside short variants of
    the slow gates (fmt, os9) for the smoke tier.
 4. **R v1.0** release (KS3): docs, package, offer to the Next team.
