@@ -24,7 +24,7 @@ machines arriving later in November; everything else is a post-v1.0 extra.
    the slow gates (fmt, os9) for the smoke tier.
 4. **R v1.0** release (KS3): docs, package, offer to the Next team.
 
-Post-v1.0 extras, in order: **M10.2** turbo; **M9.2** MMU + 2 MB, then
+Post-v1.0 extras, in order: **M12** investigation first (user, 6 Nov: its result may replace or reshape M10.2; in progress, branch m12); then **M10.2** turbo as M12 recommends; **M9.2** MMU + 2 MB, then
 **M9.3** HD6309; **M11** phases 2-3; **M8** Pi Zero back end; **M13** KS2
 basic Dragon 64 build, if wanted (on-chip media manager or Pi Zero, decided
 then); **M12** when suitable; investigations **M14** serial, **M15** network and **M16** Dragon Beta (below).
@@ -115,7 +115,7 @@ then); **M12** when suitable; investigations **M14** serial, **M15** network and
     self-modifying code and RAM copies of ROM.
 * Deliverable: options, expected speed-ups vs plain turbo, cost, and whether
   any of it is worth doing.
-* Prerequisites: M10.2 and the M9.3 findings.
+* Order changed (user, 6 Nov): M12 runs before M10.2, since it may replace it.
 
 ## Giving back to XRoar
 
