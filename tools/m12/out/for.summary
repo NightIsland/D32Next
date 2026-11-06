@@ -1,35 +1,35 @@
-# for: window 71752400-87542896 (986906 1x cycles), waits bbc0-bbcf
-# run.sh  --frames 900 --keys '66:10 POKE1535,1:FORI=1TO1000:NEXT:POKE1535,2
-RUN
+# for: window 83129616-98923312 (987106 1x cycles), waits bbc0-bbcf
+# run.sh  --frames 2000 --keys '66:10 POKE1535,1:FORI=1TO1000:NEXT:POKE1535,2
+;278:RUN
 '
-cycles 986906 (1.109 s at 0.89 MHz), instructions 223042, CPI 4.42
-  fetch         444630  45.1%
-  read          140230  14.2%
-  write          93397   9.5%
-  dead          243683  24.7%
-  dummy          63959   6.5%
-  int_entry       1007   0.1%
-  io              3149   0.3%
+cycles 987106 (1.109 s at 0.89 MHz), instructions 223072, CPI 4.43
+  fetch         444704  45.1%
+  read          140272  14.2%
+  write          93401   9.5%
+  dead          243719  24.7%
+  dummy          63965   6.5%
+  int_entry       1045   0.1%
+  io              3153   0.3%
 memory cycles by region: IO R   0.2%, IO W   0.1%, RAM R  15.5%, RAM W   9.4%, ROM R  50.0%
-I/O accesses: ff00:3149
+I/O accesses: ff00:3153
 instruction mix (top 25 by cycles): mnem n cycles% CPI dead%
   JSR       11388   9.0%  7.82  25.6%
-  LDA       19882   8.7%  4.31  29.1%
+  LDA       19886   8.7%  4.31  29.1%
   STA       18992   8.2%  4.27  29.7%
-  LDX       15201   7.6%  4.94  20.2%
+  LDX       15205   7.6%  4.94  20.2%
   RTS       11165   5.7%  5.00  40.0%
   ROR        6211   4.4%  6.99  42.8%
   LDB       10582   4.1%  3.85  24.6%
-  STX        8115   4.1%  5.01  20.0%
-  BEQ       11894   3.6%  3.00  33.3%
+  STX        8117   4.1%  5.01  20.0%
+  BEQ       11896   3.6%  3.00  33.3%
   PULS       3017   2.7%  8.99  22.3%
   BSR        3784   2.7%  7.00  42.9%
   BNE        7651   2.3%  3.00  33.3%
-  JMP        5176   2.3%  4.39  27.2%
-  LDD        3100   1.9%  5.97  33.0%
-  TFR        3070   1.9%  6.00  66.7%
+  JMP        5180   2.3%  4.39  27.2%
+  LDD        3102   1.9%  5.97  33.0%
+  TFR        3072   1.9%  6.00  66.7%
   ADCA       4036   1.6%  4.00  25.0%
-  LEAX       3064   1.6%  5.00  60.0%
+  LEAX       3066   1.6%  5.00  60.0%
   STD        3046   1.5%  5.00  20.0%
   PSHS       2037   1.4%  6.99  28.6%
   CLR        2049   1.3%  6.49  30.8%
@@ -45,33 +45,33 @@ hot routines (exclusive, by call target): addr cycles%% inst dead%% io
   9203   6.3%    13353  42.6%      0  cum  44.3%
   92da   5.8%    13130  26.3%      0  cum  50.2%
   8335   5.7%    11085  32.1%      0  cum  55.9%
-  93bf   5.7%    11011  26.8%      0  cum  61.6%
+  93bf   5.7%    11011  26.8%      0  cum  61.5%
   84dc   5.5%    12024  35.2%      0  cum  67.0%
   93de   5.4%    12155  28.3%      0  cum  72.5%
   9441   4.9%    13460  30.9%      0  cum  77.4%
   bbec   4.1%     9124  27.6%   3025  cum  81.5%
-  bbcd   2.9%     4054  32.1%     18  cum  84.4%
+  bbcd   2.9%     4054  32.1%     18  cum  84.3%
   91f7   2.7%     7042  31.3%      0  cum  87.1%
-  bb00   2.2%     6328  28.8%      0  cum  89.3%
+  bb00   2.2%     6334  28.8%      0  cum  89.3%
   910b   1.9%     4037  26.3%      0  cum  91.2%
   00a5   1.9%     4062  22.2%      0  cum  93.1%
   009f   1.8%     4044  33.3%      0  cum  94.9%
   851b   1.6%     3019  31.3%      0  cum  96.5%
-  9418   1.2%     4005  33.3%      0  cum  97.8%
+  9418   1.2%     4005  33.3%      0  cum  97.7%
   019a   0.5%     1002  40.0%      0  cum  98.3%
   0179   0.5%     1002  40.0%      0  cum  98.8%
   8006   0.4%     1002  25.0%      0  cum  99.2%
-  9d00   0.2%      371  26.5%    106  cum  99.4%
-  af00   0.1%      212  42.1%      0  cum  99.5%
+  9d00   0.2%      385  26.5%    110  cum  99.4%
+  af00   0.1%      220  42.1%      0  cum  99.5%
   9473   0.1%      208  27.4%      0  cum  99.6%
-wait loops:   0.0%; compute part: mem 676088 (fetch 444603), dead+dummy 307633, io 3140
-speed-up vs 1x: (a)2x 1.99, (a)4x 3.94, (a)8x 7.73, (a)16x 14.90, (b)16x+dead@1clk 17.43, (b)8x+dead@1clk 9.98, (d)1clk/mem,no dead 38.13, (d)+16-bit fetch 52.12, (a)16x,no wait 14.91
+wait loops:   0.0%; compute part: mem 676242 (fetch 444677), dead+dummy 307675, io 3144
+speed-up vs 1x: (a)2x 1.99, (a)4x 3.94, (a)8x 7.73, (a)16x 14.90, (b)16x+dead@1clk 17.43, (b)8x+dead@1clk 9.98, (d)1clk/mem,no dead 38.12, (d)+16-bit fetch 52.10, (a)16x,no wait 14.91
 hot PCs: 9203:1.5% 9205:1.5% 9207:1.5% 9201:1.3% 009f:1.2% 00a5:1.0% bb34:1.0% bbea:1.0% bc70:0.9% 00a8:0.8% 910b:0.8% 849f:0.8%
-flag liveness (dynamic): flag-writing instructions 142195 (63.8% of instructions)
-  C written    36787: dead  41.3%  read  58.7%
-  V written   127746: dead  98.0%  read   2.0%
-  Z written   142135: dead  83.0%  read  17.0%
-  N written   139071: dead  95.2%  read   4.8%
+flag liveness (dynamic): flag-writing instructions 142213 (63.8% of instructions)
+  C written    36789: dead  41.3%  read  58.7%
+  V written   127760: dead  98.0%  read   2.0%
+  Z written   142151: dead  83.0%  read  17.0%
+  N written   139085: dead  95.2%  read   4.8%
   H written     5560: dead 100.0%  read   0.0%
-  instructions whose flag results are all overwritten unread: 97265 = 68.4% of flag writers
-adjacent pairs (top 12 by count): STA+LDA:4.5%, LDA+STA:4.4%, LDX+STX:2.7%, ROR+ROR:1.9%, LDA+ADCA:1.8%, ADCA+STA:1.8%, BCC+RTS:1.4%, STX+LDX:1.3%, SUBB+BEQ:1.2%, ROR+RORA:0.9%, RORA+INCB:0.9%, INCB+BNE:0.9%
+  instructions whose flag results are all overwritten unread: 97273 = 68.4% of flag writers
+adjacent pairs (top 12 by count): STA+LDA:4.5%, LDA+STA:4.4%, LDX+STX:2.7%, ROR+ROR:1.9%, ADCA+STA:1.8%, LDA+ADCA:1.8%, BCC+RTS:1.4%, STX+LDX:1.3%, SUBB+BEQ:1.2%, ROR+RORA:0.9%, RORA+INCB:0.9%, INCB+BNE:0.9%

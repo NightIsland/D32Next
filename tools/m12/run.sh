@@ -2,6 +2,8 @@
 # M12 profiles: XRoar reference runs of BASIC / DragonDOS / OS-9 workloads,
 # profiled by m12.py.  Restart-safe: a scenario with out/NAME.summary is kept.
 #   D32_REF=/home/claude/ref sh tools/m12/run.sh [NAME ...]
+#   NM=1 ...: the mark scenarios on an HD6309 in native mode (window lengths -> out/nm.txt;
+#   needs $D32_REF/xroar-build-m12 = build.sh + 6309-native-reset.patch)
 # Window modes: mark = POKE1535,1 .. POKE1535,2 (bus writes $05FF);
 #   boot = reset .. first hook at $BBC8; enter = last key release .. first hook at the Dragon 32 BASIC input wait
 #   loop ($BBC8); kev:I:J = KEYS event I .. KEYS event J (J empty = run end).
@@ -23,12 +25,29 @@ WT=bbc0-bbcf    # Dragon 32 BASIC keyboard wait loop
 one() {
 	n=$1 mode=$2 waits=$3 frames=$4 keys=$5; shift 5
 	[ -s $O/$n.summary ] && return 0
+	# "|"-separated BASIC lines: each typed 40 frames after the previous ENTER, then RUN
+	case $keys in *\|*) keys=$(python3 -c '
+import sys; f, out = 66, []
+for l in [x for x in sys.argv[1].split("|") if x] + ["RUN"]:
+    out.append("%d:%s\\n" % (f, l)); f += 4 * (len(l.replace("\\;", ";")) + 1) + 40
+print(";".join(out))' "$keys") ;; esac
 	d=$O/$n; rm -rf $d
+	if [ -n "${NM:-}" ]; then
+		# HD6309 in native mode from reset (6309-native-reset.patch): window length only
+		grep -q "^$n " $O/nm.txt 2> /dev/null && return 0
+		XREF_6309_NM=1 sh $R "$@" $K --frames $frames --keys "$keys" --no-frames --no-events --gzip-live --out $d.nm \
+			--xroar $D32_REF/xroar-build-m12/src/xroar -- -machine-cpu 6309 > /dev/null 2>&1
+		A=$(zcat $d.nm/bus.txt.gz | awk '$2=="05ff" && $3=="W" && $4=="01" {print $1; exit}')
+		B=$(zcat $d.nm/bus.txt.gz | awk '$2=="05ff" && $3=="W" && $4=="02" {print $1; exit}')
+		echo "$n $A $B $(( (B - A) / 16 ))" >> $O/nm.txt; rm -rf $d.nm
+		return 0
+	fi
 	sh $R "$@" $K --frames $frames --keys "$keys" --no-frames --gzip-live --out $d > /dev/null 2>&1
 	case $mode in
 	mark)
 		A=$(zcat $d/bus.txt.gz | awk '$2=="05ff" && $3=="W" && $4=="01" {print $1; exit}')
-		B=$(zcat $d/bus.txt.gz | awk '$2=="05ff" && $3=="W" && $4=="02" {print $1; exit}') ;;
+		B=$(zcat $d/bus.txt.gz | awk '$2=="05ff" && $3=="W" && $4=="02" {print $1; exit}')
+		[ -n "$A" ] && [ -n "$B" ] || { echo "$n: markers missing"; return 0; } ;;
 	boot) A=0 B= ;;
 	enter)
 		A=$(zcat $d/events.txt.gz | awk '$2=="KEYS" {t=$1} END {print t}')
@@ -55,13 +74,13 @@ one() {
 
 sc() { case $1 in
 boot)   one boot boot $WT 66 '' ;;
-for)    one for mark $WT 900 '66:10 POKE1535,1:FORI=1TO1000:NEXT:POKE1535,2\nRUN\n' ;;
-arith)  one arith mark $WT 900 '66:10 POKE1535,1:FORI=1TO200:A=A+I*2-I/3:NEXT:POKE1535,2\nRUN\n' ;;
-fp)     one fp mark $WT 1100 '66:10 POKE1535,1:FORI=1TO30:A=SIN(I)*SQR(I)+LOG(I):NEXT:POKE1535,2\nRUN\n' ;;
-print)  one print mark $WT 900 '66:10 POKE1535,1:FORI=1TO40:PRINT"HELLO WORLD";I:NEXT:POKE1535,2\nRUN\n' ;;
-str)    one str mark $WT 1100 '66:10 POKE1535,1:FORI=1TO100:A$=A$+"X":B$=MID$(A$,I,1)+LEFT$(A$,5):NEXT:POKE1535,2\nRUN\n' ;;
-gfx)    one gfx mark $WT 2400 '66:10 POKE1535,1:PMODE4,1:PCLS:FORI=0TO255STEP8:LINE(0,0)-(I,191),PSET:NEXT:CIRCLE(128,96),80:POKE1535,2\nRUN\n' ;;
-sort)   one sort mark $WT 2600 '66:10 POKE1535,1:DIMA(30):FORI=1TO30:A(I)=RND(100):NEXT:FORI=1TO29:FORJ=I+1TO30:IFA(I)>A(J)THENT=A(I):A(I)=A(J):A(J)=T\n20 NEXTJ,I:POKE1535,2\nRUN\n' ;;
+for)    one for mark $WT 2000 '10 POKE1535,1:FORI=1TO1000:NEXT:POKE1535,2|' ;;
+arith)  one arith mark $WT 2000 '10 POKE1535,1:FORI=1TO200:A=A+I*2-I/3:NEXT:POKE1535,2|' ;;
+fp)     one fp mark $WT 2000 '10 POKE1535,1:FORI=1TO30:A=SIN(I)*SQR(I)+LOG(I):NEXT:POKE1535,2|' ;;
+print)  one print mark $WT 2000 '10 POKE1535,1:FORI=1TO40:PRINT"HELLO WORLD";I:NEXT:POKE1535,2|' ;;
+str)    one str mark $WT 2000 '10 POKE1535,1:FORI=1TO100:A$=A$+"X":B$=MID$(A$,I,1)+LEFT$(A$,5):NEXT:POKE1535,2|' ;;
+gfx)    one gfx mark $WT 2000 '10 POKE1535,1:PMODE4,1:PCLS:FORI=0TO255STEP8:LINE(0,0)-(I,191),PSET:NEXT:CIRCLE(128,96),80:POKE1535,2|' ;;
+sort)   one sort mark $WT 6000 '10 POKE1535,1:DIMA(30):FORI=1TO30:A(I)=RND(100):NEXT:FORI=1TO29:FORJ=I+1TO30:IFA(I)>A(J)THENT=A(I):A(I)=A(J):A(J)=T|20 NEXTJ,I:POKE1535,2|' ;;
 dosdir) one dosdir enter $WT 400 '90:DIR\n' --dos roms/ddos10.rom --disk $O/big.dsk ;;
 dosload) one dosload enter $WT 600 '90:LOAD"BIG.BIN"\n' --dos roms/ddos10.rom --disk $O/big.dsk ;;
 dossave) one dossave enter $WT 900 '90:SAVE"X.BIN",&H3000,&H4FFF,&H3000\n' --dos roms/ddos10.rom --disk $O/big.dsk ;;
