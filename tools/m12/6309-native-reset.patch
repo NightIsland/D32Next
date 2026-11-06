@@ -1,0 +1,11 @@
+--- a/src/mc6809/hd6309.c	2026-11-06 23:37:40.546743514 +0000
++++ b/src/mc6809/hd6309.c	2026-11-06 23:37:40.548143787 +0000
+@@ -329,7 +329,7 @@
+ 		switch (hcpu->state) {
+ 
+ 		case hd6309_state_reset:
+-			REG_MD = 0;
++			REG_MD = getenv("XREF_6309_NM") ? MD_NM : 0;
+ 			REG_DP = 0;
+ 			REG_CC |= (CC_F | CC_I);
+ 			cpu->nmi_armed = 0;
