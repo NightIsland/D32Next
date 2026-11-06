@@ -1,0 +1,69 @@
+# sim/board short formatting test (make fmt-short; as fmt.script, but the
+# DOS ROM on the card is tools/cart/mkcart.py wtrack, DSKINIT's Write Track
+# loop for cylinders 0-2, both sides): menu "New blank disk" -> FMT.VDK
+# (40 x 1, all 0) on drive 1 -> any key: the ROM formats (the core grows a
+# side, split layout) -> the firmware writes the grown image back whole after
+# 2 s idle.  The Makefile compares the card's FMT.VDK with XRoar's image after
+# the same ROM on the same blank VDK, and the WD2797 accesses.
+wait vol 1 (External, CS1): mounted
+wait ready
+menu 0
+
+# F11, Down x7: New blank disk; Enter: the form
+ps2 78 f0 78
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+osd 10  New disk
+ps2 5a f0 5a
+wait osd ready
+osd 1  New blank disk (External card, .VDK)
+# name FMT (PS/2), Enter: Tracks 40; Down x3: Create (sides 1, drive 1); Enter
+ps2 2b f0 2b
+wait osd ready
+ps2 3a f0 3a
+wait osd ready
+ps2 2c f0 2c
+wait osd ready
+osd 3  Name       FMT_
+ps2 5a f0 5a
+wait osd ready
+osd 4  Tracks     40
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 5a f0 5a
+wait new disk 1:/FMT.VDK
+wait mount drive1 1:/FMT.VDK
+wait cfg: saved
+wait osd ready
+osd 3  Drive 1    FMT.VDK
+osd 22  Disk inserted
+# Esc: the Dragon runs on; any key starts the format (6 tracks, ~2.5 s)
+ps2 76 f0 76
+wait menu closed
+menu 0
+screen WT READY
+sleep 300
+type G
+timeout 20000
+screen WT OK
+# 2 s idle, then the grown write-back (~720 blocks; wait gives up after 5 s)
+sleep 4000
+wait grown image
+end

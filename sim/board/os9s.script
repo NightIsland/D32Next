@@ -1,0 +1,46 @@
+# sim/board short OS-9 test (make os9-short; as os9.script, cut short): menu ->
+# the user's OS9-1.DSK on drive 1 (Dragon 64 cfg) -> DragonDOS BOOT -> 11 s
+# of OS-9's boot (DragonDOS loads the boot track, the OS-9 driver starts
+# reading OS9Boot) -> end.  No write-back: the Makefile compares the WD2797
+# accesses with the start of XRoar's (status reads aside).
+wait vol 1 (External, CS1): mounted
+wait ready
+menu 0
+
+# F11, Enter on Drive 1: browser on the external card's root; Down Down Enter: disks
+ps2 78 f0 78
+wait osd ready
+osd 3  Drive 1    -
+ps2 5a f0 5a
+wait osd ready
+osd 1  External:/
+osd 5  disks/
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 5a f0 5a
+wait osd ready
+osd 1  External:/disks
+osd 5  TEST.DSK                          180K
+# Down Down Enter: mount TEST.DSK on drive 1 -> main screen, settings saved
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 5a f0 5a
+wait mount drive1 1:/DISKS/TEST.DSK
+wait cfg: saved
+wait osd ready
+osd 3  Drive 1    TEST.DSK
+osd 22  Disk inserted
+frame
+# Esc: the Dragon (64, DragonDOS 1.0) runs on; BOOT (~19 s to the TIME prompt)
+ps2 76 f0 76
+wait menu closed
+menu 0
+screen OK
+sleep 300
+type BOOT|
+sleep 11000
+end
