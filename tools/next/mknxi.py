@@ -34,12 +34,12 @@ else:
     out = sys.argv[2]
     src = Image.open(sys.argv[1]).convert('RGB')
     src.thumbnail((W, H), Image.LANCZOS)
-    im = Image.new('RGB', (W, H), (0, 0, 0))
+    im = Image.new('RGB', (W, H), src.getpixel((0, 0)))   # letterbox in the photo's background
     im.paste(src, ((W - src.width) // 2, (H - src.height) // 2))
 
-# quantise to the Next's 9-bit colours (3 bits per channel), then to 256 entries
-im = im.point(lambda v: (v * 7 + 127) // 255 * 255 // 7)
-p = im.quantize(256, dither=Image.FLOYDSTEINBERG)
+# 256 adaptive colours first (smooth), then each entry rounded to the Next's
+# 9-bit RGB333; quantising pixels to 3 bits per channel first posterises photos
+p = im.quantize(256, method=Image.MEDIANCUT, dither=Image.FLOYDSTEINBERG)
 pal = (p.getpalette() + [0] * 768)[:768]
 hdr = bytearray()
 for i in range(256):
