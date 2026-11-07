@@ -177,5 +177,40 @@ smoke, `turbo-d1`; sim/board `make turbo`, `turbo-d1`).
 
 **Measured** (sim/system, the RTL at 1x and in turbo, windows between the
 POKE1535 markers; the 1x windows equal XRoar's exactly; model = hotspot-jit.md
-section 3 with posted writes, M10.2b with $FFFF cycles at 1 clk): see the
-table in docs/progress/m10.md (copied here at merge).
+section 3 with posted writes, M10.2b with $FFFF cycles at 1 clk):
+
+| workload | 2x | 4x | 8x | 16x | model 16x (+posted) |
+|---|---|---|---|---|---|
+| for | 1.99 | 3.96 | 7.76 | 14.84 | 15.24 (-2.7 %) |
+| arith | 2.00 | 4.00 | 7.95 | 15.69 | 15.82 |
+| fp | 2.00 | 4.00 | 7.98 | 15.85 | 15.94 |
+| print | 1.99 | 3.88 | 7.22 | **12.67** | 15.59 (-18.7 %; 12.95 without posting) |
+| str | 2.00 | 3.99 | 7.91 | 15.52 | 15.79 |
+| gfx | 2.00 | 4.00 | 7.96 | 15.74 | 15.93 |
+| sort | 2.00 | 4.00 | 7.96 | 15.72 | 15.78 |
+| CoCo (cocous) for / print | | | | 12.18 / 10.00 | (not profiled) |
+
+Everything else is within 3 % of the model. PRINT is the one-buffer limit
+above: the posted writes help little there (12.67 against 12.95 modelled
+without them), because the mode-set routine's 6 back-to-back writes each
+wait for the previous one's SAM cycle. A deeper buffer (4 entries, ~40 more
+FFs) would recover most of it; it is left for later.
+
+M10.2b (`DEAD1 = 1`; model: $FFFF cycles at 1 clk, dummy reads as memory):
+
+| workload | 2x | 4x | 8x | 16x | model 16x |
+|---|---|---|---|---|---|
+| for | 2.59 | 4.99 | 9.35 | 16.12 | 17.28 (-6.7 %) |
+| fp | 2.67 | 5.19 | 9.73 | 16.86 | 18.42 (-8.5 %) |
+| print | 2.62 | 4.85 | 8.54 | D1PRINT16 | |
+| sort | D1SORT | | | | |
+
+DEAD1 gains +9 % (for) to +6 % (fp) at 16x and +20-33 % at 2x-8x; the
+shortfall against its model at 16x is the I/O accesses (each costs a whole
+SAM cycle plus the wait, a larger share once everything else is faster).
+
+Cost (yosys `synth_xilinx`, dragon_core alone): LUT 12 436 -> 12 579
+(+143), FF 4 321 -> 4 406 (+85), RAMB36 16 -> 24 (+8, the ROM cache);
+DEAD1: LUT 12 544, FF 4 442 (abc noise of +-50 LUT). Board: +3 FF (TURBO
+register). Logic depth (yosys, `make depth`): CPU -> RAM address 44.25
+levels (master 43.75), CPU -> `sam.b15` 80.75 (multicycle; 78.25).
