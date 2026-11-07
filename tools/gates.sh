@@ -29,6 +29,8 @@
 # timing, ce, multicycle           board:all ce-mutant synth depth
 # CPU turbo (M10.2), ROM cache     system:turbo turbo-d1 cputest cmp m2 dbgbp, board:turbo turbo-d1
 #                                  all ce-mutant depth
+# MMU (M9.2), xm_* port writes      system:mmu cmp m2 d64 turbo turbo-d1 cputest,
+#                                  board:mmu all turbo ce-mutant synth depth
 # The CoCo bitstream's synth/depth/lint: board:synth-coco depth-coco lint-coco.
 export D32_REF=${D32_REF:-/home/claude/ref}
 R=$(cd "$(dirname "$0")/.." && pwd)
@@ -38,8 +40,8 @@ U="sim/vdg:test sim/hdmi:all sim/pia:test sim/sam:test"
 case $T in
 smoke) A="sim/system:cmp sim/system:m2 sim/system:dbgbp sim/system:fmt-short sim/system:os9-short sim/system:media-short sim/system:turbo-short $U"
        B="sim/board:lint sim/board:lint-coco sim/board:synth sim/board:depth sim/board:fmt-short sim/system:coco-short" ;;
-full)  A=$(for t in cmp m2 cart warm ghost cputest dbgbp dbgstep dbgedit dbgbrk dbgmut tape dos media rec cue rate d64 coco fmt os9 turbo turbo-d1; do printf 'sim/system:%s ' $t; done)
-       B="$(for t in lint lint-coco all cocoall roms e2e rec ce-mutant dbg turbo turbo-d1 synth synth-coco depth depth-coco os9 fmt; do printf 'sim/board:%s ' $t; done)$U" ;;
+full)  A=$(for t in cmp m2 cart warm ghost cputest dbgbp dbgstep dbgedit dbgbrk dbgmut tape dos media rec cue rate d64 coco fmt os9 turbo turbo-d1 mmu; do printf 'sim/system:%s ' $t; done)
+       B="$(for t in lint lint-coco all cocoall roms e2e rec ce-mutant dbg turbo turbo-d1 synth synth-coco depth depth-coco os9 fmt mmu; do printf 'sim/board:%s ' $t; done)$U" ;;
 gates) [ -n "$GATES" ] || { sed -n '2,8p' "$0"; exit 2; }
        A=; B=; for g in $GATES; do case $g in sim/system:*) A="$A $g" ;; *) B="$B $g" ;; esac; done ;;
 *)     sed -n '2,8p' "$0"; exit 2 ;;
