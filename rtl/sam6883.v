@@ -38,6 +38,11 @@
 //                    byte must be read with this address in that tick.
 //   hs_n, fs_n       VDG syncs.  An edge is acted on in the tick during which
 //                    the new level is first present on the input.
+//   ta, trnw         D32Next M10.2 turbo: a second CPU address, decoded
+//                    combinationally (any tick) with the latched register
+//                    for the glue's turbo memory cycles: ts (S, as s),
+//                    tras0 (RAM, bank 0) and tz ({Zcol, Zrow}).
+//                    The SAM itself never uses them.
 //   cr               control register in XRoar get_register() layout
 //                    (V=[2:0], F15..9=[9:3], P=[10], R=[12:11], M=[14:13],
 //                    TY=[15]).  On the cycle_start tick of a register write
@@ -85,7 +90,12 @@ module sam6883 #(
     output wire [7:0]  vcol,
     input  wire        hs_n,
     input  wire        fs_n,
-    output wire [15:0] cr
+    output wire [15:0] cr,
+    input  wire [15:0] ta,
+    input  wire        trnw,
+    output wire [2:0]  ts,
+    output wire        tras0,
+    output wire [15:0] tz
 );
 
 // Divider configurations (vdg_ydivs/vdg_xdivs/vdg_hclrs)
@@ -181,41 +191,47 @@ reg  [6:0]  vin   /*verilator public_flat_rd*/ = 7'd0;  // inputs: {b15,ydiv4,yd
 // CPU cycle decode (mc6883_mem_cycle), using the register before this cycle
 
 wire        at_start   = (pos == 5'd0);
-wire        is_ffxx    = (a[15:8] == 8'hff);
-wire        is_io0     = is_ffxx && a[7:5] == 3'd0;
-wire        is_io1     = is_ffxx && a[7:5] == 3'd1;
-wire        is_io2     = is_ffxx && a[7:5] == 3'd2;
-wire        is_sam_reg = is_ffxx && a[7:5] == 3'd6;
-wire        is_irq_vec = is_ffxx && a[7:5] == 3'd7;
-wire        is_8xxx    = (a[15:13] == 3'd4);
-wire        is_axxx    = (a[15:13] == 3'd5);
-wire        is_cxxx    = (a[15:14] == 2'd3) && !is_ffxx;
-wire        is_upper   = is_8xxx || is_axxx || is_cxxx;
 wire        old_ty     = cr_q[15];
 wire [1:0]  old_r      = cr_q[12:11];
+wire        is_ffxx    = (a[15:8] == 8'hff);
+wire        is_io0     = is_ffxx && a[7:5] == 3'd0;
+wire        is_sam_reg = is_ffxx && a[7:5] == 3'd6;
 wire        is_ram     = !a[15] || (old_ty && !is_ffxx);
 
-reg  [2:0]  s_new;
-always @* begin
-    if      (is_io0) s_new = 3'd4;
-    else if (is_io1) s_new = 3'd5;
-    else if (is_io2) s_new = 3'd6;
-    else if (IS_785 != 0 && is_irq_vec && !rnw) s_new = 3'd7;
-    else if (is_irq_vec) s_new = 3'd2;
-    else if (is_ffxx) s_new = 3'd7;
-    else if (is_upper && old_ty && rnw) s_new = 3'd0;
-    else if (IS_785 != 0 && is_upper && old_ty) s_new = 3'd7;
-    else if (is_8xxx) s_new = 3'd1;
-    else if (is_axxx) s_new = 3'd2;
-    else if (is_cxxx) s_new = 3'd3;
-    else if (rnw) s_new = 3'd0;
-    else s_new = 3'd7;
-end
+// S (also for the turbo address ta, D32Next M10.2)
+/* verilator lint_off UNUSEDSIGNAL */
+function [2:0] sdec(input [15:0] ad, input rw, input ty);
+    reg ff, up;
+    begin
+        ff = ad[15:8] == 8'hff;
+        up = ad[15] && !ff;
+        if      (ff && ad[7:5] == 3'd0) sdec = 3'd4;
+        else if (ff && ad[7:5] == 3'd1) sdec = 3'd5;
+        else if (ff && ad[7:5] == 3'd2) sdec = 3'd6;
+        else if (IS_785 != 0 && ff && ad[7:5] == 3'd7 && !rw) sdec = 3'd7;
+        else if (ff && ad[7:5] == 3'd7) sdec = 3'd2;
+        else if (ff) sdec = 3'd7;
+        else if (up && ty && rw) sdec = 3'd0;
+        else if (IS_785 != 0 && up && ty) sdec = 3'd7;
+        else if (ad[15:13] == 3'd4) sdec = 3'd1;
+        else if (ad[15:13] == 3'd5) sdec = 3'd2;
+        else if (up) sdec = 3'd3;
+        else if (rw) sdec = 3'd0;
+        else sdec = 3'd7;
+    end
+endfunction
+/* verilator lint_on UNUSEDSIGNAL */
+wire [2:0]  s_new = sdec(a, rnw, old_ty);
 
 // Address translation and RAS with the old M/P.  ras1_bit for RAS selection.
 wire [15:0] z_new     = xlate(a, cr_q[14:13], cr_q[10], 1'b1);
 wire        small_ram = (cr_q[14:13] == 2'd0) || (cr_q[14:13] == 2'd1 && !(IS_785 != 0 && cr_q[10]));
 wire        a_ras1    = (cr_q[14:13] == 2'd0) ? a[12] : (cr_q[14:13] == 2'd1) ? a[14] : 1'b0;
+
+// Turbo decode of ta (M10.2)
+assign ts    = sdec(ta, trnw, old_ty);
+assign tras0 = (!ta[15] || (old_ty && ta[15:8] != 8'hff)) && !((cr_q[14:13] == 2'd0) ? ta[12] : (cr_q[14:13] == 2'd1) ? ta[14] : 1'b0);
+assign tz    = xlate(ta, cr_q[14:13], cr_q[10], 1'b1);
 
 // Cycle length and rate state
 wire        fast_cycle = old_r[1] || (old_r == 2'd1 && !(is_ram || is_io0));
