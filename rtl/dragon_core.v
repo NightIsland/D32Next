@@ -611,14 +611,15 @@ reg       xm_go = 1'b0;
 // carries the CPU's access (1x and turbo), read every clk at the CPU address
 // for turbo.  Cleared during a cold reset (>= 32768 clks on the board; the
 // pages change only then); sim: the power-on zeros.
-reg [8:0]  xm_tc [0:32767];
+// One write port with a muxed address: two writes with different addresses
+// make Vivado infer two write ports and build the array from LUTs (7 Nov).
+(* ram_style = "block" *) reg [8:0] xm_tc [0:32767];
 reg [14:0] xm_ti = 15'd0;
 reg        xm_tf = 1'b0;
 always @(posedge clk)
     if (XROM != 0) begin
         xm_tq <= xm_tc[a[14:0]];
-        if (reset) xm_tc[rclr_a[14:0]] <= 9'd0;
-        else if (xm_ack && xm_tf) xm_tc[xm_ti] <= {1'b1, xm_rdata};
+        if (reset || (xm_ack && xm_tf)) xm_tc[reset ? rclr_a[14:0] : xm_ti] <= reset ? 9'd0 : {1'b1, xm_rdata};
     end
 always @(posedge clk)
     if (XROM == 0) begin
