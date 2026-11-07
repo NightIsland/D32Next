@@ -70,6 +70,7 @@
 
 module ks3_board #(
     parameter        COCO       = 0,        // M7: 1 = Tandy CoCo 1/2 bitstream (dragon_core COCO), see "CoCo"
+    parameter        DEAD1      = 0,        // M10.2b: dragon_core DEAD1 (turbo dead cycles in 1 clk; ks3_timing.xdc)
     parameter        COCO_PAL   = 0,        // COCO: 1 = PAL CoCo (576p50 as the Dragon), 0 = NTSC (480p60)
     parameter        VDG_T1     = 0,        // COCO: MC6847T1 (CoCo 2B)
     parameter [6:0]  ROM_PAGE   = 7'd12,    // resource=d32.rom,12
@@ -822,7 +823,7 @@ wire        c_stop = c_pause | dbg_stop;      // the core does not tick
 // DragonDOS from DOS_PAGE (8 KiB, mirrored).  The loader still reads them
 // at each load for the CRCs (and the same core start time).
 dragon_core #(.RAM_INIT(RAM_INIT), .RAM_CLEAR(1), .D64(STANDALONE == 0 && COCO == 0), .XROM(STANDALONE == 0),
-              .COCO(COCO), .COCO_PAL(COCO_PAL), .VDG_T1(VDG_T1)) core (
+              .COCO(COCO), .COCO_PAL(COCO_PAL), .VDG_T1(VDG_T1), .DEAD1(DEAD1)) core (
     .clk(clk_sys), .ce(ce), .reset(core_reset), .reset_warm(warm_reset),
     .rom_we(rom_we), .rom_addr(rom_addr), .rom_din(rom_din),
     .cart_we(cart_we), .cart_addr(rom_addr[13:0]), .cart_din(rom_din),

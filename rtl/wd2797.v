@@ -154,7 +154,7 @@ module wd2797 #(
     output wire [3:0]  dsk_bad,        // image header decoded and not loadable
     output wire [47:0] dsk_geom,       // {drive 3..0} x {grown, split, sides[1:0], cylinders[7:0]}
     output wire [39:0] regs,           // M11 debug shadow: {CR, DR, SR, TR, ST} (no side effects)
-    output wire        busy            // M10.2 auto-1x: a command runs (ST busy), NMI (DragonDOS) or HALT (RS-DOS) enabled
+    output wire        busy            // M10.2 auto-1x: a command runs (ST busy) or HALT (RS-DOS) enabled (DragonDOS leaves NMI enabled)
 );
 
 localparam [31:0] TPER = 32'd2872576;      // (6400-128) * 458: one revolution
@@ -1193,7 +1193,7 @@ always @(posedge clk) begin
 end
 
 assign regs = {cr, dr, sr, tr, st};
-assign busy = st[0] | nmi_en | hen;
+assign busy = st[0] | hen;
 assign dsk_geom = {g_grown[3], g_split[3], g_nh0[3] ? 2'd0 : g_nh2[3] ? 2'd2 : 2'd1, g_ncyl[31:24],
                    g_grown[2], g_split[2], g_nh0[2] ? 2'd0 : g_nh2[2] ? 2'd2 : 2'd1, g_ncyl[23:16],
                    g_grown[1], g_split[1], g_nh0[1] ? 2'd0 : g_nh2[1] ? 2'd2 : 2'd1, g_ncyl[15:8],

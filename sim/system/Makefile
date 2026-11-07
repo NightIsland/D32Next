@@ -816,3 +816,12 @@ turbo: $(B)/Vdragon_core $(B)/cocous/Vdragon_core $(COROM)
 	ROOT=$(ROOT) B=$(B) sh $(ROOT)/tools/turbo/run.sh out_turbo $(TURBOS)
 turbo-short: $(B)/Vdragon_core
 	ROOT=$(ROOT) B=$(B) sh $(ROOT)/tools/turbo/run.sh out_turbo cpu0 m2
+# M10.2b: the same scenarios on dragon_core DEAD1 = 1 (dead cycles in 1 clk)
+TURBOS_D1 ?= cpu m2 dbg firq for fp print sort
+.PHONY: turbo-d1
+$(B)/d1/Vdragon_core: tb.cpp $(ROOT)/fw/caswr.c $(ROOT)/fw/caswr.h $(RTL) $(ROOT)/rtl/lint.vlt $(B)/ram_init.hex
+	mkdir -p $(B)/d1
+	verilator --cc --exe --build -j 2 $(VFLAGS) --top-module dragon_core -GDEAD1=1 \
+	  -GRAM_INIT='"$(abspath $(B)/ram_init.hex)"' -Mdir $(B)/d1/obj $(RTL) $(abspath tb.cpp) $(ROOT)/fw/caswr.c -o ../Vdragon_core
+turbo-d1: $(B)/d1/Vdragon_core
+	D1=1 ROOT=$(ROOT) B=$(B) sh $(ROOT)/tools/turbo/run.sh out_turbo-d1 $(TURBOS_D1)

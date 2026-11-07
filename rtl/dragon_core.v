@@ -273,7 +273,8 @@ module dragon_core #(
     parameter COCO = 0,                // 1: Tandy CoCo 1/2, 64K (M7, see above)
     parameter COCO_PAL = 0,            // COCO: 1 = PAL CoCo (XRoar "coco"), 0 = NTSC ("cocous")
     parameter VDG_T1 = 0,              // 1: MC6847T1 VDG (XRoar coco2b/coco2bus)
-    parameter DEBUG = 1                // 1: CPU debug unit (M11, below); 0: none
+    parameter DEBUG = 1,               // 1: CPU debug unit (M11, below); 0: none
+    parameter DEAD1 = 0                // 1: M10.2b turbo dead cycles in 1 clk (CPU strobes in any clk; see "CPU turbo")
 ) (
     input  wire        clk,
     input  wire        ce,
@@ -440,15 +441,25 @@ end
 // buffer takes the next SAM cycle (pd).  A slow access waits until the
 // buffer has drained, so the devices see every I/O access in program order;
 // on the Dragon 64 ROM reads wait too (a PIA1 write may switch the ROM).
-// Auto 1x (tw = 0): cassette motor on, FDC busy or its NMI/HALT armed, a warm
+// Auto 1x (tw = 0): cassette motor on, FDC busy (RS-DOS: or HALT armed), a warm
 // reset request.  Back to 1x: every access is slow, and the first SAM cycle
 // that takes one (take) clears tm; to turbo: at a 1x e_fall.  So a SAM cycle
 // is never cut short, and with tm = 0 nothing differs from the 1x core.
 // Every flop here changes only in cep clks (ks3_timing.xdc multicycle set);
 // take (the SAM's a_bus select) is a function of these flops only (tq: the
-// slow access is registered a tick after it is known), so the CPU -> SAM
-// paths (the BRAM address, the register-write cone) gain one mux, and the
-// ROM cache output (BRAM) never reaches the SAM.
+// slow access is registered a tick after it is known, with its address,
+// R/W and data in tq_*), so the CPU -> SAM paths (the BRAM address, the
+// register-write cone) gain one mux, the ROM cache output (BRAM) never
+// reaches the SAM, and in turbo the SAM never sees the CPU's outputs
+// directly (M10.2b relies on it).
+// M10.2b (DEAD1 = 1): a read of $FFFF (the 6809's dead/VMA cycles, and the
+// vector byte) is answered from fq, a copy of what the last ordinary $FFFF
+// read returned (ROM: constant; D64: tagged with the ROM select), so its
+// strobe may come 1 clk after the previous one; a memory cycle still needs
+// (32 >> turbo) clks (tclk).  The CPU then strobes in any clk, not only ce
+// clks: the CPU, tclk, fq, the posted-write buffer, dbus and the debug
+// unit's strobe-driven flops leave the multicycle set, and the CPU -> SAM
+// paths keep 2 clks by the argument above (ks3_timing.xdc, DEAD1 block).
 wire        fdc_busy;
 wire [2:0]  ts;
 wire        tras0;
@@ -463,50 +474,74 @@ reg  [3:0]  tdiv = 4'd0;               // ticks since the last CPU strobe
 reg  [8:0]  xm_tq = 9'd0;              // ROM cache entry at a (XROM = 1): {valid, byte}
 reg         tw = 1'b0;                 // turbo wanted (registered: its inputs include ports and every-clk flops)
 reg  [2:0]  tstep = 3'd0;
+reg  [15:0] tq_a = 16'd0;              // the waiting access (a SAM cycle takes it)
+reg         tq_r = 1'b1;
+reg  [7:0]  tq_d = 8'd0;
+reg  [4:0]  tclk = 5'd0;               // DEAD1: clks since the last CPU strobe
+reg  [8:0]  fq = 9'd0;                 // DEAD1: {valid, what $FFFF reads}
+reg         pq = 1'b0;                 // DEAD1: pw as of the last cep (the buffer as the SAM side sees it)
+reg  [15:0] pq_a = 16'd0;
+reg  [7:0]  pq_d = 8'd0;
+wire        pv  = DEAD1 != 0 ? pq : pw;       // (DEAD1: pw may change in any clk; the SAM side uses ce flops)
+wire [15:0] pv_a = DEAD1 != 0 ? pq_a : pw_a;
+wire [7:0]  pv_d = DEAD1 != 0 ? pq_d : pw_d;
+reg         fq_h = 1'b0;               // DEAD1: fq's D64 ROM select
+wire [7:0]  cpu_d;                     // the CPU's D input
 wire        t_io  = a[15:8] == 8'hff && a[7:5] != 3'd7;                    // $FF00-$FFDF
 wire        t_pst = !rnw && t_io && !(a[7:5] == 3'd6 && a[4:1] >= 4'd10);   // postable
 wire        t_rom = rnw && (ts == 3'd1 || ts == 3'd2 || (ts == 3'd3 && cart_present));
 wire        t_hit = XROM == 0 || (!rom_hi && xm_tq[8]);
 wire        t_ram = tras0 && (rnw || r64 || !a[15]);   // RAM (S = 0 read, S = 7 write; 64K: any RAM write)
-wire        t_slow = !tw || !(t_ram || (t_rom && t_hit) || t_pst);
+wire        t_dead = DEAD1 != 0 && a == 16'hffff && rnw && fq[8] && fq_h == rom_hi;
+wire        t_slow = !tw || !(t_ram || (t_rom && (t_hit || t_dead)) || t_pst);
 wire        t_fast = tm && !t_slow && !sc && !tq && !(pw && (t_pst || (t_rom && m64)));
-wire        t_slot = tm && cep && tdiv >= (4'd15 >> tstep);
+wire        t_slot = DEAD1 != 0 ? tm && !(pause | dbg_hold) && (t_dead || tclk >= (5'd31 >> tstep))
+                                : tm && cep && tdiv >= (4'd15 >> tstep);
 wire        cs_t  = t_fast && t_slot;
 wire        t_we  = t_slot && tw && !sc && !tq && !rnw && t_ram;   // = cs_t && !rnw && t_ram, shallower (BRAM WE)
 wire        cs    = tm ? cs_t | (e_fall & sc) : e_fall;   // the CPU strobe
-wire        take  = tm && !pw && tq;   // at cycle_start: the SAM cycle takes the CPU's access (flops only)
-wire [7:0]  t_rd  = ts == 3'd0 ? ram_q : XROM != 0 ? xm_tq[7:0] : ts == 3'd3 ? cart_q : rom_q;
+wire        take  = tm && !pv && tq;   // at cycle_start: the SAM cycle takes the CPU's access (flops only)
+wire [7:0]  t_rd  = t_dead ? fq[7:0] : ts == 3'd0 ? ram_q : XROM != 0 ? xm_tq[7:0] : ts == 3'd3 ? cart_q : rom_q;
 wire [7:0]  t_val = rnw ? t_rd : cpu_dout;
 always @(posedge clk)
     if (reset) begin
         tm <= 1'b0; sc <= 1'b0; tq <= 1'b0; pw <= 1'b0; pd <= 1'b0; tdiv <= 4'd0; tw <= 1'b0;
+        tclk <= 5'd0; fq[8] <= 1'b0; pq <= 1'b0;
     end else begin
+        if (DEAD1 != 0) begin
+            tclk <= cs ? 5'd0 : tclk + {4'd0, tclk != 5'd31};
+            if (cs && a == 16'hffff && rnw && !(cs_t && t_dead)) begin fq <= {1'b1, cpu_d}; fq_h <= rom_hi; end
+        end
         if (cep) begin
             tw <= turbo != 3'd0 && started && !cas_motor && !(cart_dos && fdc_busy) && !warm_req && !reset_warm;
             tstep <= turbo;
             tq <= tm && t_slow && !cs && !sc && !(cycle_start && take);
+            pq <= pw; pq_a <= pw_a; pq_d <= pw_d;
+            if (!tq) begin tq_a <= a; tq_r <= rnw; tq_d <= cpu_dout; end
             tdiv <= cs ? 4'd0 : tdiv + {3'd0, tdiv != 4'd15};
         end
         if (cs_t && t_pst) begin pw <= 1'b1; pw_a <= a; pw_d <= cpu_dout; end
         if (cycle_start) begin
             sc <= !warm_d && (!tm || take);
-            pd <= tm && pw;
+            pd <= tm && pv;
             if (take && !tw) tm <= 1'b0;
         end
         if (e_fall) begin
             sc <= 1'b0;
-            if (pd) begin pw <= 1'b0; pd <= 1'b0; end
+            if (pd) begin pw <= 1'b0; pq <= 1'b0; pd <= 1'b0; end
             if (!tm && tw) tm <= 1'b1;
         end
     end
 
-wire [15:0] a_bus   = warm_d ? 16'hffff : !tm || take ? a : pw ? pw_a : 16'hffff;
-wire        rnw_bus = warm_d | (!tm || take ? rnw : !pw);
+(* keep = "true" *) wire [15:0] a_bus   = warm_d ? 16'hffff : !tm ? a : take ? tq_a : pv ? pv_a : 16'hffff;
+(* keep = "true" *) wire        rnw_bus = warm_d | (!tm ? rnw : take ? tq_r : !pv);
 always @(posedge clk)
     if (cycle_start) begin
-        a_cyc <= a_bus[3:0]; rnw_cyc <= rnw_bus; dout_cyc <= tm && !take ? pw_d : cpu_dout;
+        a_cyc <= a_bus[3:0]; rnw_cyc <= rnw_bus; dout_cyc <= !tm ? cpu_dout : take ? tq_d : pv_d;
         s_cyc <= s; ras0_cyc <= ras0;
     end
+
+assign cpu_d = tm && !sc ? t_val : rnw_cyc ? rd : dout_cyc;
 
 // D32Next TEST ONLY: scripted CPU lines {HALT, NMI, FIRQ, IRQ} (1 = asserted),
 // written by sim/system/tb.cpp through Verilator's public access (cputest
@@ -517,7 +552,7 @@ reg [3:0] tst_lines /*verilator public_flat_rw*/ = 4'd0;
 // (ce & ... & ~pause) = cep, spelt out for sim/board's ce-mutant pattern
 /* verilator lint_off PINCONNECTEMPTY */
 mc6809i cpu (
-    .D(tm && !sc ? t_val : rnw_cyc ? rd : dout_cyc), .DOut(cpu_dout), .ADDR(a), .RnW(rnw),
+    .D(cpu_d), .DOut(cpu_dout), .ADDR(a), .RnW(rnw),
     .clk(clk), .e_fall(cs | reset | ((ce & (~started | warm_d)) & ~(pause | dbg_hold))), .q_fall(q_fall),
     .BS(), .BA(), .nIRQ(~(irq | tst_lines[0])), .nFIRQ(~(firq | tst_lines[1])), .nNMI(~(tst_lines[2] | dos_nmi)),
     .AVMA(), .BUSY(), .LIC(), .nHALT(~(tst_lines[3] | (dos_halt & cart_dos))), .nRESET(~(reset | warm)), .nDMABREQ(1'b1),

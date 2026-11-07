@@ -23,8 +23,8 @@
 #   dos      DragonDOS DIR, LOAD, RUN, SAVE, DIR at 16x (auto 1x on the FDC):
 #            screen and the written disk image = 1x's
 #   tape     CLOAD + RUN at 16x (auto 1x on the motor): results = 1x's
-#   dbg      the debug unit at 16x: breakpoints, steps, finish, until; the
-#            stops' registers = 1x's in order (ticks aside)
+#   dbg      the debug unit at 16x: breakpoints, steps, next; the stops'
+#            registers = 1x's in order (ticks aside), the tb's stop checks
 #   coco     cocous (COCO = 1 build): for, print at 16x: results = 1x's, speed
 #   d64      Dragon 64 (ROM 0, the PIA1 ROM select): PRINT at 16x = 1x
 set -u
@@ -32,7 +32,8 @@ O=$1; shift
 mkdir -p $O
 S=$O/summary.txt
 touch $S
-TB=$B/Vdragon_core
+# D1=1: the M10.2b build (dragon_core DEAD1 = 1, build/d1): speed model with dead cycles at 1 clk
+TB=$B/${D1:+d1/}Vdragon_core
 CK="python3 $ROOT/tools/turbo/check.py"
 TOL=${TOL:-5}
 K2="--hold 2 --gap 2"
@@ -63,7 +64,7 @@ basic() {
 		$CK same $O/$w.1.ram $O/$w.t$t.ram > $O/$w.t$t.same || { cat $O/$w.t$t.same; return 1; }
 		set -- $(mark $O/$w.t$t.log 1) $(mark $O/$w.t$t.log 2)
 		[ $(( $5 - $2 - ($6 - $3) )) -ge -1 ] && [ $(( $5 - $2 - ($6 - $3) )) -le 1 ] || { echo "$w x$t: $(($6 - $3)) IRQs in $(($5 - $2)) frames"; return 1; }
-		s=$($CK speed $ROOT/tools/m12/out/$w.summary $((b1 - a1)) $(($4 - $1)) $t $TOL) || { echo "$w: $s"; return 1; }
+		s=$($CK speed${D1:+1} $ROOT/tools/m12/out/$w.summary $((b1 - a1)) $(($4 - $1)) $t $TOL) || { echo "$w: $s"; return 1; }
 		echo "$w $s" >> $O/speed.txt; r="$r; $s"
 		rm -f $O/$w.t$t.ram
 	done
@@ -140,9 +141,11 @@ tape)  grep -q "^PASS tape " $S && return 0
          { echo "tape: $r"; return 1; }
        ok tape "$r; $(grep -h '^tb: turbo' $O/tape.t.log)" ;;
 dbg)   grep -q "^PASS dbg " $S && return 0
-       printf '%s\n' 'tk 30000000' '40*n' 'fin' '20*n' 'u 9d3d' '30*s 1' 'fin' '30*n' 'bp 0 b3b4' 'bp 1 4e20' 'go' 's 100' 'fin' > $O/dbg.dbg
+       # in code with the interrupts masked (BASIC's cold start from the reset
+       # entry) and at an EXECed RTS: the stops do not depend on the speed
+       printf '%s\n' 'bp 0 b3b4' '40*s 1' '20*n' 's 500' '10*n' 'bc 0' 'bp 1 4e20' 'go' '3*s 1' > $O/dbg.dbg
        for v in 1 t; do a=; [ $v = t ] && a="--turbo 4"
-         tb dbg.$v --keys '66:POKE20000,57:EXEC20000:FORI=1TO20:?I:NEXT\n' --frames 160 --no-bus --no-frames --dbg $O/dbg.dbg $a || return 1
+         tb dbg.$v --keys '66:POKE20000,57:EXEC20000\n' --frames 160 --no-bus --no-frames --dbg $O/dbg.dbg $a || return 1
          cut -d' ' -f2- $O/dbg.$v/dbg.txt | grep -v '^END' > $O/dbg.$v.regs; done
        cmp -s $O/dbg.1.regs $O/dbg.t.regs || { echo "dbg: stops differ"; diff $O/dbg.1.regs $O/dbg.t.regs | head -4; return 1; }
        ok dbg "$(wc -l < $O/dbg.1.regs) stops: registers = 1x" ;;
@@ -150,8 +153,10 @@ coco)  grep -q "^PASS coco " $S && return 0
        for w in for print; do
          case $w in for) p='10 POKE1535,1:FORI=1TO1000:NEXT:POKE1535,2|' ;; print) p='10 POKE1535,1:FORI=1TO40:PRINT"HELLO WORLD";I:NEXT:POKE1535,2|' ;; esac
          k=$(keys "$p" | sed 's/^66:/140:/')
-         r=$(TB=$B/cocous/Vdragon_core pair co$w 4 --coco --machine cocous --rom $B/coco.rom --keys "$k" $K2 --frames 2000 --mark 5ff --no-bus --no-frames) ||
-           { echo "coco $w: $r"; return 1; }
+         TB=$B/cocous${D1:+-d1}/Vdragon_core
+         r=$(pair co$w 4 "" --machine cocous --rom $B/coco.rom --keys "$k" $K2 --frames 2000 --mark 5ff --no-bus --no-frames) ||
+           { echo "coco $w: $r"; TB=$B/${D1:+d1/}Vdragon_core; return 1; }
+         TB=$B/${D1:+d1/}Vdragon_core
          set -- $(mark $O/co$w.1.log 1) $(mark $O/co$w.1.log 2) $(mark $O/co$w.t.log 1) $(mark $O/co$w.t.log 2)
          s="$w x16 $(python3 -c "print('%.2f' % (($4 - $1) / ($10 - $7)))")"; echo "coco $s" >> $O/speed.txt; c="$c$s; "
        done
