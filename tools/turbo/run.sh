@@ -1,0 +1,168 @@
+#!/bin/sh
+# tools/turbo/run.sh - D32Next M10.2 CPU turbo gates on the sim/system tb
+# (sim/system: make turbo / turbo-short; ROOT, B set by the Makefile).
+#   sh run.sh OUT SCENARIO...
+# XRoar has no turbo, so these are functional checks: each scenario runs the
+# RTL at 1x and in turbo (tb --turbo: the board's ce cadence) and compares
+# what the software computed, plus the turbo invariants the tb checks online
+# (--iocheck: devices see the CPU's I/O accesses in order; auto 1x within
+# two SAM cycles).  Restart-safe: OUT/summary.txt keeps a PASS line per
+# finished scenario (skipped on a rerun); speed-ups go to OUT/speed.txt.
+#   basic W  (for arith fp print str gfx sort; docs/investigations/hotspot-jit.md)
+#            1x: the window between the POKE1535 markers must equal XRoar's
+#            (tools/m12/out/W.summary); 2/4/8/16x: the BASIC results (screen,
+#            graphics, program/variables/arrays, strings) = 1x's, one IRQ per
+#            frame in the window, speed-up vs the model (+posted writes, +-TOL %)
+#   cpu P    cputest ROM part P (tools/cputest/gen.py) without its HS IRQ: every
+#            CPU cycle (address, R/W, data) at 2x/16x = 1x's, in order (the
+#            bus traces without ticks)
+#   m2       PRINT 1+1 at 16x: results = 1x's, HS/FS (the video timing) =
+#            1x's tick for tick
+#   sw       a BASIC loop with turbo switched 16x/1x/4x/1x/8x on the fly: results = 1x's
+#   firq     a cartridge (autorun CART line -> FIRQ) counting its FIRQs: 16x = 1x (+-1)
+#   dos      DragonDOS DIR, LOAD, RUN, SAVE, DIR at 16x (auto 1x on the FDC):
+#            screen and the written disk image = 1x's
+#   tape     CLOAD + RUN at 16x (auto 1x on the motor): results = 1x's
+#   dbg      the debug unit at 16x: breakpoints, steps, finish, until; the
+#            stops' registers = 1x's in order (ticks aside)
+#   coco     cocous (COCO = 1 build): for, print at 16x: results = 1x's, speed
+#   d64      Dragon 64 (ROM 0, the PIA1 ROM select): PRINT at 16x = 1x
+set -u
+O=$1; shift
+mkdir -p $O
+S=$O/summary.txt
+touch $S
+TB=$B/Vdragon_core
+CK="python3 $ROOT/tools/turbo/check.py"
+TOL=${TOL:-5}
+K2="--hold 2 --gap 2"
+fail=0
+
+# BASIC lines ('|'-separated) typed as tools/m12/run.sh does, then RUN
+keys() { python3 -c '
+import sys; f, out = 66, []
+for l in [x for x in sys.argv[1].split("|") if x] + ["RUN"]:
+    out.append("%d:%s\\n" % (f, l)); f += 4 * (len(l) + 1) + 40
+print(";".join(out))' "$1"; }
+mark() { sed -n "s/^tb: mark \([0-9]*\) 0$2 fs=\([0-9]*\) irq=\([0-9]*\).*/\1 \2 \3/p" $1 | head -1; }
+
+# tb NAME ARGS...: one run, log in OUT/NAME.log (the tb's own checks: exit status)
+tb() { tn=$1; shift; mkdir -p $O/$tn; $TB "$@" --out $O/$tn > $O/$tn.log 2>&1 || { echo "$tn: tb failed: $(tail -1 $O/$tn.log)"; return 1; }; }
+ok() { echo "PASS $*" >> $S; echo "PASS $*"; }
+
+basic() {
+	w=$1 p=$2 fr=$3; k=$(keys "$p")
+	grep -q "^PASS basic $w " $S && return 0
+	tb $w.1 --keys "$k" $K2 --frames $fr --mark 5ff --no-bus --no-frames --dump $O/$w.1.ram || return 1
+	set -- $(mark $O/$w.1.log 1) $(mark $O/$w.1.log 2); a1=$1 b1=$4
+	x=$(sed -n 's/^# .*: window \([0-9]*\)-\([0-9]*\) .*/\1 \2/p' $ROOT/tools/m12/out/$w.summary)
+	[ "$x" = "$a1 $b1" ] || { echo "$w: 1x window $a1-$b1, XRoar $x"; return 1; }
+	r="1x window = XRoar's ($((b1 - a1)) ticks)"
+	for t in 1 2 3 4; do
+		tb $w.t$t --keys "$k" $K2 --frames $fr --mark 5ff --no-bus --no-frames --turbo $t --iocheck --dump $O/$w.t$t.ram || return 1
+		$CK same $O/$w.1.ram $O/$w.t$t.ram > $O/$w.t$t.same || { cat $O/$w.t$t.same; return 1; }
+		set -- $(mark $O/$w.t$t.log 1) $(mark $O/$w.t$t.log 2)
+		[ $(( $5 - $2 - ($6 - $3) )) -ge -1 ] && [ $(( $5 - $2 - ($6 - $3) )) -le 1 ] || { echo "$w x$t: $(($6 - $3)) IRQs in $(($5 - $2)) frames"; return 1; }
+		s=$($CK speed $ROOT/tools/m12/out/$w.summary $((b1 - a1)) $(($4 - $1)) $t $TOL) || { echo "$w: $s"; return 1; }
+		echo "$w $s" >> $O/speed.txt; r="$r; $s"
+		rm -f $O/$w.t$t.ram
+	done
+	ok basic $w "$r"
+}
+
+# cpu P: cputest part P with PIA0's HS IRQ off (CRA $04: no interrupts at
+# all), 1x vs 2x and 16x: every CPU cycle (address, R/W, data) in order
+cpu() {
+	grep -q "^PASS cpu $1 " $S && return 0
+	mkdir -p $O/cpu; python3 $ROOT/tools/cputest/gen.py $O/cpu/p$1.rom --seed 1 --part $1 --parts 8 > /dev/null || return 1
+	python3 -c 'import sys; f = sys.argv[1]; d = open(f, "rb").read(); i = d.index(bytes.fromhex("8605b7ff01"))
+open(f, "wb").write(d[:i + 1] + b"\x04" + d[i + 2:])' $O/cpu/p$1.rom || return 1
+	tb c$1.1 --rom $O/cpu/p$1.rom --frames 22 --no-frames || return 1
+	cut -d' ' -f2- $O/c$1.1/bus.txt > $O/c$1.1/c.txt; nc=$(wc -l < $O/c$1.1/c.txt)
+	grep -q ' fff8 R' $O/c$1.1/c.txt && { echo "cpu $1: an IRQ"; return 1; }
+	for t in 1 4; do
+		tb c$1.t$t --rom $O/cpu/p$1.rom --frames 22 --no-frames --turbo $t --iocheck || return 1
+		cut -d' ' -f2- $O/c$1.t$t/bus.txt | head -n $nc | cmp -s - $O/c$1.1/c.txt || { echo "cpu $1 x$t: cycles differ"; return 1; }
+		rm -f $O/c$1.t$t/bus.txt
+	done
+	rm -f $O/c$1.1/bus.txt $O/c$1.1/c.txt
+	ok cpu $1 "$nc cycles (22 frames at 1x) = at 2x and 16x"
+}
+
+# pair NAME TURBO-SPEC CHECK-ARGS TB-ARGS...: 1x and turbo runs, RAM results compared
+pair() {
+	n=$1 ts=$2 ca=$3; shift 3
+	tb $n.1 "$@" --dump $O/$n.1.ram || return 1
+	tb $n.t "$@" --turbo $ts --iocheck --dump $O/$n.t.ram || return 1
+	$CK same $ca $O/$n.1.ram $O/$n.t.ram
+}
+
+sc() { case $1 in
+for)   basic for '10 POKE1535,1:FORI=1TO1000:NEXT:POKE1535,2|' 2000 ;;
+arith) basic arith '10 POKE1535,1:FORI=1TO200:A=A+I*2-I/3:NEXT:POKE1535,2|' 2000 ;;
+fp)    basic fp '10 POKE1535,1:FORI=1TO30:A=SIN(I)*SQR(I)+LOG(I):NEXT:POKE1535,2|' 2000 ;;
+print) basic print '10 POKE1535,1:FORI=1TO40:PRINT"HELLO WORLD";I:NEXT:POKE1535,2|' 2000 ;;
+str)   basic str '10 CLEAR1000:POKE1535,1:FORI=1TO100:A$=A$+"X":B$=MID$(A$,I,1)+LEFT$(A$,5):NEXT:POKE1535,2|' 2000 ;;
+gfx)   basic gfx '10 POKE1535,1:PMODE4,1:PCLS:FORI=0TO255STEP8:LINE(0,0)-(I,191),PSET:NEXT:CIRCLE(128,96),80:POKE1535,2|' 2000 ;;
+sort)  basic sort '10 POKE1535,1:DIMA(30):FORI=1TO30:A(I)=RND(100):NEXT:FORI=1TO29:FORJ=I+1TO30:IFA(I)>A(J)THENT=A(I):A(I)=A(J):A(J)=T|20 NEXTJ,I:POKE1535,2|' 6000 ;;
+cpu)   for p in 0 1 2 3 4 5 6 7; do cpu $p || return 1; done ;;
+cpu0)  cpu 0 ;;
+m2)    grep -q "^PASS m2 " $S && return 0
+       r=$(pair m2 4 "" --frames 150 --keys '66:PRINT 1+1\n' --events --no-bus --no-frames) || { echo "m2: $r"; return 1; }
+       for v in 1 t; do grep -E ' (HS|FS) ' $O/m2.$v/events.txt > $O/m2.$v/video.txt; done
+       cmp -s $O/m2.1/video.txt $O/m2.t/video.txt || { echo "m2: HS/FS differ"; return 1; }
+       ok m2 "$r; HS/FS = 1x ($(wc -l < $O/m2.1/video.txt) edges)"; rm -f $O/m2.*/events.txt ;;
+sw)    grep -q "^PASS sw " $S && return 0
+       k=$(keys '10 FORI=1TO300:A=A+SQR(I):NEXT:PRINTA|')
+       r=$(pair sw 4@0,0@80000000,2@84000000,0@86000000,3@90000000 "" --keys "$k" $K2 --frames 420 --no-bus --no-frames) ||
+         { echo "sw: $r"; return 1; }
+       ok sw "$r" ;;
+firq)  grep -q "^PASS firq " $S && return 0
+       # $C000: LDS #$7F00; LDA $FF22 (clear CB1); INC $0600; ANDCC #$BF; BRA *
+       python3 -c 'import sys; c = bytes.fromhex("10ce7f00b6ff227c06001cbf20fe"); open(sys.argv[1], "wb").write(c + bytes(16384 - len(c)))' $O/firq.rom
+       tb firq.1 --cart $O/firq.rom --cart-autorun --frames 120 --no-bus --no-frames --dump $O/firq.1.ram || return 1
+       tb firq.t --cart $O/firq.rom --cart-autorun --frames 120 --no-bus --no-frames --dump $O/firq.t.ram --turbo 4 --iocheck || return 1
+       r=$(python3 -c 'import sys; a, b = (open(f, "rb").read()[0x600] for f in sys.argv[1:]); print(a, b); sys.exit(not (a >= 8 and abs(a - b) <= 1))' $O/firq.1.ram $O/firq.t.ram) ||
+         { echo "firq: counts $r"; return 1; }
+       ok firq "cartridge FIRQs 1x / 16x: $r" ;;
+dos)   grep -q "^PASS dos " $S && return 0
+       python3 $ROOT/tools/dos/mkdisk.py $O/test.dsk --test > /dev/null || return 1
+       dk='130:DIR\n;300:LOAD"HELLO"\n;450:RUN\n;550:SAVE"NEW"\n;750:DIR\n'
+       tb dos.1 --dos $ROOT/roms/ddos10.rom --disk $O/test.dsk --disk-out $O/dos.1.dsk --keys "$dk" --frames 900 --no-bus --no-frames --dump $O/dos.1.ram || return 1
+       tb dos.t --dos $ROOT/roms/ddos10.rom --disk $O/test.dsk --disk-out $O/dos.t.dsk --keys "$dk" --frames 900 --no-bus --no-frames --dump $O/dos.t.ram --turbo 4 --iocheck || return 1
+       cmp -s $O/dos.1.dsk $O/dos.t.dsk || { echo "dos: disk images differ"; return 1; }
+       $CK text $O/dos.1.ram > $O/dos.1.txt; $CK text $O/dos.t.ram > $O/dos.t.txt
+       cmp -s $O/dos.1.txt $O/dos.t.txt || { echo "dos: screens differ"; diff $O/dos.1.txt $O/dos.t.txt | head; return 1; }
+       ok dos "screen and disk image = 1x; $(grep -h '^tb: turbo' $O/dos.t.log)" ;;
+tape)  grep -q "^PASS tape " $S && return 0
+       python3 $ROOT/tools/tape/mkcas.py basic $O/basic.cas > /dev/null || return 1
+       r=$(pair tape 4 "" --tape $O/basic.cas --tape-seed 1 --keys '66:CLOAD\n;220:RUN\n' --frames 300 --no-bus --no-frames) ||
+         { echo "tape: $r"; return 1; }
+       ok tape "$r; $(grep -h '^tb: turbo' $O/tape.t.log)" ;;
+dbg)   grep -q "^PASS dbg " $S && return 0
+       printf '%s\n' 'tk 30000000' '40*n' 'fin' '20*n' 'u 9d3d' '30*s 1' 'fin' '30*n' 'bp 0 b3b4' 'bp 1 4e20' 'go' 's 100' 'fin' > $O/dbg.dbg
+       for v in 1 t; do a=; [ $v = t ] && a="--turbo 4"
+         tb dbg.$v --keys '66:POKE20000,57:EXEC20000:FORI=1TO20:?I:NEXT\n' --frames 160 --no-bus --no-frames --dbg $O/dbg.dbg $a || return 1
+         cut -d' ' -f2- $O/dbg.$v/dbg.txt | grep -v '^END' > $O/dbg.$v.regs; done
+       cmp -s $O/dbg.1.regs $O/dbg.t.regs || { echo "dbg: stops differ"; diff $O/dbg.1.regs $O/dbg.t.regs | head -4; return 1; }
+       ok dbg "$(wc -l < $O/dbg.1.regs) stops: registers = 1x" ;;
+coco)  grep -q "^PASS coco " $S && return 0
+       for w in for print; do
+         case $w in for) p='10 POKE1535,1:FORI=1TO1000:NEXT:POKE1535,2|' ;; print) p='10 POKE1535,1:FORI=1TO40:PRINT"HELLO WORLD";I:NEXT:POKE1535,2|' ;; esac
+         k=$(keys "$p" | sed 's/^66:/140:/')
+         r=$(TB=$B/cocous/Vdragon_core pair co$w 4 --coco --machine cocous --rom $B/coco.rom --keys "$k" $K2 --frames 2000 --mark 5ff --no-bus --no-frames) ||
+           { echo "coco $w: $r"; return 1; }
+         set -- $(mark $O/co$w.1.log 1) $(mark $O/co$w.1.log 2) $(mark $O/co$w.t.log 1) $(mark $O/co$w.t.log 2)
+         s="$w x16 $(python3 -c "print('%.2f' % (($4 - $1) / ($10 - $7)))")"; echo "coco $s" >> $O/speed.txt; c="$c$s; "
+       done
+       ok coco "results = 1x; $c" ;;
+d64)   grep -q "^PASS d64 " $S && return 0
+       r=$(pair d64 4 "" --machine dragon64 --rom $ROOT/roms/d64_1.rom --frames 150 --keys '66:PRINT 1+1\n' --no-bus --no-frames) ||
+         { echo "d64: $r"; return 1; }
+       ok d64 "$r" ;;
+*) echo "unknown scenario $1"; return 1 ;;
+esac; }
+
+c=
+for s; do sc $s || { echo "FAIL $s" >> $S; fail=1; }; done
+exit $fail

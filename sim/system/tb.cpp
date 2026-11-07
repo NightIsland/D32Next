@@ -11,16 +11,16 @@
 //      [--pause N[,SEED]] [--base0] [--rec FILE [--rec-in FILE]]
 //      [--machine dragon32|dragon64 [--altbas FILE]|coco|cocous|coco2b|coco2bus]
 //      [--dbg SCRIPT [--dbg-log FILE] [--dbg-seed N] [--dbg-hold N]]
-//      [--turbo N[@T][,N@T...] [--iolog FILE]] [--mark ADDR] [--dump FILE]
+//      [--turbo N[@T][,N@T...] [--iocheck]] [--mark ADDR] [--dump FILE]
 //
 // --turbo (D32Next M10.2): dragon_core turbo = N (0 = 1x, 1..4 = 2/4/8/16x)
 // from tick T (default 0) on; the run then has the board's clock cadence,
 // ce every other clk (a clk with ce = 0 after every tick), which turbo needs
 // (a turbo memory cycle is >= 2 clks).  The bus trace has the CPU's cycles at
 // their strobe's tick (turbo: several per SAM cycle; a posted write at its
-// strobe).  --iolog: the I/O accesses ($FF00-$FFDF) as the devices see them
-// ("ADDR R|W DATA" per SAM cycle that carries one; no ticks), which must be
-// the bus trace's I/O cycles in the same order (tools/turbo/check.py).
+// strobe).  --iocheck: the I/O accesses ($FF00-$FFDF) as the devices see them
+// (the SAM cycles that carry one) must be the CPU's I/O cycles, in the same
+// order with the same data (at the end at most a posted write is left).
 // --mark ADDR: "tb: mark TICK VALUE" for every CPU write to ADDR (hex); a
 // write of 2 ends the run 2 frames later.  --dump: the 64K RAM array at the
 // end (read through the debug unit's RADDR/RDATA while stopped).
@@ -274,7 +274,8 @@ int main(int argc, char **argv) {
 	bool cart_autorun = false;
 	const char *tape_fn = nullptr, *rec_fn = nullptr, *rec_in = nullptr;
 	const char *dbg_fn = nullptr, *dbg_log_fn = nullptr;
-	const char *turbo_spec = nullptr, *iolog_fn = nullptr, *dump_fn = nullptr;
+	const char *turbo_spec = nullptr, *dump_fn = nullptr;
+	bool iocheck = false;
 	int mark = -1;
 	unsigned dbg_seed = 1, dbg_hold = 20000;
 	bool ntsc = false;
@@ -344,7 +345,7 @@ int main(int argc, char **argv) {
 			}
 		}
 		else if (a == "--turbo") turbo_spec = next();
-		else if (a == "--iolog") iolog_fn = next();
+		else if (a == "--iocheck") iocheck = true;
 		else if (a == "--dump") dump_fn = next();
 		else if (a == "--mark") mark = strtol(next(), nullptr, 16);
 		else if (a[0] == '+') ;   // verilator plusargs
@@ -432,8 +433,12 @@ int main(int argc, char **argv) {
 		p = *end == ',' ? end + 1 : end;
 	}
 	size_t tsi = 0;
-	FILE *fio = iolog_fn ? fopen(iolog_fn, "w") : nullptr;
-	if (iolog_fn && !fio) die("can't write ", iolog_fn);
+	std::vector<uint32_t> ioq;                // --iocheck: the CPU's I/O cycles not yet seen by a device
+	size_t ioq_h = 0;
+	uint64_t nvec[4] = {0, 0, 0, 0};
+	uint64_t t_on = 0, t_off = 0, t_auto = 0, t_late = 0;   // --turbo: switches, auto-1x ticks, ticks in turbo after tw fell
+	int t_tm = 0;          // vector fetches: FIRQ $FFF6, IRQ $FFF8, SWI $FFFA, NMI $FFFC
+	uint64_t io_n = 0;
 	top->keys = 0;
 	top->joy_axis = 0x7fff7fff7fff7fffull;   // XRoar: no joystick = 32767
 	top->joy_fire = 0;
@@ -833,12 +838,19 @@ int main(int argc, char **argv) {
 		for (; tsi < tsched.size() && tsched[tsi].first <= t; tsi++) top->turbo = tsched[tsi].second;
 		top->clk = 0;
 		top->eval();
-		if (fio && top->rootp->dragon_core__DOT__tb_io)
-			fprintf(fio, "%04x %c %02x\n", top->rootp->dragon_core__DOT__tb_ac, top->rootp->dragon_core__DOT__tb_iorw ? 'R' : 'W',
-			        top->rootp->dragon_core__DOT__tb_iod);
+		if (turbo_spec && !top->dbg_stop) {          // auto 1x: back at 1x within two SAM cycles
+			int tm = top->rootp->dragon_core__DOT__tb_tm, tw = top->rootp->dragon_core__DOT__tb_tw;
+			if (tm != t_tm) (tm ? t_on : t_off)++;
+			t_tm = tm;
+			t_auto += top->turbo && !tw;
+			t_late = tm && !tw ? t_late + 1 : 0;
+			if (t_late > 60) die("--turbo: still in turbo 60 ticks after the auto-1x condition");
+		}
+
 		if (dchk) {                               // the first tick after a resume starts the cycle (at PC)
 			uint16_t a = top->rootp->dragon_core__DOT__tb_a;
-			if (!top->rootp->dragon_core__DOT__tb_cs || (dchk_pc >= 0 && a != dchk_pc)) {
+			// (turbo: the CPU may start the fetch without a SAM cycle_start)
+			if (!(top->rootp->dragon_core__DOT__tb_cs || top->rootp->dragon_core__DOT__tb_tm) || (dchk_pc >= 0 && a != dchk_pc)) {
 				fprintf(stderr, "tb: tick %llu after a resume: cycle_start %d, A %04x, PC %04x\n", (unsigned long long)t,
 				        top->rootp->dragon_core__DOT__tb_cs, a, dchk_pc);
 				die("--dbg: the resume is not at a cycle start (late stop)");
@@ -851,13 +863,26 @@ int main(int argc, char **argv) {
 			if (fev) fprintf(fev, "%llu RESET soft\n", (unsigned long long)t);
 			warm_i++;
 		}
+		if (iocheck && top->cyc_end && top->cyc_addr >= 0xff00 && top->cyc_addr < 0xffe0)
+			ioq.push_back(top->cyc_addr << 9 | top->cyc_rnw << 8 | top->cyc_data);
+		if (iocheck && top->rootp->dragon_core__DOT__tb_io) {
+			uint32_t d = top->rootp->dragon_core__DOT__tb_ac << 9 | top->rootp->dragon_core__DOT__tb_iorw << 8 | top->rootp->dragon_core__DOT__tb_iod;
+			if (ioq_h == ioq.size() || ioq[ioq_h] != d) {
+				fprintf(stderr, "tb: tick %llu: device access %05x, CPU %05x\n", (unsigned long long)t, d, ioq_h < ioq.size() ? ioq[ioq_h] : 0);
+				die("--iocheck: I/O order");
+			}
+			if (++ioq_h > 4096) { ioq.erase(ioq.begin(), ioq.begin() + ioq_h); ioq_h = 0; }
+			io_n++;
+		}
 		if (top->cyc_end) {
 			if (!stop_bus) {
 				if (fbus) fprintf(fbus, "%llu %04x %c %02x\n", (unsigned long long)t, top->cyc_addr,
 				                  top->cyc_rnw ? 'R' : 'W', top->cyc_data);
 				ncyc++;
+				if (top->cyc_rnw && top->cyc_addr >= 0xfff6 && top->cyc_addr <= 0xfffc && !(top->cyc_addr & 1)) nvec[(top->cyc_addr - 0xfff6) >> 1]++;   // FIRQ, IRQ, SWI, NMI vector (high byte)
 				if (mark >= 0 && !top->cyc_rnw && top->cyc_addr == mark) {
-					printf("tb: mark %llu %02x\n", (unsigned long long)t, top->cyc_data);
+					printf("tb: mark %llu %02x fs=%ld irq=%llu firq=%llu nmi=%llu\n", (unsigned long long)t, top->cyc_data, fs_count,
+					       (unsigned long long)nvec[1], (unsigned long long)nvec[0], (unsigned long long)nvec[3]);
 					if (top->cyc_data == 2 && frames > (unsigned)fs_count + 2) frames = fs_count + 2;
 				}
 				if (fev && !top->cyc_rnw && (top->cyc_addr & 0xffe0) == 0xffc0)
@@ -933,7 +958,13 @@ int main(int argc, char **argv) {
 		fclose(f);
 		printf("tb: recorder: %u records, file %u bytes\n", rec_n, cw_len);
 	}
-	if (fio) fclose(fio);
+	if (turbo_spec)
+		printf("tb: turbo: %llu switches to turbo, %llu back to 1x, %llu ticks auto 1x\n", (unsigned long long)t_on,
+		       (unsigned long long)t_off, (unsigned long long)t_auto);
+	if (iocheck) {
+		if (ioq.size() - ioq_h > 1) die("--iocheck: CPU I/O cycles never seen by a device");
+		printf("tb: io order: %llu I/O accesses, devices = CPU\n", (unsigned long long)io_n);
+	}
 	if (dump_fn) {                            // RAM through the debug unit: stop, RADDR = 0, RDATA x 65536
 		mreg(true, 0x80, 1);
 		for (int n = 0; !(mreg(false, 0x80, 0) & 1); n++) { if (n > 1000000) die("--dump: no stop"); clock(); }

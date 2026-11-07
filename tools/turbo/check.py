@@ -1,7 +1,5 @@
 #!/usr/bin/env python3
 # tools/turbo/check.py - D32Next M10.2 turbo gate checks (sim/system tb output).
-#   check.py io BUS IOLOG        the CPU's I/O cycles ($FF00-$FFDF) in the bus
-#                                trace = the devices' (tb --iolog), in order
 #   check.py same RAM1 RAM2      two RAM dumps (tb --dump) agree where a BASIC
 #                                program's results live: the text screen (the
 #                                cursor cell aside), the graphics pages, the
@@ -10,6 +8,12 @@
 #                                from the direct page (Dragon: TXTTAB at $1A;
 #                                with --coco: $19)
 #   check.py text RAM            the text screen
+#   check.py speed SUMMARY T1 TT STEP TOL
+#                                speed-up T1/TT (window ticks at 1x / turbo
+#                                step 1..4) vs the hotspot-jit.md model with
+#                                posted writes, from tools/m12/out/W.summary:
+#                                32 wt + (mem + dd) 32/T + 48 ioR + (32/T) ioW
+#                                clks; fails beyond +-TOL %
 import gzip, sys
 
 def opn(f):
@@ -23,19 +27,7 @@ def w(m, a):
     return m[a] << 8 | m[a + 1]
 
 cmd = sys.argv[1]
-if cmd == 'io':
-    cpu = []
-    for l in opn(sys.argv[2]):
-        t, a, rw, d = l.split()
-        if 'ff00' <= a < 'ffe0': cpu.append(' '.join((a, rw, d)))
-    dev = [l.strip() for l in opn(sys.argv[3])]
-    n = min(len(cpu), len(dev))
-    for i in range(n):
-        if cpu[i] != dev[i]: sys.exit('io: access %d: CPU %s, devices %s' % (i, cpu[i], dev[i]))
-    # the run may end with a posted write not yet drained
-    if len(cpu) - len(dev) not in (0, 1) or not n: sys.exit('io: %d CPU vs %d device accesses' % (len(cpu), len(dev)))
-    print('io: %d I/O accesses in the same order, same data' % n)
-elif cmd == 'same':
+if cmd == 'same':
     m1, m2 = (open(f, 'rb').read() for f in sys.argv[2:4])
     b = 0x19 if '--coco' in sys.argv else 0x1a
     cur = w(m1, 0x88)
@@ -50,5 +42,18 @@ elif cmd == 'same':
         n += max(hi - lo, 0)
     print('same: %d bytes equal (screen, graphics, program/variables/arrays $%04x-$%04x, strings $%04x-$%04x)'
           % (n, rng[2][0], rng[2][1], rng[3][0], rng[3][1]))
+elif cmd == 'speed':
+    import re
+    t = open(sys.argv[2]).read()
+    tot = int(re.search(r'^cycles (\d+)', t, re.M).group(1))
+    wt = float(re.search(r'^wait loops: +([\d.]+)%', t, re.M).group(1)) / 100 * tot
+    mem, dd = map(int, re.search(r'compute part: mem (\d+) .*dead\+dummy (\d+)', t).groups())
+    ior, iow = map(int, re.search(r'^io reads (\d+) writes (\d+)', t, re.M).groups())
+    T = 1 << int(sys.argv[5])
+    model = 32.0 * tot / (32 * wt + (mem + dd) * 32.0 / T + 48 * ior + 32.0 / T * iow)
+    got = int(sys.argv[3]) / int(sys.argv[4])
+    dev = 100 * (got / model - 1)
+    print('x%d %.2f (model %.2f, %+.1f%%)' % (T, got, model, dev))
+    sys.exit(abs(dev) > float(sys.argv[6]))
 elif cmd == 'text':
     print('\n'.join(text(open(sys.argv[2], 'rb').read())))
