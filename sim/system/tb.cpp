@@ -11,7 +11,19 @@
 //      [--pause N[,SEED]] [--base0] [--rec FILE [--rec-in FILE]]
 //      [--machine dragon32|dragon64 [--altbas FILE]|coco|cocous|coco2b|coco2bus]
 //      [--dbg SCRIPT [--dbg-log FILE] [--dbg-seed N] [--dbg-hold N]]
+//      [--turbo N[@T][,N@T...] [--iolog FILE]] [--mark ADDR] [--dump FILE]
 //
+// --turbo (D32Next M10.2): dragon_core turbo = N (0 = 1x, 1..4 = 2/4/8/16x)
+// from tick T (default 0) on; the run then has the board's clock cadence,
+// ce every other clk (a clk with ce = 0 after every tick), which turbo needs
+// (a turbo memory cycle is >= 2 clks).  The bus trace has the CPU's cycles at
+// their strobe's tick (turbo: several per SAM cycle; a posted write at its
+// strobe).  --iolog: the I/O accesses ($FF00-$FFDF) as the devices see them
+// ("ADDR R|W DATA" per SAM cycle that carries one; no ticks), which must be
+// the bus trace's I/O cycles in the same order (tools/turbo/check.py).
+// --mark ADDR: "tb: mark TICK VALUE" for every CPU write to ADDR (hex); a
+// write of 2 ends the run 2 frames later.  --dump: the 64K RAM array at the
+// end (read through the debug unit's RADDR/RDATA while stopped).
 // --dbg SCRIPT (D32Next M11): the CPU debug unit driven through the mr_*
 // port as the helper's monitor does (fw/dbg_hw.c, linked in, and
 // fw/dis6809.c for "n").  At each stop the tb waits 1..--dbg-hold (20000)
@@ -252,7 +264,7 @@ static uint64_t kmatrix() {
 
 int main(int argc, char **argv) {
 	const char *rom_fn = "../../roms/d32.rom", *out = "out", *keys = getenv("XREF_KEYS"), *alt_fn = nullptr;
-	bool d64 = false;
+	bool d64 = false, r64 = false;
 	const char *cart_fn = nullptr, *keydown = getenv("XREF_KEYDOWN");
 	const char *disk_fn[4] = {}, *disk_out[4] = {};
 	unsigned wp = 0, npause = 0, pause_seed = 1;
@@ -262,6 +274,8 @@ int main(int argc, char **argv) {
 	bool cart_autorun = false;
 	const char *tape_fn = nullptr, *rec_fn = nullptr, *rec_in = nullptr;
 	const char *dbg_fn = nullptr, *dbg_log_fn = nullptr;
+	const char *turbo_spec = nullptr, *iolog_fn = nullptr, *dump_fn = nullptr;
+	int mark = -1;
 	unsigned dbg_seed = 1, dbg_hold = 20000;
 	bool ntsc = false;
 	bool tape_size = false, tape_cue = false;
@@ -279,6 +293,7 @@ int main(int argc, char **argv) {
 		if (a == "--rom") rom_fn = next();
 		else if (a == "--machine") {   // CoCo (M7): the model must be built with COCO = 1 (Makefile), --rom = extbas + bas (16K)
 			std::string m = next(); d64 = m == "dragon64"; ntsc = m == "cocous" || m == "coco2bus";
+			r64 = d64 || m.compare(0, 4, "coco") == 0;
 			if (!d64 && m != "dragon32" && m != "coco" && m != "cocous" && m != "coco2b" && m != "coco2bus") die("unknown machine ", m.c_str());
 		}
 		else if (a == "--altbas") alt_fn = next();
@@ -328,6 +343,10 @@ int main(int argc, char **argv) {
 				p = *end == ',' ? end + 1 : end;
 			}
 		}
+		else if (a == "--turbo") turbo_spec = next();
+		else if (a == "--iolog") iolog_fn = next();
+		else if (a == "--dump") dump_fn = next();
+		else if (a == "--mark") mark = strtol(next(), nullptr, 16);
 		else if (a[0] == '+') ;   // verilator plusargs
 		else die("unknown option ", argv[i]);
 	}
@@ -404,6 +423,17 @@ int main(int argc, char **argv) {
 	Verilated::commandArgs(argc, argv);
 	Vdragon_core *top = new Vdragon_core;
 	top->ce = 1;
+	std::vector<std::pair<uint64_t, int>> tsched;   // --turbo: (from tick, value)
+	for (const char *p = turbo_spec; p && *p; ) {
+		char *end;
+		int n = strtol(p, &end, 0);
+		uint64_t at = *end == '@' ? strtoull(end + 1, &end, 0) : 0;
+		tsched.push_back({at, n});
+		p = *end == ',' ? end + 1 : end;
+	}
+	size_t tsi = 0;
+	FILE *fio = iolog_fn ? fopen(iolog_fn, "w") : nullptr;
+	if (iolog_fn && !fio) die("can't write ", iolog_fn);
 	top->keys = 0;
 	top->joy_axis = 0x7fff7fff7fff7fffull;   // XRoar: no joystick = 32767
 	top->joy_fire = 0;
@@ -800,8 +830,12 @@ int main(int argc, char **argv) {
 		}
 		// Combinational outputs for tick t.
 		top->reset_warm = warm_i < warm.size() && warm[warm_i] == t;
+		for (; tsi < tsched.size() && tsched[tsi].first <= t; tsi++) top->turbo = tsched[tsi].second;
 		top->clk = 0;
 		top->eval();
+		if (fio && top->rootp->dragon_core__DOT__tb_io)
+			fprintf(fio, "%04x %c %02x\n", top->rootp->dragon_core__DOT__tb_ac, top->rootp->dragon_core__DOT__tb_iorw ? 'R' : 'W',
+			        top->rootp->dragon_core__DOT__tb_iod);
 		if (dchk) {                               // the first tick after a resume starts the cycle (at PC)
 			uint16_t a = top->rootp->dragon_core__DOT__tb_a;
 			if (!top->rootp->dragon_core__DOT__tb_cs || (dchk_pc >= 0 && a != dchk_pc)) {
@@ -822,6 +856,10 @@ int main(int argc, char **argv) {
 				if (fbus) fprintf(fbus, "%llu %04x %c %02x\n", (unsigned long long)t, top->cyc_addr,
 				                  top->cyc_rnw ? 'R' : 'W', top->cyc_data);
 				ncyc++;
+				if (mark >= 0 && !top->cyc_rnw && top->cyc_addr == mark) {
+					printf("tb: mark %llu %02x\n", (unsigned long long)t, top->cyc_data);
+					if (top->cyc_data == 2 && frames > (unsigned)fs_count + 2) frames = fs_count + 2;
+				}
 				if (fev && !top->cyc_rnw && (top->cyc_addr & 0xffe0) == 0xffc0)
 					fprintf(fev, "%llu SAM %04x reg=%04x\n", (unsigned long long)t, top->cyc_addr, top->sam_cr);
 				if (stopping) stop_bus = true;
@@ -836,6 +874,12 @@ int main(int argc, char **argv) {
 		media_req(); xm_req();
 		clk_n++;
 		t++;
+		if (turbo_spec) {                          // the board's cadence: a clk without ce
+			top->ce = 0;
+			clock();
+			if (top->cyc_end || top->rootp->dragon_core__DOT__tb_io) die("--turbo: a cycle ended in a clk without ce");
+			top->ce = 1;
+		}
 		if (t > (frames + 20) * 284544ull + 100000000ull) die("runaway");
 	}
 	double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
@@ -888,6 +932,25 @@ int main(int argc, char **argv) {
 		if (!(f = fopen(rec_fn, "wb")) || fwrite(cw_img, 1, cw_len, f) != cw_len) die("can't write ", rec_fn);
 		fclose(f);
 		printf("tb: recorder: %u records, file %u bytes\n", rec_n, cw_len);
+	}
+	if (fio) fclose(fio);
+	if (dump_fn) {                            // RAM through the debug unit: stop, RADDR = 0, RDATA x 65536
+		mreg(true, 0x80, 1);
+		for (int n = 0; !(mreg(false, 0x80, 0) & 1); n++) { if (n > 1000000) die("--dump: no stop"); clock(); }
+		mreg(true, 0xa8, 0);
+		std::vector<uint8_t> raw(65536), m(65536);
+		for (auto &b : raw) b = mreg(false, 0xa9, 0);
+		for (unsigned ad = 0; ad < 65536; ad++) {   // by CPU address: the SAM's translation (sam6883.v xlate) with M, P now
+			unsigned cr = top->sam_cr, mm = cr >> 13 & 3, rb, row, col;
+			if (mm == 0) { rb = ad >> 12 & 1; row = ad & 0x7f; col = ad >> 6 & 0x3f; }
+			else if (mm == 1) { rb = ad >> 14 & 1; row = ad & 0x7f; col = ad >> 7 & 0x7f; }
+			else { rb = 1; row = ad & 0xff; col = ad >> 8; }
+			unsigned r1 = mm <= 1 && !rb ? 0x80 : 0;
+			col |= r1 | (mm >= 2 && (cr >> 10 & 1) ? 0x80 : 0); row |= r1;
+			m[ad] = raw[(col & 0x80 && r64 ? 0x8000 : 0) | (col & 0x7f) << 8 | row];
+		}
+		if (!(f = fopen(dump_fn, "wb")) || fwrite(m.data(), 1, m.size(), f) != m.size()) die("can't write ", dump_fn);
+		fclose(f);
 	}
 	// dirty bitmap: read back, compare, clear, read back empty
 	while (dsk_cnt) clock();
