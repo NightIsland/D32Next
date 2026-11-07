@@ -104,6 +104,14 @@ levels). FP acceleration by PC (option f) goes to the later pile.
     the CPU+SAM path, so 28 MHz via a ~57 MHz CPU domain is plausible but not
     recommended yet (the BRAM round trip is the open question).
   - Hard rule: 1× stays bit- and cycle-exact (all gates).
+  - **Built 7 Nov (branch m10; docs/investigations/speed.md section 5):**
+    turbo 2/4/8/16× from the helper menu (Turbo row, saved per family),
+    posted I/O writes, auto 1× on tape motor / FDC busy / warm reset, a 32K
+    ROM cache in BRAM (+8 RAMB36; firmware builds read the ROMs from SRAM),
+    debug monitor working in turbo. Gates: sim/system `turbo` (+`turbo-short`
+    in smoke), sim/board `turbo`. **M10.2b** dead@1clk built as the build
+    option `D32_DEAD1=1` (default off) with its own XDC block; needs a
+    Vivado run before it becomes the default.
 
 ## M11 — CPU debug monitor
 
