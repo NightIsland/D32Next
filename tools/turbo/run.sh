@@ -65,7 +65,8 @@ basic() {
 		tb $w.t$t --keys "$k" $K2 --frames $fr --mark 5ff --no-bus --no-frames --turbo $t --iocheck --dump $O/$w.t$t.ram || return 1
 		$CK same $O/$w.1.ram $O/$w.t$t.ram > $O/$w.t$t.same || { cat $O/$w.t$t.same; return 1; }
 		set -- $(mark $O/$w.t$t.log 1) $(mark $O/$w.t$t.log 2)
-		[ $(( $5 - $2 - ($6 - $3) )) -ge -1 ] && [ $(( $5 - $2 - ($6 - $3) )) -le 1 ] || { echo "$w x$t: $(($6 - $3)) IRQs in $(($5 - $2)) frames"; return 1; }
+		# every frame's IRQ is taken (more: XRoar's PIA IRQ delay can repeat one, see speed.md section 5)
+		[ $(($6 - $3)) -ge $(($5 - $2 - 1)) ] || { echo "$w x$t: $(($6 - $3)) IRQs in $(($5 - $2)) frames"; return 1; }
 		# print: its mode-set routine writes 6 I/O registers back to back; with one
 		# posted-write buffer writes 2-6 wait a SAM cycle each, which the model
 		# (free posting) leaves out: a wider tolerance
