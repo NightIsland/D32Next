@@ -21,22 +21,24 @@
 - gates-short tip 565ceca (dd7a318 + gates-short, no M11) PASSED board fmt;
   master 094ea18 failed (m10 note): suspect M11 (aa213b5) or its merges.
 
-## In progress
-- fix: tb script `tick <n>` (wait for machine tick n since cold reset, FAIL if
-  past); fmt.script pins F11 (insert at k*rev = XRoar's rotation phase) and
-  each key press/release at XRoar's --keys ticks (KEYS events), so the board
-  run is XRoar's default run.  Probes: out/pb (pause tick vs tick T).
-- run 1 (out_r1, master, bus + fdctrace) still running for the full cmp.
+## Done
+- tb script `tick <n>` (machine ticks since cold reset; FAIL if already past).
+- fmt.script: F11 at tick 8611572 (pause/insert at 8617728 = 3 rev, IDX seen
+  at 11490304), keys pinned to XRoar's --keys windows.  Probe (out/pc, 420
+  frames): board bus trace == XRoar default bus trace over all 62.6M ticks
+  XRoar dumped (220 frames, into DSKINIT).
 
-## Next
-- measure PS/2 latencies, write fmt.script ticks, short check vs XRoar bus,
-  then full board fmt + gates.
+## In progress
+- gates: board fmt (sim/gates/gates.txt, fmt.log), then smoke (smoke.txt).
 
 ## Re-run commands
-- run 1: see sim/board/r1.sh (worktree-local, not committed)
+- `cd /home/claude/fmtfix && GATES='sim/board:fmt' setsid nohup sh tools/gates.sh > sim/gates/fmt.log 2>&1 &`
+- `cd /home/claude/fmtfix && setsid nohup sh tools/gates.sh smoke > sim/gates/smoke.log 2>&1 &`
+  (start smoke once build/dos exists, so the two don't build it at once)
 
 ## Gates passed
-(none yet)
+(pending)
 
 ## Pitfalls
 - 2 cores shared with the m9 gates agent: one heavy sim at a time.
+- private XRoar for phase replays: sim/board/out/xk (XREF_KEYTICK, XREF_ROT_SHIFT); not committed.
