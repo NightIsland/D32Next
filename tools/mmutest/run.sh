@@ -11,11 +11,10 @@
 #   off    the same ROM (no soft reset), RTL mmu = 0 vs XRoar with a plain ROM cartridge (no
 #          MMU: the registers are open bus): the machine without the MMU
 #   walk   248-block walk (not $38-$3F): RTL mmu = 2 vs XRoar MOOH8 (bus,
-#          frames, events); and vs XRoar's iMMUnity (-ram 2048, upstream fix
-#          8c7d3751; its identity pages $38+s in the ROM): the screen writes
-#          (the read-back results, ticks included) identical.  (iMMUnity's
-#          frames are not compared: XRoar doesn't show the CPU's MMU-on
-#          writes to motherboard RAM there, see docs/progress/m9.md.)
+#          frames, events); and vs XRoar's iMMUnity (-machine-opt immunity,
+#          upstream fix 8c7d3751; its identity pages $38+s in the ROM): the
+#          frames (the read-back results on the screen) and the screen writes
+#          (ticks included) identical.
 #   turbo  full test without IRQs, RTL mmu = 2: every CPU cycle (address,
 #          R/W, data) at 2x and 16x (DEAD1 build too) = 1x's, in order
 # Restart-safe: OUT/summary.txt keeps a PASS line per scenario.
@@ -49,11 +48,12 @@ sc() { grep -q "^PASS $1 " $S && return 0; case $1 in
 	walk)
 		$G $O/w3.rom $O/c.rom --walk 3f && $G $O/w8.rom $O/c.rom --walk 38 || return 1
 		cmpx walk $O/w3.rom mooh8 2 8 || { tail -15 $O/walk.diff; return 1; }
-		$ROOT/tools/xroar-ref/run.sh --xroar $XMMU $(echo "$D64" | sed "s#$O/t.rom#$O/w8.rom#g") --mmu immunity --frames 8 --no-frames --no-events --out $O/xi > $O/xi.log 2>&1 || { echo "walk: xroar immunity failed"; return 1; }
+		$ROOT/tools/xroar-ref/run.sh --xroar $XMMU $(echo "$D64" | sed "s#$O/t.rom#$O/w8.rom#g") --mmu immunity --frames 8 --no-events --out $O/xi > $O/xi.log 2>&1 || { echo "walk: xroar immunity failed"; return 1; }
 		grep ' 0[45].. W' $O/xi/bus.txt > $O/xi/w.txt; grep ' 0[45].. W' $O/rwalk/bus.txt > $O/rwalk/w.txt
 		[ $(wc -l < $O/xi/w.txt) = 1008 ] && cmp -s $O/xi/w.txt $O/rwalk/w.txt || { echo "walk: iMMUnity results differ"; return 1; }
-		ok walk "bus/frames = MOOH8; 496 result writes = iMMUnity's"
-		rm -f $O/[xr]walk/*.txt $O/[xr]walk/frames.bin $O/xi/*.txt ;;
+		$TD --frames $O/xi/frames.bin $O/rwalk/frames.bin > $O/walki.diff 2>&1 || { tail -5 $O/walki.diff; return 1; }
+		ok walk "bus/frames = MOOH8; 496 result writes and frames = iMMUnity's"
+		rm -f $O/[xr]walk/*.txt $O/[xr]walk/frames.bin $O/xi/*.txt $O/xi/frames.bin ;;
 	turbo)
 		$G $O/t.rom $O/c.rom --noirq || return 1
 		mkdir -p $O/t1; $B/Vdragon_core $D64 --mmu 2 --frames 8 --no-frames --out $O/t1 > $O/t1.log 2>&1 || { echo "turbo: tb failed"; return 1; }
