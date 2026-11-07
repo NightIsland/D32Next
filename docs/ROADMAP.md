@@ -38,7 +38,7 @@ Post-v1.0 extras, in order (user, 7 Nov, after M12; docs/investigations/hotspot-
    switching with turbo. Compare that with patching at package time.
 5. **M11** phases 2-3; **M8** Pi Zero back end; **M13** KS2 basic Dragon 64
    build, if wanted; investigations **M14** serial, **M15** network, **M16**
-   Dragon Beta (below).
+   Dragon Beta, **M17** NextDOS (below).
 
 **M9.3 HD6309 is on hold** (user, 7 Nov): possibly only for a later CoCo 3
 implementation, and it first needs a proper investigation of its benefits
@@ -194,6 +194,17 @@ levels). FP acceleration by PC (option f) goes to the later pile.
     graphical demos of the various modes. His fixed driver is the natural
     reference and software model; it answers most of the open points above.
     Ask him for his findings, and check its licence before porting from it.
+
+* **M17 Patched DragonDOS or our own "NextDOS"** (user, 7 Nov). For speed,
+  M10.3 fast media (an FDC with no rotational latency, in hardware) helps
+  every program that uses the disk, so a DOS patch adds little on top of
+  turbo. The real case for a DOS of our own is different: it could be
+  shipped freely under GPLv3, so users would need no DragonDOS dump for disk
+  support, and it could add SD-native features (DIR of the card, mounting
+  images, long names). It would have to be a clean-room implementation of the
+  DragonDOS command set, BASIC hooks and disk format (CoCo precedent:
+  SDC-DOS and HDB-DOS). The FDC stays either way, for OS-9, other DOSes and
+  games with their own loaders. Investigate after M10.3.
 
 ## Later pile
 
