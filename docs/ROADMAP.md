@@ -30,8 +30,12 @@ Post-v1.0 extras, in order (user, 7 Nov, after M12; docs/investigations/hotspot-
 2. **M9.2** MMU + 2 MB (NitrOS-9 Level 2).
 3. **M10.3** fast media in turbo (no rotational latency; user option).
 4. **M10.4** turbo-only patched BASIC ROM: FP multiply using MUL (fp ×1.9,
-   no LUT). The ROMs are never shipped, so it ships as a patch file applied
-   at package time to the user's own ROM, and is used only while turbo is on.
+   no LUT). The ROMs are never shipped, so the patch ships as a file and is
+   applied to the user's own ROM; it is used only while turbo is on.
+   Check first (user, 7 Nov): can the patch be applied when the core loads,
+   not beforehand? The helper already loads the ROMs from the card into SRAM,
+   so it could apply the patch file there, possibly keeping both copies and
+   switching with turbo. Compare that with patching at package time.
 5. **M11** phases 2-3; **M8** Pi Zero back end; **M13** KS2 basic Dragon 64
    build, if wanted; investigations **M14** serial, **M15** network, **M16**
    Dragon Beta (below).
