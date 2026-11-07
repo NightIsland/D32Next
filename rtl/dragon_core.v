@@ -116,6 +116,11 @@
 //                 unpaused trace with the paused clks removed).  The every-clk
 //                 parts keep running: media port, register port, header
 //                 decode, tape prefetch, keyboard matrix, reset_warm request.
+//   turbo         M10.2 CPU turbo: 0 = 1x (the machine above, exactly), 1..4 =
+//                 2/4/8/16x (CPU only; video, SAM and devices keep 1x time;
+//                 auto 1x while the cassette motor runs or the FDC is busy).
+//                 Any time; it takes effect at a SAM cycle boundary.  Needs ce
+//                 at most every other clk (the board).  See "CPU turbo".
 //   med_*         media SRAM port (one request in flight): med_req (one clk)
 //                 with med_we, med_addr (SRAM byte address = medium base +
 //                 offset, 22 bits) and med_wdata; med_ack (one clk, any
@@ -222,9 +227,15 @@
 //                            at a boundary; a CC write re-decides interrupts)
 //     0x090-097   BP0-7 rw   [15:0] address, [16] enable
 //     0x0A2/0A3   TSTOP rw   [31:0] / [39:32] tick stop value
-//     0x0A4       CYC   r    CPU cycles (e_falls) since the last clear
+//     0x0A4       CYC   r    CPU cycles (CPU strobes: at 1x the e_falls; in
+//                            turbo every CPU bus cycle, so it counts faster
+//                            than the SAM's cycles) since the last clear
 //     0x0A5/0A6   TICK  r    [31:0] / [39:32] ticks since the cold reset
-//                            (at a stop: XRoar's trace tick of that boundary)
+//                            (machine time: the crystal, in turbo too; at a
+//                            stop: XRoar's trace tick of that boundary, in
+//                            turbo the tick of the CPU strobe that ended the
+//                            instruction (DEAD1: a strobe in a clk without ce
+//                            counts as the tick before))
 //     0x0A8       RADDR rw   [15:0] RAM index (port A: {col[7] & 64K, col[6:0],
 //                            row}, as the SAM selects it)
 //     0x0A9       RDATA rw   RAM byte at RADDR; a read or write increments

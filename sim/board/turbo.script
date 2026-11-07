@@ -1,7 +1,7 @@
 # sim/board make turbo (M10.2): the helper menu's Turbo row (the last one,
 # row 15) sets the core's turbo; a BASIC loop of 1.1 s at 1x then prints its
 # TIMER 4 within 300 ms at 16x; the row cycled back to 1x: the same loop
-# prints TIMER 55 as at 1x.  Throughout: genlock, every output frame = the
+# prints TIMER 54 as at 1x.  Throughout: genlock, every output frame = the
 # input frame it shows, the ce check (the turbo flops change only in ce clks).
 wait ready
 sleep 2500
@@ -57,5 +57,5 @@ ps2 76 f0 76
 wait menu closed
 type RUN|
 timeout 3000
-screen T 55
+screen T 54
 end

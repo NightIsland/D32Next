@@ -39,12 +39,12 @@ TOL=${TOL:-5}
 K2="--hold 2 --gap 2"
 fail=0
 
-# BASIC lines ('|'-separated) typed as tools/m12/run.sh does, then RUN
+# BASIC lines ('|'-separated) typed as tools/m12/run.sh does (from frame $2, default 66), then RUN
 keys() { python3 -c '
-import sys; f, out = 66, []
+import sys; f, out = int(sys.argv[2]), []
 for l in [x for x in sys.argv[1].split("|") if x] + ["RUN"]:
     out.append("%d:%s\\n" % (f, l)); f += 4 * (len(l) + 1) + 40
-print(";".join(out))' "$1"; }
+print(";".join(out))' "$1" ${2:-66}; }
 mark() { sed -n "s/^tb: mark \([0-9]*\) 0$2 fs=\([0-9]*\) irq=\([0-9]*\).*/\1 \2 \3/p" $1 | head -1; }
 
 # tb NAME ARGS...: one run, log in OUT/NAME.log (the tb's own checks: exit status)
@@ -152,7 +152,7 @@ dbg)   grep -q "^PASS dbg " $S && return 0
 coco)  grep -q "^PASS coco " $S && return 0
        for w in for print; do
          case $w in for) p='10 POKE1535,1:FORI=1TO1000:NEXT:POKE1535,2|' ;; print) p='10 POKE1535,1:FORI=1TO40:PRINT"HELLO WORLD";I:NEXT:POKE1535,2|' ;; esac
-         k=$(keys "$p" | sed 's/^66:/140:/')
+         k=$(keys "$p" 140)
          TB=$B/cocous${D1:+-d1}/Vdragon_core
          r=$(pair co$w 4 "" --machine cocous --rom $B/coco.rom --keys "$k" $K2 --frames 2000 --mark 5ff --no-bus --no-frames) ||
            { echo "coco $w: $r"; TB=$B/${D1:+d1/}Vdragon_core; return 1; }
