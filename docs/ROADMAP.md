@@ -32,7 +32,8 @@ Post-v1.0 extras, in order (user, 7 Nov, after M12; docs/investigations/hotspot-
 1. **M10.2** turbo + posted I/O writes and **M10.2b** dead@1clk: **merged 7 Nov**
    (5c2d2d0). Vivado (7b2151a, after the ROM cache single-write-port fix):
    Dragon WNS +2.115 ns (c3_sys; c1_sys +2.364), WHS +0.075, 13,831 LUT,
-   38.5/50 BRAM tiles; CoCo and D32_DEAD1=1 pending. Follow-up
+   38.5/50 BRAM tiles; CoCo WNS +3.768 ns, WHS +0.078, 13,898 LUT, 38.5
+   BRAM; D32_DEAD1=1 pending. Follow-up
    **M10.2c**: a 4-entry posted-write buffer (PRINT is 12.67x at 16x, -18.7%
    from the model, limited by BASIC's 6 back-to-back mode-set writes).
 2. **M9.2** MMU + 2 MB (NitrOS-9 Level 2).
