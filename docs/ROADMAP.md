@@ -22,11 +22,17 @@ machines arriving later in November; everything else is a post-v1.0 extra.
 3. **M11** CPU debug monitor, phase 1: **done 6 Nov (merged; Vivado: Dragon WNS +3.38 ns, 13,998 LUT; CoCo +5.34 ns, 13,856 LUT)** (the one extra kept before v1.0: the
    Next team want CPU debugging in every core), alongside short variants of
    the slow gates (fmt, os9) for the smoke tier.
-4. **R v1.0** release (KS3): docs, package, offer to the Next team.
+4. **Bug: sim/board fmt** fails on master (DSKINIT ?LD ERROR; WD2797 trace
+   diverges from XRoar at access 693741, a missing end of a sector read on
+   track 20; sim/system fmt-short matches XRoar). It passed at green-2026-11-01
+   (dd7a318): bisect dd7a318..master and fix before v1.0.
+5. **R v1.0** release (KS3): docs, package, offer to the Next team.
 
 Post-v1.0 extras, in order (user, 7 Nov, after M12; docs/investigations/hotspot-jit.md):
-1. **M10.2** turbo as in speed.md **plus posted I/O writes**; then **M10.2b**
-   dead@1clk (constraint change + Vivado check).
+1. **M10.2** turbo + posted I/O writes and **M10.2b** dead@1clk: **merged 7 Nov**
+   (5c2d2d0); Vivado runs pending (default, CoCo, D32_DEAD1=1). Follow-up
+   **M10.2c**: a 4-entry posted-write buffer (PRINT is 12.67x at 16x, -18.7%
+   from the model, limited by BASIC's 6 back-to-back mode-set writes).
 2. **M9.2** MMU + 2 MB (NitrOS-9 Level 2).
 3. **M10.3** fast media in turbo (no rotational latency; user option).
 4. **M10.4** turbo-only patched BASIC ROM: FP multiply using MUL (fp ×1.9,
@@ -115,7 +121,10 @@ levels). FP acceleration by PC (option f) goes to the later pile.
     debug monitor working in turbo. Gates: sim/system `turbo` (+`turbo-short`
     in smoke), sim/board `turbo`. **M10.2b** dead@1clk built as the build
     option `D32_DEAD1=1` (default off) with its own XDC block; needs a
-    Vivado run before it becomes the default.
+    Vivado run before it becomes the default. **Merged 7 Nov.** Measured at
+    16x: for 14.84, arith 15.69, fp 15.85, str 15.52, gfx 15.74, sort 15.72,
+    print 12.67 (DEAD1: for 16.12, fp 16.86, sort 17.31, print 13.76).
+    yosys +143 LUT, +85 FF, +8 RAMB36.
 
 ## M11 — CPU debug monitor
 
