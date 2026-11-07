@@ -1,0 +1,62 @@
+# sim/board make mmu (M9.2): the helper menu's MMU row (the last one, row 16)
+# sets the core's mmu at a cold reset (ROMs reloaded).  BASIC then maps
+# blocks 8 and 72 at $E000 (segment 7) with the MMU on, writes 77 and 88,
+# reads both back: 512K (6-bit registers) prints R 88  88 (72 = 8 + 64
+# aliases), 2 MB prints R 77  88.  Throughout: the external accesses through
+# the board's arbiter (ROM port latency < e_fall, tb), genlock, frames, the
+# ce check (the MMU flops change only in ce clks).
+wait ready
+sleep 2500
+screen OK
+ps2 78 f0 78
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+osd 16  MMU        none
+ps2 5a f0 5a
+wait osd ready
+osd 16  MMU        512K (MOOH)
+ps2 76 f0 76
+wait menu closed
+timeout 3000
+screen OK
+type ?"R";:POKE&HFFA7,8:POKE&HFF90,64:POKE&HE000,77:POKE&HFFA7,72:POKE&HE000,88:POKE&HFFA7,8:?PEEK(&HE000);:POKE&HFFA7,72:?PEEK(&HE000):POKE&HFF90,0|
+timeout 3000
+screen R 88  88
+ps2 78 f0 78
+wait osd ready
+ps2 5a f0 5a
+wait osd ready
+osd 16  MMU        2 MB (MOOH, 8-bit pages)
+ps2 76 f0 76
+wait menu closed
+timeout 3000
+screen OK
+type ?"R";:POKE&HFFA7,8:POKE&HFF90,64:POKE&HE000,77:POKE&HFFA7,72:POKE&HE000,88:POKE&HFFA7,8:?PEEK(&HE000);:POKE&HFFA7,72:?PEEK(&HE000):POKE&HFF90,0|
+timeout 3000
+screen R 77  88
+end
