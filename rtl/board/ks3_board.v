@@ -70,6 +70,7 @@
 
 module ks3_board #(
     parameter        COCO       = 0,        // M7: 1 = Tandy CoCo 1/2 bitstream (dragon_core COCO), see "CoCo"
+    parameter        DEAD1      = 0,        // M10.2b: dragon_core DEAD1 (turbo dead cycles in 1 clk; ks3_timing.xdc)
     parameter        COCO_PAL   = 0,        // COCO: 1 = PAL CoCo (576p50 as the Dragon), 0 = NTSC (480p60)
     parameter        VDG_T1     = 0,        // COCO: MC6847T1 (CoCo 2B)
     parameter [6:0]  ROM_PAGE   = 7'd12,    // resource=d32.rom,12
@@ -807,6 +808,7 @@ reg         diag = 1'b0;
 wire        menu;                             // helper menu open (OSD shown, keys to the helper)
 wire        h_pause;                          // helper pause request (menu | PAUSE register)
 wire [1:0]  h_vid_art;                        // helper VIDEO [1:0] (M7): artefacts 0 off, 1 KBRW, 2 KRBW
+wire [2:0]  h_turbo;                          // helper TURBO (M10.2): dragon_core turbo
 wire        h_mr_req, h_mr_we, h_mr_ack;      // helper -> dragon_core media register port
 wire [9:0]  h_mr_addr;
 wire [31:0] h_mr_wdata, h_mr_rdata;
@@ -821,7 +823,7 @@ wire        c_stop = c_pause | dbg_stop;      // the core does not tick
 // DragonDOS from DOS_PAGE (8 KiB, mirrored).  The loader still reads them
 // at each load for the CRCs (and the same core start time).
 dragon_core #(.RAM_INIT(RAM_INIT), .RAM_CLEAR(1), .D64(STANDALONE == 0 && COCO == 0), .XROM(STANDALONE == 0),
-              .COCO(COCO), .COCO_PAL(COCO_PAL), .VDG_T1(VDG_T1)) core (
+              .COCO(COCO), .COCO_PAL(COCO_PAL), .VDG_T1(VDG_T1), .DEAD1(DEAD1)) core (
     .clk(clk_sys), .ce(ce), .reset(core_reset), .reset_warm(warm_reset),
     .rom_we(rom_we), .rom_addr(rom_addr), .rom_din(rom_din),
     .cart_we(cart_we), .cart_addr(rom_addr[13:0]), .cart_din(rom_din),
@@ -830,7 +832,7 @@ dragon_core #(.RAM_INIT(RAM_INIT), .RAM_CLEAR(1), .D64(STANDALONE == 0 && COCO =
     .xm_req(xm_req), .xm_addr(xm_addr), .xm_rdata(s_rdata[7:0]), .xm_ack(s_done && gnt == 3'd5),
     .cart_present(cart_on | dos_on), .cart_autorun(CART_AUTORUN != 0 && !dos_on),
     // media: SRAM port through the arbiter, register port from the helper
-    .cart_dos(dos_on), .d64(m64), .pause(c_pause),
+    .cart_dos(dos_on), .d64(m64), .pause(c_pause), .turbo(h_turbo),
     .med_req(c_dsk_req), .med_we(c_dsk_we), .med_addr(c_dsk_addr), .med_wdata(c_dsk_wdata),
     .med_rdata(dsk_rdata), .med_ack(dsk_ack),
     .mr_req(h_mr_req), .mr_we(h_mr_we), .mr_addr(h_mr_addr), .mr_wdata(h_mr_wdata),
@@ -1078,7 +1080,7 @@ helper #(.MEM_KB(HELPER_KB), .FW_HEX(FW_HEX), .VID_ART(COCO != 0 && COCO_PAL == 
     .mr_ack(h_mr_ack), .mr_rdata(h_mr_rdata),
     .cart_base(h_cart_base), .cart_go(h_cart_go), .cart_rom(h_cart_rom), .loading(loading),
     .rom_st({COCO_PAL != 0, COCO != 0, m64, no_dos, DOS_GO != 0, STANDALONE != 0, hold}), .rom_crc(~rom_crc), .cart_crc(~cart_crc),
-    .vid_art(h_vid_art),
+    .vid_art(h_vid_art), .turbo(h_turbo),
     .rom_go(h_rom_go), .rom_nodos(h_rom_nodos), .rom_rel(h_rom_rel), .rom_d64(h_rom_d64),
     .reboot_rq(key_reboot | btn_reboot), .reboot(h_reboot), .trap(h_trap));
 

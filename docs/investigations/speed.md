@@ -131,3 +131,87 @@ is the obstacle.
 Effort: RTL 3-4 h; sim/system turbo functional tests + all gates in 1x 2-3 h;
 sim/board (genlock, OSD menu option) 1-2 h; firmware menu entry 1 h; Vivado
 build check 1 h. **Total ~8-12 agent-hours.**
+
+## 5. As built (M10.2 and M10.2b, 7 Nov 2026)
+
+Built on branch m10 as designed in sections 1-2, with posted I/O writes
+(hotspot-jit.md). Where it is: `dragon_core.v` "CPU turbo", the second
+address decoder in `sam6883.v` (`ta` -> `ts`/`tras0`/`tz`), the helper's
+TURBO register and the menu's last row (docs/BOARD.md "CPU turbo"), the
+gates in `tools/turbo/run.sh` (sim/system `make turbo`, `turbo-short` in
+smoke, `turbo-d1`; sim/board `make turbo`, `turbo-d1`).
+
+**Deviations from sections 1-2 and from hotspot-jit.md**
+
+* **ROM cache.** Section 1 assumed the ROMs in BRAM. Since M5h the
+  firmware builds read BASIC and the cartridge from SRAM (`xm_*`), up to 11
+  clks per byte, far too slow for a 2-clk bus cycle. So turbo reads them
+  from a 32 K x 9 BRAM cache (8 RAMB36) indexed by CPU address $8000 +
+  A14..0, filled by every ROM/cartridge read of a SAM cycle that carries the
+  CPU's access (1x included), cleared during a cold reset. A miss takes one
+  SAM cycle. The Dragon 64's ROM 1 is not cached (its 64K mode runs BASIC
+  from RAM anyway). Standalone builds read their BRAM ROMs directly.
+* **The SAM's address input** never comes combinationally from the CPU in
+  turbo: a slow access is registered first (`tq`, `tq_a`: +1 tick) so the
+  CPU -> SAM paths gain one mux only and the cache's output never reaches the
+  SAM cone (yosys: CPU -> RAM address 44.25 levels vs 43.75 on master).
+* **Posted writes**: $FF00-$FFDF except the SAM's P/R/M/TY bits (they change
+  the CPU's map: those writes wait for their SAM cycle). On the Dragon 64 a
+  ROM read waits while a write is buffered (a PIA1 write may switch ROMs).
+  One buffer: back-to-back I/O writes (BASIC's mode set before each PRINTed
+  character writes 6 registers in a row) wait one SAM cycle each, which the
+  hotspot-jit.md model (free posting) leaves out, so PRINT is below it.
+* **Auto 1x**: tape motor, FDC busy (WD2797 status bit 0), RS-DOS HALT armed,
+  warm reset. Not the DragonDOS latch's NMI enable: DragonDOS leaves it on, so
+  turbo would never come back. No "sound" auto 1x (section 1 left it as an
+  option): SOUND/PLAY pitch is wrong in turbo, as accepted.
+* **XRoar's PIA IRQ delay** (the IRQ output rises 14 ticks after the edge even
+  if a read clears the flag in between) can, when BASIC's BREAK poll reads
+  $FF02 in that window, give an IRQ storm until the poll clears it again.
+  Turbo polls 16 times as often, so it happens more often (seen during
+  program entry); it is the reference model's behaviour, not a turbo fault.
+* **M10.2b** accelerates only the $FFFF (dead/NVMA) reads; the dummy re-reads
+  of real addresses stay memory cycles (the model counted both). It is the
+  build option `D32_DEAD1=1` (default 0), not a menu step, because it
+  changes the constraint set (docs/BOARD.md); 1x is the same machine.
+
+**Measured** (sim/system, the RTL at 1x and in turbo, windows between the
+POKE1535 markers; the 1x windows equal XRoar's exactly; model = hotspot-jit.md
+section 3 with posted writes, M10.2b with $FFFF cycles at 1 clk):
+
+| workload | 2x | 4x | 8x | 16x | model 16x (+posted) |
+|---|---|---|---|---|---|
+| for | 1.99 | 3.96 | 7.76 | 14.84 | 15.24 (-2.7 %) |
+| arith | 2.00 | 4.00 | 7.95 | 15.69 | 15.82 |
+| fp | 2.00 | 4.00 | 7.98 | 15.85 | 15.94 |
+| print | 1.99 | 3.88 | 7.22 | **12.67** | 15.59 (-18.7 %; 12.95 without posting) |
+| str | 2.00 | 3.99 | 7.91 | 15.52 | 15.79 |
+| gfx | 2.00 | 4.00 | 7.96 | 15.74 | 15.93 |
+| sort | 2.00 | 4.00 | 7.96 | 15.72 | 15.78 |
+| CoCo (cocous) for / print | | | | 12.18 / 10.00 | (not profiled) |
+
+Everything else is within 3 % of the model. PRINT is the one-buffer limit
+above: the posted writes help little there (12.67 against 12.95 modelled
+without them), because the mode-set routine's 6 back-to-back writes each
+wait for the previous one's SAM cycle. A deeper buffer (4 entries, ~40 more
+FFs) would recover most of it; it is left for later.
+
+M10.2b (`DEAD1 = 1`; model: $FFFF cycles at 1 clk, dummy reads as memory):
+
+| workload | 2x | 4x | 8x | 16x | model 16x |
+|---|---|---|---|---|---|
+| for | 2.59 | 4.99 | 9.35 | 16.12 | 17.28 (-6.7 %) |
+| fp | 2.67 | 5.19 | 9.73 | 16.86 | 18.42 (-8.5 %) |
+| print | 2.62 | 4.85 | 8.54 | 13.76 | 17.80 (-22.7 %, the buffer as above) |
+| sort | 2.59 | 5.10 | 9.70 | 17.31 | 18.01 (-3.9 %) |
+
+DEAD1 gains +6-10 % at 16x (for 14.84 -> 16.12, fp 15.85 -> 16.86, sort
+15.72 -> 17.31, print 12.67 -> 13.76) and +20-33 % at 2x-8x; the
+shortfall against its model at 16x is the I/O accesses (each costs a whole
+SAM cycle plus the wait, a larger share once everything else is faster).
+
+Cost (yosys `synth_xilinx`, dragon_core alone): LUT 12 436 -> 12 579
+(+143), FF 4 321 -> 4 406 (+85), RAMB36 16 -> 24 (+8, the ROM cache);
+DEAD1: LUT 12 544, FF 4 442 (abc noise of +-50 LUT). Board: +3 FF (TURBO
+register). Logic depth (yosys, `make depth`): CPU -> RAM address 44.25
+levels (master 43.75), CPU -> `sam.b15` 80.75 (multicycle; 78.25).

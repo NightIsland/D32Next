@@ -116,6 +116,11 @@
 //                 unpaused trace with the paused clks removed).  The every-clk
 //                 parts keep running: media port, register port, header
 //                 decode, tape prefetch, keyboard matrix, reset_warm request.
+//   turbo         M10.2 CPU turbo: 0 = 1x (the machine above, exactly), 1..4 =
+//                 2/4/8/16x (CPU only; video, SAM and devices keep 1x time;
+//                 auto 1x while the cassette motor runs or the FDC is busy).
+//                 Any time; it takes effect at a SAM cycle boundary.  Needs ce
+//                 at most every other clk (the board).  See "CPU turbo".
 //   med_*         media SRAM port (one request in flight): med_req (one clk)
 //                 with med_we, med_addr (SRAM byte address = medium base +
 //                 offset, 22 bits) and med_wdata; med_ack (one clk, any
@@ -222,9 +227,15 @@
 //                            at a boundary; a CC write re-decides interrupts)
 //     0x090-097   BP0-7 rw   [15:0] address, [16] enable
 //     0x0A2/0A3   TSTOP rw   [31:0] / [39:32] tick stop value
-//     0x0A4       CYC   r    CPU cycles (e_falls) since the last clear
+//     0x0A4       CYC   r    CPU cycles (CPU strobes: at 1x the e_falls; in
+//                            turbo every CPU bus cycle, so it counts faster
+//                            than the SAM's cycles) since the last clear
 //     0x0A5/0A6   TICK  r    [31:0] / [39:32] ticks since the cold reset
-//                            (at a stop: XRoar's trace tick of that boundary)
+//                            (machine time: the crystal, in turbo too; at a
+//                            stop: XRoar's trace tick of that boundary, in
+//                            turbo the tick of the CPU strobe that ended the
+//                            instruction (DEAD1: a strobe in a clk without ce
+//                            counts as the tick before))
 //     0x0A8       RADDR rw   [15:0] RAM index (port A: {col[7] & 64K, col[6:0],
 //                            row}, as the SAM selects it)
 //     0x0A9       RDATA rw   RAM byte at RADDR; a read or write increments
@@ -273,7 +284,8 @@ module dragon_core #(
     parameter COCO = 0,                // 1: Tandy CoCo 1/2, 64K (M7, see above)
     parameter COCO_PAL = 0,            // COCO: 1 = PAL CoCo (XRoar "coco"), 0 = NTSC ("cocous")
     parameter VDG_T1 = 0,              // 1: MC6847T1 VDG (XRoar coco2b/coco2bus)
-    parameter DEBUG = 1                // 1: CPU debug unit (M11, below); 0: none
+    parameter DEBUG = 1,               // 1: CPU debug unit (M11, below); 0: none
+    parameter DEAD1 = 0                // 1: M10.2b turbo dead cycles in 1 clk (CPU strobes in any clk; see "CPU turbo")
 ) (
     input  wire        clk,
     input  wire        ce,
@@ -300,6 +312,7 @@ module dragon_core #(
     input  wire        cart_dos,
     input  wire        d64,
     input  wire        pause,
+    input  wire [2:0]  turbo,
     output reg         med_req = 1'b0,
     output reg         med_we = 1'b0,
     output reg  [21:0] med_addr = 22'd0,
@@ -412,21 +425,134 @@ wire p1_cs = s_cyc == 3'd5 && !io_a2;
 //        priority over the access, so that PIA is reset at the next tick.
 reg        warm_req = 1'b0, warm_d = 1'b0;
 reg  [1:0] pia_late = 2'b00;
-wire       warm  = e_fall & (warm_req | reset_warm);
+wire       warm  = e_fall & (warm_req | reset_warm) & ~tm;   // (turbo first drops to 1x: tw)
 wire [1:0] pia_rd = {p1_cs, p0_cs} & {2{rnw_cyc}};
 always @(posedge clk) begin
-    warm_req <= !reset && (warm_req | reset_warm) && !e_fall;
+    warm_req <= !reset && (warm_req | reset_warm) && !(e_fall && !tm);
     warm_d   <= warm | (warm_d & ~cep);
     if (warm) pia_late <= pia_rd;
     else if (cep) pia_late <= 2'b00;
 end
-wire [15:0] a_bus   = warm_d ? 16'hffff : a;
-wire        rnw_bus = rnw | warm_d;
+
+// ---------------------------------------------------------------------------
+// CPU turbo (D32Next M10.2; docs/investigations/speed.md, hotspot-jit.md).
+// turbo = 0: 1x, the CPU strobe cs is the SAM's e_fall and everything below
+// is inert (tm = 0): the machine is the 1x machine.  turbo = 1..4 (2/4/8/16x):
+// while tw holds, the CPU runs on its own strobes, at most one every
+// 16 >> turbo ticks (ce clks only): RAM reads/writes through port A at the
+// SAM's translation of the CPU address (ts/tz: the second decoder, with the
+// latched register), ROM/cartridge reads from rom_q/cart_q (XROM = 0) or the
+// ROM cache (XROM = 1, below).  Meanwhile the SAM keeps its own schedule
+// (video, refresh, rate) on $FFFF reads.  Every other access (PIA, FDC, SAM
+// registers, $FFxx below the vectors, D32 ROM-area writes, the absent RAS1
+// bank, cache misses) waits for the next SAM cycle_start and takes that
+// whole SAM cycle as at 1x (sc: strobe at its e_fall).  Posted writes: a
+// write to $FF00-$FFDF (not the SAM's P, R, M, TY bits: they change the
+// CPU's map) is buffered (pw) at the CPU's strobe and the CPU goes on; the
+// buffer takes the next SAM cycle (pd).  A slow access waits until the
+// buffer has drained, so the devices see every I/O access in program order;
+// on the Dragon 64 ROM reads wait too (a PIA1 write may switch the ROM).
+// Auto 1x (tw = 0): cassette motor on, FDC busy (RS-DOS: or HALT armed), a warm
+// reset request.  Back to 1x: every access is slow, and the first SAM cycle
+// that takes one (take) clears tm; to turbo: at a 1x e_fall.  So a SAM cycle
+// is never cut short, and with tm = 0 nothing differs from the 1x core.
+// Every flop here changes only in cep clks (ks3_timing.xdc multicycle set);
+// take (the SAM's a_bus select) is a function of these flops only (tq: the
+// slow access is registered a tick after it is known, with its address,
+// R/W and data in tq_*), so the CPU -> SAM paths (the BRAM address, the
+// register-write cone) gain one mux, the ROM cache output (BRAM) never
+// reaches the SAM, and in turbo the SAM never sees the CPU's outputs
+// directly (M10.2b relies on it).
+// M10.2b (DEAD1 = 1): a read of $FFFF (the 6809's dead/VMA cycles, and the
+// vector byte) is answered from fq, a copy of what the last ordinary $FFFF
+// read returned (ROM: constant; D64: tagged with the ROM select), so its
+// strobe may come 1 clk after the previous one; a memory cycle still needs
+// (32 >> turbo) clks (tclk).  The CPU then strobes in any clk, not only ce
+// clks: the CPU, tclk, fq, the posted-write buffer, dbus and the debug
+// unit's strobe-driven flops leave the multicycle set, and the CPU -> SAM
+// paths keep 2 clks by the argument above (ks3_timing.xdc, DEAD1 block).
+wire        fdc_busy;
+wire [2:0]  ts;
+wire        tras0;
+wire [15:0] tz;
+reg         tm = 1'b0;                 // turbo: the CPU runs on cs_t
+reg         sc = 1'b0;                 // the SAM cycle carries the CPU's own access (to its e_fall)
+reg         tq = 1'b0;                 // turbo: the CPU's access waits for a SAM cycle
+reg         pw = 1'b0, pd = 1'b0;      // posted write buffered / in this SAM cycle
+reg  [15:0] pw_a = 16'd0;
+reg  [7:0]  pw_d = 8'd0;
+reg  [3:0]  tdiv = 4'd0;               // ticks since the last CPU strobe
+reg  [8:0]  xm_tq = 9'd0;              // ROM cache entry at a (XROM = 1): {valid, byte}
+reg         tw = 1'b0;                 // turbo wanted (registered: its inputs include ports and every-clk flops)
+reg  [2:0]  tstep = 3'd0;
+reg  [15:0] tq_a = 16'd0;              // the waiting access (a SAM cycle takes it)
+reg         tq_r = 1'b1;
+reg  [7:0]  tq_d = 8'd0;
+reg  [4:0]  tclk = 5'd0;               // DEAD1: clks since the last CPU strobe
+reg  [8:0]  fq = 9'd0;                 // DEAD1: {valid, what $FFFF reads}
+reg         pq = 1'b0;                 // DEAD1: pw as of the last cep (the buffer as the SAM side sees it)
+reg  [15:0] pq_a = 16'd0;
+reg  [7:0]  pq_d = 8'd0;
+wire        pv  = DEAD1 != 0 ? pq : pw;       // (DEAD1: pw may change in any clk; the SAM side uses ce flops)
+wire [15:0] pv_a = DEAD1 != 0 ? pq_a : pw_a;
+wire [7:0]  pv_d = DEAD1 != 0 ? pq_d : pw_d;
+reg         fq_h = 1'b0;               // DEAD1: fq's D64 ROM select
+wire [7:0]  cpu_d;                     // the CPU's D input
+wire        t_io  = a[15:8] == 8'hff && a[7:5] != 3'd7;                    // $FF00-$FFDF
+wire        t_pst = !rnw && t_io && !(a[7:5] == 3'd6 && a[4:1] >= 4'd10);   // postable
+wire        t_rom = rnw && (ts == 3'd1 || ts == 3'd2 || (ts == 3'd3 && cart_present));
+wire        t_hit = XROM == 0 || (!rom_hi && xm_tq[8]);
+wire        t_ram = tras0 && (rnw || r64 || !a[15]);   // RAM (S = 0 read, S = 7 write; 64K: any RAM write)
+wire        t_dead = DEAD1 != 0 && a == 16'hffff && rnw && fq[8] && fq_h == rom_hi;
+wire        t_slow = !tw || !(t_ram || (t_rom && (t_hit || t_dead)) || t_pst);
+wire        t_fast = tm && !t_slow && !sc && !tq && !(pw && (t_pst || (t_rom && m64)));
+wire        t_slot = DEAD1 != 0 ? tm && !(pause | dbg_hold) && (t_dead || tclk >= (5'd31 >> tstep))
+                                : tm && cep && tdiv >= (4'd15 >> tstep);
+wire        cs_t  = t_fast && t_slot;
+wire        t_we  = t_slot && tw && !sc && !tq && !rnw && t_ram;   // = cs_t && !rnw && t_ram, shallower (BRAM WE)
+wire        cs    = tm ? cs_t | (e_fall & sc) : e_fall;   // the CPU strobe
+wire        take  = tm && !pv && tq;   // at cycle_start: the SAM cycle takes the CPU's access (flops only)
+wire [7:0]  t_rd  = t_dead ? fq[7:0] : ts == 3'd0 ? ram_q : XROM != 0 ? xm_tq[7:0] : ts == 3'd3 ? cart_q : rom_q;
+wire [7:0]  t_val = rnw ? t_rd : cpu_dout;
+always @(posedge clk)
+    if (reset) begin
+        tm <= 1'b0; sc <= 1'b0; tq <= 1'b0; pw <= 1'b0; pd <= 1'b0; tdiv <= 4'd0; tw <= 1'b0;
+        tclk <= 5'd0; fq[8] <= 1'b0; pq <= 1'b0;
+    end else begin
+        if (DEAD1 != 0) begin
+            tclk <= cs ? 5'd0 : tclk + {4'd0, tclk != 5'd31};
+            if (cs && a == 16'hffff && rnw && !(cs_t && t_dead)) begin fq <= {1'b1, cpu_d}; fq_h <= rom_hi; end
+        end
+        if (cep) begin
+            tw <= turbo != 3'd0 && started && !cas_motor && !(cart_dos && fdc_busy) && !warm_req && !reset_warm;
+            tstep <= turbo;
+            tq <= tm && t_slow && !cs && !sc && !(cycle_start && take);
+            pq <= pw; pq_a <= pw_a; pq_d <= pw_d;
+            if (!tq) begin tq_a <= a; tq_r <= rnw; tq_d <= cpu_dout; end
+            tdiv <= cs ? 4'd0 : tdiv + {3'd0, tdiv != 4'd15};
+        end
+        if (cs_t && t_pst) begin pw <= 1'b1; pw_a <= a; pw_d <= cpu_dout; end
+        if (cycle_start) begin
+            sc <= !warm_d && (!tm || take);
+            pd <= tm && pv;
+            if (take && !tw) tm <= 1'b0;
+        end
+        if (e_fall) begin
+            sc <= 1'b0;
+            if (pd) begin pw <= 1'b0; pq <= 1'b0; pd <= 1'b0; end
+            if (!tm && tw) tm <= 1'b1;
+        end
+    end
+
+(* keep = "true" *) wire [15:0] a_bus   = warm_d ? 16'hffff : !tm ? a : take ? tq_a : pv ? pv_a : 16'hffff;
+(* keep = "true" *) wire        rnw_bus = warm_d | (!tm ? rnw : take ? tq_r : !pv);
 always @(posedge clk)
     if (cycle_start) begin
-        a_cyc <= a_bus[3:0]; rnw_cyc <= rnw_bus; dout_cyc <= cpu_dout;
+        a_cyc <= a_bus[3:0]; rnw_cyc <= rnw_bus; dout_cyc <= !tm ? cpu_dout : take ? tq_d : pv_d;
         s_cyc <= s; ras0_cyc <= ras0;
     end
+
+assign cpu_d = tm && !sc ? t_val : rnw_cyc ? rd : dout_cyc;
 
 // D32Next TEST ONLY: scripted CPU lines {HALT, NMI, FIRQ, IRQ} (1 = asserted),
 // written by sim/system/tb.cpp through Verilator's public access (cputest
@@ -437,8 +563,8 @@ reg [3:0] tst_lines /*verilator public_flat_rw*/ = 4'd0;
 // (ce & ... & ~pause) = cep, spelt out for sim/board's ce-mutant pattern
 /* verilator lint_off PINCONNECTEMPTY */
 mc6809i cpu (
-    .D(rnw_cyc ? rd : dout_cyc), .DOut(cpu_dout), .ADDR(a), .RnW(rnw),
-    .clk(clk), .e_fall(e_fall | reset | ((ce & (~started | warm_d)) & ~(pause | dbg_hold))), .q_fall(q_fall),
+    .D(cpu_d), .DOut(cpu_dout), .ADDR(a), .RnW(rnw),
+    .clk(clk), .e_fall(cs | reset | ((ce & (~started | warm_d)) & ~(pause | dbg_hold))), .q_fall(q_fall),
     .BS(), .BA(), .nIRQ(~(irq | tst_lines[0])), .nFIRQ(~(firq | tst_lines[1])), .nNMI(~(tst_lines[2] | dos_nmi)),
     .AVMA(), .BUSY(), .LIC(), .nHALT(~(tst_lines[3] | (dos_halt & cart_dos))), .nRESET(~(reset | warm)), .nDMABREQ(1'b1),
     .RegData(dbg_regs), .BOUNDARY(dbg_bnd), .dbg_we(dbg_we), .dbg_sel(dbg_sel), .dbg_wd(mr_wdata[15:0]));
@@ -449,7 +575,8 @@ sam6883 sam (
     .cycle_start(cycle_start), .e_fall(e_fall), .q_fall(q_fall), .e(), .q(),
     .ram_we_n(ram_we_n), .ras0(ras0), .ras1(ras1_unused), .zrow(zrow), .zcol(zcol),
     .vdg_fetch(vdg_fetch), .vrow(vrow), .vcol(vcol),
-    .hs_n(hs_n), .fs_n(fs_n), .cr(sam_cr));
+    .hs_n(hs_n), .fs_n(fs_n), .cr(sam_cr),
+    .ta(a), .trnw(rnw), .ts(ts), .tras0(tras0), .tz(tz));
 /* verilator lint_on PINCONNECTEMPTY */
 
 // ---------------------------------------------------------------------------
@@ -479,6 +606,20 @@ reg [7:0] rom [0:(1 << RAW) - 1];             // XROM = 0 only
 reg [7:0] cart [0:16383];
 reg [7:0] rom_q = 8'd0, cart_q = 8'd0;
 reg       xm_go = 1'b0;
+// M10.2 ROM cache (XROM = 1): what the CPU reads at $8000 + index (a[14:0];
+// TY = 0, D64 ROM 0), filled by every ROM/cartridge read of a SAM cycle that
+// carries the CPU's access (1x and turbo), read every clk at the CPU address
+// for turbo.  Cleared during a cold reset (>= 32768 clks on the board; the
+// pages change only then); sim: the power-on zeros.
+reg [8:0]  xm_tc [0:32767];
+reg [14:0] xm_ti = 15'd0;
+reg        xm_tf = 1'b0;
+always @(posedge clk)
+    if (XROM != 0) begin
+        xm_tq <= xm_tc[a[14:0]];
+        if (reset) xm_tc[rclr_a[14:0]] <= 9'd0;
+        else if (xm_ack && xm_tf) xm_tc[xm_ti] <= {1'b1, xm_rdata};
+    end
 always @(posedge clk)
     if (XROM == 0) begin
         rom_q <= rom[rom_ra[RAW-1:0]];
@@ -491,6 +632,7 @@ always @(posedge clk)
         if (xm_go && (rom_s || cart_s)) begin
             xm_req <= 1'b1;
             xm_addr <= rom_s ? {rom_hi ? xm_rom1 : xm_rom0, a[13:0]} : {xm_cart, a[13] & ~xm_cart8k, a[12:0]};
+            xm_ti <= a[14:0]; xm_tf <= sc && !rom_hi;
         end
     end
 wire [7:0] xfer = r64 ? dout_cyc : rom_s ? rom_q : cart_s ? cart_q : dout_cyc;   // write cycle bus value
@@ -515,15 +657,16 @@ end
 // pattern holds at any length (the 64K pattern is the 32K one twice).
 reg  [15:0] rclr_a = 16'd0;
 wire        rclr = RAM_CLEAR != 0 && reset;
-always @(posedge clk) if (rclr) rclr_a <= rclr_a + 16'd1;
+always @(posedge clk) if (reset) rclr_a <= rclr_a + 16'd1;   // (also the ROM cache clear)
 wire [15:0] ra = rclr ? {rclr_a[15] & r64, rclr_a[14:0]} : DEBUG != 0 && dbg_stopped ? dbgx_ra :
-                {zcol[7] & r64, zcol[6:0], zrow};
+                tm && !sc ? {tz[15] & r64, tz[14:0]} : {zcol[7] & r64, zcol[6:0], zrow};
 
 always @(posedge clk) begin
     ram_q <= ram[ra];
     vdata <= ram[{vcol[7] & r64, vcol[6:0], vrow}];
     if (rclr) ram[ra] <= {8{rclr_a[8] ^ (|rclr_a[7:2] & ~rclr_a[2])}};
-    else if (e_fall && !ram_we_n && ras0) ram[ra] <= xfer;
+    else if (e_fall && !ram_we_n && ras0 && (!tm || sc)) ram[ra] <= xfer;
+    else if (t_we) ram[ra] <= cpu_dout;
     else if (dbg_rw) ram[ra] <= mr_wdata[7:0];
 end
 
@@ -690,7 +833,7 @@ wd2797 #(.RSDOS(COCO)) fdc (
     .dsk_req(fdc_req), .dsk_we(fdc_we), .dsk_drv(fdc_drv), .dsk_addr(fdc_addr), .dsk_wdata(fdc_wdata),
     .dsk_rdata(med_rdata), .dsk_ack(med_ack && mp_own == 2'd0),
     .dsk_present(mp_dp & {4{cart_dos}}), .dsk_wp(mp_wp), .dsk_size(mp_size[87:0]),
-    .dsk_ins(dsk_ins), .dsk_bad(dsk_bad), .dsk_geom(dsk_geom), .regs(fdc_regs));
+    .dsk_ins(dsk_ins), .dsk_bad(dsk_bad), .dsk_geom(dsk_geom), .regs(fdc_regs), .busy(fdc_busy));
 
 // ---------------------------------------------------------------------------
 // PIAs
@@ -1112,12 +1255,13 @@ always @* begin
 end
 
 always @(posedge clk)
-    if (e_fall) dbus <= rnw_cyc ? rd : xfer;
+    if (cs) dbus <= cyc_data;
 
-assign cyc_end  = e_fall;
+// the CPU's cycles (turbo: also the fast ones; a posted write at its strobe)
+assign cyc_end  = cs;
 assign cyc_addr = a;
-assign cyc_rnw  = rnw_cyc;
-assign cyc_data = rnw_cyc ? rd : xfer;
+assign cyc_rnw  = cs_t ? rnw : rnw_cyc;
+assign cyc_data = cs_t ? t_val : rnw_cyc ? rd : xfer;
 
 // ---------------------------------------------------------------------------
 // CPU debug unit (D32Next M11, DEBUG = 1; docs/investigations/debug-monitor.md
@@ -1188,7 +1332,16 @@ assign dbg_stop = dbg_hold;
 `ifdef VERILATOR
 // sim/system tb --dbg check: the first tick after a stop starts the opcode fetch cycle
 wire        tb_cs /*verilator public_flat_rd*/ = cycle_start;
-wire [15:0] tb_a  /*verilator public_flat_rd*/ = a_bus;
+wire [15:0] tb_a  /*verilator public_flat_rd*/ = tm ? a : a_bus;
+wire        tb_tm /*verilator public_flat_rd*/ = tm;
+wire        tb_tw /*verilator public_flat_rd*/ = tw;
+// tb --turbo: the I/O accesses as the devices see them (SAM cycles that
+// carry the CPU's access or a posted write), to check their order
+reg  [15:0] tb_ac /*verilator public_flat_rd*/ = 16'd0;
+always @(posedge clk) if (cycle_start) tb_ac <= a_bus;
+wire        tb_io /*verilator public_flat_rd*/ = e_fall && (sc || pd) && tb_ac[15:8] == 8'hff && tb_ac[7:5] != 3'd7;
+wire        tb_iorw /*verilator public_flat_rd*/ = rnw_cyc;
+wire [7:0]  tb_iod /*verilator public_flat_rd*/ = rnw_cyc ? rd : xfer;
 `endif
 
 // register port: words 0x080-0x0FF
@@ -1239,10 +1392,10 @@ always @* case (mr_addr[6:0])
 endcase
 
 always @(posedge clk) begin
-    dbg_bwin <= !reset && (e_fall || (dbg_bwin && !cep));
-    if (e_fall) dbg_skip <= 1'b0;
+    dbg_bwin <= !reset && (cs || (dbg_bwin && !cep));
+    if (cs) dbg_skip <= 1'b0;
     if (cep) dbg_tk <= dbg_tk + 40'd1;
-    if (e_fall) dbg_cyc <= dbg_cyc + 32'd1;
+    if (cs) dbg_cyc <= dbg_cyc + 32'd1;
     if (dbg_at && cep && dbg_step) dbg_cnt <= dbg_cnt - 16'd1;   // an instruction starts
     if (ce) begin
         if (!dbg_brk || dbg_stopped) dbg_age <= 19'd0;

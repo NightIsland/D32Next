@@ -68,6 +68,8 @@
 //                (M7) ROM R [6] CoCo bitstream, [7] PAL CoCo
 //   0x38 VIDEO   (M7) [1:0] artefact colours (CoCo builds): 0 off, 1 KBRW,
 //                2 KRBW; power-on VID_ART
+//   0x3C TURBO   (M10.2) [2:0] CPU turbo: 0 = 1x, 1..4 = 2/4/8/16x
+//                (dragon_core turbo; power-on 0)
 // Unmapped addresses read 0 and ignore writes.
 `default_nettype none
 
@@ -126,7 +128,8 @@ module helper #(
     input  wire        reboot_rq,       // reboot to the Next requested
     output reg         reboot = 1'b0,   // reboot now
     output wire        trap,            // CPU halted (illegal / misaligned)
-    output reg  [1:0]  vid_art = VID_ART // VIDEO register (M7)
+    output reg  [1:0]  vid_art = VID_ART, // VIDEO register (M7)
+    output reg  [2:0]  turbo = 3'd0     // TURBO register (M10.2)
 );
 
 localparam WORDS = MEM_KB * 256;
@@ -322,6 +325,7 @@ always @(posedge clk) begin
         6'h0c: io_q <= rom_crc;
         6'h0d: io_q <= cart_crc;
         6'h0e: begin io_q <= {30'd0, vid_art}; if (wr) vid_art <= mem_wdata[1:0]; end
+        6'h0f: begin io_q <= {29'd0, turbo}; if (wr) turbo <= mem_wdata[2:0]; end
         default: ;
         endcase
     end

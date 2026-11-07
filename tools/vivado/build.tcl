@@ -24,6 +24,8 @@
 #                       (default) or Tandy CoCo 1/2 (NTSC, 480p; machines/coco)
 #   D32_COCO_PAL=1      with coco: PAL CoCo (14.237534 MHz crystal, 576p50)
 #   D32_COCO_T1=1       with coco: MC6847T1 VDG (CoCo 2B, lower case)
+#   D32_DEAD1=1         M10.2b: turbo dead cycles in 1 clk (the CPU strobes in
+#                       any clk; ks3_timing.xdc's DEAD1 block); output dir +-d1
 #   D32_OUT=<dir>       output directory (as -tclargs <outdir>)
 #
 # Needs Vivado 2023.1 or later (free/ML Standard edition covers xc7a35t).
@@ -38,6 +40,7 @@ set gui(D32_DOS_LOAD) ""   ;# 0 / 1
 set gui(D32_MACHINE)  ""   ;# dragon (default) / coco
 set gui(D32_COCO_PAL) ""   ;# 1 = PAL CoCo (with coco)
 set gui(D32_COCO_T1)  ""   ;# 1 = MC6847T1 (with coco)
+set gui(D32_DEAD1)    ""   ;# 1 = M10.2b turbo dead cycles in 1 clk
 set gui(D32_OUT)      ""   ;# output directory
 # ----
 # precedence: gui() above > Tcl variable D32_* (console) > environment > default
@@ -58,7 +61,8 @@ if {$machine ni {dragon coco}} { error "D32_MACHINE must be dragon or coco, not 
 set coco [expr {$machine eq "coco"}]
 set coco_pal [expr {$coco && [env D32_COCO_PAL 0]}]
 set coco_t1  [expr {$coco && [env D32_COCO_T1 0]}]
-set sfx [expr {$fb ? "-fb" : ""}][expr {$rom ne "" ? "-sa" : ""}]
+set dead1    [env D32_DEAD1 0]
+set sfx [expr {$fb ? "-fb" : ""}][expr {$rom ne "" ? "-sa" : ""}][expr {$dead1 ? "-d1" : ""}]
 set base [expr {$coco ? "coco[expr {$coco_pal ? "pal" : ""}][expr {$coco_t1 ? "t1" : ""}]" : "ks3"}]
 set out  [env D32_OUT [expr {[info exists argv] && [llength $argv] > 0 ? [lindex $argv 0] : [file join $root build $base$sfx]}]]
 set out  [file normalize $out]
@@ -87,6 +91,7 @@ puts $vh "`define D32_DOS_LOAD $dos_load"
 puts $vh "`define D32_COCO $coco"
 puts $vh "`define D32_COCO_PAL $coco_pal"
 puts $vh "`define D32_COCO_T1 $coco_t1"
+puts $vh "`define D32_DEAD1 $dead1"
 # helper SoC firmware (fw/Makefile builds it; the image is committed)
 # helper.v reads it as MEM_KB / 4 banks of 1K words, $out/helper_fw_bb.hex
 # (one RAMB36 each, pkg2); MEM_KB of fw/Makefile must be ks3_board's HELPER_KB

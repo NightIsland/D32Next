@@ -26,6 +26,7 @@
 #define ROM_COCO    64          // CoCo bitstream (M7): machines/coco, RS-DOS
 #define ROM_COCOPAL 128         // ... a PAL CoCo
 #define HW_VIDEO    REG(0x38)   // (M7) [1:0] artefact colours: 0 off, 1 KBRW, 2 KRBW
+#define HW_TURBO    REG(0x3c)   // (M10.2) [2:0] CPU turbo: 0 1x, 1..4 = 2/4/8/16x
 
 // dragon_core media register port (map: dragon_core.v header)
 #define MR(i)       (*(volatile uint32_t *)(0x30000000u + 4u * (i)))
