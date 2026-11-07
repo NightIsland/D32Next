@@ -37,7 +37,7 @@ touch $S
 # D1=1: the M10.2b build (dragon_core DEAD1 = 1, build/d1): speed model with dead cycles at 1 clk
 TB=$B/${D1:+d1/}Vdragon_core
 CK="python3 $ROOT/tools/turbo/check.py"
-TOL=${TOL:-5}
+TOL=${TOL:-5}   # speed-up vs model, % (print: 4 x TOL)
 K2="--hold 2 --gap 2"
 fail=0
 
@@ -45,7 +45,7 @@ fail=0
 keys() { python3 -c '
 import sys; f, out = int(sys.argv[2]), []
 for l in [x for x in sys.argv[1].split("|") if x] + ["RUN"]:
-    out.append("%d:%s\\n" % (f, l)); f += 4 * (len(l) + 1) + 40
+    out.append("%d:%s\\n" % (f, l.replace(";", "\\;"))); f += 4 * (len(l) + 1) + 40
 print(";".join(out))' "$1" ${2:-66}; }
 mark() { sed -n "s/^tb: mark \([0-9]*\) 0$2 fs=\([0-9]*\) irq=\([0-9]*\).*/\1 \2 \3/p" $1 | head -1; }
 
@@ -66,8 +66,12 @@ basic() {
 		$CK same $O/$w.1.ram $O/$w.t$t.ram > $O/$w.t$t.same || { cat $O/$w.t$t.same; return 1; }
 		set -- $(mark $O/$w.t$t.log 1) $(mark $O/$w.t$t.log 2)
 		[ $(( $5 - $2 - ($6 - $3) )) -ge -1 ] && [ $(( $5 - $2 - ($6 - $3) )) -le 1 ] || { echo "$w x$t: $(($6 - $3)) IRQs in $(($5 - $2)) frames"; return 1; }
-		s=$($CK speed${D1:+1} $ROOT/tools/m12/out/$w.summary $((b1 - a1)) $(($4 - $1)) $t $TOL) || { echo "$w: $s"; return 1; }
-		echo "$w $s" >> $O/speed.txt; r="$r; $s"
+		# print: its mode-set routine writes 6 I/O registers back to back; with one
+		# posted-write buffer writes 2-6 wait a SAM cycle each, which the model
+		# (free posting) leaves out: a wider tolerance
+		tl=$TOL; [ $w = print ] && tl=$((TOL * 4))
+		sp=$($CK speed${D1:+1} $ROOT/tools/m12/out/$w.summary $((b1 - a1)) $(($4 - $1)) $t $tl) || { echo "$w: $sp"; return 1; }
+		echo "$w $sp" >> $O/speed.txt; r="$r; $sp"
 		rm -f $O/$w.t$t.ram
 	done
 	ok basic $w "$r"
@@ -161,7 +165,7 @@ coco)  grep -q "^PASS coco " $S && return 0
            { echo "coco $w: $r"; TB=$B/${D1:+d1/}Vdragon_core; return 1; }
          TB=$B/${D1:+d1/}Vdragon_core
          set -- $(mark $O/co$w.1.log 1) $(mark $O/co$w.1.log 2) $(mark $O/co$w.t.log 1) $(mark $O/co$w.t.log 2)
-         s="$w x16 $(python3 -c "print('%.2f' % (($4 - $1) / ($10 - $7)))")"; echo "coco $s" >> $O/speed.txt; c="$c$s; "
+         v="$w x16 $(python3 -c "print('%.2f' % (($4 - $1) / (${10} - $7)))")"; echo "coco $v" >> $O/speed.txt; c="$c$v; "
        done
        ok coco "results = 1x; $c" ;;
 d64)   grep -q "^PASS d64 " $S && return 0
