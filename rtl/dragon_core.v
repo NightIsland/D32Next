@@ -613,11 +613,13 @@ always @(posedge clk)
         mmu_rg <= mm && a_bus[15:4] == 12'hffa; mmu_w9 <= mm && a_bus[15:1] == 15'h7fc8;
     end
 // MMU register writes at the cycle end (XRoar mooh_write)
+integer mmu_i;
 always @(posedge clk)
     if (reset || warm) begin
         mmu_tr <= {16{8'h3f}}; mmu_en <= 1'b0; mmu_crm <= 1'b0; mmu_task <= 1'b0;
     end else if (e_fall && !rnw_cyc) begin
-        if (mmu_rg) mmu_tr[{a_cyc, 3'b000} +: 8] <= mmu == 2'd1 ? {2'b00, dout_cyc[5:0]} : dout_cyc;
+        for (mmu_i = 0; mmu_i < 16; mmu_i = mmu_i + 1)   // (a loop: a variable part-select write gives yosys an unnamed mask flop)
+            if (mmu_rg && a_cyc == mmu_i[3:0]) mmu_tr[mmu_i*8 +: 8] <= mmu == 2'd1 ? {2'b00, dout_cyc[5:0]} : dout_cyc;
         if (mmu_w9 && !a_cyc[0]) begin mmu_crm <= dout_cyc[3]; mmu_en <= dout_cyc[6]; end
         if (mmu_w9 && a_cyc[0]) mmu_task <= dout_cyc[0];
     end
