@@ -1,0 +1,61 @@
+# sim/board make turbo (M10.2): the helper menu's Turbo row (the last one,
+# row 15) sets the core's turbo; a BASIC loop of 1.1 s at 1x then prints its
+# TIMER 4 within 300 ms at 16x; the row cycled back to 1x: the same loop
+# prints TIMER 54 as at 1x.  Throughout: genlock, every output frame = the
+# input frame it shows, the ce check (the turbo flops change only in ce clks).
+wait ready
+sleep 2500
+screen OK
+ps2 78 f0 78
+wait osd ready
+osd 15  Turbo      1x (0.9 MHz)
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+attr 15 1 58
+ps2 5a f0 5a
+wait osd ready
+ps2 5a f0 5a
+wait osd ready
+ps2 5a f0 5a
+wait osd ready
+ps2 5a f0 5a
+wait osd ready
+osd 15  Turbo      16x (14.2 MHz)
+ps2 76 f0 76
+wait menu closed
+type 10 TIMER=0:FORI=1TO1000:NEXT:PRINT"T";TIMER|RUN|
+timeout 300
+screen T 4
+ps2 78 f0 78
+wait osd ready
+ps2 5a f0 5a
+wait osd ready
+osd 15  Turbo      1x (0.9 MHz)
+ps2 76 f0 76
+wait menu closed
+type RUN|
+timeout 3000
+screen T 54
+end

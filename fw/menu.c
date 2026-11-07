@@ -19,7 +19,8 @@
 // M7 (CoCo bitstream): "Machine" shows the CoCo (no choice), an extra row
 // "Artefacts" cycles off / KBRW / KRBW (HW_VIDEO, saved as artefact=); "New
 // disk" makes <name>.DSK (JVC: 35/40/80 tracks; double-sided with the
-// 2-byte header) instead of a VDK.
+// 2-byte header) instead of a VDK.  M10.2: the last row "Turbo" cycles the
+// CPU turbo 1x/2x/4x/8x/16x (HW_TURBO, saved as turbo=, per family).
 #include "menu.h"
 #include "media.h"
 #include "blockdev.h"
@@ -50,7 +51,8 @@ static uint8_t mounted[BOARD_VOLUMES];
 static const char *status = "";
 static int slot = -1;                        // browsing for this slot; -1: main screen
 static int msel;                             // main screen row
-#define MROWS (M_SLOTS + 5 + coco)
+#define MROWS (M_SLOTS + 6 + coco)
+#define R_TURBO (M_SLOTS + 5 + coco)          // last row
 #define R_ROMS (M_SLOTS + 3)
 #define R_MACH (M_SLOTS + 4)
 #define R_ART  (M_SLOTS + 5)                 // CoCo only
@@ -58,6 +60,7 @@ static int msel;                             // main screen row
 static const char *mlabel[M_SLOTS + 6] = { "Drive 1", "Drive 2", "Drive 3", "Drive 4", "Tape", "Cart", "Rewind tape",
                                            "New disk", "Record", "New tape", "ROMs", "Machine", "Artefacts" };
 static const char *art_txt[3] = { "off", "on, blue/red (KBRW)", "on, red/blue (KRBW)" };
+static const char *turbo_txt[5] = { "1x (0.9 MHz)", "2x (1.8 MHz)", "4x (3.6 MHz)", "8x (7.1 MHz)", "16x (14.2 MHz)" };
 #define ROW_SLOT(r) ((r) < M_REC ? (r) : (r) == M_REC + 2 ? M_REC : -1)   // main row -> media slot
 // new blank disk / tape form: open (1 disk, 2 tape), row, name, tracks 40/80, sides 1/2, drive 0-3
 static int nf, nrow, ntr = 40, nsd = 1, ndrv;
@@ -164,7 +167,7 @@ static void main_draw(void)
     osd_rtext(30, 0, 10, "F11 close ", A_BAR);
     for (int r = 0; r < MROWS; r++) {
         uint8_t a = r == msel ? A_CUR : A_BG;
-        osd_text(1, 3 + r, 11, mlabel[r], a);
+        osd_text(1, 3 + r, 11, r == R_TURBO ? "Turbo" : mlabel[r], a);
         if (ROW_SLOT(r) >= 0) {
             const struct mslot *m = &mslot[ROW_SLOT(r)];
             osd_text(12, 3 + r, 27, m->path[0] ? m->name : "-", r == msel ? A_CUR : A_DIR);
@@ -173,6 +176,8 @@ static void main_draw(void)
             osd_text(12, 3 + r, 27, coco ? (HW_ROM & ROM_COCOPAL ? "Tandy CoCo 2, 64K (PAL)" : "Tandy CoCo 2, 64K (NTSC)") :
                      HW_ROM & ROM_SA ? "Dragon 32 (standalone)" : HW_ROM & ROM_D64 ? "Dragon 64" : "Dragon 32",
                      r == msel ? A_CUR : A_DIR);
+        } else if (r == R_TURBO) {
+            osd_text(12, 3 + r, 27, turbo_txt[turbo], r == msel ? A_CUR : A_DIR);
         } else if (r == R_ART) {
             osd_text(12, 3 + r, 27, art_txt[art_mode], r == msel ? A_CUR : A_DIR);
         } else if (r == R_ROMS) {
@@ -293,6 +298,11 @@ static void main_key(int k)
         status = "";
         if (msel == M_REC) { media_rewind(); status = media_msg; break; }
         if (msel == M_REC + 1 || msel == M_REC + 3) { nf = msel == M_REC + 1 ? 1 : 2; nrow = 0; new_draw(); return; }
+        if (msel == R_TURBO) {               // CPU turbo 1x .. 16x (saved; auto 1x for tape/disk in the core)
+            HW_TURBO = turbo = (turbo + 1) % 5;
+            media_save();
+            break;
+        }
         if (msel >= R_ROMS && (HW_ROM & ROM_SA)) break;
         if (msel == R_ART) {                 // CoCo: artefact colours off / KBRW / KRBW (saved)
             HW_VIDEO = art_mode = (art_mode + 1) % 3;

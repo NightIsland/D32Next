@@ -538,3 +538,22 @@ symbols.
   standard to follow (next-components.md), so we propose ours.
 * **SRAM.** The overlay range relies on the FB layout's unused lines. Record it
   in media.c's map and ks3_board's FB comment so nobody grows into it.
+
+## 7. In turbo (M10.2, added 7 Nov)
+
+The debug unit sees the CPU's own strobe `cs` (at 1x the SAM's `e_fall`),
+so it stops the machine at an instruction boundary in turbo exactly as at
+1x: in the first tick after the strobe that ended the instruction, before
+the opcode fetch, with `cep` holding the SAM and the turbo strobes alike.
+The counters keep a defined meaning:
+
+* **TICK** is machine time (crystal ticks), unchanged by turbo; at a stop
+  it is the tick of the strobe that ended the last instruction (M10.2b,
+  DEAD1: a strobe in a clk without ce counts as the tick before it).
+* **CYC** counts CPU bus cycles (strobes), so in turbo it runs up to 16x
+  faster than the SAM's cycles; at 1x it is the e_fall count as before.
+
+sim/system `make turbo` (scenario dbg) steps, nexts and breaks through
+BASIC's cold start and at an EXECed RTS at 16x and at 1x: 71 stops with the
+same registers in the same order, and the tb's stop checks (no cycle while
+stopped, TICK = the tick before the stop, the resume at PC) hold.

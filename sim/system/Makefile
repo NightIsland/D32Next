@@ -801,3 +801,27 @@ $(B)/Vdragon_core $(B)/cocous/Vdragon_core: $(ROOT)/fw/dbg.h $(ROOT)/fw/dbg_hw.c
 dbgbp: $(B)/cocous/Vdragon_core $(COROM)
 $(DBGT): $(B)/Vdragon_core
 	ROOT=$(ROOT) B=$(B) XDBG=$(XDBG) J=$(J) sh dbg.sh $@
+
+# M10.2 CPU turbo (D32Next; tools/turbo/run.sh, which lists the scenarios).
+# XRoar has no turbo: each scenario runs the RTL at 1x and in turbo (tb
+# --turbo, ce every other clk as on the board) and compares what the
+# software computed (BASIC results, cputest pass-1 bus cycles, disk image,
+# debug stops), with the tb's online checks (--iocheck: I/O order; auto 1x
+# within two SAM cycles); the BASIC workloads also check the 1x window
+# against XRoar's (tools/m12) and the speed-up against hotspot-jit.md's
+# model (TOL %).  turbo-short (smoke): cputest part 0 and PRINT 1+1.
+TURBOS ?= cpu m2 sw firq dos tape dbg d64 coco for arith fp print str gfx sort
+.PHONY: turbo turbo-short
+turbo: $(B)/Vdragon_core $(B)/cocous/Vdragon_core $(COROM)
+	ROOT=$(ROOT) B=$(B) sh $(ROOT)/tools/turbo/run.sh out_turbo $(TURBOS)
+turbo-short: $(B)/Vdragon_core
+	ROOT=$(ROOT) B=$(B) sh $(ROOT)/tools/turbo/run.sh out_turbo cpu0 m2
+# M10.2b: the same scenarios on dragon_core DEAD1 = 1 (dead cycles in 1 clk)
+TURBOS_D1 ?= cpu m2 dbg firq for fp print sort
+.PHONY: turbo-d1
+$(B)/d1/Vdragon_core: tb.cpp $(ROOT)/fw/caswr.c $(ROOT)/fw/caswr.h $(RTL) $(ROOT)/rtl/lint.vlt $(B)/ram_init.hex
+	mkdir -p $(B)/d1
+	verilator --cc --exe --build -j 2 $(VFLAGS) --top-module dragon_core -GDEAD1=1 \
+	  -GRAM_INIT='"$(abspath $(B)/ram_init.hex)"' -Mdir $(B)/d1/obj $(RTL) $(abspath tb.cpp) $(ROOT)/fw/caswr.c -o ../Vdragon_core
+turbo-d1: $(B)/d1/Vdragon_core
+	D1=1 TOL=10 ROOT=$(ROOT) B=$(B) sh $(ROOT)/tools/turbo/run.sh out_turbo-d1 $(TURBOS_D1)

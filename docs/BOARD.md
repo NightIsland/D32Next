@@ -168,6 +168,12 @@ player, ROM cartridges, EAR/MIC.
 * build.tcl also defines `D32_CORE_MEDIA`, `D32_CORE_DOS`, `D32_CORE_TAPE`
   from the core's source (historic; since M5c `ks3_board` always connects the
   M5b media ports and ignores them). It reads every `rtl/*.v`.
+* `D32_DEAD1=1` (M10.2b; output directory suffix `-d1`): turbo dead cycles
+  in 1 clk (`dragon_core` `DEAD1`, "CPU turbo" below). The CPU then strobes
+  in any clk_sys clk while in turbo, so `ks3_timing.xdc` takes it out of
+  the multicycle set (its DEAD1 block switches itself on when the build
+  has the `tclk` flops). 1x is the same machine in both builds; only the
+  timing constraints differ. Default 0 until a Vivado run confirms timing.
 * The diagnostics screen's second line names the variant.
 * **Vivado GUI** (Tools > Run Tcl Script..., with no project open): the GUI
   can't set environment variables. Either edit the `gui(...)` lines at the
@@ -855,6 +861,59 @@ is committed and read by `$readmemh`; build.tcl passes it as `D32_FW_HEX`).
   M5d: 31.0 KiB code + data, 13.1 KiB bss, 4.0 KiB stack: FatFs
   `FF_FS_TINY` (the files share the volume's sector buffer: -1 KiB) and
   d32next.cfg read a line at a time (-1 KiB) pay for the ROM code.
+
+## CPU turbo (M10.2)
+
+The helper menu's last row, **Turbo**, cycles 1x / 2x / 4x / 8x / 16x (0.9 /
+1.8 / 3.6 / 7.1 / 14.2 MHz). The setting is the helper's TURBO register
+(0x3C, `fw/hw.h` `HW_TURBO`), saved as `turbo=N` in the family's
+`d32next.cfg` and restored at power-on, and it drives `dragon_core`'s
+`turbo` input directly (no reset). Only the CPU is faster: the SAM, VDG,
+PIAs, FDC and tape keep 1x time, so the picture, the 50 Hz IRQ, TIMER,
+and disk and tape timing are unchanged. The core drops to 1x by itself
+while the cassette motor runs or the FDC is busy (RS-DOS: also while its
+HALT is armed), and during a warm reset. Software timing loops (SOUND,
+PLAY, timed loaders, games without a VSYNC wait) run fast, as with the
+Next's own turbo.
+
+* **How** (`dragon_core.v` "CPU turbo", design in
+  docs/investigations/speed.md): RAM, BASIC ROM and cartridge reads and
+  RAM writes are done by the glue at the CPU's own strobes, 16 >> turbo
+  ticks apart, with the SAM's address translation of the CPU address (a
+  second decoder in `sam6883`). Everything else (PIA, FDC, SAM registers)
+  takes the next whole SAM cycle, as at 1x. Writes to $FF00-$FFDF (not
+  the SAM's P/R/M/TY bits) are posted: one buffer, the CPU goes on while
+  the write waits for its SAM cycle; any later I/O access waits for the
+  buffer, so the devices see the CPU's order.
+* **ROM cache** (firmware builds: the ROMs are read from SRAM, which is too
+  slow for a 2-clk bus cycle): 32 K x 9 bits of BRAM (8 RAMB36), indexed by
+  CPU address $8000 + A14..0, filled by every ROM/cartridge read of a 1x
+  (or slow turbo) cycle, cleared during a cold reset; the Dragon 64's ROM 1
+  is not cached (its reads take SAM cycles). Standalone builds read their
+  BRAM ROMs directly.
+* **1x**: with turbo = 0 the CPU strobe is the SAM's `e_fall`, every new
+  path selects the 1x signal and every gate runs that way; switching on
+  and off happens only at SAM cycle boundaries, so a SAM cycle is never
+  shortened.
+* **Debug monitor**: stops in turbo at an instruction boundary as at 1x.
+  TICK stays machine time (crystal ticks); CYC counts CPU bus cycles, so in
+  turbo it runs up to 16 times faster than the SAM's cycles.
+* **Timing**: every turbo flop loads only in ce clks, so the multicycle set
+  is unchanged. The SAM's address input selects the CPU address only at
+  1x; in turbo a waiting access reaches it from registers (`tq_a`), so the
+  CPU -> SAM and ROM-cache -> SAM paths gain no depth (yosys: CPU -> RAM
+  address 44.25 levels, 43.75 before; CPU -> `sam.b15` 80.75, multicycle).
+* **M10.2b** (`D32_DEAD1=1`): a $FFFF read (the 6809's dead/VMA cycles)
+  is answered from a register holding the vector byte, 1 clk after the
+  previous strobe; memory cycles keep their (32 >> turbo) clks. The CPU
+  then changes in clks without ce, so it, `tclk`, `fq`, the posted-write
+  buffer, `dbus` and the debug window flops leave the multicycle set; the
+  CPU -> SAM paths through `a_bus`/`rnw_bus` (kept nets) keep 2 clks (at 1x
+  the CPU changes only on ce edges; in turbo `a_bus` never selects the
+  CPU), and the posted-write buffer reaches the SAM through ce copies
+  (`pq_*`). New single-cycle path: CPU / debug window -> breakpoint hit ->
+  `cep` -> SAM register-write cone, yosys 53 levels (the `pause` -> `cep` ->
+  cone path, single-cycle and met today, is 45.5).
 
 ## CPU debug monitor (M11)
 
