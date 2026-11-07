@@ -39,6 +39,7 @@ int  media_new_tape(const char *name);
 // BASIC 8K at $8000 + rom= Colour BASIC 8K at $A000, dos= the RS-DOS ROM)
 #define ROM_DIR (coco ? "0:/machines/coco/" : "0:/machines/dragon/")
 extern char rom_name[13], dos_name[13], ext_name[13];
+extern uint8_t turbo;                  // CPU turbo 0..4 (settings turbo=, HW_TURBO; M10.2)
 extern uint8_t art_mode;               // artefact colours (CoCo; settings artefact=, HW_VIDEO)
 extern uint8_t machine64;              // settings machine=d64: Dragon 64 (M6; ROMs d64_1.rom + d64_2.rom)
 extern char rom_msg[48];               // ROM status for the menu ("" = all well)
