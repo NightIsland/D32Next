@@ -19,7 +19,9 @@
 #   m2       PRINT 1+1 at 16x: results = 1x's, HS/FS (the video timing) =
 #            1x's tick for tick
 #   sw       a BASIC loop with turbo switched 16x/1x/4x/1x/8x on the fly: results = 1x's
-#   firq     a cartridge (autorun CART line -> FIRQ) counting its FIRQs: 16x = 1x (+-1)
+#   firq     the autostart test cartridge (CART line -> FIRQ) counting its FIRQs
+#            and polled frames: one FIRQ per 10 frames (the CART edge every
+#            200 ms) at 1x and at 16x
 #   dos      DragonDOS DIR, LOAD, RUN, SAVE, DIR at 16x (auto 1x on the FDC):
 #            screen and the written disk image = 1x's
 #   tape     CLOAD + RUN at 16x (auto 1x on the motor): results = 1x's
@@ -119,13 +121,14 @@ sw)    grep -q "^PASS sw " $S && return 0
          { echo "sw: $r"; return 1; }
        ok sw "$r; $(grep -h '^tb: turbo' $O/sw.t.log)" ;;
 firq)  grep -q "^PASS firq " $S && return 0
-       # $C000: LDS #$7F00; LDA $FF22 (clear CB1); INC $0600; ANDCC #$BF; BRA *
-       python3 -c 'import sys; c = bytes.fromhex("10ce7f00b6ff227c06001cbf20fe"); open(sys.argv[1], "wb").write(c + bytes(16384 - len(c)))' $O/firq.rom
-       tb firq.1 --cart $O/firq.rom --cart-autorun --frames 120 --no-bus --no-frames --dump $O/firq.1.ram || return 1
-       tb firq.t --cart $O/firq.rom --cart-autorun --frames 120 --no-bus --no-frames --dump $O/firq.t.ram --turbo 4 --iocheck || return 1
-       r=$(python3 -c 'import sys; a, b = (open(f, "rb").read()[0x600] for f in sys.argv[1:]); print(a, b); sys.exit(not (a >= 8 and abs(a - b) <= 1))' $O/firq.1.ram $O/firq.t.ram) ||
-         { echo "firq: counts $r"; return 1; }
-       ok firq "cartridge FIRQs 1x / 16x: $r" ;;
+       # tools/cart/mkcart.py auto: enables the CART FIRQ itself, counts FIRQs at $0420 and FS polls at $0421
+       python3 $ROOT/tools/cart/mkcart.py auto $O/firq.rom || return 1
+       tb firq.1 --cart $O/firq.rom --cart-autorun --frames 240 --no-bus --no-frames --dump $O/firq.1.ram || return 1
+       tb firq.t --cart $O/firq.rom --cart-autorun --frames 240 --no-bus --no-frames --dump $O/firq.t.ram --turbo 4 --iocheck || return 1
+       r=$(python3 -c 'import sys; a, b = (open(f, "rb").read()[0x420:0x422] for f in sys.argv[1:]); print("FIRQs %d / %d, frames %d / %d" % (a[0], b[0], a[1], b[1]))
+sys.exit(not all(m[1] >= 100 and abs(m[0] - m[1] / 10) <= 1.5 for m in (a, b)))' $O/firq.1.ram $O/firq.t.ram) ||
+         { echo "firq: $r"; return 1; }
+       ok firq "cartridge 1x / 16x: $r" ;;
 dos)   grep -q "^PASS dos " $S && return 0
        python3 $ROOT/tools/dos/mkdisk.py $O/test.dsk --test > /dev/null || return 1
        dk='130:DIR\n;300:LOAD"HELLO"\n;450:RUN\n;550:SAVE"NEW"\n;750:DIR\n'
