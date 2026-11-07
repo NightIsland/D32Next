@@ -108,7 +108,7 @@ VBASE   := -O3 --x-assign fast --x-initial fast --noassert -Wno-fatal $(ROOT)/rt
 VFLAGS  := $(VBASE) -CFLAGS "-O2 -I$(abspath $(B))" $(B)/ce_check.vlt
 VNCE    := $(VBASE) -CFLAGS "-O2 -DNO_CE -I$(abspath $(B))"
 
-.PHONY: synth-coco depth-coco lint-coco coco cocoscan cocoart cocofb cocopal cocoall roms romfw romsd rom12a romnone rom64 helper all video scan nocfg keys buttons sound media fb fb64 fbfast fbslow fbrate standalone sados diag dos cas e2e fmt rec tape dac synth depth build lint clean ce-mutant rate os9
+.PHONY: turbo synth-coco depth-coco lint-coco coco cocoscan cocoart cocofb cocopal cocoall roms romfw romsd rom12a romnone rom64 helper all video scan nocfg keys buttons sound media fb fb64 fbfast fbslow fbrate standalone sados diag dos cas e2e fmt rec tape dac synth depth build lint clean ce-mutant rate os9
 all: video scan nocfg keys buttons sound media fb fb64 fbfast fbslow fbrate standalone sados diag tape dac helper
 
 # $(call same_bus,A,B,N): bus traces A and B (plain or .gz) agree over the
@@ -596,6 +596,16 @@ helper: $(B)/Vks3_board
 # tools/helper/dbgfiles.py), a breakpoint at the first instruction after a
 # power cycle; video, frames and the ce check throughout (~1 h).
 .PHONY: dbg
+# M10.2 turbo on the board (turbo.script): the menu's Turbo row, a BASIC
+# loop at 16x and back at 1x (TIMER), with the ce check, genlock and frames
+turbo: $(B)/Vks3_board
+	rm -rf out/turbo && mkdir -p out/turbo
+	python3 $(ROOT)/tools/helper/mkcards.py out/turbo --roms $(ROOT)/roms
+	$(B)/Vks3_board --rom $(ROM) --frames 100000 --sd0 out/turbo/internal.img:sdsc --sd1 out/turbo/external.img \
+	  --script turbo.script --out out/turbo
+	MTOOLS_SKIP_CHECK=1 mtype -i out/turbo/internal.img ::/machines/dragon/d32next.cfg | grep -q '^turbo=0$$'
+	rm -f out/turbo/frames.bin
+
 dbg: $(B)/Vks3_board
 	rm -rf out/dbg && mkdir -p out/dbg
 	python3 $(ROOT)/tools/helper/mkcards.py out/dbg --roms $(ROOT)/roms --mon $(ROOT)/fw/d32mon.bin

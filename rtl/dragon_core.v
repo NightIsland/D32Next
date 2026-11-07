@@ -445,8 +445,10 @@ end
 // that takes one (take) clears tm; to turbo: at a 1x e_fall.  So a SAM cycle
 // is never cut short, and with tm = 0 nothing differs from the 1x core.
 // Every flop here changes only in cep clks (ks3_timing.xdc multicycle set);
-// take (the SAM's a_bus select) depends on the CPU address and these flops
-// only: a pending ROM-cache miss is registered first (tq).
+// take (the SAM's a_bus select) is a function of these flops only (tq: the
+// slow access is registered a tick after it is known), so the CPU -> SAM
+// paths (the BRAM address, the register-write cone) gain one mux, and the
+// ROM cache output (BRAM) never reaches the SAM.
 wire        fdc_busy;
 wire [2:0]  ts;
 wire        tras0;
@@ -459,24 +461,29 @@ reg  [15:0] pw_a = 16'd0;
 reg  [7:0]  pw_d = 8'd0;
 reg  [3:0]  tdiv = 4'd0;               // ticks since the last CPU strobe
 reg  [8:0]  xm_tq = 9'd0;              // ROM cache entry at a (XROM = 1): {valid, byte}
-wire        tw    = turbo != 3'd0 && started && !cas_motor && !(cart_dos && fdc_busy) && !warm_req && !reset_warm;
+reg         tw = 1'b0;                 // turbo wanted (registered: its inputs include ports and every-clk flops)
+reg  [2:0]  tstep = 3'd0;
 wire        t_io  = a[15:8] == 8'hff && a[7:5] != 3'd7;                    // $FF00-$FFDF
 wire        t_pst = !rnw && t_io && !(a[7:5] == 3'd6 && a[4:1] >= 4'd10);   // postable
 wire        t_rom = rnw && (ts == 3'd1 || ts == 3'd2 || (ts == 3'd3 && cart_present));
 wire        t_hit = XROM == 0 || (!rom_hi && xm_tq[8]);
-wire        t_ram = tras0 && (rnw ? ts == 3'd0 : r64 || ts == 3'd7);
+wire        t_ram = tras0 && (rnw || r64 || !a[15]);   // RAM (S = 0 read, S = 7 write; 64K: any RAM write)
 wire        t_slow = !tw || !(t_ram || (t_rom && t_hit) || t_pst);
 wire        t_fast = tm && !t_slow && !sc && !tq && !(pw && (t_pst || (t_rom && m64)));
-wire        cs_t  = t_fast && cep && tdiv >= (4'd15 >> turbo);
+wire        t_slot = tm && cep && tdiv >= (4'd15 >> tstep);
+wire        cs_t  = t_fast && t_slot;
+wire        t_we  = t_slot && tw && !sc && !tq && !rnw && t_ram;   // = cs_t && !rnw && t_ram, shallower (BRAM WE)
 wire        cs    = tm ? cs_t | (e_fall & sc) : e_fall;   // the CPU strobe
-wire        take  = tm && !pw && (tq || !tw || (t_io && !t_pst));   // at cycle_start: the CPU's access
+wire        take  = tm && !pw && tq;   // at cycle_start: the SAM cycle takes the CPU's access (flops only)
 wire [7:0]  t_rd  = ts == 3'd0 ? ram_q : XROM != 0 ? xm_tq[7:0] : ts == 3'd3 ? cart_q : rom_q;
 wire [7:0]  t_val = rnw ? t_rd : cpu_dout;
 always @(posedge clk)
     if (reset) begin
-        tm <= 1'b0; sc <= 1'b0; tq <= 1'b0; pw <= 1'b0; pd <= 1'b0; tdiv <= 4'd0;
+        tm <= 1'b0; sc <= 1'b0; tq <= 1'b0; pw <= 1'b0; pd <= 1'b0; tdiv <= 4'd0; tw <= 1'b0;
     end else begin
         if (cep) begin
+            tw <= turbo != 3'd0 && started && !cas_motor && !(cart_dos && fdc_busy) && !warm_req && !reset_warm;
+            tstep <= turbo;
             tq <= tm && t_slow && !cs && !sc && !(cycle_start && take);
             tdiv <= cs ? 4'd0 : tdiv + {3'd0, tdiv != 4'd15};
         end
@@ -613,7 +620,7 @@ always @(posedge clk) begin
     vdata <= ram[{vcol[7] & r64, vcol[6:0], vrow}];
     if (rclr) ram[ra] <= {8{rclr_a[8] ^ (|rclr_a[7:2] & ~rclr_a[2])}};
     else if (e_fall && !ram_we_n && ras0 && (!tm || sc)) ram[ra] <= xfer;
-    else if (cs_t && !rnw && t_ram) ram[ra] <= cpu_dout;
+    else if (t_we) ram[ra] <= cpu_dout;
     else if (dbg_rw) ram[ra] <= mr_wdata[7:0];
 end
 

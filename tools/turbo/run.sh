@@ -113,10 +113,10 @@ m2)    grep -q "^PASS m2 " $S && return 0
        cmp -s $O/m2.1/video.txt $O/m2.t/video.txt || { echo "m2: HS/FS differ"; return 1; }
        ok m2 "$r; HS/FS = 1x ($(wc -l < $O/m2.1/video.txt) edges)"; rm -f $O/m2.*/events.txt ;;
 sw)    grep -q "^PASS sw " $S && return 0
-       k=$(keys '10 FORI=1TO300:A=A+SQR(I):NEXT:PRINTA|')
-       r=$(pair sw 4@0,0@80000000,2@84000000,0@86000000,3@90000000 "" --keys "$k" $K2 --frames 420 --no-bus --no-frames) ||
+       k=$(keys '10 FORI=1TO100:A=A+SQR(I):NEXT:PRINTA|')
+       r=$(pair sw 4@0,0@77000000,4@78000000,0@79000000,2@80000000,0@81000000,3@82000000 "" --keys "$k" $K2 --frames 650 --no-bus --no-frames) ||
          { echo "sw: $r"; return 1; }
-       ok sw "$r" ;;
+       ok sw "$r; $(grep -h '^tb: turbo' $O/sw.t.log)" ;;
 firq)  grep -q "^PASS firq " $S && return 0
        # $C000: LDS #$7F00; LDA $FF22 (clear CB1); INC $0600; ANDCC #$BF; BRA *
        python3 -c 'import sys; c = bytes.fromhex("10ce7f00b6ff227c06001cbf20fe"); open(sys.argv[1], "wb").write(c + bytes(16384 - len(c)))' $O/firq.rom
