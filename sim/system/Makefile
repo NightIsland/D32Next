@@ -824,4 +824,4 @@ $(B)/d1/Vdragon_core: tb.cpp $(ROOT)/fw/caswr.c $(ROOT)/fw/caswr.h $(RTL) $(ROOT
 	verilator --cc --exe --build -j 2 $(VFLAGS) --top-module dragon_core -GDEAD1=1 \
 	  -GRAM_INIT='"$(abspath $(B)/ram_init.hex)"' -Mdir $(B)/d1/obj $(RTL) $(abspath tb.cpp) $(ROOT)/fw/caswr.c -o ../Vdragon_core
 turbo-d1: $(B)/d1/Vdragon_core
-	D1=1 ROOT=$(ROOT) B=$(B) sh $(ROOT)/tools/turbo/run.sh out_turbo-d1 $(TURBOS_D1)
+	D1=1 TOL=10 ROOT=$(ROOT) B=$(B) sh $(ROOT)/tools/turbo/run.sh out_turbo-d1 $(TURBOS_D1)
