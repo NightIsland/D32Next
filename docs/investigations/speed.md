@@ -131,3 +131,51 @@ is the obstacle.
 Effort: RTL 3-4 h; sim/system turbo functional tests + all gates in 1x 2-3 h;
 sim/board (genlock, OSD menu option) 1-2 h; firmware menu entry 1 h; Vivado
 build check 1 h. **Total ~8-12 agent-hours.**
+
+## 5. As built (M10.2 and M10.2b, 7 Nov 2026)
+
+Built on branch m10 as designed in sections 1-2, with posted I/O writes
+(hotspot-jit.md). Where it is: `dragon_core.v` "CPU turbo", the second
+address decoder in `sam6883.v` (`ta` -> `ts`/`tras0`/`tz`), the helper's
+TURBO register and the menu's last row (docs/BOARD.md "CPU turbo"), the
+gates in `tools/turbo/run.sh` (sim/system `make turbo`, `turbo-short` in
+smoke, `turbo-d1`; sim/board `make turbo`, `turbo-d1`).
+
+**Deviations from sections 1-2 and from hotspot-jit.md**
+
+* **ROM cache.** Section 1 assumed the ROMs in BRAM. Since M5h the
+  firmware builds read BASIC and the cartridge from SRAM (`xm_*`), up to 11
+  clks per byte, far too slow for a 2-clk bus cycle. So turbo reads them
+  from a 32 K x 9 BRAM cache (8 RAMB36) indexed by CPU address $8000 +
+  A14..0, filled by every ROM/cartridge read of a SAM cycle that carries the
+  CPU's access (1x included), cleared during a cold reset. A miss takes one
+  SAM cycle. The Dragon 64's ROM 1 is not cached (its 64K mode runs BASIC
+  from RAM anyway). Standalone builds read their BRAM ROMs directly.
+* **The SAM's address input** never comes combinationally from the CPU in
+  turbo: a slow access is registered first (`tq`, `tq_a`: +1 tick) so the
+  CPU -> SAM paths gain one mux only and the cache's output never reaches the
+  SAM cone (yosys: CPU -> RAM address 44.25 levels vs 43.75 on master).
+* **Posted writes**: $FF00-$FFDF except the SAM's P/R/M/TY bits (they change
+  the CPU's map: those writes wait for their SAM cycle). On the Dragon 64 a
+  ROM read waits while a write is buffered (a PIA1 write may switch ROMs).
+  One buffer: back-to-back I/O writes (BASIC's mode set before each PRINTed
+  character writes 6 registers in a row) wait one SAM cycle each, which the
+  hotspot-jit.md model (free posting) leaves out, so PRINT is below it.
+* **Auto 1x**: tape motor, FDC busy (WD2797 status bit 0), RS-DOS HALT armed,
+  warm reset. Not the DragonDOS latch's NMI enable: DragonDOS leaves it on, so
+  turbo would never come back. No "sound" auto 1x (section 1 left it as an
+  option): SOUND/PLAY pitch is wrong in turbo, as accepted.
+* **XRoar's PIA IRQ delay** (the IRQ output rises 14 ticks after the edge even
+  if a read clears the flag in between) can, when BASIC's BREAK poll reads
+  $FF02 in that window, give an IRQ storm until the poll clears it again.
+  Turbo polls 16 times as often, so it happens more often (seen during
+  program entry); it is the reference model's behaviour, not a turbo fault.
+* **M10.2b** accelerates only the $FFFF (dead/NVMA) reads; the dummy re-reads
+  of real addresses stay memory cycles (the model counted both). It is the
+  build option `D32_DEAD1=1` (default 0), not a menu step, because it
+  changes the constraint set (docs/BOARD.md); 1x is the same machine.
+
+**Measured** (sim/system, the RTL at 1x and in turbo, windows between the
+POKE1535 markers; the 1x windows equal XRoar's exactly; model = hotspot-jit.md
+section 3 with posted writes, M10.2b with $FFFF cycles at 1 clk): see the
+table in docs/progress/m10.md (copied here at merge).
