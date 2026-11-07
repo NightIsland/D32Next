@@ -3,7 +3,7 @@
 # write test, the SRAM window test and a raw block write (test bits 1, 2, 4), then the menu is
 # driven with PS/2 and membrane keys and the OSD is checked.
 # Commands: wait <console text> | ps2 <hex bytes> | mem <key index> |
-# nmi 0/1 | sleep <ms> | test <bits> | osd <row> <text> | attr <row> <col>
+# nmi 0/1 | sleep <ms> | tick <machine ticks> | test <bits> | osd <row> <text> | attr <row> <col>
 # <hex> | menu 0/1 | dump <name> | frame | sram <addr> <byte> | end
 test 7
 wait vol 0 (Internal, CS0): mounted

@@ -318,6 +318,7 @@ int main(int argc, char **argv) {
 	int tp_tick = 0, tp_m = 0, tp_l = 1;
 	FILE *fbus = bus_fn ? fopen((std::string(bus_fn) + ".0.txt").c_str(), "w") : nullptr;
 	uint64_t b_tick = 0;
+	uint64_t m_tick = 0;                         // machine ticks since the last cold reset (script tick)
 	int b_rst = 1, b_seg = 0;
 	FILE *ffr = fopen((out + "/frames.bin").c_str(), "wb");
 	if (!ffr) { perror("frames.bin"); return 2; }
@@ -603,6 +604,7 @@ int main(int argc, char **argv) {
 				}
 				// the core ticks: ce, not paused, not held by its debug unit (M11)
 				bool cticks = R->ks3_board__DOT__ce && !R->ks3_board__DOT__c_pause && !R->ks3_board__DOT__core__DOT__dbg_hold;
+				if (R->ks3_board__DOT__core_reset) m_tick = 0; else if (cticks) m_tick++;
 				if (ffdc && cticks && R->ks3_board__DOT__core__DOT__cyc_end) {
 					unsigned a = R->ks3_board__DOT__core__DOT__cyc_addr;
 					int rd = R->ks3_board__DOT__core__DOT__cyc_rnw;
@@ -883,6 +885,12 @@ int main(int argc, char **argv) {
 					mem_hold = 1; mem_rel_t = sys_clks + 3 * MS;
 				} else if (c == "nmi") top->btn_mf_n = !atoi(arg.c_str());
 				else if (c == "sleep") s_until = sys_clks + atol(arg.c_str()) * MS;
+				else if (c == "tick") {                // tick <n>: until the machine has run n ticks since the
+					uint64_t n = strtoull(arg.c_str(), nullptr, 0);   // last cold reset: pins the Dragon-side phase of
+					if (m_tick < n) break;             // what follows (the firmware's timing does not move it)
+					if (m_tick > n) { FAIL("script line %zu: tick %llu already passed (%llu)", sp + 1,
+					                       (unsigned long long)n, (unsigned long long)m_tick); s_end = true; }
+				}
 				else if (c == "timeout") s_scr_ms = atol(arg.c_str());   // timeout <ms>: later screen/ram waits
 				else if (c == "vbase") s_vbase = strtoul(arg.c_str(), nullptr, 16) & 0xfe00;   // vbase <hex>: screen window (OS-9: B800)
 				else if (c == "test") R->ks3_board__DOT__hlp__DOT__tb_test = atoi(arg.c_str());

@@ -11,15 +11,26 @@
   board's read sector 8a (track 20, side 1, sector 3, DSKINIT verify) has 377
   DR reads instead of 256: the verify loop (SYNC at $C334, released by any
   interrupt line) never gets the end-of-command NMI, then DOS times out.
+- CAUSE (harness, not RTL): private XRoar (sim/board/out/xk: XREF_KEYTICK tick
+  keys, XREF_ROT_SHIFT rotation phase) replaying the board's key ticks and its
+  disk insertion phase (shift 1384792) gives the board's bus trace exactly and
+  the same failing 693862-access FDC trace: DragonDOS 1.0 DSKINIT1,2 itself
+  fails at that phase (shift 1384784 passes, 1384776 fails differently).  The
+  phase = machine tick of the menu pause (insert) and of the typing, which
+  moved with M11's firmware timing (mon_load card access before "ready").
 - gates-short tip 565ceca (dd7a318 + gates-short, no M11) PASSED board fmt;
   master 094ea18 failed (m10 note): suspect M11 (aa213b5) or its merges.
 
 ## In progress
-- run 1: master build, fmt flow with +fdctrace and --bus, stopped ~3300 frames
-  (sim/board/out_r1/).
+- fix: tb script `tick <n>` (wait for machine tick n since cold reset, FAIL if
+  past); fmt.script pins F11 (insert at k*rev = XRoar's rotation phase) and
+  each key press/release at XRoar's --keys ticks (KEYS events), so the board
+  run is XRoar's default run.  Probes: out/pb (pause tick vs tick T).
+- run 1 (out_r1, master, bus + fdctrace) still running for the full cmp.
 
 ## Next
-- find the cause from run 1; fix; gates.
+- measure PS/2 latencies, write fmt.script ticks, short check vs XRoar bus,
+  then full board fmt + gates.
 
 ## Re-run commands
 - run 1: see sim/board/r1.sh (worktree-local, not committed)
