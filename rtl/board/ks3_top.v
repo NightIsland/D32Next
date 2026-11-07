@@ -48,7 +48,8 @@
 // Build options (tools/vivado/build.tcl writes d32_build.vh and defines
 // D32_BUILD_VH): D32_VIDEO_FB, D32_STANDALONE, D32_ROM_HEX, D32_DOS_HEX,
 // D32_DOS_LOAD, D32_FW_HEX (helper firmware), D32_COCO (M7: 0 Dragon, 1 CoCo),
-// D32_COCO_PAL, D32_COCO_T1; see docs/BOARD.md "Build variants".
+// D32_COCO_PAL, D32_COCO_T1, D32_DEAD1 (M10.2b turbo dead cycles in 1 clk);
+// see docs/BOARD.md "Build variants".
 `default_nettype none
 `ifdef D32_BUILD_VH
 `include "d32_build.vh"
@@ -80,6 +81,9 @@
 `ifndef D32_COCO_T1
 `define D32_COCO_T1 0
 `endif
+`ifndef D32_DEAD1
+`define D32_DEAD1 0
+`endif
 
 module ks3_top #(
     parameter VIDEO_FB   = `D32_VIDEO_FB,
@@ -90,7 +94,8 @@ module ks3_top #(
     parameter FW_HEX     = `D32_FW_HEX,
     parameter COCO       = `D32_COCO,
     parameter COCO_PAL   = `D32_COCO_PAL,
-    parameter COCO_T1    = `D32_COCO_T1
+    parameter COCO_T1    = `D32_COCO_T1,
+    parameter DEAD1      = `D32_DEAD1
 ) (
     input  wire        clock_50_i,
 
@@ -386,7 +391,7 @@ wire [15:0] hd_audio_l, hd_audio_r;
 /* verilator lint_off PINCONNECTEMPTY */
 ks3_board #(
     .VIDEO_FB(VIDEO_FB), .STANDALONE(STANDALONE), .ROM_HEX(ROM_HEX), .DOS_HEX(DOS_HEX), .DOS_LOAD(DOS_LOAD),
-    .FW_HEX(FW_HEX), .COCO(COCO), .COCO_PAL(COCO_PAL), .VDG_T1(COCO_T1)
+    .FW_HEX(FW_HEX), .COCO(COCO), .COCO_PAL(COCO_PAL), .VDG_T1(COCO_T1), .DEAD1(DEAD1)
 ) board (
     .clk_sys(clk_sys), .clk_pix(clk_pix), .locked(locked),
     .ram_a(ram_a), .ram_cs_n(ram_cs_n_o), .ram_oe_n(ram_oe_n_o), .ram_we_n(ram_we_n_o),

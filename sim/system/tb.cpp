@@ -18,12 +18,13 @@
 // ce every other clk (a clk with ce = 0 after every tick), which turbo needs
 // (a turbo memory cycle is >= 2 clks).  The bus trace has the CPU's cycles at
 // their strobe's tick (turbo: several per SAM cycle; a posted write at its
-// strobe).  --iocheck: the I/O accesses ($FF00-$FFDF) as the devices see them
+// strobe; DEAD1: a strobe in a clk without ce at the tick before).  --iocheck: the I/O accesses ($FF00-$FFDF) as the devices see them
 // (the SAM cycles that carry one) must be the CPU's I/O cycles, in the same
 // order with the same data (at the end at most a posted write is left).
 // --mark ADDR: "tb: mark TICK VALUE" for every CPU write to ADDR (hex); a
 // write of 2 ends the run 2 frames later.  --dump: the 64K RAM array at the
-// end (read through the debug unit's RADDR/RDATA while stopped).
+// end, by CPU address (read through the debug unit's RADDR/RDATA while
+// stopped, translated with the SAM's M and P).
 // --dbg SCRIPT (D32Next M11): the CPU debug unit driven through the mr_*
 // port as the helper's monitor does (fw/dbg_hw.c, linked in, and
 // fw/dis6809.c for "n").  At each stop the tb waits 1..--dbg-hold (20000)
@@ -863,8 +864,29 @@ int main(int argc, char **argv) {
 			if (fev) fprintf(fev, "%llu RESET soft\n", (unsigned long long)t);
 			warm_i++;
 		}
-		if (iocheck && top->cyc_end && top->cyc_addr >= 0xff00 && top->cyc_addr < 0xffe0)
-			ioq.push_back(top->cyc_addr << 9 | top->cyc_rnw << 8 | top->cyc_data);
+		// a CPU cycle end (turbo with DEAD1: also in a clk without ce, at the tick before)
+		auto cyc_done = [&](uint64_t tk) {
+			if (iocheck && top->cyc_addr >= 0xff00 && top->cyc_addr < 0xffe0)
+				ioq.push_back(top->cyc_addr << 9 | top->cyc_rnw << 8 | top->cyc_data);
+			if (!stop_bus) {
+				if (fbus) fprintf(fbus, "%llu %04x %c %02x\n", (unsigned long long)tk, top->cyc_addr,
+				                  top->cyc_rnw ? 'R' : 'W', top->cyc_data);
+				ncyc++;
+				if (top->cyc_rnw && top->cyc_addr >= 0xfff6 && top->cyc_addr <= 0xfffc && !(top->cyc_addr & 1)) nvec[(top->cyc_addr - 0xfff6) >> 1]++;   // FIRQ, IRQ, SWI, NMI vector (high byte)
+				if (mark >= 0 && !top->cyc_rnw && top->cyc_addr == mark) {
+					printf("tb: mark %llu %02x fs=%ld irq=%llu firq=%llu nmi=%llu\n", (unsigned long long)tk, top->cyc_data, fs_count,
+					       (unsigned long long)nvec[1], (unsigned long long)nvec[0], (unsigned long long)nvec[3]);
+					if (top->cyc_data == 2 && frames > (unsigned)fs_count + 2) frames = fs_count + 2;
+				}
+				if (fev && !top->cyc_rnw && (top->cyc_addr & 0xffe0) == 0xffc0)
+					fprintf(fev, "%llu SAM %04x reg=%04x\n", (unsigned long long)tk, top->cyc_addr, top->sam_cr);
+				if (stopping) stop_bus = true;
+			}
+			if (fev && top->irq != prev_irq) fprintf(fev, "%llu IRQ %d\n", (unsigned long long)tk, top->irq);
+			if (fev && top->firq != prev_firq) fprintf(fev, "%llu FIRQ %d\n", (unsigned long long)tk, top->firq);
+			prev_irq = top->irq; prev_firq = top->firq;
+		};
+		if (top->cyc_end) cyc_done(t);
 		if (iocheck && top->rootp->dragon_core__DOT__tb_io) {
 			uint32_t d = top->rootp->dragon_core__DOT__tb_ac << 9 | top->rootp->dragon_core__DOT__tb_iorw << 8 | top->rootp->dragon_core__DOT__tb_iod;
 			if (ioq_h == ioq.size() || ioq[ioq_h] != d) {
@@ -874,25 +896,6 @@ int main(int argc, char **argv) {
 			if (++ioq_h > 4096) { ioq.erase(ioq.begin(), ioq.begin() + ioq_h); ioq_h = 0; }
 			io_n++;
 		}
-		if (top->cyc_end) {
-			if (!stop_bus) {
-				if (fbus) fprintf(fbus, "%llu %04x %c %02x\n", (unsigned long long)t, top->cyc_addr,
-				                  top->cyc_rnw ? 'R' : 'W', top->cyc_data);
-				ncyc++;
-				if (top->cyc_rnw && top->cyc_addr >= 0xfff6 && top->cyc_addr <= 0xfffc && !(top->cyc_addr & 1)) nvec[(top->cyc_addr - 0xfff6) >> 1]++;   // FIRQ, IRQ, SWI, NMI vector (high byte)
-				if (mark >= 0 && !top->cyc_rnw && top->cyc_addr == mark) {
-					printf("tb: mark %llu %02x fs=%ld irq=%llu firq=%llu nmi=%llu\n", (unsigned long long)t, top->cyc_data, fs_count,
-					       (unsigned long long)nvec[1], (unsigned long long)nvec[0], (unsigned long long)nvec[3]);
-					if (top->cyc_data == 2 && frames > (unsigned)fs_count + 2) frames = fs_count + 2;
-				}
-				if (fev && !top->cyc_rnw && (top->cyc_addr & 0xffe0) == 0xffc0)
-					fprintf(fev, "%llu SAM %04x reg=%04x\n", (unsigned long long)t, top->cyc_addr, top->sam_cr);
-				if (stopping) stop_bus = true;
-			}
-			if (fev && top->irq != prev_irq) fprintf(fev, "%llu IRQ %d\n", (unsigned long long)t, top->irq);
-			if (fev && top->firq != prev_firq) fprintf(fev, "%llu FIRQ %d\n", (unsigned long long)t, top->firq);
-			prev_irq = top->irq; prev_firq = top->firq;
-		}
 		media_ack(); xm_ack();
 		top->clk = 1;
 		top->eval();
@@ -901,8 +904,13 @@ int main(int argc, char **argv) {
 		t++;
 		if (turbo_spec) {                          // the board's cadence: a clk without ce
 			top->ce = 0;
-			clock();
-			if (top->cyc_end || top->rootp->dragon_core__DOT__tb_io) die("--turbo: a cycle ended in a clk without ce");
+			top->clk = 0; top->eval();
+			if (top->rootp->dragon_core__DOT__tb_io) die("--turbo: a device access in a clk without ce");
+			if (top->cyc_end) cyc_done(t - 1);
+			media_ack(); xm_ack();
+			top->clk = 1; top->eval();
+			media_req(); xm_req();
+			clk_n++;
 			top->ce = 1;
 		}
 		if (t > (frames + 20) * 284544ull + 100000000ull) die("runaway");
@@ -968,9 +976,11 @@ int main(int argc, char **argv) {
 	if (dump_fn) {                            // RAM through the debug unit: stop, RADDR = 0, RDATA x 65536
 		mreg(true, 0x80, 1);
 		for (int n = 0; !(mreg(false, 0x80, 0) & 1); n++) { if (n > 1000000) die("--dump: no stop"); clock(); }
-		mreg(true, 0xa8, 0);
 		std::vector<uint8_t> raw(65536), m(65536);
-		for (auto &b : raw) b = mreg(false, 0xa9, 0);
+		for (unsigned i = 0; i < 65536; i++) {   // RADDR each time (back-to-back RDATA reads would see the BRAM a clk late)
+			mreg(true, 0xa8, i);
+			raw[i] = mreg(false, 0xa9, 0);
+		}
 		for (unsigned ad = 0; ad < 65536; ad++) {   // by CPU address: the SAM's translation (sam6883.v xlate) with M, P now
 			unsigned cr = top->sam_cr, mm = cr >> 13 & 3, rb, row, col;
 			if (mm == 0) { rb = ad >> 12 & 1; row = ad & 0x7f; col = ad >> 6 & 0x3f; }
