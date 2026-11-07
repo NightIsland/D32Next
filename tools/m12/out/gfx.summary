@@ -1,0 +1,79 @@
+# gfx: window 150283616-185257024 (2185838 1x cycles), waits bbc0-bbcf
+# run.sh  --frames 2000 --keys '66:10 POKE1535,1:PMODE4,1:PCLS:FORI=0TO255STEP8:LINE(0,0)-(I,191),PSET:NEXT:CIRCLE(128,96),80:POKE1535,2
+;514:RUN
+'
+cycles 2185838 (2.456 s at 0.89 MHz), instructions 439103, CPI 4.98
+  fetch         843060  38.6%
+  read          364585  16.7%
+  write         196853   9.0%
+  dead          581519  26.6%
+  dummy         197484   9.0%
+  int_entry       2337   0.1%
+  io               490   0.0%
+memory cycles by region: IO R   0.0%, IO W   0.0%, RAM R  15.6%, RAM W   9.0%, ROM R  48.7%
+I/O accesses: ff00:490
+instruction mix (top 25 by cycles): mnem n cycles% CPI dead%
+  JSR       28662  10.9%  8.29  26.9%
+  PSHS      21916   6.7%  6.72  29.8%
+  LDA       28920   5.7%  4.31  29.6%
+  RTS       22408   5.1%  5.00  40.0%
+  LDX       20124   4.9%  5.28  24.6%
+  STX       19306   4.7%  5.35  25.1%
+  LDB       23020   4.2%  3.95  24.8%
+  ADDD      14024   4.2%  6.48  38.4%
+  LEAX      17495   4.0%  5.00  60.0%
+  TFR       14352   3.9%  6.00  66.7%
+  MUL        7492   3.8% 11.00  90.9%
+  STA       19866   3.7%  4.06  26.2%
+  PULS       7851   3.5%  9.88  20.2%
+  ORA       14297   3.2%  4.90  39.4%
+  STD       12400   2.9%  5.07  21.1%
+  SUBD       6999   2.2%  6.90  42.3%
+  SUBA       9056   2.1%  5.12  45.6%
+  LDD        8448   2.0%  5.08  21.3%
+  STB        7496   1.9%  5.64  46.8%
+  ANDA      13935   1.9%  3.02  16.9%
+  LSRB      20092   1.8%  2.00  50.0%
+  CMPX       6803   1.8%  5.82  32.8%
+  BNE        9765   1.3%  3.00  33.3%
+  BEQ        9226   1.3%  3.00  33.3%
+  ANDB       6915   1.3%  4.00  25.0%
+hot routines (exclusive, by call target): addr cycles%% inst dead%% io
+  a82b  25.4%    93651  32.1%      0  cum  25.4%
+  a634  23.3%   107152  40.8%      0  cum  48.7%
+  a705  19.2%    89544  37.7%      0  cum  68.0%
+  a89b   5.6%    24324  35.0%      0  cum  73.5%
+  a8b0   4.2%    18445  40.0%      0  cum  77.7%
+  9116   4.0%    20728  31.9%      0  cum  81.7%
+  a894   3.8%    16512  35.0%      0  cum  85.5%
+  b350   1.4%     4180  47.4%      0  cum  86.8%
+  9473   1.0%     5208  27.0%      0  cum  87.9%
+  bb00   0.9%     6528  21.5%      0  cum  88.8%
+  b15e   0.9%     4431  31.5%      0  cum  89.7%
+  9203   0.8%     3498  42.6%      0  cum  90.4%
+  93de   0.6%     3091  28.2%      0  cum  91.1%
+  92da   0.6%     2743  26.3%      0  cum  91.6%
+  8887   0.5%     2208  27.8%      0  cum  92.1%
+  00a5   0.5%     2194  22.2%      0  cum  92.5%
+  9427   0.4%     1969  22.7%      0  cum  92.9%
+  8335   0.3%     1529  29.3%      0  cum  93.2%
+  009f   0.3%     1570  33.3%      0  cum  93.5%
+  940a   0.3%     1432  26.3%      0  cum  93.8%
+  a7ae   0.3%     1261  31.4%      0  cum  94.1%
+  86bc   0.2%     1022  33.2%      0  cum  94.4%
+  91f7   0.2%     1340  32.5%      0  cum  94.6%
+  9315   0.2%      975  30.1%      0  cum  94.9%
+  89ac   0.2%      952  26.4%      0  cum  95.1%
+wait loops:   0.0%; compute part: mem 1406318 (fetch 843033), dead+dummy 778994, io 481
+speed-up vs 1x: (a)2x 2.00, (a)4x 4.00, (a)8x 7.98, (a)16x 15.91, (b)16x+dead@1clk 19.34, (b)8x+dead@1clk 10.88, (d)1clk/mem,no dead 48.88, (d)+16-bit fetch 69.30, (a)16x+posted IO writes 15.93, (b)16x+dead@0 24.65, (e)decoded-inst cache 68.11, (a)16x,no wait 15.92
+io reads 402 writes 79
+groups: gfx 82.8%, fpadd 4.9%, interp 3.2%, other 3.1%, fpmove 2.4%, fpother 1.4%, kbd_irq 1.1%, chrget 0.8%, ram 0.1%, screen 0.1%, vidmode 0.0%
+hot PCs: a63a:3.4% a87d:3.3% a64e:3.1% a634:2.5% a872:2.5% a870:2.1% a882:2.1% a886:2.1% a707:1.9% a709:1.9% a710:1.9% a712:1.9%
+flag liveness (dynamic): flag-writing instructions 293705 (66.9% of instructions)
+  C written    88925: dead  80.1%  read  19.9%
+  V written   244875: dead  99.6%  read   0.4%
+  Z written   293307: dead  93.0%  read   7.0%
+  N written   268127: dead  98.9%  read   1.1%
+  H written     2037: dead  96.9%  read   3.1%
+  instructions whose flag results are all overwritten unread: 253938 = 86.5% of flag writers
+adjacent pairs (top 12 by count): LEAX+STX:4.0%, ORA+STA:3.1%, LSRB+LSRB:3.0%, JSR+LDX:2.5%, STX+RTS:2.5%, LDX+LEAX:2.4%, JSR+LDB:1.7%, LDA+MUL:1.6%, LDB+LDA:1.6%, MUL+ADDD:1.6%, RTS+LDX:1.6%, ADDD+STD:1.6%

@@ -1,0 +1,78 @@
+# os9boot: window 42374256-310130160 (16734744 1x cycles), waits c000-dfff
+# run.sh --machine dragon64 --rom roms/d64_1.rom --altbas roms/d64_2.rom --dos roms/ddos10.rom --disk /home/claude/ref/os9/OS9-1.DSK --frames 1100 --keys '130:BOOT
+;1089:86/10/31 12:00:00
+'
+cycles 16734744 (18.803 s at 0.89 MHz), instructions 4056103, CPI 4.13
+  fetch        8132046  48.6%
+  read          977343   5.8%
+  write         482160   2.9%
+  dead         5700676  34.1%
+  dummy        1441463   8.6%
+  int_entry       1056   0.0%
+  io            548072   3.3%
+memory cycles by region: CART R  57.0%, CART W   0.1%, IO R   3.3%, IO W   0.0%, RAM R   2.6%, RAM W   2.6%, ROM R   0.1%, ROM W   0.1%, VEC R   0.0%
+I/O accesses: ff40:298513, ff20:247815, ff00:999, ff04:303, ffc0:45, ffd0:37, ff50:32, ff60:32
+instruction mix (top 25 by cycles): mnem n cycles% CPI dead%
+  BNE      681464  12.2%  3.00  33.3%
+  LDA      480986   9.8%  3.40  22.1%
+  LDB      320635   9.3%  4.84  20.9%
+  LEAX     291879   8.7%  5.01  60.0%
+  SYNC      32049   8.4% 43.92  97.6%
+  STA      252867   7.6%  5.00  26.6%
+  LEAY     235853   7.1%  5.01  60.1%
+  CWAI         40   4.1% 17111.33  99.9%
+  BMI      217571   3.9%  3.00  33.3%
+  BRA      202129   3.6%  3.00  33.3%
+  BEQ      180705   3.2%  3.00  33.3%
+  BITB     265952   3.2%  2.00   0.0%
+  EORA     109706   3.0%  4.64  35.3%
+  NOP      181953   2.2%  2.00  50.0%
+  STD       50990   1.7%  5.69  29.7%
+  ASLA     115088   1.4%  2.00  50.0%
+  SUBD      53203   1.3%  4.02  25.2%
+  PSHS      23790   1.0%  7.01  28.5%
+  LDD       30277   0.9%  5.13  27.3%
+  BSR       19882   0.8%  7.00  42.9%
+  EORB      24715   0.7%  5.00  40.0%
+  RTS       20634   0.6%  5.00  40.0%
+  PULS       7210   0.4% 10.02  20.0%
+  LSRA      33261   0.4%  2.00  50.0%
+  RORB      33162   0.4%  2.00  50.0%
+hot routines (exclusive, by call target): addr cycles%% inst dead%% io
+  d562  20.2%  1013354  20.0% 168900  cum  20.2%
+  d37f  19.4%   823164  42.5% 217060  cum  39.6%
+  f45a  12.8%   599482  36.0%      0  cum  52.4%
+  d49a   9.7%   405227  49.9%    141  cum  62.1%
+  fe52   8.3%    63994  88.9%  25480  cum  70.4%
+  fed5   5.8%   289885  20.0%  96625  cum  76.2%
+  f310   4.1%      880  99.4%      0  cum  80.3%
+  fd87   3.3%   200497  36.4%      4  cum  83.6%
+  d5db   2.9%   164197  49.9%      1  cum  86.5%
+  c2d5   2.8%   112728  44.6%  31224  cum  89.3%
+  fe93   2.2%    93413  48.8%    103  cum  91.5%
+  f421   2.1%    65984  47.5%      0  cum  93.6%
+  f499   1.0%    27389  31.8%      0  cum  94.6%
+  2600   0.5%    16964  50.0%     12  cum  95.1%
+  c2fb   0.5%    21164  40.0%   5262  cum  95.6%
+  f7f5   0.4%    14466  30.3%      0  cum  96.0%
+  f633   0.4%    13675  35.3%      0  cum  96.3%
+  f2ce   0.3%    12059  32.9%      0  cum  96.7%
+  c471   0.2%     6512  39.3%      0  cum  96.8%
+  f100   0.2%     5994  33.4%      0  cum  97.0%
+  fc63   0.2%     6352  42.0%      0  cum  97.1%
+  f26e   0.1%     4042  30.4%      0  cum  97.3%
+  fc4d   0.1%     4662  53.4%      0  cum  97.4%
+  cb9f   0.1%     3266  37.2%      0  cum  97.5%
+  ddcb   0.1%     4995  29.5%     12  cum  97.6%
+wait loops:  68.4%; compute part: mem 3326627 (fetch 2673857), dead+dummy 1835567, io 122750
+speed-up vs 1x: (a)2x 1.18, (a)4x 1.29, (a)8x 1.36, (a)16x 1.40, (b)16x+dead@1clk 1.41, (b)8x+dead@1clk 1.38, (d)1clk/mem,no dead 1.43, (d)+16-bit fetch 1.43, (a)16x+posted IO writes 1.40, (b)16x+dead@0 1.41, (e)decoded-inst cache 1.43, (a)16x,no wait 10.43
+io reads 122331 writes 419
+hot PCs: fe72:7.0% d4fd:6.0% d390:5.6% d564:5.0% d56d:5.0% d38c:4.5% f316:4.1% d4ff:3.6% d38e:3.3% d392:3.3% d569:3.0% d570:3.0%
+flag liveness (dynamic): flag-writing instructions 2437362 (60.1% of instructions)
+  C written   329369: dead  78.7%  read  21.3%
+  V written  1840063: dead  99.9%  read   0.1%
+  Z written  2435064: dead  64.4%  read  35.6%
+  N written  1906672: dead  87.6%  read  12.4%
+  H written     1411: dead  43.2%  read  56.8%
+  instructions whose flag results are all overwritten unread: 1269225 = 52.1% of flag writers
+adjacent pairs (top 12 by count): LEAX+BNE:7.2%, LDB+BITB:6.5%, BNE+LEAX:6.0%, BNE+LDA:5.8%, LEAY+BNE:5.7%, LDA+BMI:5.4%, BMI+LEAY:5.3%, STA+BRA:4.9%, LDA+STA:4.3%, BEQ+LDA:4.2%, BITB+BEQ:4.2%, BRA+LDB:4.2%

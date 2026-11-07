@@ -1,0 +1,3 @@
+flags-off synthesis (yosys synth -flatten; abc -lut 6; ltp -noff), mc6809i alone:
+  base:    length=13,  $lut 2679
+  noflags: length=13,  $lut 2580
