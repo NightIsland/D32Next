@@ -1,0 +1,78 @@
+# dossave: window 94161264-155361040 (3824986 1x cycles), waits bbc0-bbcf,c2a7-c3ff
+# run.sh --dos roms/ddos10.rom --disk tools/m12/out/big.dsk --frames 1400 --keys '200:SAVE"X.BIN",&H3000,&H4FFF,&H3000
+'
+cycles 3824986 (4.298 s at 0.89 MHz), instructions 857742, CPI 4.46
+  fetch        1659803  43.4%
+  read          231385   6.0%
+  write          26246   0.7%
+  dead         1635202  42.8%
+  dummy         270393   7.1%
+  int_entry       1957   0.1%
+  io            200591   5.2%
+memory cycles by region: CART R  48.9%, IO R   4.9%, IO W   0.3%, RAM R   0.9%, RAM W   0.4%, ROM R   1.8%, VEC R   0.0%
+I/O accesses: ff20:178432, ff40:21145, ff00:984, ffc0:24, ffd0:6
+instruction mix (top 25 by cycles): mnem n cycles% CPI dead%
+  LEAY     177492  23.2%  5.00  60.0%
+  BNE      179377  14.1%  3.00  33.3%
+  LDA      126355  13.7%  4.15  27.8%
+  BMI      157470  12.4%  3.00  33.3%
+  MUL       38308  11.0% 11.00  90.9%
+  SYNC      20224   8.2% 15.47  93.2%
+  LDB       73991   8.0%  4.14  27.8%
+  STA       14470   1.7%  4.56  32.7%
+  BRA       21529   1.7%  3.00  33.3%
+  TST        8958   1.4%  6.03  50.0%
+  BPL        6195   0.5%  3.00  33.3%
+  INC        2752   0.4%  6.03  33.6%
+  LDX        2945   0.3%  4.33  14.7%
+  BEQ        3653   0.3%  3.00  33.3%
+  SUBD       1520   0.3%  7.01  42.3%
+  PSHS       1304   0.2%  7.15  28.0%
+  TFR        1263   0.2%  6.00  66.7%
+  PULS        944   0.2%  7.81  25.6%
+  SUBB       1190   0.2%  5.96  49.8%
+  JSR         806   0.2%  8.43  27.4%
+  RTS         883   0.1%  5.00  40.0%
+  CLR         616   0.1%  6.86  37.4%
+  STB         823   0.1%  5.13  37.9%
+  EXG         500   0.1%  8.00  75.0%
+  DECA       1476   0.1%  2.00  50.0%
+hot routines (exclusive, by call target): addr cycles%% inst dead%% io
+  c33e  33.5%   305934  45.7%  83587  cum  33.5%
+  c2fb  26.5%   239169  46.9%  68232  cum  60.0%
+  c2d3  18.0%   177228  41.8%  46035  cum  78.0%
+  c2a7  15.0%    76710  79.9%     58  cum  93.0%
+  8dbb   2.5%    22551  40.9%      0  cum  95.5%
+  c169   0.9%     7313  31.9%    375  cum  96.4%
+  d311   0.7%     5407  37.6%      0  cum  97.1%
+  df00   0.5%     3625  40.5%   1500  cum  97.6%
+  c997   0.4%     3249  37.0%      0  cum  98.0%
+  c26e   0.3%     2757  25.4%    375  cum  98.3%
+  c734   0.2%     1487  36.7%      0  cum  98.5%
+  c67d   0.1%     1319  40.5%     85  cum  98.6%
+  ceac   0.1%      711  48.9%      0  cum  98.7%
+  9c64   0.1%      967  28.9%    194  cum  98.9%
+  ca8b   0.1%      896  35.4%      0  cum  99.0%
+  c87c   0.1%      765  39.4%      0  cum  99.1%
+  c104   0.1%      653  34.1%      0  cum  99.1%
+  bb00   0.1%      490  14.4%      0  cum  99.2%
+  d21b   0.1%      517  40.1%      0  cum  99.3%
+  af00   0.0%      388  42.1%      0  cum  99.3%
+  cd8c   0.0%      419  33.8%      0  cum  99.4%
+  d2fa   0.0%      289  36.6%      0  cum  99.4%
+  d17d   0.0%      252  45.2%      0  cum  99.4%
+  cf14   0.0%      287  39.2%      0  cum  99.5%
+  c382   0.0%      302  24.8%     74  cum  99.5%
+wait loops:  93.1%; compute part: mem 164609 (fetch 119124), dead+dummy 98002, io 2596
+speed-up vs 1x: (a)2x 1.04, (a)4x 1.05, (a)8x 1.06, (a)16x 1.07, (b)16x+dead@1clk 1.07, (b)8x+dead@1clk 1.07, (d)1clk/mem,no dead 1.07, (d)+16-bit fetch 1.07, (a)16x+posted IO writes 1.07, (b)16x+dead@0 1.07, (e)decoded-inst cache 1.07, (a)16x,no wait 13.06
+io reads 927 writes 1669
+groups: other 97.2%, interp 2.6%, kbd_irq 0.1%, fpother 0.1%, screen 0.0%, fpadd 0.0%, ram 0.0%, chrget 0.0%, vidmode 0.0%
+hot PCs: c352:8.4% c34e:6.8% c310:6.7% c2c8:5.5% c2c9:5.5% c2e5:5.4% c30c:5.4% c350:5.1% c354:5.1% c2e1:4.3% c30e:4.0% c312:4.0%
+flag liveness (dynamic): flag-writing instructions 460282 (53.7% of instructions)
+  C written    46296: dead  96.5%  read   3.5%
+  V written   243712: dead  99.9%  read   0.1%
+  Z written   460175: dead  60.0%  read  40.0%
+  N written   243889: dead  32.8%  read  67.2%
+  H written      260: dead  56.9%  read  43.1%
+  instructions whose flag results are all overwritten unread: 111573 = 24.2% of flag writers
+adjacent pairs (top 12 by count): LEAY+BNE:20.6%, BMI+LEAY:18.3%, BNE+LDA:10.9%, LDA+BMI:10.8%, BNE+LDB:7.6%, LDB+BMI:7.5%, MUL+MUL:2.2%, MUL+LEAY:2.2%, BNE+MUL:2.2%, SYNC+LDA:1.2%, BRA+SYNC:1.2%, STA+LDA:1.1%

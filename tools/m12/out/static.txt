@@ -1,0 +1,2 @@
+static: 6477 instructions reached (13737 bytes), 3789 write flags; all flags dead (conservative): 2140 = 56.5%
+  per flag dead/written: C 385/1126=34%, V 2694/3567=76%, Z 2548/3776=67%, N 2721/3638=75%, H 34/101=34%
