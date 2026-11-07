@@ -1281,6 +1281,7 @@ assign dbg_stop = dbg_hold;
 wire        tb_cs /*verilator public_flat_rd*/ = cycle_start;
 wire [15:0] tb_a  /*verilator public_flat_rd*/ = tm ? a : a_bus;
 wire        tb_tm /*verilator public_flat_rd*/ = tm;
+wire        tb_tw /*verilator public_flat_rd*/ = tw;
 // tb --turbo: the I/O accesses as the devices see them (SAM cycles that
 // carry the CPU's access or a posted write), to check their order
 reg  [15:0] tb_ac /*verilator public_flat_rd*/ = 16'd0;

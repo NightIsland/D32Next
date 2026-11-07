@@ -801,3 +801,18 @@ $(B)/Vdragon_core $(B)/cocous/Vdragon_core: $(ROOT)/fw/dbg.h $(ROOT)/fw/dbg_hw.c
 dbgbp: $(B)/cocous/Vdragon_core $(COROM)
 $(DBGT): $(B)/Vdragon_core
 	ROOT=$(ROOT) B=$(B) XDBG=$(XDBG) J=$(J) sh dbg.sh $@
+
+# M10.2 CPU turbo (D32Next; tools/turbo/run.sh, which lists the scenarios).
+# XRoar has no turbo: each scenario runs the RTL at 1x and in turbo (tb
+# --turbo, ce every other clk as on the board) and compares what the
+# software computed (BASIC results, cputest pass-1 bus cycles, disk image,
+# debug stops), with the tb's online checks (--iocheck: I/O order; auto 1x
+# within two SAM cycles); the BASIC workloads also check the 1x window
+# against XRoar's (tools/m12) and the speed-up against hotspot-jit.md's
+# model (TOL %).  turbo-short (smoke): cputest part 0 and PRINT 1+1.
+TURBOS ?= cpu m2 sw firq dos tape dbg d64 coco for arith fp print str gfx sort
+.PHONY: turbo turbo-short
+turbo: $(B)/Vdragon_core $(B)/cocous/Vdragon_core $(COROM)
+	ROOT=$(ROOT) B=$(B) sh $(ROOT)/tools/turbo/run.sh out_turbo $(TURBOS)
+turbo-short: $(B)/Vdragon_core
+	ROOT=$(ROOT) B=$(B) sh $(ROOT)/tools/turbo/run.sh out_turbo cpu0 m2
