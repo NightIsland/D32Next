@@ -285,7 +285,8 @@ module dragon_core #(
     parameter COCO_PAL = 0,            // COCO: 1 = PAL CoCo (XRoar "coco"), 0 = NTSC ("cocous")
     parameter VDG_T1 = 0,              // 1: MC6847T1 VDG (XRoar coco2b/coco2bus)
     parameter DEBUG = 1,               // 1: CPU debug unit (M11, below); 0: none
-    parameter DEAD1 = 0                // 1: M10.2b turbo dead cycles in 1 clk (CPU strobes in any clk; see "CPU turbo")
+    parameter DEAD1 = 0,               // 1: M10.2b turbo dead cycles in 1 clk (CPU strobes in any clk; see "CPU turbo")
+    parameter MMU = 1                  // 1: M9.2 MOOH MMU available (input mmu; see "MMU"); 0: none
 ) (
     input  wire        clk,
     input  wire        ce,
@@ -305,6 +306,8 @@ module dragon_core #(
     /* verilator lint_on UNUSEDSIGNAL */
     output reg         xm_req = 1'b0,
     output reg  [21:0] xm_addr = 22'd0,
+    output reg         xm_we = 1'b0,
+    output reg  [7:0]  xm_wdata = 8'd0,
     input  wire [7:0]  xm_rdata,
     input  wire        xm_ack,
     input  wire        cart_present,
@@ -313,6 +316,7 @@ module dragon_core #(
     input  wire        d64,
     input  wire        pause,
     input  wire [2:0]  turbo,
+    input  wire [1:0]  mmu,
     output reg         med_req = 1'b0,
     output reg         med_we = 1'b0,
     output reg  [21:0] med_addr = 22'd0,
@@ -435,6 +439,60 @@ always @(posedge clk) begin
 end
 
 // ---------------------------------------------------------------------------
+// MMU (D32Next M9.2; docs/investigations/mmu-2mb.md): XRoar 1.12.1 mooh.c
+// (Tormod Volden's MOOH cartridge, (c) Ciaran Anscomb / XRoar authors) as
+// machine glue, the external RAM in the board's SRAM through the xm_* port.
+// mmu = 0: absent (the machine above, exactly); 1: MOOH, 6-bit page
+// registers, 64 x 8K = 512K (stock XRoar -cart mooh); 2: MOOH with all 8 bits
+// kept, 256 x 8K = 2 MB (XRoar with tools/xroar-ref patch 0009, XREF_MOOH8).
+// Static: change it only while reset is held.
+//   $FFA0-$FFAF  R/W page registers: task (A3) x segment (A2..0, the CPU's
+//                A15..13); reads give the register (6 bits with mmu = 1)
+//   $FF90        W: [6] MMU enable, [3] constant RAM (CRM) enable (no read)
+//   $FF91        W: [0] task (no read)
+// Reset (cold and warm, as mooh_reset): MMU and CRM off, task 0, all page
+// registers $3F.  MMU on: an access below $FF00 (and $FFF0-$FFFF with CRM)
+// goes to the external RAM block {page, A12..0}, except that block $3F in
+// segments 0-6 is "not mapped": the access goes to the motherboard (RAM, ROM,
+// cartridge as the SAM decodes the logical address).  CRM: $FE00-$FEFF is
+// block $3F offset $1F00-$1FFF (A8 forced high), $FFF0-$FFFF block $3F
+// offset $1FF0-$1FFF (the vectors = the top of the constant page).  The SAM
+// always sees the logical address (cycle lengths, S), and a CPU write to RAM
+// also lands in the motherboard RAM at the logical address (XRoar
+// dragon_cpu_cycle writes RAM whenever the SAM drives nWE), which is what the
+// VDG shows.  An external access is a cycle's xm_* request (write: xm_we,
+// xm_wdata) instead of the ROM read; its read data replaces the bus, a write
+// keeps the CPU's byte on the bus (no write_byte).  SRAM byte address: 2M
+// {1, page, offset} (pages 128-255), 512K {1, 11, page[5:0], offset} (pages
+// 224-255).  Not modelled: MOOH's flash ROM ($FF64 rom_conf), 65SPI/B ($FF6C),
+// Becker port, CRT9128.  Turbo: external and MMU-register accesses are slow
+// (they take a SAM cycle), MMU register writes are not posted (they change
+// the CPU's map, like the SAM's P/R/M/TY bits), the DEAD1 $FFFF copy is not
+// used for (or taken from) an external read.
+wire        mm = MMU != 0 && mmu != 2'd0;
+reg [127:0] mmu_tr = {16{8'h3f}};       // page registers, {task, segment} * 8
+reg         mmu_en = 1'b0, mmu_crm = 1'b0, mmu_task = 1'b0;
+reg         mmu_x = 1'b0;                // this cycle is external (from cycle_start)
+reg         mmu_rg = 1'b0, mmu_w9 = 1'b0;   // $FFA0-$FFAF / $FF90-$FF91
+reg  [20:0] mmu_xa = 21'd0;              // its block and offset
+// {external, block (512K: 11 + 6 bits), offset} for CPU address x
+function [21:0] mmu_map(input [15:0] x);
+    reg fe, v;
+    reg [7:0] b;
+    begin
+        fe = mmu_crm && x[15:8] == 8'hfe;
+        v  = mmu_crm && x[15:4] == 12'hfff;
+        b  = fe || v ? 8'h3f : mmu_tr[{mmu_task, x[15:13], 3'b000} +: 8];
+        mmu_map = {mm && mmu_en && (x[15:8] != 8'hff || v) && (fe || v || b != 8'h3f || x[15:13] == 3'd7),
+                   mmu == 2'd1 ? {2'b11, b[5:0]} : b, x[12:9], x[8] | fe, x[7:0]};
+    end
+endfunction
+/* verilator lint_off UNUSEDSIGNAL */
+wire [21:0] t_map = mmu_map(a);          // turbo: the CPU's access ([21] only)
+/* verilator lint_on UNUSEDSIGNAL */
+wire        t_mreg = mm && (a[15:4] == 12'hffa || a[15:1] == 15'h7fc8);
+
+// ---------------------------------------------------------------------------
 // CPU turbo (D32Next M10.2; docs/investigations/speed.md, hotspot-jit.md).
 // turbo = 0: 1x, the CPU strobe cs is the SAM's e_fall and everything below
 // is inert (tm = 0): the machine is the 1x machine.  turbo = 1..4 (2/4/8/16x):
@@ -499,17 +557,17 @@ wire [7:0]  pv_d = DEAD1 != 0 ? pq_d : pw_d;
 reg         fq_h = 1'b0;               // DEAD1: fq's D64 ROM select
 wire [7:0]  cpu_d;                     // the CPU's D input
 wire        t_io  = a[15:8] == 8'hff && a[7:5] != 3'd7;                    // $FF00-$FFDF
-wire        t_pst = !rnw && t_io && !(a[7:5] == 3'd6 && a[4:1] >= 4'd10);   // postable
+wire        t_pst = !rnw && t_io && !(a[7:5] == 3'd6 && a[4:1] >= 4'd10) && !t_mreg;   // postable
 wire        t_rom = rnw && (ts == 3'd1 || ts == 3'd2 || (ts == 3'd3 && cart_present));
 wire        t_hit = XROM == 0 || (!rom_hi && xm_tq[8]);
 wire        t_ram = tras0 && (rnw || r64 || !a[15]);   // RAM (S = 0 read, S = 7 write; 64K: any RAM write)
-wire        t_dead = DEAD1 != 0 && a == 16'hffff && rnw && fq[8] && fq_h == rom_hi;
-wire        t_slow = !tw || !(t_ram || (t_rom && (t_hit || t_dead)) || t_pst);
+wire        t_dead = DEAD1 != 0 && a == 16'hffff && rnw && fq[8] && fq_h == rom_hi && !t_map[21];
+wire        t_slow = !tw || t_map[21] || !(t_ram || (t_rom && (t_hit || t_dead)) || t_pst);
 wire        t_fast = tm && !t_slow && !sc && !tq && !(pw && (t_pst || (t_rom && m64)));
 wire        t_slot = DEAD1 != 0 ? tm && !(pause | dbg_hold) && (t_dead || tclk >= (5'd31 >> tstep))
                                 : tm && cep && tdiv >= (4'd15 >> tstep);
 wire        cs_t  = t_fast && t_slot;
-wire        t_we  = t_slot && tw && !sc && !tq && !rnw && t_ram;   // = cs_t && !rnw && t_ram, shallower (BRAM WE)
+wire        t_we  = t_slot && tw && !sc && !tq && !rnw && t_ram && !t_map[21];   // = cs_t && !rnw && t_ram, shallower (BRAM WE)
 wire        cs    = tm ? cs_t | (e_fall & sc) : e_fall;   // the CPU strobe
 wire        take  = tm && !pv && tq;   // at cycle_start: the SAM cycle takes the CPU's access (flops only)
 wire [7:0]  t_rd  = t_dead ? fq[7:0] : ts == 3'd0 ? ram_q : XROM != 0 ? xm_tq[7:0] : ts == 3'd3 ? cart_q : rom_q;
@@ -521,7 +579,7 @@ always @(posedge clk)
     end else begin
         if (DEAD1 != 0) begin
             tclk <= cs ? 5'd0 : tclk + {4'd0, tclk != 5'd31};
-            if (cs && a == 16'hffff && rnw && !(cs_t && t_dead)) begin fq <= {1'b1, cpu_d}; fq_h <= rom_hi; end
+            if (cs && a == 16'hffff && rnw && !(cs_t && t_dead) && !t_map[21]) begin fq <= {1'b1, cpu_d}; fq_h <= rom_hi; end
         end
         if (cep) begin
             tw <= turbo != 3'd0 && started && !cas_motor && !(cart_dos && fdc_busy) && !warm_req && !reset_warm;
@@ -546,10 +604,22 @@ always @(posedge clk)
 
 (* keep = "true" *) wire [15:0] a_bus   = warm_d ? 16'hffff : !tm ? a : take ? tq_a : pv ? pv_a : 16'hffff;
 (* keep = "true" *) wire        rnw_bus = warm_d | (!tm ? rnw : take ? tq_r : !pv);
+wire [21:0] c_map = mmu_map(a_bus);
 always @(posedge clk)
     if (cycle_start) begin
         a_cyc <= a_bus[3:0]; rnw_cyc <= rnw_bus; dout_cyc <= !tm ? cpu_dout : take ? tq_d : pv_d;
         s_cyc <= s; ras0_cyc <= ras0;
+        mmu_x <= c_map[21]; mmu_xa <= c_map[20:0];
+        mmu_rg <= mm && a_bus[15:4] == 12'hffa; mmu_w9 <= mm && a_bus[15:1] == 15'h7fc8;
+    end
+// MMU register writes at the cycle end (XRoar mooh_write)
+always @(posedge clk)
+    if (reset || warm) begin
+        mmu_tr <= {16{8'h3f}}; mmu_en <= 1'b0; mmu_crm <= 1'b0; mmu_task <= 1'b0;
+    end else if (e_fall && !rnw_cyc) begin
+        if (mmu_rg) mmu_tr[{a_cyc, 3'b000} +: 8] <= mmu == 2'd1 ? {2'b00, dout_cyc[5:0]} : dout_cyc;
+        if (mmu_w9 && !a_cyc[0]) begin mmu_crm <= dout_cyc[3]; mmu_en <= dout_cyc[6]; end
+        if (mmu_w9 && a_cyc[0]) mmu_task <= dout_cyc[0];
     end
 
 assign cpu_d = tm && !sc ? t_val : rnw_cyc ? rd : dout_cyc;
@@ -626,16 +696,20 @@ always @(posedge clk)
         if (rom_we) rom[rom_addr[RAW-1:0]] <= rom_din;
         cart_q <= cart[a[13:0]];
         if (cart_we) cart[cart_addr] <= cart_din;
-    end else begin
+    end else if (xm_ack) begin rom_q <= xm_rdata; cart_q <= xm_rdata; end
+// the xm_* request: ROM/cartridge (XROM = 1) or an external MMU access (M9.2)
+reg [7:0] xm_q = 8'd0;                        // the answer (an MMU read uses it)
+always @(posedge clk)
+    if (XROM != 0 || MMU != 0) begin
         xm_go <= cycle_start && started && !reset;   // (the SAM held in reset strobes cycle_start every tick)
-        if (xm_ack) begin xm_req <= 1'b0; rom_q <= xm_rdata; cart_q <= xm_rdata; end
-        if (xm_go && (rom_s || cart_s)) begin
-            xm_req <= 1'b1;
-            xm_addr <= rom_s ? {rom_hi ? xm_rom1 : xm_rom0, a[13:0]} : {xm_cart, a[13] & ~xm_cart8k, a[12:0]};
-            xm_ti <= a[14:0]; xm_tf <= sc && !rom_hi;
+        if (xm_ack) begin xm_req <= 1'b0; xm_q <= xm_rdata; end
+        if (xm_go && (mmu_x || (XROM != 0 && (rom_s || cart_s)))) begin
+            xm_req <= 1'b1; xm_we <= mmu_x && !rnw_cyc; xm_wdata <= dout_cyc;
+            xm_addr <= mmu_x ? {1'b1, mmu_xa} : rom_s ? {rom_hi ? xm_rom1 : xm_rom0, a[13:0]} : {xm_cart, a[13] & ~xm_cart8k, a[12:0]};
+            xm_ti <= a[14:0]; xm_tf <= sc && !rom_hi && !mmu_x;
         end
     end
-wire [7:0] xfer = r64 ? dout_cyc : rom_s ? rom_q : cart_s ? cart_q : dout_cyc;   // write cycle bus value
+wire [7:0] xfer = r64 || mmu_x ? dout_cyc : rom_s ? rom_q : cart_s ? cart_q : dout_cyc;   // write cycle bus value
 `ifdef VERILATOR
 // sim check (XROM = 1): xm_late counts requests still open at their cycle's
 // e_fall (must stay 0); xm_lmax = the most clks from cycle_start to an ack
@@ -645,7 +719,7 @@ reg [7:0]  xm_lat = 8'd0;
 always @(posedge clk) begin
     xm_lat <= cycle_start ? 8'd1 : xm_lat + {7'd0, xm_lat != 8'hff};
     if (xm_ack && xm_lat > xm_lmax) xm_lmax <= xm_lat;
-    if (XROM != 0 && e_fall && (xm_req || xm_go) && (rom_s || cart_s)) xm_late <= xm_late + 32'd1;
+    if ((XROM != 0 || MMU != 0) && e_fall && (xm_req || xm_go) && (mmu_x || (XROM != 0 && (rom_s || cart_s)))) xm_late <= xm_late + 32'd1;
 end
 `endif
 
@@ -1252,6 +1326,8 @@ always @* begin
     3'd6:    rd = cart_dos && dos_den ? dos_dout : dbus;   // P2: DragonDOS FDC
     default: rd = dbus;                   // P2 (S6) / no device
     endcase
+    if (mmu_x) rd = xm_q;                 // MMU: external RAM
+    else if (mmu_rg) rd = mmu_tr[{a_cyc, 3'b000} +: 8];
 end
 
 always @(posedge clk)
