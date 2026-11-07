@@ -202,10 +202,11 @@ M10.2b (`DEAD1 = 1`; model: $FFFF cycles at 1 clk, dummy reads as memory):
 |---|---|---|---|---|---|
 | for | 2.59 | 4.99 | 9.35 | 16.12 | 17.28 (-6.7 %) |
 | fp | 2.67 | 5.19 | 9.73 | 16.86 | 18.42 (-8.5 %) |
-| print | 2.62 | 4.85 | 8.54 | D1PRINT16 | |
-| sort | D1SORT | | | | |
+| print | 2.62 | 4.85 | 8.54 | 13.76 | 17.80 (-22.7 %, the buffer as above) |
+| sort | 2.59 | 5.10 | 9.70 | 17.31 | 18.01 (-3.9 %) |
 
-DEAD1 gains +9 % (for) to +6 % (fp) at 16x and +20-33 % at 2x-8x; the
+DEAD1 gains +6-10 % at 16x (for 14.84 -> 16.12, fp 15.85 -> 16.86, sort
+15.72 -> 17.31, print 12.67 -> 13.76) and +20-33 % at 2x-8x; the
 shortfall against its model at 16x is the I/O accesses (each costs a whole
 SAM cycle plus the wait, a larger share once everything else is faster).
 
