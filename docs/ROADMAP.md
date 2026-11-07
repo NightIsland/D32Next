@@ -24,10 +24,24 @@ machines arriving later in November; everything else is a post-v1.0 extra.
    the slow gates (fmt, os9) for the smoke tier.
 4. **R v1.0** release (KS3): docs, package, offer to the Next team.
 
-Post-v1.0 extras, in order: **M12** investigation first (user, 6 Nov: its result may replace or reshape M10.2; in progress, branch m12); then **M10.2** turbo as M12 recommends; **M9.2** MMU + 2 MB, then
-**M9.3** HD6309; **M11** phases 2-3; **M8** Pi Zero back end; **M13** KS2
-basic Dragon 64 build, if wanted (on-chip media manager or Pi Zero, decided
-then); **M12** when suitable; investigations **M14** serial, **M15** network and **M16** Dragon Beta (below).
+Post-v1.0 extras, in order (user, 7 Nov, after M12; docs/investigations/hotspot-jit.md):
+1. **M10.2** turbo as in speed.md **plus posted I/O writes**; then **M10.2b**
+   dead@1clk (constraint change + Vivado check).
+2. **M9.2** MMU + 2 MB (NitrOS-9 Level 2).
+3. **M10.3** fast media in turbo (no rotational latency; user option).
+4. **M10.4** turbo-only patched BASIC ROM: FP multiply using MUL (fp ×1.9,
+   no LUT). The ROMs are never shipped, so it ships as a patch file applied
+   at package time to the user's own ROM, and is used only while turbo is on.
+5. **M11** phases 2-3; **M8** Pi Zero back end; **M13** KS2 basic Dragon 64
+   build, if wanted; investigations **M14** serial, **M15** network, **M16**
+   Dragon Beta (below).
+
+**M9.3 HD6309 is on hold** (user, 7 Nov): possibly only for a later CoCo 3
+implementation, and it first needs a proper investigation of its benefits
+(M12 measured 1.13-1.23× from 6309 native timings on BASIC; native mode
+changes the interrupt frame, which breaks 6809 OS-9). **M12 is closed**:
+no JIT and no ROM flag markup (flags are parallel in the FPGA: 99 LUT, 0
+levels). FP acceleration by PC (option f) goes to the later pile.
 
 ## Milestones
 
@@ -115,7 +129,7 @@ then); **M12** when suitable; investigations **M14** serial, **M15** network and
     self-modifying code and RAM copies of ROM.
 * Deliverable: options, expected speed-ups vs plain turbo, cost, and whether
   any of it is worth doing.
-* Order changed (user, 6 Nov): M12 runs before M10.2, since it may replace it.
+* **Closed 7 Nov:** docs/investigations/hotspot-jit.md. Turbo kept (M10.2 + posted writes, M10.2b, M10.3 fast media, M10.4 patched ROM); no JIT, no flag markup; FP acceleration by PC in the later pile.
 
 ## Giving back to XRoar
 
@@ -182,6 +196,9 @@ then); **M12** when suitable; investigations **M14** serial, **M15** network and
 * DOS and filesystems: DOSPlus 4.9b / SuperDOS checks; exFAT.
 * Video and media: PAL composite colour rendering; WAV tapes (via the Pi).
 * Machine switch without reboot.
+* FP acceleration by PC (M12 option f): bit-exact engine for the ROM FP
+  routines; ×3.1-6.8 on FP-heavy BASIC on top of turbo; 600-1000 LUT,
+  40-80 h per ROM family.
 * Hardware-evidence loop (Julian's SAM/VDG captures).
 * Out of scope unless requested: Dragon Professional (Alpha) and CoCo 3.
 * **Much later: SuperSprite-FM+ cartridge** (V9958 VDP + VRAM, YM2149, YM2413;
