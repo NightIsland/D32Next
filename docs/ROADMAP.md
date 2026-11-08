@@ -22,10 +22,12 @@ machines arriving later in November; everything else is a post-v1.0 extra.
 3. **M11** CPU debug monitor, phase 1: **done 6 Nov (merged; Vivado: Dragon WNS +3.38 ns, 13,998 LUT; CoCo +5.34 ns, 13,856 LUT)** (the one extra kept before v1.0: the
    Next team want CPU debugging in every core), alongside short variants of
    the slow gates (fmt, os9) for the smoke tier.
-4. **Bug: sim/board fmt** fails on master (DSKINIT ?LD ERROR; WD2797 trace
-   diverges from XRoar at access 693741, a missing end of a sector read on
-   track 20; sim/system fmt-short matches XRoar). It passed at green-2026-11-01
-   (dd7a318): bisect dd7a318..master and fix before v1.0.
+4. **Bug: sim/board fmt: fixed 8 Nov** (merged f31a501). A harness timing issue,
+   not RTL: DSKINIT1,2 on DragonDOS 1.0 fails or passes by disk rotation phase
+   and key ticks, in XRoar too; M11's firmware timing moved the board script's
+   board-clock waits. The script now pins keys and the disk insertion to
+   XRoar's machine ticks (tb `tick <n>`). Open: pin os9, fmt-short and e2e
+   the same way; XRoar tick-key/rotation patch as 0009 when no gates run.
 5. **R v1.0** release (KS3): docs, package, offer to the Next team.
 
 Post-v1.0 extras, in order (user, 7 Nov, after M12; docs/investigations/hotspot-jit.md):
