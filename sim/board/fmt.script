@@ -4,11 +4,19 @@
 # the image, split layout) -> the firmware writes the grown image back whole
 # after 2 s idle.  The Makefile compares the card's FMT.VDK with XRoar's
 # image after the same DSKINIT on the same blank VDK, and the WD2797 accesses.
+# The Dragon-side timing is pinned to XRoar's run (tick <n>: machine ticks
+# since the cold reset), as DSKINIT's outcome depends on it (DragonDOS 1.0
+# fails DSKINIT1,2 at some disk phases, in XRoar too): F11 so that the pause,
+# and so the insertion, is at tick 8617728 = 3 revolutions (XRoar inserts at
+# 0); each key change at the middle of the gap between the $FF00 reads around
+# XRoar's (--keys 130:DSKINIT1,2\n, hold 3 gap 3) minus the PS/2 time (make
+# ~6300, break ~15000 ticks), so the Dragon sees XRoar's keyboard.
 wait vol 1 (External, CS1): mounted
 wait ready
 menu 0
 
 # F11, Down x7: New blank disk; Enter: the form
+tick 8611572
 ps2 78 f0 78
 wait osd ready
 ps2 e0 72 e0 f0 72
@@ -58,8 +66,51 @@ ps2 76 f0 76
 wait menu closed
 menu 0
 screen DRAGONDOS 1.0
-sleep 300
-type DSKINIT1,2|
+# DSKINIT1,2 Enter
+tick 37199388
+ps2 23
+tick 38080400
+ps2 f0 23
+tick 38976804
+ps2 1b
+tick 39856808
+ps2 f0 1b
+tick 40606220
+ps2 42
+tick 41486112
+ps2 f0 42
+tick 42381468
+ps2 43
+tick 43259944
+ps2 f0 43
+tick 44009356
+ps2 31
+tick 44893280
+ps2 f0 31
+tick 45788636
+ps2 43
+tick 46667112
+ps2 f0 43
+tick 47416524
+ps2 2c
+tick 48297760
+ps2 f0 2c
+tick 49193116
+ps2 16
+tick 50070920
+ps2 f0 16
+tick 50966276
+ps2 41
+tick 51701184
+ps2 f0 41
+tick 52596540
+ps2 1e
+tick 53474864
+ps2 f0 1e
+tick 54371268
+ps2 5a
+tick 55463736
+ps2 f0 5a
 timeout 120000
 screen DSKINIT1,2                      OK
 # a grown write-back (the firmware may also have written back while DSKINIT
