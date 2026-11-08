@@ -46,8 +46,7 @@
 - both DONE with 0 FAIL: final report (cause, M11 aa213b5 timing, fix a1cbaf4, gate table); don't merge.
 
 ## Gates passed
-- smoke so far: board lint lint-coco synth depth fmt-short, system cmp m2 dbgbp
-  fmt-short coco-short PASS (running)
+- smoke: 17/17 PASS (DONE 9893 s, 0 FAIL)
 
 ## Pitfalls
 - 2 cores shared with the m9 gates agent: one heavy sim at a time.
