@@ -37,7 +37,7 @@
   (start smoke once build/dos exists, so the two don't build it at once)
 
 ## Gates passed
-(pending)
+- smoke so far: board lint lint-coco synth depth, system cmp m2 dbgbp PASS (running)
 
 ## Pitfalls
 - 2 cores shared with the m9 gates agent: one heavy sim at a time.
