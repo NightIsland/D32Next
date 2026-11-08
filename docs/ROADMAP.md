@@ -33,7 +33,14 @@ Post-v1.0 extras, in order (user, 7 Nov, after M12; docs/investigations/hotspot-
    (5c2d2d0). Vivado (7b2151a, after the ROM cache single-write-port fix):
    Dragon WNS +2.115 ns (c3_sys; c1_sys +2.364), WHS +0.075, 13,831 LUT,
    38.5/50 BRAM tiles; CoCo WNS +3.768 ns, WHS +0.078, 13,898 LUT, 38.5
-   BRAM; D32_DEAD1=1 pending. Follow-up
+   BRAM. D32_DEAD1=1 built (WNS +2.640) but NOT valid: ks3_timing.xdc's DEAD1
+   self-detection found no tclk_reg cells (dead1check.tcl, 8 Nov), so the CPU
+   kept its 2-clk multicycle. From that report: CPU->CPU worst arrival 26.6 ns
+   (fits 1 clk, 34.9 ns); worst CPU->SAM 39.2 ns goes through a_bus (allowed
+   2 clks). The single-cycle debug-stop path (CPU -> cep -> SAM) is unchecked.
+   Follow-up (with M10.2c): detect DEAD1 from the build setting, not a cell
+   name (tclk is renamed or merged by synthesis), rebuild, check. DEAD1 stays
+   off until then. Follow-up
    **M10.2c**: a 4-entry posted-write buffer (PRINT is 12.67x at 16x, -18.7%
    from the model, limited by BASIC's 6 back-to-back mode-set writes).
 2. **M9.2** MMU + 2 MB (NitrOS-9 Level 2).
