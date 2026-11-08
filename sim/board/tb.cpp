@@ -973,6 +973,9 @@ int main(int argc, char **argv) {
 					if (type_pos & 1) ps2_send({0xf0, 0x55, 0xf0, 0x12}); else ps2_send({0x12, 0x55});
 				} else if (ch == '"') {            // UK Shift+2
 					if (type_pos & 1) ps2_send({0xf0, 0x1e, 0xf0, 0x12}); else ps2_send({0x12, 0x1e});
+				} else if (ch == '(' || ch == ')') {   // PC Shift+9 / Shift+0 (M9.2)
+					uint8_t k = ch == '(' ? 0x46 : 0x45;
+					if (type_pos & 1) ps2_send({0xf0, k, 0xf0, 0x12}); else ps2_send({0x12, k});
 				} else if (ch == ':') {            // PC Shift+;
 					if (type_pos & 1) ps2_send({0xf0, 0x4c, 0xf0, 0x12}); else ps2_send({0x12, 0x4c});
 				} else if (c >= 0) {
