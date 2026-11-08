@@ -28,13 +28,8 @@
   frames): board bus trace == XRoar default bus trace over all 62.6M ticks
   XRoar dumped (220 frames, into DSKINIT).
 
-## In progress (started 8 Nov ~23:48 / 23:50, both setsid nohup)
-- `GATES='sim/board:fmt'` -> sim/gates/gates.txt (log sim/gates/fmt.log,
-  sim/gates/board_fmt.log); ~3-4 h under load.
-- smoke -> sim/gates/smoke.txt (log sim/gates/smoke.log); remaining at 02:00:
-  system os9-short media-short turbo-short, units (vdg hdmi pia sam).
-- Both are DONE when the summary file has a `DONE` line (not the .log).
-- If a run died: re-run its command below (restart-safe: PASS lines skip).
+## Status
+DONE: board fmt PASS 13915 s, smoke 17/17 PASS. Branch ready for the Architect.
 
 ## Re-run commands
 - `cd /home/claude/fmtfix && GATES='sim/board:fmt' setsid nohup sh tools/gates.sh > sim/gates/fmt.log 2>&1 &`
@@ -46,6 +41,7 @@
 - both DONE with 0 FAIL: final report (cause, M11 aa213b5 timing, fix a1cbaf4, gate table); don't merge.
 
 ## Gates passed
+- sim/board fmt PASS 13915 s (FMT.VDK = XRoar's; 895329 WD2797 accesses equal)
 - smoke: 17/17 PASS (DONE 9893 s, 0 FAIL)
 
 ## Pitfalls
