@@ -1,15 +1,13 @@
 # sim/board make mmu (M9.2): the helper menu's MMU row (the last one, row 16)
-# sets the core's mmu at a cold reset (ROMs reloaded).  BASIC then maps
-# block 8 at $E000 (segment 7) with the MMU on and writes 77, maps block 72
-# and writes 88, then reads block 8 and block 72 back.  The two results
-# differ by design: block 72 = 8 + 64.  With mmu = 1 (512K, MOOH's 6-bit page
-# registers, as stock XRoar: TASK_MASK $3F) the register keeps 72 & $3F = 8,
-# so the second write lands in block 8 too: R 88 S 88.  With mmu = 2 (2 MB,
-# all 8 bits) blocks 8 and 72 are distinct 8K pages: R 77 S 88.  This is the
-# check that 2 MB decodes the upper register bits (unrelated to the drive
-# slots).  Throughout: the external accesses through the board's arbiter
-# (ROM port latency < e_fall, tb), genlock, frames, the ce check (the MMU
-# flops change only in ce clks).
+# sets the core's mmu (i-MMU-nity) at a cold reset (ROMs reloaded).  BASIC
+# sets the task 0 page registers to the identity ($38+s), turns the MMU on
+# (init0 $C0: CoCo vectors), maps block 8 at $E000 (segment 7) and writes 77,
+# maps block 72 and writes 88, reads blocks 8 and 72 back, then the identity
+# and MMU off.  The two results differ by design: 8 ^ $38 = $30 and
+# 72 ^ $38 = $70 are the same block of a 512K board (the low 6 bits): R 88 S
+# 88; distinct in 2 MB: R 77 S 88 (the check that 2 MB decodes the upper
+# bits).  Throughout: the board's RAM through the arbiter (ROM port latency <
+# e_fall, tb), genlock, frames, the ce check.
 wait ready
 sleep 2500
 screen OK
@@ -41,27 +39,27 @@ ps2 e0 72 e0 f0 72
 wait osd ready
 ps2 e0 72 e0 f0 72
 wait osd ready
-osd 16  MMU        none
+osd 16  MMU        off
 ps2 5a f0 5a
 wait osd ready
-osd 16  MMU        512K (MOOH)
+osd 16  MMU        i-MMU-nity, 512K
 ps2 76 f0 76
 wait menu closed
 timeout 3000
 screen OK
-type ~ M=65447:E=57344:POKEM,8:POKE65424,64:POKEE,77:POKEM,72:POKEE,88:POKEM,8:A=PEEK(E):POKEM,72:PRINT"R"A"S"PEEK(E):POKE65424,0|
+type ~ FORI=0TO7:POKE65440+I,56+I:NEXT:POKE65424,192:E=57344:M=65447:POKEM,8:POKEE,77:POKEM,72:POKEE,88:POKEM,8:A=PEEK(E):POKEM,72:PRINT"R"A"S"PEEK(E):POKEM,63:POKE65424,128|
 timeout 3000
 screen R 88 S 88
 ps2 78 f0 78
 wait osd ready
 ps2 5a f0 5a
 wait osd ready
-osd 16  MMU        2 MB (MOOH, 8-bit pages)
+osd 16  MMU        i-MMU-nity, 2 MB
 ps2 76 f0 76
 wait menu closed
 timeout 3000
 screen OK
-type ~ M=65447:E=57344:POKEM,8:POKE65424,64:POKEE,77:POKEM,72:POKEE,88:POKEM,8:A=PEEK(E):POKEM,72:PRINT"R"A"S"PEEK(E):POKE65424,0|
+type ~ FORI=0TO7:POKE65440+I,56+I:NEXT:POKE65424,192:E=57344:M=65447:POKEM,8:POKEE,77:POKEM,72:POKEE,88:POKEM,8:A=PEEK(E):POKEM,72:PRINT"R"A"S"PEEK(E):POKEM,63:POKE65424,128|
 timeout 3000
 screen R 77 S 88
 end

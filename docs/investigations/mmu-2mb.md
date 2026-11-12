@@ -171,44 +171,44 @@ rd mux:  ext_cyc ? ext_q : (existing S-based mux)          BRAM write: unchanged
 | NitrOS-9 boot comparisons, debugging | 3-4 |
 | (if SD boot is needed) 65SPI/B + SPI SD card in RTL, image in SRAM | +8-12 |
 
-## 7. As built (M9.2, branch m9, 7-8 Nov 2026)
+## 7. As built (M9.2, branch m9, 7-12 Nov 2026)
 
-* **Core** (`dragon_core.v` "MMU", parameter `MMU` = 1, input `mmu[1:0]`):
-  0 = absent (bit- and cycle-exact with master: `make mmu` "off" and every
-  existing gate), 1 = MOOH 512K (6-bit registers, stock XRoar `-cart-type
-  mooh`), 2 = MOOH with 8-bit registers, 2 MB.  MOOH semantics exactly as §1:
-  SAM untouched (logical address), shadow writes to the 64K motherboard RAM,
-  block $3F falls through in segments 0-6, CRM at block $3F +$1F00 (A8 high),
-  `$FF90/$FF91` write-only (open bus), reset (cold and warm) to $3F / off.
-  External accesses use the M5h `xm_*` port, now with `xm_we`/`xm_wdata`;
-  the decision and block/offset are registered at `cycle_start` (multicycle
-  set), the request goes out in the next clk like a ROM read.
-* **SRAM**: 2M = pages 128-255 (`{1, page, offset}`), 512K = pages 224-255.
-  Firmware (`M_DRIVES`): 2M leaves drive 1 only (its full 736K slot), 512K
-  drives 1-3.  Deviation from §3's "one 720K or two 360K": two 23-page slots
-  would let an 80-track format in drive 1 run into drive 2's image (and from
-  drive 2 into the MMU RAM), so 2M keeps one full slot.
-* **Turbo** (M10.2): an external or MMU-register access is slow (it takes a
-  SAM cycle); MMU register writes are never posted; the DEAD1 `$FFFF` copy
-  is neither used for nor taken from an external read.  With CRM on, every
-  6809 dead cycle (`$FFFF`) is an external read, so it takes a SAM cycle:
-  turbo gains little under NitrOS-9 L2 (correct, but slow; a later fast
-  path could serve `$FFFF` dead cycles from a copy as DEAD1 does).
-* **Board**: helper register 0x40 MMU, taken by the core at its cold reset
-  (`c_mmu`); arbiter: ROM port writes.  Menu row "MMU" (none / 512K / 2 MB,
-  `mmu=` in d32next.cfg); a change ejects the drives it takes, reloads the
-  ROMs and cold-resets.  Not in the standalone build.
-* **Not modelled**: MOOH's flash ROM/`$FF64`, 65SPI/B (`$FF6C`), Becker port,
-  CRT9128.  So no SD boot (the optional +8-12 h was not started).
-* **References** (tools/xroar-ref 0009): `XREF_MOOH8` (MOOH 8-bit/2 MB,
-  reset value $3F), `XREF_EXTMEM_SET` (external RAM $FF at the hard reset),
-  iMMUnity with upstream 8c7d3751 and a bus-trace hook.  XRoar 1.12.1 note:
-  `-ram 2048` on `dragon64` leaves its video (and the XREF RAM dump) without
-  motherboard RAM; `-machine-opt immunity` keeps the 64K and is what
-  `run.sh --mmu immunity` uses.
-* **Still open (§2)**: no NitrOS-9 Level 2 image or NitrOS-9 source is
-  available here (ref/os9 and the Mac's Resources/OS-9 hold Level 1 only; no
-  network), so the 512K-cap question, the boot medium and the constant-page
-  assumption of the L2 port are unchecked, and there is no L2 boot gate.
-  With an image: run it on XRoar `-cart mpi` (MOOH + DragonDOS) or iMMUnity
-  and compare as `make os9` does.
+**i-MMU-nity, not MOOH (user, 12 Nov).** NitrOS-9 Level 2 exists for the CoCo 3
+and for one MMU board, Jim Brain's i-MMU-nity (NitrOS-9 `level2/immunity`,
+PORT=immunity), with a Dragon 64 recipe (`recipes/immunity/dragon`, a
+DragonDOS BOOT loader `stage0_d64`, 16 Oct 2026). No MOOH Level 2 port exists
+in the tree, so the MOOH glue built first (7-8 Nov) was replaced.
+
+* **Core** (`dragon_core.v` "MMU", parameter `MMU` = 1, input `mmu[1:0]`): XRoar
+  1.12.1 `dragon/immunity.c` with upstream 8c7d3751 (only the `$FFxx` page of
+  block $3F is the board's RAM). 0 = absent (master, exactly), 1 = 512K, 2 =
+  2 MB of board RAM (XRoar: 2 MB only; 512K aliases on the low 6 block bits).
+  Registers `$FFA0-$FFAF` (8-bit, not reset), `$FF90` init0 (reset $80, the
+  only reset: XRoar), `$FF91` init1; all R/W. A register access and a board-RAM
+  access give the SAM a read of `$FFFF`; blocks $38-$3F are the motherboard 64K:
+  the SAM gets `{block & 7, A12..0}` (a mux after the turbo `a_bus` select,
+  on the CPU -> SAM path: sim/board depth). Board RAM: `{block ^ $38, A12..0}`
+  through the M5h `xm_*` port with writes; SRAM pages 128-255 (512K: 224-255).
+* **Turbo**: an access is fast only if the SAM would see the CPU's own address
+  (identity block, not the board's); MMU register writes are never posted;
+  the DEAD1 `$FFFF` copy is not used for alternate-vector reads.
+* **MMU off = the machine without the board**, except reads of the board's
+  registers (and the open-bus byte after one): `make mmuoff` (OS-9 V1.2's boot
+  reads `$FF90-$FFB0`: 38 data bytes; NitrOS-9 L1 identical). No OS-9 v2.0
+  Dragon disk exists here (OS9-200.DSK etc. are FLEX).
+* **Board**: helper register 0x40, taken at the core's cold reset (`c_mmu`);
+  arbiter: ROM-port writes. Menu row "MMU" off / i-MMU-nity 512K / 2 MB
+  (`mmu=`); a change ejects the drives whose slots the RAM takes (2 MB: drive 1
+  only; 512K: drives 1-3), reloads the ROMs, cold reset. Not standalone.
+* **NitrOS-9 L2 disk**: `tools/os9l2/build.sh` (lwtools 4.25 + ToolShed;
+  NitrOS-9 ded6a14). That tree's `krn` assembles to $EE0 bytes, not the $F00
+  its layout needs, so its vector table sits at `$FECE` and the first SWI2
+  crashes (CoCo floppy recipe too, in XRoar). The script pads `krn.asm` by 32
+  bytes in its build copy (the checkout is untouched); then L2 boots on the
+  Dragon 64 and `mfree` shows 1904K free. To report upstream.
+* **References** (tools/xroar-ref 0009): the upstream fix, `XREF_EXTMEM_SET`
+  (board RAM $FF at the hard reset), an iMMUnity bus-trace hook. `-ram 2048`
+  on `dragon64` leaves XRoar's video and RAM dump without RAM: use
+  `-machine-opt immunity`.
+* **Not done**: SD boot (CoCo SDC / 65SPI) - the Dragon recipe boots from
+  DragonDOS floppy, so it isn't needed.

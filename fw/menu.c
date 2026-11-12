@@ -21,7 +21,7 @@
 // disk" makes <name>.DSK (JVC: 35/40/80 tracks; double-sided with the
 // 2-byte header) instead of a VDK.  M10.2: the last row "Turbo" cycles the
 // CPU turbo 1x/2x/4x/8x/16x (HW_TURBO, saved as turbo=, per family).
-// M9.2: the row after it, "MMU", cycles none / 512K / 2 MB (HW_MMU, saved as
+// M9.2: the row after it, "MMU", cycles off / i-MMU-nity 512K / 2 MB (HW_MMU, saved as
 // mmu=); drives whose SRAM slot the MMU RAM takes are ejected (written back)
 // first, then the ROMs are reloaded with a cold reset (the core takes HW_MMU
 // there).  Not in the standalone build.
@@ -65,7 +65,7 @@ static int msel;                             // main screen row
 static const char *mlabel[M_SLOTS + 6] = { "Drive 1", "Drive 2", "Drive 3", "Drive 4", "Tape", "Cart", "Rewind tape",
                                            "New disk", "Record", "New tape", "ROMs", "Machine", "Artefacts" };
 static const char *art_txt[3] = { "off", "on, blue/red (KBRW)", "on, red/blue (KRBW)" };
-static const char *mmu_txt[3] = { "none", "512K (MOOH)", "2 MB (MOOH, 8-bit pages)" };
+static const char *mmu_txt[3] = { "off", "i-MMU-nity, 512K", "i-MMU-nity, 2 MB" };
 static const char *turbo_txt[5] = { "1x (0.9 MHz)", "2x (1.8 MHz)", "4x (3.6 MHz)", "8x (7.1 MHz)", "16x (14.2 MHz)" };
 #define ROW_SLOT(r) ((r) < M_REC ? (r) : (r) == M_REC + 2 ? M_REC : -1)   // main row -> media slot
 // new blank disk / tape form: open (1 disk, 2 tape), row, name, tracks 40/80, sides 1/2, drive 0-3
@@ -317,7 +317,7 @@ static void main_key(int k)
             media_save();
             break;
         }
-        if (msel == R_MMU) {                 // MMU none / 512K / 2 MB: drives off, saved, ROMs reloaded, cold reset
+        if (msel == R_MMU) {                 // MMU off / i-MMU-nity 512K / 2 MB: drives off, saved, ROMs reloaded, cold reset
             HW_MMU = mmu = (mmu + 1) % 3;
             for (int d = M_DRIVES; d < 4; d++) media_eject(d, 0);
             osd_text(1, 22, 38, "Loading...", A_INFO);
