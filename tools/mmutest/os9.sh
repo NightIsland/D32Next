@@ -3,16 +3,18 @@
 # make mmuoff / os9l2; ROOT, B, XMMU, OS9D set by the Makefile).
 #   sh os9.sh OUT SCENARIO...
 # Dragon 64 + DragonDOS 1.0 (BOOT), disks never committed.
-#   v12s, nitro   the board fitted with the MMU off (mmuoff): OS-9 Level One
-#           V1.2 (OS9-1.DSK: BOOT, date, DIR, 1460 frames) and NitrOS-9 Level 1
-#           (NITR09.DSK: BOOT, date, DIR, 1800 frames) on the RTL (mmu = 2),
+#   v12s, v20, nitro   the board fitted with the MMU off (mmuoff): OS-9 Level
+#           One V1.2 (OS9-1.DSK: BOOT, date, DIR, 1460 frames), OS-9 Nivel I
+#           V2.0 (OS9_V20.VDK, Eurohard 1985, Spanish: BOOT, DIR, MDIR, 1500
+#           frames) and NitrOS-9 Level 1 (NITR09.DSK: BOOT, date, DIR, 1800
+#           frames) on the RTL (mmu = 2),
 #           XRoar -machine-opt immunity and plain XRoar.  RTL = XRoar
 #           immunity: bus, frames, events identical.  Plain XRoar = XRoar
 #           immunity except reads of the board's registers ($FF90-$FF91,
 #           $FFA0-$FFAF: the board answers, plain open bus) and the open-bus
 #           read right after one (it repeats that byte): same cycles,
-#           addresses and R/W everywhere, frames identical.  (OS-9 V1.2's
-#           boot reads $FF90-$FFB0; no OS-9 v2.0 Dragon disk exists here.)
+#           addresses and R/W everywhere, frames identical.  (The boots of
+#           V1.2 and V2.0 read $FF90-$FFB0.)
 #   l2      NitrOS-9 Level 2 for the Dragon 64 + i-MMU-nity (tools/os9l2/
 #           build.sh, NitrOS-9 recipes/immunity/dragon): BOOT, MFREE (2 MB),
 #           MDIR, DIR, PROCS, 2800 frames; RTL mmu = 2 vs XRoar immunity: bus,
@@ -37,12 +39,15 @@ rtl() { n=$1 d=$2 f=$3 k=$4; r=$O/$n; rm -rf $r; mkdir -p $r
 	$B/Vdragon_core $D64 --mmu 2 --frames $f --keys "$k" --events --disk $d --disk-out $r/disk.dsk --out $r > $r/tb.log 2>&1
 	e=$?; wait; rm -f $r/bus.txt $r/frames.bin $r/events.txt; [ $e = 0 ] || { tail -2 $r/tb.log; return 1; }; }
 sc() { grep -q "^PASS $1 " $S && return 0; case $1 in
-	v12s|nitro)
-		if [ $1 = v12s ]; then d=OS9-1 f=1460 k='130:BOOT\n;1089:86/10/31 12:00:00\n;1224:DIR\n'
-		else d=NITR09 f=1800 k='130:BOOT\n;1114:2004/11/28 12:00:00\n;1450:DIR\n'; fi
-		[ -f $OS9D/$d.DSK ] || { echo "$1: $OS9D/$d.DSK missing"; return 1; }
-		cp $OS9D/$d.DSK $O/$1.dsk; chmod 644 $O/$1.dsk
-		xr x$1 $O/$1.dsk $f "$k" --mmu immunity & xr p$1 $O/$1.dsk $f "$k" & rtl r$1 $O/$1.dsk $f "$k" || return 1
+	v12s|v20|nitro)
+		case $1 in
+		v12s) d=OS9-1.DSK f=1460 k='130:BOOT\n;1089:86/10/31 12:00:00\n;1224:DIR\n' ;;
+		v20)  d=OS9_V20.VDK f=1500 k='130:BOOT\n;900:DIR\n;1150:MDIR\n' ;;
+		*)    d=NITR09.DSK f=1800 k='130:BOOT\n;1114:2004/11/28 12:00:00\n;1450:DIR\n' ;;
+		esac
+		[ -f $OS9D/$d ] || { echo "$1: $OS9D/$d missing"; return 1; }
+		e=$(echo ${d##*.} | tr A-Z a-z); cp $OS9D/$d $O/$1.$e; chmod 644 $O/$1.$e
+		xr x$1 $O/$1.$e $f "$k" --mmu immunity & xr p$1 $O/$1.$e $f "$k" & rtl r$1 $O/$1.$e $f "$k" || return 1
 		wait
 		$TD --bus $O/x$1/bus.txt.gz $O/r$1/bus.txt.gz --frames $O/x$1/frames.bin.gz $O/r$1/frames.bin.gz \
 		  --events $O/x$1/events.txt.gz > $O/$1.diff 2>&1 || { echo "$1: RTL != XRoar immunity"; tail -12 $O/$1.diff; return 1; }
@@ -62,7 +67,7 @@ if next(a, None) is not None or next(b, None) is not None: bad = bad or "length"
 print(d, n, bad or "")
 sys.exit(bad is not None)' $O/p$1/bus.txt.gz $O/x$1/bus.txt.gz) || { echo "$1: plain XRoar differs beyond the register reads: $m"; return 1; }
 		ok $1 "RTL = XRoar immunity ($(echo $m | cut -d' ' -f2) cycles, frames, events); plain XRoar: $(echo $m | cut -d' ' -f1) register/open-bus read bytes differ"
-		rm -rf $O/[xpr]$1 $O/$1.dsk ;;
+		rm -rf $O/[xpr]$1 $O/$1.$e ;;
 	l2)
 		sh $ROOT/tools/os9l2/build.sh $O/l2.dsk > $O/build.log 2>&1 || { tail -5 $O/build.log; return 1; }
 		k='130:BOOT\n;1750:MFREE\n;2000:MDIR\n;2300:DIR\n;2550:PROCS\n'
