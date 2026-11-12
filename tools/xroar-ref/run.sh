@@ -23,11 +23,9 @@
 #                      (DSCAN = row*8+col, pressed frame F, released frame G; 0004)
 #   --cart FILE        plain ROM cartridge (-cart-type rom -cart-rom FILE)
 #   --cart-autorun     ... with XRoar's autorun CART FIRQ toggle (default off)
-#   --mmu M            (M9.2, patch 0009) mooh: the --cart FILE is a MOOH
-#                      cartridge (-cart-type mooh, FILE its flash ROM, 512K);
-#                      mooh8: the same with XREF_MOOH8 (8-bit registers, 2 MB);
-#                      immunity: iMMUnity 2 MB (-machine-opt immunity, upstream 8c7d3751);
-#                      the external RAM starts as $FF (XREF_EXTMEM_SET)
+#   --mmu immunity     (M9.2, patch 0009) i-MMU-nity 2 MB (-machine-opt
+#                      immunity, upstream fix 8c7d3751); its RAM starts as $FF
+#                      (XREF_EXTMEM_SET)
 #   --dos ROM          DragonDOS cartridge (-cart-type dragondos -cart-rom ROM,
 #                      no autorun): WD2797 at $FF40, NMI/CART from the FDC;
 #                      CoCo machines: RS-DOS (-cart-type rsdos): WD2793 at
@@ -164,13 +162,9 @@ if [ -n "$CART" ]; then
 	[ -f "$CART" ] || { echo "run.sh: cartridge $CART not found" >&2; exit 1; }
 	CART=$(cd "$(dirname "$CART")" && pwd)/$(basename "$CART")
 	if [ "$CARTAUTO" = 1 ]; then AR=-cart-autorun; else AR=-no-cart-autorun; fi
-	case $MMU in mooh8) export XREF_MOOH8=1; CT=mooh ;; mooh) CT=mooh ;; *) CT=rom ;; esac
-	set -- "$@" -cart d32next-cart -cart-type $CT -cart-rom "$CART" $AR
+	set -- "$@" -cart d32next-cart -cart-type rom -cart-rom "$CART" $AR
 fi
-case $MMU in
-''|immunity) ;; mooh|mooh8) [ -n "$CART" ] || { echo "run.sh: --mmu $MMU needs --cart" >&2; exit 2; } ;;
-*) echo "run.sh: unknown --mmu $MMU" >&2; exit 2 ;;
-esac
+case $MMU in ''|immunity) ;; *) echo "run.sh: unknown --mmu $MMU" >&2; exit 2 ;; esac
 [ "$MMU" = immunity ] && set -- "$@" -machine-opt immunity   # (-ram 2048: dragon64's video and RAM dump see no RAM in 1.12.1)
 [ -n "$MMU" ] && export XREF_EXTMEM_SET=1   # external RAM $FF after the hard reset, as the tb's SRAM
 if [ -n "$DOS" ]; then

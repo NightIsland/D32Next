@@ -1,33 +1,30 @@
 #!/usr/bin/env python3
-"""MMU test ROMs for D32Next M9.2 (dragon_core mmu: MOOH semantics).
+"""MMU test ROMs for D32Next M9.2 (dragon_core mmu: i-MMU-nity, XRoar immunity.c).
 
 usage: gen.py OUT.rom CART.rom [--noirq]       full register/mapping test
-       gen.py OUT.rom CART.rom --walk IDP      2 MB block walk (IDP 3f: MOOH,
-                                               38: iMMUnity identity pages)
+       gen.py OUT.rom CART.rom --walk 38       2 MB block walk
 
-OUT.rom replaces BASIC (Dragon 64: both ROMs, 16K at $8000); CART.rom is the
-16K cartridge image (an 8K pattern twice: XRoar's MOOH flash bank 0 and the
-core's cartridge port alike).  Run on the RTL (tb --mmu N --cart CART) and on
-XRoar (run.sh --mmu mooh|mooh8|immunity --cart CART) and compare
-(sim/system: make mmu).
+OUT.rom replaces BASIC (Dragon 64: both ROMs, 16K at $8000); CART.rom is a
+16K cartridge image (an 8K pattern twice).  Run on the RTL (tb --mmu N --cart
+CART) and on XRoar (run.sh --mmu immunity --cart CART) and compare
+(sim/system: make mmu).  The board's RAM starts as $FF on both.
 
-Full test (machine dragon64, 32K mode, SAM F = $0400):
-  1  page registers: write 16 values, read back ($FF90/$FF91 reads: open bus)
-  2  MMU on: blocks 0-255 through segment 1 ($2000/$3FFF, B and ~B), read back
-     (512K: the 6-bit registers alias blocks n and n + 64)
-  3  segment 7 is external even as $3F; segment 6 as $3F is the cartridge, as
-     a block external; vectors without CRM from ROM; segment 0 -> block, the
-     text screen gets the shadow writes
-  4  CRM: constant page $FE00 independent of segment 7, IRQ vector from
-     $FEF8 (FS IRQ x3; --noirq: skipped, for the turbo comparison)
-  5  task 1 from code in the constant page: segments 0, 3, 4, 5 external
-  6  MMU off: the motherboard shadow, cartridge, ROM vectors; registers again
-  then MMU, CRM and task 1 (code segments $3F) left on; after a soft reset (tick > the end of part 1)
-  the reset entry reads the registers ($3F) and the map (off) again.
+Full test (machine dragon64, 32K mode, SAM F = $0400, M = 2):
+  1  registers: the 16 page registers, init1, init0 ($80) read back
+  2  identity map ($38+s), MMU on (init0 $C0): blocks 0-255 through segment
+     1 ($2000/$3FFF, B and ~B), read back (blocks $38-$3F: motherboard pages,
+     $3F's top page ($3Fxx in segment 1) the board's RAM: upstream 8c7d3751)
+  3  segment 7 as block $10; $FExx pinned (init0 [3]) or not; $FFxx I/O
+  4  alternate vectors (init0 [7] = 0): the IRQ vector from the board's RAM,
+     FS IRQ x3 (--noirq: skipped, for the turbo comparison)
+  5  task 1 (segments 3-5 identity, the code and stack): segments 0, 1, 6
+  6  MMU off: the motherboard behind it, the registers again; then MMU on
+     with task 1 and alternate vectors left on; after a soft reset (tick >
+     the end of part 1) the reset entry reads init0 ($80: the only reset),
+     init1 and the page registers (kept) and the map (off) again.
 Walk test: segment 0 shows the read-back of 248 blocks (not $38-$3F) as 2
-bytes each on the text screen; frames = the results, so XRoar's iMMUnity
-(-ram 2048, IDP 38) and the core's 8-bit MOOH (IDP 3f) must give the same
-frames (their bus traces differ: identity pages and SRAM cycles).
+bytes each on the text screen.  512K (mmu = 1): blocks whose (b ^ $38) & $3F
+match alias (tools/mmutest/run.sh checks that from the screen writes).
 """
 import argparse
 
@@ -87,49 +84,47 @@ def full(a, irq):
     a(0x1A, 0x50, 0x10, 0xCE, *W(0x7E00))           # ORCC #$50, LDS #$7E00
     a(*sta(0xFFC9), *sta(0xFFDD))                  # SAM F1: display at $0400; M=2 (64K)
     a(*lda_(0x7000), 0x81, 0x5A, BNE, 3, 0x7E, ('W', 'part2'))   # JMP part2 if set
-    # 1 page registers
+    # 1 registers
     a(*ldx(0xFFA0), *lda(0xA5), 'r1', 0xA7, 0x80, 0x8B, 0x37, *cmpx(0xFFB0), BNE, ('R', 'r1'))
     a(*ldx(0xFFA0), 'r2', 0xA6, 0x80, *cmpx(0xFFB0), BNE, ('R', 'r2'))
-    a(*reads(0xFF90, 0xFF91))
-    a(*ldx(0xFFA0), *lda(0x3F), 'r3', 0xA7, 0x80, *cmpx(0xFFB0), BNE, ('R', 'r3'))
-    # 2 block walk through segment 1
-    a(*lda(0x40), *sta(0xFF90), 0x5F)               # MMU on; CLRB
+    a(*lda(0x5A), *sta(0xFF91), *reads(0xFF90, 0xFF91, 0xFF92))
+    # 2 identity map, MMU on, block walk through segment 1
+    a(*ldx(0xFFA0), *lda(0x38), 'r3', 0xA7, 0x80, 0x4C, 0x81, 0x40, BNE, ('R', 'r3'))
+    a(*ldx(0xFFA8), *lda(0x38), 'r3b', 0xA7, 0x80, 0x4C, 0x81, 0x40, BNE, ('R', 'r3b'))
+    a(0x7F, *W(0xFF91), *lda(0xC0), *sta(0xFF90), 0x5F)   # task 0; MMU on, CoCo vectors; CLRB
     a('w1', *stb(0xFFA1), *stb(0x2000), 0x53, *stb(0x3FFF), 0x53, 0x5C, BNE, ('R', 'w1'))
     a('w2', *stb(0xFFA1), *lda_(0x2000), *lda_(0x3FFF), 0x5C, BNE, ('R', 'w2'))
-    a(*ldb(0x3F), *stb(0xFFA1), *reads(0x2000, 0x3FFF))
-    # 3 segments 7, 6, 0; vectors without CRM
-    a(*lda(0x10), *sta(0xFFA7), *reads(0xE000))
-    a(*lda(0x3F), *sta(0xFFA7), *lda(0x77), *sta(0xE000), *sta(0xFEFF), *reads(0xE000, 0xFEFF))
-    a(*reads(0xC000, 0xDFFF), *lda(0x11), *sta(0xFFA6), *reads(0xC000), *lda(0x99), *sta(0xDFFF))
-    a(*reads(0xDFFF), *lda(0x3F), *sta(0xFFA6), *reads(0xDFFF, 0xFFF8, 0xFFFE, 0xFF00, 0x8000))
-    a(*lda(0x20), *sta(0xFFA0), *lda(0x0D), *sta(0x0400), *sta(0x0401), *reads(0x0400, 0x0000, 0x1FFF))
-    a(*lda(0x3F), *sta(0xFFA0), *reads(0x0400, 0x0401))
-    # 4 CRM, constant page, IRQ vector
-    a(*lda(0x48), *sta(0xFF90), 0xCC, *W(0x1234), 0xFD, *W(0xFE00), *ldd_(0xFE00))
-    a(0x8E, ('W', 'irq'), 0xBF, *W(0xFEF8), 0x7F, *W(0xFE80))   # LDX #irq, STX $FEF8, CLR $FE80
-    a(0xCC, *W(0x5678), 0xFD, *W(0xFEFE))
-    a(*lda(0x12), *sta(0xFFA7), *ldd_(0xFE00), *reads(0xE000, 0xFE01, 0xFFF8, 0xFFF9, 0xFFFE, 0xFEFF - 0xFF))
-    a(*lda(0x3F), *sta(0xFFA7), *reads(0xFE00, 0xFEFE, 0xFFFF))
+    a(*ldb(0x3F), *stb(0xFFA1), *lda(0x66), *sta(0x3EFF), *sta(0x3F00), *reads(0x3EFF, 0x3F00, 0x3E00))
+    a(*ldb(0x39), *stb(0xFFA1), *reads(0x2000, 0x3FFF, 0x7FFF, 0x0000, 0x1FFF))
+    # 3 segment 7, $FExx pinning, $FFxx
+    a(*lda(0x10), *sta(0xFFA7), *reads(0xE000, 0xFE00, 0xFF00, 0xFFF8))
+    a(*lda(0x99), *sta(0xFE00), *lda(0xC8), *sta(0xFF90), *reads(0xFE00, 0xE000))
+    a(*lda(0x77), *sta(0xFE01), *lda(0xC0), *sta(0xFF90), *reads(0xFE00, 0xFE01))
+    a(*lda(0x3F), *sta(0xFFA7), *reads(0xFE00, 0xFE01, 0xC000, 0xDFFF, 0x8000))
+    # 4 alternate vectors
+    a(*lda(0x48), *sta(0xFF90), *reads(0xFFF8, 0xFFFE))
+    a(0x8E, ('W', 'irq'), 0xBF, *W(0xFFF8), 0x8E, ('W', 'reset'), 0xBF, *W(0xFFFE), 0x7F, *W(0x7001))
+    a(*reads(0xFFF8, 0xFFF9, 0xFFFE, 0xFFE0))
     if irq:
         a(*lda_(0xFF02), *lda(0x05), *sta(0xFF03), 0x1C, 0xEF)    # PIA0 CRB: FS IRQ; ANDCC #$EF
-        a('wi', *lda_(0xFE80), 0x81, 0x03, BNE, ('R', 'wi'))
+        a('wi', *lda_(0x7001), 0x81, 0x03, BNE, ('R', 'wi'))
         a(0x1A, 0x50, *lda(0x04), *sta(0xFF03))
-    # 5 task 1 from the constant page
-    a(*ldx(0xFFA8), *lda(0x30), 'r4', 0xA7, 0x80, 0x4C, *cmpx(0xFFB0), BNE, ('R', 'r4'))
-    a(*ldx(0xFE10), 0x10, 0x8E, ('W', 't1'), 'cp', 0xA6, 0xA0, 0xA7, 0x80, 0x10, 0x8C, ('W', 't1e'), BNE, ('R', 'cp'))
-    a(0xBD, *W(0xFE10), *reads(0x8000, 0x7FFF, 0x0000, 0xBFFF))
+    a(*lda(0xC0), *sta(0xFF90), *reads(0xFFF8, 0xFFFE))
+    # 5 task 1: segments 3-5 identity (stack, code), 0/1/6 the board's blocks
+    a(*ldx(0xFFA8))
+    for v in (0x20, 0x21, 0x3A, 0x3B, 0x3C, 0x3D, 0x11, 0x3F):
+        a(*lda(v), 0xA7, 0x80)
+    a(*lda(0x01), *sta(0xFF91), *reads(0x0000, 0x2000, 0xC000, 0x7FFF))
+    a(*lda(0xC3), *sta(0x0001), *sta(0xDFFF), *reads(0x0001, 0xDFFF), 0x7F, *W(0xFF91), *reads(0x0001, 0xDFFF))
     # 6 MMU off
-    a(0x7F, *W(0xFF90), *reads(0x2000, 0x3FFF, 0xE000, 0xFE00, 0xFFF8, 0x7FFF, 0xC000))
+    a(0x7F, *W(0xFF90), *reads(0x2000, 0x3FFF, 0xE000, 0xFE00, 0xFFF8, 0x7FFF, 0xC000, 0xFF90))
     a(*ldx(0xFFA0), 'r5', 0xA6, 0x80, *cmpx(0xFFB0), BNE, ('R', 'r5'))
-    a(*lda(0x5A), *sta(0x7000), *lda(0x3F), *sta(0xFFAC), *sta(0xFFAD), *lda(0x48), *sta(0xFF90), *lda(0x01), *sta(0xFF91), *lda(0x05), *sta(0xFFA1))
+    a(*lda(0x5A), *sta(0x7000), *lda(0x01), *sta(0xFF91), *lda(0x48), *sta(0xFF90))
     a('done', BRA, ('R', 'done'))
     # after the soft reset
-    a('part2', 0x7F, *W(0x7000), *ldx(0xFFA0), 'r6', 0xA6, 0x80, *cmpx(0xFFB0), BNE, ('R', 'r6'))
+    a('part2', 0x7F, *W(0x7000), *reads(0xFF90, 0xFF91), *ldx(0xFFA0), 'r6', 0xA6, 0x80, *cmpx(0xFFB0), BNE, ('R', 'r6'))
     a(*reads(0xE000, 0x2000, 0xFFFE), 'end', BRA, ('R', 'end'))
-    a('irq', *lda_(0xFF02), 0x7C, *W(0xFE80), 0x3B)          # LDA $FF02, INC $FE80, RTI
-    # the task 1 routine (copied to $FE10): STA $FF91 = 1, then segments 0/3/4/5
-    a('t1', *lda(0x01), *sta(0xFF91), *lda(0xC3), *sta(0x8000), *sta(0xBFFF), *sta(0x7FFF), *sta(0x0000))
-    a(*reads(0x8000, 0xBFFF, 0x2000, 0x7FFF, 0x0000, 0xFF00), 0x7F, *W(0xFF91), 0x39, 't1e')
+    a('irq', *lda_(0xFF02), 0x7C, *W(0x7001), 0x3B)          # LDA $FF02, INC $7001, RTI
 
 
 def walk(a, idp):

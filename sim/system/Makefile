@@ -42,7 +42,7 @@
 #                   disk + tape, random pauses (below); MEDIA='...' selects
 #   make d64        M6 Dragon 64 (XRoar -machine dragon64) vs XRoar: boot,
 #                   64K mode + RAM test, ACIA, warm reset, DragonDOS (below)
-#   make mmu        M9.2 MMU (MOOH 512K / 2 MB) vs XRoar MOOH, iMMUnity (below)
+#   make mmu        M9.2 i-MMU-nity vs XRoar iMMUnity; mmuoff, os9l2 (below)
 #   make coco       M7 Tandy CoCo (dragon_core COCO = 1) vs XRoar -machine
 #                   cocous / coco / coco2bus (below); COS='...' selects
 #   make fmt-short / os9-short / media-short / coco-short: the smoke-tier
@@ -827,14 +827,14 @@ $(B)/d1/Vdragon_core: tb.cpp $(ROOT)/fw/caswr.c $(ROOT)/fw/caswr.h $(RTL) $(ROOT
 turbo-d1: $(B)/d1/Vdragon_core
 	D1=1 TOL=10 ROOT=$(ROOT) B=$(B) sh $(ROOT)/tools/turbo/run.sh out_turbo-d1 $(TURBOS_D1)
 
-# M9.2 MMU (D32Next; tools/mmutest/run.sh lists the scenarios): the MOOH MMU
-# (dragon_core mmu = 1 / 2) vs XRoar's MOOH (stock 512K, and with patch 0009's
-# XREF_MOOH8 for 2 MB) and iMMUnity (-ram 2048 with the upstream fix), a
-# full register/mapping test ROM and a 2 MB walk (tools/mmutest/gen.py); the
-# core without the MMU vs plain XRoar; turbo 2x/16x (and DEAD1) = 1x.  XMMU =
-# an XRoar built with tools/xroar-ref 0001-0009.
+# M9.2 MMU (D32Next; tools/mmutest/run.sh lists the scenarios): the
+# i-MMU-nity (dragon_core mmu = 1 512K / 2 2 MB) vs XRoar's iMMUnity
+# (-machine-opt immunity with the upstream fix): a register/mapping test ROM
+# and a 2 MB walk (tools/mmutest/gen.py); the core without it vs plain XRoar;
+# 512K aliasing; turbo 2x/16x (and DEAD1) = 1x.  XMMU = an XRoar built with
+# tools/xroar-ref 0001-0009.
 XMMU ?= $(or $(D32_REF),$(ROOT)/../ref)/xroar-build/src/xroar
-MMUS ?= m512 m2m off walk turbo
+MMUS ?= imm off walk walk512 turbo
 .PHONY: mmu
 mmu: $(B)/Vdragon_core $(B)/d1/Vdragon_core
 	ROOT=$(ROOT) B=$(B) XMMU=$(XMMU) sh $(ROOT)/tools/mmutest/run.sh out_mmu $(MMUS)
