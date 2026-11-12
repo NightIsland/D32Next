@@ -238,7 +238,7 @@ buttons: $(B)/Vks3_board
 
 # The check must catch a real violation: rebuild with the warm-reset extra
 # CPU e_fall in the clk after the reset (no ce on the board), run buttons.
-ce-mutant: $(B)/ce_check.h $(B)/ram_init.hex
+ce-mutant: $(B)/ce_check.h $(B)/ram_init.hex $(B)/diag_ref.h
 	mkdir -p $(B)/mutant out/mutant
 	sed 's/(ce \& (~started | warm_d))/(ce \& ~started) | warm_d/' $(filter %dragon_core.v,$(CORE)) > $(B)/mutant/dragon_core.v
 	! cmp -s $(filter %dragon_core.v,$(CORE)) $(B)/mutant/dragon_core.v
