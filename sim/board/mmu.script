@@ -1,10 +1,15 @@
 # sim/board make mmu (M9.2): the helper menu's MMU row (the last one, row 16)
 # sets the core's mmu at a cold reset (ROMs reloaded).  BASIC then maps
-# blocks 8 and 72 at $E000 (segment 7) with the MMU on, writes 77 and 88,
-# reads both back: 512K (6-bit registers) prints R 88 S 88 (72 = 8 + 64
-# aliases), 2 MB prints R 77 S 88.  Throughout: the external accesses through
-# the board's arbiter (ROM port latency < e_fall, tb), genlock, frames, the
-# ce check (the MMU flops change only in ce clks).
+# block 8 at $E000 (segment 7) with the MMU on and writes 77, maps block 72
+# and writes 88, then reads block 8 and block 72 back.  The two results
+# differ by design: block 72 = 8 + 64.  With mmu = 1 (512K, MOOH's 6-bit page
+# registers, as stock XRoar: TASK_MASK $3F) the register keeps 72 & $3F = 8,
+# so the second write lands in block 8 too: R 88 S 88.  With mmu = 2 (2 MB,
+# all 8 bits) blocks 8 and 72 are distinct 8K pages: R 77 S 88.  This is the
+# check that 2 MB decodes the upper register bits (unrelated to the drive
+# slots).  Throughout: the external accesses through the board's arbiter
+# (ROM port latency < e_fall, tb), genlock, frames, the ce check (the MMU
+# flops change only in ce clks).
 wait ready
 sleep 2500
 screen OK
