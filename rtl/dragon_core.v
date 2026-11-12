@@ -121,6 +121,8 @@
 //                 auto 1x while the cassette motor runs or the FDC is busy).
 //                 Any time; it takes effect at a SAM cycle boundary.  Needs ce
 //                 at most every other clk (the board).  See "CPU turbo".
+//   mmu           M9.2 i-MMU-nity: 0 none, 1 512K, 2 2 MB of board RAM, taken
+//                 at reset (see "MMU"); its RAM through xm_* (xm_we, xm_wdata)
 //   med_*         media SRAM port (one request in flight): med_req (one clk)
 //                 with med_we, med_addr (SRAM byte address = medium base +
 //                 offset, 22 bits) and med_wdata; med_ack (one clk, any
@@ -444,8 +446,9 @@ end
 // XRoar's upstream fix 8c7d3751 (only the $FFxx page of block $3F is the
 // board's RAM), the external RAM in the board's SRAM through the xm_* port.
 // mmu = 0: absent (the machine above, exactly); 1: 512K, 2: 2 MB of board RAM
-// (XRoar: 2 MB; 512K aliases blocks n and n + 64*k).  Static: change it only
-// while reset is held.
+// (XRoar: 2 MB; 512K aliases blocks n and n + 64*k).  Taken at reset (mmu_q:
+// a multicycle flop, so the long CPU -> SAM address path through the map
+// starts from flops of the set only).
 //   $FFA0-$FFAF  R/W page registers, 8 bits: task (A3) x segment (A2..0 = the
 //                CPU's A15..13).  Not reset (power-on 0), as XRoar.
 //   $FF90 init0  R/W: [6] MMU on, [3] $FExx pinned to block $3F, [7] 0 =
@@ -466,7 +469,9 @@ end
 // Turbo (M10.2): an access is fast only if it is not the board's and its
 // SAM address is the CPU's (an identity block); MMU register writes are not
 // posted (they change the CPU's map, like the SAM's P/R/M/TY bits).
-wire        mm = MMU != 0 && mmu != 2'd0;
+reg  [1:0]  mmu_q = 2'd0;
+always @(posedge clk) if (reset) mmu_q <= mmu;
+wire        mm = MMU != 0 && mmu_q != 2'd0;
 reg [127:0] mmu_tr = 128'd0;             // page registers, {task, segment} * 8
 reg  [7:0]  mmu_i0 = 8'h80, mmu_i1 = 8'h00;
 reg         mmu_x = 1'b0;                // this cycle is the board's RAM (from cycle_start)
@@ -484,7 +489,7 @@ function [37:0] mmu_map(input [15:0] x);
         if (!mm || !mmu_i0[6] || reg_)
             mmu_map = {1'b0, reg_ ? 16'hffff : x, 21'd0};
         else if (b[7:3] != 5'd0 || (b[2:0] == 3'd7 && x[12:8] == 5'h1f && !io))
-            mmu_map = {1'b1, 16'hffff, mmu == 2'd1 ? {2'b11, b[5:0]} : b, x[12:0]};
+            mmu_map = {1'b1, 16'hffff, mmu_q == 2'd1 ? {2'b11, b[5:0]} : b, x[12:0]};
         else
             mmu_map = {1'b0, b[2:0], x[12:0], 21'd0};
     end

@@ -811,9 +811,7 @@ wire        menu;                             // helper menu open (OSD shown, ke
 wire        h_pause;                          // helper pause request (menu | PAUSE register)
 wire [1:0]  h_vid_art;                        // helper VIDEO [1:0] (M7): artefacts 0 off, 1 KBRW, 2 KRBW
 wire [2:0]  h_turbo;                          // helper TURBO (M10.2): dragon_core turbo
-wire [1:0]  h_mmu;                            // helper MMU (M9.2), taken at the core's cold reset
-reg  [1:0]  c_mmu = 2'd0;                     // dragon_core mmu (static while it runs)
-always @(posedge clk_sys) if (core_reset) c_mmu <= h_mmu;
+wire [1:0]  h_mmu;                            // helper MMU (M9.2), taken by the core at its cold reset
 wire        h_mr_req, h_mr_we, h_mr_ack;      // helper -> dragon_core media register port
 wire [9:0]  h_mr_addr;
 wire [31:0] h_mr_wdata, h_mr_rdata;
@@ -837,7 +835,7 @@ dragon_core #(.RAM_INIT(RAM_INIT), .RAM_CLEAR(1), .D64(STANDALONE == 0 && COCO =
     .xm_req(xm_req), .xm_addr(xm_addr), .xm_we(xm_we), .xm_wdata(xm_wdata), .xm_rdata(s_rdata[7:0]), .xm_ack(s_done && gnt == 3'd5),
     .cart_present(cart_on | dos_on), .cart_autorun(CART_AUTORUN != 0 && !dos_on),
     // media: SRAM port through the arbiter, register port from the helper
-    .cart_dos(dos_on), .d64(m64), .pause(c_pause), .turbo(h_turbo), .mmu(c_mmu),
+    .cart_dos(dos_on), .d64(m64), .pause(c_pause), .turbo(h_turbo), .mmu(h_mmu),
     .med_req(c_dsk_req), .med_we(c_dsk_we), .med_addr(c_dsk_addr), .med_wdata(c_dsk_wdata),
     .med_rdata(dsk_rdata), .med_ack(dsk_ack),
     .mr_req(h_mr_req), .mr_we(h_mr_we), .mr_addr(h_mr_addr), .mr_wdata(h_mr_wdata),
