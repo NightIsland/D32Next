@@ -17,7 +17,8 @@
 #           V1.2 and V2.0 read $FF90-$FFB0.)
 #   l2      NitrOS-9 Level 2 for the Dragon 64 + i-MMU-nity (tools/os9l2/
 #           build.sh, NitrOS-9 recipes/immunity/dragon): BOOT, MFREE (2 MB),
-#           MDIR, DIR, PROCS, 2800 frames; RTL mmu = 2 vs XRoar immunity: bus,
+#           DIR, PROCS, 2600 frames (MDIR fills the screen and pauses for a
+#           key); RTL mmu = 2 vs XRoar immunity: bus,
 #           frames, events and the disk image identical.
 # Restart-safe: OUT/summary.txt keeps a PASS line per scenario.
 set -u
@@ -70,15 +71,15 @@ sys.exit(bad is not None)' $O/p$1/bus.txt.gz $O/x$1/bus.txt.gz) || { echo "$1: p
 		rm -rf $O/[xpr]$1 $O/$1.$e ;;
 	l2)
 		sh $ROOT/tools/os9l2/build.sh $O/l2.dsk > $O/build.log 2>&1 || { tail -5 $O/build.log; return 1; }
-		k='130:BOOT\n;1750:MFREE\n;2000:MDIR\n;2300:DIR\n;2550:PROCS\n'
-		xr xl2 $O/l2.dsk 2800 "$k" --mmu immunity & rtl rl2 $O/l2.dsk 2800 "$k" || return 1
+		k='130:BOOT\n;1750:MFREE\n;2000:DIR\n;2300:PROCS\n'
+		xr xl2 $O/l2.dsk 2600 "$k" --mmu immunity & rtl rl2 $O/l2.dsk 2600 "$k" || return 1
 		wait
 		$TD --bus $O/xl2/bus.txt.gz $O/rl2/bus.txt.gz --frames $O/xl2/frames.bin.gz $O/rl2/frames.bin.gz \
 		  --events $O/xl2/events.txt.gz > $O/l2.diff 2>&1 || { echo "l2: RTL != XRoar immunity"; tail -12 $O/l2.diff; return 1; }
 		cmp -s $O/xl2/disk.dsk $O/rl2/disk.dsk || { echo "l2: disk images differ"; return 1; }
 		zcat $O/xl2/frames.bin.gz | tail -c 284544 > $O/last.bin
 		python3 $ROOT/tools/xroar-ref/frame2ppm.py $O/last.bin $O/l2 --last --crop --ydouble > /dev/null 2>&1; rm -f $O/last.bin
-		ok l2 "NitrOS-9 L2 BOOT, MFREE, MDIR, DIR, PROCS: $(zcat $O/xl2/bus.txt.gz | wc -l) cycles, frames, events, disk identical"
+		ok l2 "NitrOS-9 L2 BOOT, MFREE, DIR, PROCS: $(zcat $O/xl2/bus.txt.gz | wc -l) cycles, frames, events, disk identical"
 		rm -rf $O/[xr]l2/*.gz ;;
 	*) echo "os9: unknown scenario $1"; return 1 ;;
 	esac; }
