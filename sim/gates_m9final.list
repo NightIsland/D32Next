@@ -1,0 +1,1 @@
+sim/system:mmu sim/system:mmuoff sim/system:os9l2 sim/system:cmp sim/system:m2 sim/system:d64 sim/system:cputest sim/system:dbgbp sim/system:turbo-d1 sim/system:turbo sim/board:ce-mutant sim/board:mmu sim/board:all sim/board:turbo sim/board:turbo-d1 sim/board:synth sim/board:depth
