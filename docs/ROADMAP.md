@@ -46,7 +46,11 @@ Post-v1.0 extras, in order (user, 7 Nov, after M12; docs/investigations/hotspot-
    off until then. Follow-up
    **M10.2c**: a 4-entry posted-write buffer (PRINT is 12.67x at 16x, -18.7%
    from the model, limited by BASIC's 6 back-to-back mode-set writes).
-2. **M9.2** MMU + 2 MB (NitrOS-9 Level 2).
+2. **M9.2** MMU + 2 MB (NitrOS-9 Level 2). In progress (branch m9): MOOH
+   built; 12 Nov: NitrOS-9 L2 exists only for the i-MMU-nity board (port
+   level2/immunity, GIME-compatible $FF90/$FFAx, Dragon 64 boot via
+   stage0_d64), so i-MMU-nity semantics are added and the L2 boot disk is
+   built from source (nitros9 ded6a14) and gated against XRoar's iMMUnity.
 3. **M10.3** fast media in turbo (no rotational latency; user option).
 4. **M10.4** turbo-only patched BASIC ROM: FP multiply using MUL (fp ×1.9,
    no LUT). The ROMs are never shipped, so the patch ships as a file and is
