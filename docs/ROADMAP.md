@@ -51,6 +51,8 @@ Post-v1.0 extras, in order (user, 7 Nov, after M12; docs/investigations/hotspot-
    level2/immunity, GIME-compatible $FF90/$FFAx, Dragon 64 boot via
    stage0_d64), so i-MMU-nity semantics are added and the L2 boot disk is
    built from source (nitros9 ded6a14) and gated against XRoar's iMMUnity.
+   User decision 12 Nov: i-MMU-nity replaces MOOH, provided OS-9 L1 and
+   NitrOS-9 L1 boot bus-identical with the board fitted (MMU off at reset).
 3. **M10.3** fast media in turbo (no rotational latency; user option).
 4. **M10.4** turbo-only patched BASIC ROM: FP multiply using MUL (fp ×1.9,
    no LUT). The ROMs are never shipped, so the patch ships as a file and is
