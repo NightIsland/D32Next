@@ -838,3 +838,13 @@ MMUS ?= imm off walk walk512 turbo
 .PHONY: mmu
 mmu: $(B)/Vdragon_core $(B)/d1/Vdragon_core
 	ROOT=$(ROOT) B=$(B) XMMU=$(XMMU) sh $(ROOT)/tools/mmutest/run.sh out_mmu $(MMUS)
+# M9.2: OS-9 with the i-MMU-nity (tools/mmutest/os9.sh): mmuoff = OS-9 V1.2
+# and NitrOS-9 L1 with the board fitted, MMU off: RTL = XRoar immunity, and
+# = plain XRoar except reads of the board's registers; os9l2 = NitrOS-9 L2
+# (tools/os9l2/build.sh, needs lwtools 4.25 + ToolShed) booted on the RTL
+# and XRoar immunity.  ~20 min (mmuoff) / ~1 h (os9l2).
+.PHONY: mmuoff os9l2
+mmuoff: $(B)/Vdragon_core
+	ROOT=$(ROOT) B=$(B) XMMU=$(XMMU) OS9D=$(OS9D) sh $(ROOT)/tools/mmutest/os9.sh out_mmuoff v12s nitro
+os9l2: $(B)/Vdragon_core
+	ROOT=$(ROOT) B=$(B) XMMU=$(XMMU) OS9D=$(OS9D) sh $(ROOT)/tools/mmutest/os9.sh out_os9l2 l2
