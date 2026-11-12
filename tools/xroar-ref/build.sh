@@ -11,7 +11,7 @@
 # soft reset and cartridge line trace, 0005 DragonDOS FDC event trace, 0006 tape
 # level/motor trace, 0007 HAZARD tags for fetches XRoar makes late with a new GM0,
 # 0008 debug monitor reference (XREF_DBG*: register log and edits at the
-# instruction hook), 0009 MMU references (MOOH 8-bit/2 MB, iMMUnity upstream fix).
+# instruction hook), 0009 i-MMU-nity reference (upstream fix, trace hook).
 #
 # Result: $BUILD_DIR/src/xroar.  Needs only gcc + make (zlib/libpng optional).
 set -eu
