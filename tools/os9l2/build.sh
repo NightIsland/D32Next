@@ -24,6 +24,9 @@ REF=${D32_REF:-/home/claude/ref}
 SRC=${NITROS9DIR:-$REF/nitros9-src/nitros9}
 W=$REF/tools/nitros9
 PATH=$REF/tools/bin:$PATH
+# a fixed build date (the boot banner shows it): the checkout's commit time
+SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$(git -C "$SRC" log -1 --format=%ct 2> /dev/null || echo 0)}
+export SOURCE_DATE_EPOCH
 if [ ! -d $W ]; then
 	cp -a "$SRC" $W
 	K=$W/level2/modules/kernel/krn.asm
