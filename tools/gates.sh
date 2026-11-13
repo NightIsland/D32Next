@@ -66,17 +66,16 @@
 # PIA, keyboard                    pia:test, system:ghost m2 cart, board:all-short
 # CoCo (COCO = 1)                  system:coco-short, board:cocoall
 # board glue, helper, firmware     board:all-short os9-short ce-mutant mmu-short
-#                                  turbo-short
 # debug unit, monitor (M11)        system:dbgbp dbgstep dbgedit dbgbrk dbgmut,
 #                                  board:dbg
 # timing, ce, multicycle           board:all-short ce-mutant synth depth
 # CPU turbo (M10.2), ROM cache     system:turbo-short turbo-d1-short cputest cmp
-#                                  m2 dbgbp, board:turbo-short turbo-d1-short
-#                                  all-short ce-mutant depth
+#                                  m2 dbgbp, board:turbo all-short ce-mutant depth
+#                                  (turbo-d1 too if DEAD1 timing changed)
 # MMU (M9.2 i-MMU-nity), xm_* writes system:mmu mmuoff-short os9l2-short cmp m2
 #                                  d64-short turbo-short turbo-d1-short cputest,
-#                                  board:mmu-short all-short turbo-short
-#                                  ce-mutant synth depth (os9l2: lwtools + ToolShed)
+#                                  board:mmu-short all-short ce-mutant synth depth
+#                                  (os9l2: lwtools + ToolShed)
 # The CoCo bitstream's synth/depth/lint: board:synth-coco depth-coco lint-coco.
 export D32_REF=${D32_REF:-/home/claude/ref}
 R=$(cd "$(dirname "$0")/.." && pwd)

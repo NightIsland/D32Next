@@ -78,8 +78,7 @@
 #   make mmu        M9.2: the MMU row (512K, then 2 MB) and BASIC POKE/PEEK of
 #                   external blocks through the board's arbiter (mmu.script;
 #                   not in all)
-#   make mmu-short / turbo-short / turbo-d1-short / all-short: per-branch
-#                   subsets of mmu / turbo / turbo-d1 / all (below)
+#   make mmu-short / all-short: per-branch subsets of mmu / all (below)
 #   make ce-mutant  proves that check: the warm-reset CPU strobe without ce
 #                   (the glue before the multicycle change) must fail it
 ROOT    := $(abspath ../..)
@@ -629,31 +628,21 @@ turbo-d1: $(B)/d1/Vks3_board
 	  --script turbo.script --out out/turbo-d1
 	rm -f out/turbo-d1/frames.bin
 
-# per-branch subsets (tools/gates.sh table): mmu-short (mmus.script: the MMU
-# row straight to 2 MB, one cold reset, the BASIC check), turbo-short /
-# turbo-d1-short (turbos.script: 16x only), all-short (the default build's
-# video vs golden, keys, buttons, media port, helper menu, DAC: no fb, sa,
-# sados builds)
-.PHONY: mmu-short turbo-short turbo-d1-short all-short
+# per-branch subsets (tools/gates.sh table): mmu-short (mmus.script: card
+# settings mmu=1, the MMU row to 2 MB, one cold reset, the BASIC check),
+# all-short (the default build's video vs golden, keys, buttons, media port,
+# helper menu, DAC: no fb, sa, sados builds).  (A turbo-short with turbo.script
+# cut to 16x took as long as turbo: the boot, menu and typing dominate.)
+.PHONY: mmu-short all-short
 mmu-short: $(B)/Vks3_board
 	rm -rf out/mmu-short && mkdir -p out/mmu-short
 	python3 $(ROOT)/tools/helper/mkcards.py out/mmu-short --roms $(ROOT)/roms
+	printf '# D32Next settings\nmmu=1\n' > out/mmu-short/cfg
+	MTOOLS_SKIP_CHECK=1 mcopy -o -i out/mmu-short/internal.img out/mmu-short/cfg ::/machines/dragon/d32next.cfg
 	$(B)/Vks3_board --rom $(ROM) --frames 100000 --sd0 out/mmu-short/internal.img:sdsc --sd1 out/mmu-short/external.img \
 	  --script mmus.script --out out/mmu-short
 	MTOOLS_SKIP_CHECK=1 mtype -i out/mmu-short/internal.img ::/machines/dragon/d32next.cfg | grep -q '^mmu=2$$'
 	rm -f out/mmu-short/frames.bin
-turbo-short: $(B)/Vks3_board
-	rm -rf out/turbo-short && mkdir -p out/turbo-short
-	python3 $(ROOT)/tools/helper/mkcards.py out/turbo-short --roms $(ROOT)/roms
-	$(B)/Vks3_board --rom $(ROM) --frames 100000 --sd0 out/turbo-short/internal.img:sdsc --sd1 out/turbo-short/external.img \
-	  --script turbos.script --out out/turbo-short
-	rm -f out/turbo-short/frames.bin
-turbo-d1-short: $(B)/d1/Vks3_board
-	rm -rf out/turbo-d1-short && mkdir -p out/turbo-d1-short
-	python3 $(ROOT)/tools/helper/mkcards.py out/turbo-d1-short --roms $(ROOT)/roms
-	$(B)/d1/Vks3_board --rom $(ROM) --frames 100000 --sd0 out/turbo-d1-short/internal.img:sdsc --sd1 out/turbo-d1-short/external.img \
-	  --script turbos.script --out out/turbo-d1-short
-	rm -f out/turbo-d1-short/frames.bin
 all-short: video keys buttons media helper dac
 
 dbg: $(B)/Vks3_board
