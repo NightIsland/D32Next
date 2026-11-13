@@ -133,6 +133,7 @@ read_vhdl [list \
     $root/rtl/board/next/membrane.vhd $root/rtl/board/next/md6_joystick_connector_x2.vhd \
     $root/rtl/board/next/flashboot_256.vhd]
 read_xdc $root/rtl/board/ks3.xdc
+set ::d32_dead1 $dead1   ;# ks3_timing.xdc's DEAD1 block (M10.2b)
 read_xdc $root/rtl/board/ks3_timing.xdc
 
 # Set to 1 for the slow "Explore" directives (official project style). Default

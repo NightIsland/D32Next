@@ -170,17 +170,20 @@ set ce_excl {
     board/core/med_*_reg*
     board/core/mr_*_reg*
 }
-# M10.2b (D32_DEAD1 = 1: dragon_core DEAD1, recognised by its tclk flops): in
+# M10.2b (D32_DEAD1 = 1: dragon_core DEAD1; tools/vivado/build.tcl sets the
+# Tcl variable d32_dead1 before read_xdc, from the same setting it writes to
+# d32_build.vh; a cell-name test does not work, synthesis renames tclk): in
 # turbo the CPU strobes in any clk, so the CPU and the flops it loads at
 # its strobe (tclk, fq, the posted-write buffer, dbus, the debug unit's
 # window/skip/cycle count) leave the set: their paths, also those from and
 # to the set, get one clk (mc6809i alone: 8.5 ns).  The exception: CPU ->
-# SAM through a_bus/rnw_bus (dragon_core keeps those nets) keeps 2 clks:
-# at 1x the CPU changes only in ce clks, and in turbo a_bus never selects
+# SAM through a_bus/rnw_bus or a_sel/rnw_sel (the SAM's register-write
+# decode; dragon_core keeps those nets) keeps 2 clks:
+# at 1x the CPU changes only in ce clks, and in turbo a_sel never selects
 # the CPU's outputs (the SAM takes a waiting access from tq_a, which was
 # loaded >= 1 tick after the CPU last changed); the debug stop's path from
 # the CPU through cep stays single-cycle (it is real).
-set dead1 [llength [get_cells -quiet -hierarchical -filter {NAME =~ board/core/tclk_reg*}]]
+set dead1 [expr {[info exists ::d32_dead1] && $::d32_dead1}]
 if {$dead1} {
     lappend ce_excl board/core/cpu/* board/core/tclk_reg* board/core/fq_reg* board/core/fq_h_reg* \
         board/core/pw_reg* board/core/pw_a_reg* board/core/pw_d_reg* board/core/dbus_reg* \
@@ -194,7 +197,7 @@ set_multicycle_path 1 -hold  -from $ce_ff -to $ce_ff
 if {$dead1} {
     set cpu_ff [get_cells -hierarchical -filter {NAME =~ board/core/cpu/* && REF_NAME =~ FD*}]
     set sam_ff [get_cells -hierarchical -filter {NAME =~ board/core/sam/* && REF_NAME =~ FD*}]
-    set abus [get_nets -quiet {board/core/a_bus[*] board/core/rnw_bus}]
+    set abus [get_nets -quiet {board/core/a_bus[*] board/core/rnw_bus board/core/a_sel[*] board/core/rnw_sel}]
     set_multicycle_path 2 -setup -from $cpu_ff -through $abus -to $sam_ff
     set_multicycle_path 1 -hold  -from $cpu_ff -through $abus -to $sam_ff
 }

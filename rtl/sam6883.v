@@ -43,6 +43,13 @@
 //                    for the glue's turbo memory cycles: ts (S, as s),
 //                    tras0 (RAM, bank 0) and tz ({Zcol, Zrow}).
 //                    The SAM itself never uses them.
+//   wa, wrnw         D32Next M9.2: the address and R/W of the register-write
+//                    decode ($FFC0-$FFDF), sampled with a.  = a, rnw on a
+//                    plain machine; behind an MMU the CPU's own (unmapped)
+//                    access, which is a SAM register write exactly when the
+//                    mapped one is (dragon_core "MMU"), so the long register-
+//                    write cone (cr_new -> VDG address, b15) does not start
+//                    behind the map.
 //   cr               control register in XRoar get_register() layout
 //                    (V=[2:0], F15..9=[9:3], P=[10], R=[12:11], M=[14:13],
 //                    TY=[15]).  On the cycle_start tick of a register write
@@ -95,7 +102,9 @@ module sam6883 #(
     input  wire        trnw,
     output wire [2:0]  ts,
     output wire        tras0,
-    output wire [15:0] tz
+    output wire [15:0] tz,
+    input  wire [15:0] wa,
+    input  wire        wrnw
 );
 
 // Divider configurations (vdg_ydivs/vdg_xdivs/vdg_hclrs)
@@ -195,7 +204,6 @@ wire        old_ty     = cr_q[15];
 wire [1:0]  old_r      = cr_q[12:11];
 wire        is_ffxx    = (a[15:8] == 8'hff);
 wire        is_io0     = is_ffxx && a[7:5] == 3'd0;
-wire        is_sam_reg = is_ffxx && a[7:5] == 3'd6;
 wire        is_ram     = !a[15] || (old_ty && !is_ffxx);
 
 // S (also for the turbo address ta, D32Next M10.2)
@@ -253,11 +261,11 @@ always @* begin
     end
 end
 
-wire        reg_write = at_start && is_sam_reg && !rnw;
+wire        reg_write = at_start && wa[15:5] == 11'h7fe && !wrnw;
 reg  [15:0] cr_new;
 always @* begin
     cr_new = cr_q;
-    if (reg_write) cr_new[a[4:1]] = a[0];
+    if (reg_write) cr_new[wa[4:1]] = wa[0];
 end
 
 // The strobes and waveforms use n_q, the length latched at the previous
@@ -421,8 +429,10 @@ always @* begin
     sel_b4  = b4_sel(xdiv(old_v));
     sel_b15 = b15_sel(ydiv(old_v));
 
-    // 1. update_from_register() (only V affects the counters)
-    if (ce && reg_write) begin
+    // 1. update_from_register() (only V affects the counters).  Not gated
+    // by ce: the n_* values are only used in ce clks (the flops load on ce,
+    // vx on fetch), and ce stays out of this long cone (M10 timing).
+    if (reg_write) begin
         if (ydiv(new_v) != ydiv(old_v)) begin
             if (ydiv(new_v) == DIV12 && ydiv(old_v) == DIV3) begin
                 sel_b15 = B15_FROM_GND; upd_b15;           // 'glitch'
