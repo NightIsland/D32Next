@@ -64,8 +64,8 @@
 // random 1..5 clks (5 = the latest that ce = 1 allows for an 8-tick cycle);
 // any request still open at its cycle's e_fall fails the run.  The ROM
 // load port writes are kept (ignored by the core) so the reset is as long.
-// --mmu N (M9.2): dragon_core mmu = N (1 MOOH 512K, 2 MOOH 2 MB); the MMU's
-// external RAM is the same model (writes: xm_we, only at its SRAM pages).
+// --mmu N (M9.2): dragon_core mmu = N (i-MMU-nity: 1 512K, 2 2 MB); the board's
+// RAM is the same model (writes: xm_we, only at its SRAM pages).
 // Media (D32Next M5b): a 4 MiB SRAM model behind dragon_core's med_* port
 // that acks each request after a random 1..63 clks (seed --dsk-seed, or
 // --tape-seed with a tape); the images are placed in it and the descriptors
@@ -278,7 +278,7 @@ int main(int argc, char **argv) {
 	const char *tape_fn = nullptr, *rec_fn = nullptr, *rec_in = nullptr;
 	const char *dbg_fn = nullptr, *dbg_log_fn = nullptr;
 	const char *turbo_spec = nullptr, *dump_fn = nullptr;
-	int mmu = 0;                              // --mmu N: dragon_core mmu (M9.2: 1 MOOH 512K, 2 MOOH 2 MB; external RAM in xs)
+	int mmu = 0;                              // --mmu N: dragon_core mmu (M9.2 i-MMU-nity: 1 512K, 2 2 MB; its RAM in xs)
 	bool iocheck = false;
 	int mark = -1;
 	unsigned dbg_seed = 1, dbg_hold = 20000;
