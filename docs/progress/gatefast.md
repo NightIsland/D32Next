@@ -32,7 +32,12 @@
 
 ## Gates passed
 - (a) smoke1 17/17 PASS 3895 s wall; smoke2 17/17 cached, 8 s wall.
-- (c) shorts started 18:32 (sim/gates/gates.txt).
+- (c) shorts (sim/gates/gates.txt, 2 lanes): system dos-short 812 s,
+  d64-short 790, turbo-d1-short 427, mmuoff-short 822, os9l2-short 1469;
+  board mmu-short 4172 (full 8092), turbo-short 1654 (full 1633-2218: no gain,
+  the cost is boot + menu, ~3 min wall per simulated second).
+- trace cost (d64 m64, 960 frames): RTL 674 s with bus/frames/events vs 660 s
+  without (~2 %); XRoar 6.6 vs 0.7 s; tracediff 11 s: ~4 % in all.
 
 ## XRoar reference (13 Nov 17:30)
 - Architect asked to rebuild /home/claude/ref/xroar-build with 0001-0009
