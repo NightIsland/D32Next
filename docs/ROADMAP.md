@@ -51,6 +51,11 @@ Post-v1.0 extras, in order (user, 7 Nov, after M12; docs/investigations/hotspot-
    Dragon 64 (`mfree` 1904K), bus-identical to XRoar's iMMUnity; with the MMU
    off OS-9 V1.2, V2.0 and NitrOS-9 L1 boot identically. +280 LUT +184 FF.
    Watch in Vivado: CPU->sam.b15 is ~84-86 levels (2-clk multicycle).
+   Vivado Dragon build (13 Nov, b740144): WNS +0.373 (was +2.115), WHS
+   +0.052, 14,049 LUT (+218), 38.5 BRAM. Worst path is single-cycle: CPU
+   Inst1 -> MMU decode (mmu_w9/mmu_xa) -> SAM -> internal RAM ADDRB[15],
+   47 levels, 33.8 ns of 34.9. Take the MMU decode off it before M10.2c/M10.3
+   add logic there.
    Deviations: 2 MB leaves one drive; no SD boot; no MOOH flash. NitrOS-9
    ded6a14 krn is $EE0 not $F00 (vectors land at $FECE): to report upstream;
    tools/os9l2/build.sh pads its own copy.
