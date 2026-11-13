@@ -56,6 +56,10 @@ Post-v1.0 extras, in order (user, 7 Nov, after M12; docs/investigations/hotspot-
    Inst1 -> MMU decode (mmu_w9/mmu_xa) -> SAM -> internal RAM ADDRB[15],
    47 levels, 33.8 ns of 34.9. Take the MMU decode off it before M10.2c/M10.3
    add logic there.
+   DEAD1 build (-d1): WNS +0.646, 14,132 LUT; xdc tclk detection missed
+   again, so tools/vivado/dead1real.tcl re-timed the routed checkpoint with
+   the DEAD1 constraints applied: WNS +0.646 / WHS +0.069 unchanged, CPU->CPU
+   in 1 clk +6.44 ns (28 levels). DEAD1 fits; the xdc fix stays in M10.2c.
    Deviations: 2 MB leaves one drive; no SD boot; no MOOH flash. NitrOS-9
    ded6a14 krn is $EE0 not $F00 (vectors land at $FECE): to report upstream;
    tools/os9l2/build.sh pads its own copy.
