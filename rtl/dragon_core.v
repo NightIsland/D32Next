@@ -288,7 +288,7 @@ module dragon_core #(
     parameter VDG_T1 = 0,              // 1: MC6847T1 VDG (XRoar coco2b/coco2bus)
     parameter DEBUG = 1,               // 1: CPU debug unit (M11, below); 0: none
     parameter DEAD1 = 0,               // 1: M10.2b turbo dead cycles in 1 clk (CPU strobes in any clk; see "CPU turbo")
-    parameter MMU = 1                  // 1: M9.2 MOOH MMU available (input mmu; see "MMU"); 0: none
+    parameter MMU = 1                  // 1: M9.2 i-MMU-nity available (input mmu; see "MMU"); 0: none
 ) (
     input  wire        clk,
     input  wire        ce,
