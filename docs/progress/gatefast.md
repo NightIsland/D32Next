@@ -17,7 +17,7 @@
   turbo-short turbo-d1-short (turbos.script) all-short.
 - Cache logic checked on sim/hdmi:all (PASS, then cached, NOCACHE, FAIL not cached).
 
-## In progress / next (after d32next's smoke is DONE)
+## Status 13 Nov 21:40: DONE (not merged).  Earlier plan, for reference:
 - chain (sim/gates/chain.log): smoke (-> smoke1.txt), smoke again (cached,
   -> smoke2.txt), then the 9 new shorts (sim/gates/gates.txt).
 - (b) touch rtl/pia6821.v: units + fingerprints of system/board; revert.
@@ -38,7 +38,9 @@
   the cost is boot + menu, ~3 min wall per simulated second).
 - board turbo-short/turbo-d1-short dropped (no gain); mmu-short v2: card
   cfg mmu=1, one Enter, shorter BASIC line (typing = 120 ms/char): run 20:50,
-  `GATES='sim/board:mmu-short' sh tools/gates.sh` (sim/gates/gates.txt).
+  `GATES='sim/board:mmu-short' sh tools/gates.sh`: PASS 3591 s alone on the
+  host (1127 frames vs 1280; ~3.2 s wall per board frame: boot + menu
+  dominate, 15 min needs a faster board sim).
 - (b) pia6821.v comment: vdg/hdmi/sam cached, pia re-ran (57 s); system and
   board fingerprints changed (would re-run); back to cached after revert.
 - trace cost (d64 m64, 960 frames): RTL 674 s with bus/frames/events vs 660 s
