@@ -24,7 +24,7 @@
 - trace-cost experiment (d64 m64-like run with/without --no-bus/--no-frames).
 
 ## Re-run commands
-- chain: `setsid nohup sh -c 'sh tools/gates.sh smoke; mv sim/gates/smoke.txt sim/gates/smoke1.txt; sh tools/gates.sh smoke; mv sim/gates/smoke.txt sim/gates/smoke2.txt; GATES="$SHORTS" sh tools/gates.sh' > sim/gates/chain.log 2>&1 &`
+- chain (with X=/home/claude/ref/xroar-build-m9b/src/xroar; export XROAR=$X XMMU=$X XDBG=$X): `setsid nohup sh -c 'sh tools/gates.sh smoke; mv sim/gates/smoke.txt sim/gates/smoke1.txt; sh tools/gates.sh smoke; mv sim/gates/smoke.txt sim/gates/smoke2.txt; GATES="$SHORTS" sh tools/gates.sh' > sim/gates/chain.log 2>&1 &`
   SHORTS='sim/system:dos-short sim/system:d64-short sim/system:turbo-d1-short
   sim/system:mmuoff-short sim/system:os9l2-short sim/board:mmu-short
   sim/board:turbo-short sim/board:turbo-d1-short sim/board:all-short'
@@ -32,6 +32,13 @@
 
 ## Gates passed
 - none yet
+
+## XRoar reference (13 Nov 17:30)
+- Architect asked to rebuild /home/claude/ref/xroar-build with 0001-0009
+  (it lacks 0009: no XREF_EXTMEM_SET); writing to ref/ was denied to this
+  agent (permission classifier), so it is NOT rebuilt.  Verification runs use
+  XROAR=XMMU=XDBG=/home/claude/ref/xroar-build-m9b/src/xroar (env, so it is in
+  every fingerprint).  After the rebuild these cache lines simply won't match.
 
 ## Pitfalls
 - 2 CPUs shared with d32next's runs: J=1 per lane, never two gates.sh in one dir.
