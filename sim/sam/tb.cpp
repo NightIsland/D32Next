@@ -59,7 +59,7 @@ int main(int argc, char **argv) {
 
 	// reset both
 	top->clk = 0; top->ce = 1; top->reset = 1; top->hs_n = 1; top->fs_n = 1;
-	top->a = 0; top->rnw = 1; top->vdg_fetch = 0;
+	top->a = top->wa = 0; top->rnw = top->wrnw = 1; top->vdg_fetch = 0;
 	top->eval(); do_clock(); top->reset = 0; top->eval();
 
 	unsigned hs = 1, fs = 1;
@@ -94,7 +94,7 @@ int main(int argc, char **argv) {
 		// ce=0 clocks: noise on a/rnw/vdg_fetch, nothing must happen
 		if (!chance(p_ce)) {
 			top->ce = 0;
-			top->a = rnd(65536); top->rnw = rnd(2); top->vdg_fetch = rnd(2);
+			top->a = top->wa = rnd(65536); top->rnw = top->wrnw = rnd(2); top->vdg_fetch = rnd(2);
 			top->eval();
 			if (top->cycle_start || top->e_fall || top->q_fall) FAIL("strobe with ce=0");
 			do_clock();
@@ -155,7 +155,7 @@ int main(int argc, char **argv) {
 			}
 			// keep the machine out of fast mode much of the time
 			if (!RnW && (A & 0xfffe) == 0xffd8 && (A & 1) && chance(0.5)) A &= ~1u;
-			top->a = A; top->rnw = RnW;
+			top->a = top->wa = A; top->rnw = top->wrnw = RnW;
 			regw = !RnW && (A & 0xffe0) == 0xffc0;
 			if (regw) { n_regw++; if ((A & 0x1f) < 6) n_vw++; }
 			cyc_n = gm_mem_cycle(RnW, A);
@@ -164,7 +164,7 @@ int main(int argc, char **argv) {
 			cycle_next = tick + cyc_n;
 			n_cycles++; n_len[cyc_n]++;
 		} else if (chance(0.3)) {
-			top->a = rnd(65536); top->rnw = rnd(2);     // a ignored mid-cycle
+			top->a = top->wa = rnd(65536); top->rnw = top->wrnw = rnd(2);     // a ignored mid-cycle
 		}
 		if (fetch) {
 			gm_fetch();

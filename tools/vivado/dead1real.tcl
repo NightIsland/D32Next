@@ -1,4 +1,7 @@
 # dead1real.tcl - the real D32_DEAD1 timing of a -d1 build, without a rebuild.
+# No longer needed for builds after m103 (M10): build.tcl now passes
+# D32_DEAD1 to ks3_timing.xdc (d32_dead1), so a -d1 build is timed with these
+# constraints already.  Kept for checkpoints built before that.
 # ks3_timing.xdc enables its DEAD1 block only when it finds tclk_reg cells,
 # which synthesis renames, so a -d1 build is still timed as if DEAD1 were off.
 # This opens the routed -d1 checkpoint and applies the DEAD1 constraints
@@ -20,7 +23,7 @@ set_multicycle_path 0 -hold  -from $dead -to $core
 set_multicycle_path 1 -setup -from $core -to $dead
 set_multicycle_path 0 -hold  -from $core -to $dead
 set sam [get_cells -hierarchical -filter {NAME =~ board/core/sam/* && REF_NAME =~ FD*}]
-set abus [get_nets -quiet {board/core/a_bus[*] board/core/rnw_bus}]
+set abus [get_nets -quiet {board/core/a_bus[*] board/core/rnw_bus board/core/a_sel[*] board/core/rnw_sel}]
 set cpu [get_cells -hierarchical -filter {NAME =~ board/core/cpu/* && REF_NAME =~ FD*}]
 set_multicycle_path 2 -setup -from $cpu -through $abus -to $sam
 set_multicycle_path 1 -hold  -from $cpu -through $abus -to $sam

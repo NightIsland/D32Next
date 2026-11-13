@@ -477,28 +477,32 @@ reg  [7:0]  mmu_i0 = 8'h80, mmu_i1 = 8'h00;
 reg         mmu_x = 1'b0;                // this cycle is the board's RAM (from cycle_start)
 reg         mmu_rg = 1'b0, mmu_w9 = 1'b0;   // $FFA0-$FFAF / $FF90-$FF91
 reg  [20:0] mmu_xa = 21'd0;              // its address
-// for CPU address x: {board RAM, SAM address, board RAM address (512K: wrapped)}
-function [37:0] mmu_map(input [15:0] x);
-    reg reg_, ff, io;
+// for CPU address x: {identity (the SAM address is x), MMU register, board
+// RAM, SAM address, board RAM address (512K: wrapped)}.  The SAM address is
+// x, $FFFF (register or board RAM) or {block, x[12:0]}: one mux after the
+// decode, and a SAM register write ($FFC0-$FFDF) maps to itself, so the SAM
+// decodes those from a_sel itself (sam6883 wa/wrnw: its long register-write
+// cone does not start behind the map; M10 timing).
+function [39:0] mmu_map(input [15:0] x);
+    reg reg_, ff, io, on, ext;
     reg [7:0] b;
     begin
         reg_ = mm && (x[15:4] == 12'hffa || x[15:1] == 15'h7fc8);
+        on = mm && mmu_i0[6];
         ff = x[15:8] == 8'hff;
         io = ff && !(x[15:5] == 11'h7ff && !mmu_i0[7]);
         b  = (ff || (x[15:8] == 8'hfe && mmu_i0[3]) ? 8'h3f : mmu_tr[{mmu_i1[0], x[15:13], 3'b000} +: 8]) ^ 8'h38;
-        if (!mm || !mmu_i0[6] || reg_)
-            mmu_map = {1'b0, reg_ ? 16'hffff : x, 21'd0};
-        else if (b[7:3] != 5'd0 || (b[2:0] == 3'd7 && x[12:8] == 5'h1f && !io))
-            mmu_map = {1'b1, 16'hffff, mmu_q == 2'd1 ? {2'b11, b[5:0]} : b, x[12:0]};
-        else
-            mmu_map = {1'b0, b[2:0], x[12:0], 21'd0};
+        ext = on && !reg_ && (b[7:3] != 5'd0 || (b[2:0] == 3'd7 && x[12:8] == 5'h1f && !io));
+        mmu_map = {!reg_ && !ext && (!on || b[2:0] == x[15:13]), reg_, ext,
+                   reg_ || ext ? 16'hffff : on ? {b[2:0], x[12:0]} : x,
+                   ext ? {mmu_q == 2'd1 ? {2'b11, b[5:0]} : b, x[12:0]} : 21'd0};
     end
 endfunction
 /* verilator lint_off UNUSEDSIGNAL */
-wire [37:0] t_map = mmu_map(a);          // turbo: the CPU's access ([37:21] only)
+wire [39:0] t_map = mmu_map(a);          // turbo: the CPU's access (identity, register only)
 /* verilator lint_on UNUSEDSIGNAL */
-wire        t_mreg = mm && (a[15:4] == 12'hffa || a[15:1] == 15'h7fc8);
-wire        t_id   = !t_map[37] && t_map[36:21] == a;   // the SAM sees the CPU's address
+wire        t_mreg = t_map[38];
+wire        t_id   = t_map[39];          // the SAM sees the CPU's address
 
 // ---------------------------------------------------------------------------
 // CPU turbo (D32Next M10.2; docs/investigations/speed.md, hotspot-jit.md).
@@ -610,11 +614,13 @@ always @(posedge clk)
         end
     end
 
-wire [15:0] a_sel   = warm_d ? 16'hffff : !tm ? a : take ? tq_a : pv ? pv_a : 16'hffff;   // the CPU address of the SAM cycle
-wire        rnw_sel = warm_d | (!tm ? rnw : take ? tq_r : !pv);
-wire [37:0] c_map = mmu_map(a_sel);
+(* keep = "true" *) wire [15:0] a_sel   = warm_d ? 16'hffff : !tm ? a : take ? tq_a : pv ? pv_a : 16'hffff;   // the CPU address of the SAM cycle
+(* keep = "true" *) wire        rnw_sel = warm_d | (!tm ? rnw : take ? tq_r : !pv);
+/* verilator lint_off UNUSEDSIGNAL */
+wire [39:0] c_map = mmu_map(a_sel);
+/* verilator lint_on UNUSEDSIGNAL */
 (* keep = "true" *) wire [15:0] a_bus   = c_map[36:21];   // (MMU absent or off: a_sel)
-(* keep = "true" *) wire        rnw_bus = rnw_sel | c_map[37] | (c_map[36:21] == 16'hffff && a_sel != 16'hffff);
+(* keep = "true" *) wire        rnw_bus = rnw_sel | c_map[37] | c_map[38];   // (a register or the board's RAM: a read)
 always @(posedge clk)
     if (cycle_start) begin
         a_cyc <= a_sel[3:0]; rnw_cyc <= rnw_sel; dout_cyc <= !tm ? cpu_dout : take ? tq_d : pv_d;
@@ -653,7 +659,7 @@ mc6809i cpu (
 
 sam6883 sam (
     .clk(clk), .ce(cep), .reset(reset | ~started | warm),
-    .a(a_bus), .rnw(rnw_bus), .s(s),
+    .a(a_bus), .rnw(rnw_bus), .s(s), .wa(a_sel), .wrnw(rnw_sel),
     .cycle_start(cycle_start), .e_fall(e_fall), .q_fall(q_fall), .e(), .q(),
     .ram_we_n(ram_we_n), .ras0(ras0), .ras1(ras1_unused), .zrow(zrow), .zcol(zcol),
     .vdg_fetch(vdg_fetch), .vrow(vrow), .vcol(vcol),
