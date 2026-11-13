@@ -46,13 +46,17 @@ Post-v1.0 extras, in order (user, 7 Nov, after M12; docs/investigations/hotspot-
    off until then. Follow-up
    **M10.2c**: a 4-entry posted-write buffer (PRINT is 12.67x at 16x, -18.7%
    from the model, limited by BASIC's 6 back-to-back mode-set writes).
-2. **M9.2** MMU + 2 MB (NitrOS-9 Level 2). In progress (branch m9): MOOH
-   built; 12 Nov: NitrOS-9 L2 exists only for the i-MMU-nity board (port
-   level2/immunity, GIME-compatible $FF90/$FFAx, Dragon 64 boot via
-   stage0_d64), so i-MMU-nity semantics are added and the L2 boot disk is
-   built from source (nitros9 ded6a14) and gated against XRoar's iMMUnity.
-   User decision 12 Nov: i-MMU-nity replaces MOOH, provided OS-9 L1 and
-   NitrOS-9 L1 boot bus-identical with the board fitted (MMU off at reset).
+2. **M9.2 done (merged 13 Nov, facfba8).** i-MMU-nity (user decision 12 Nov,
+   replacing MOOH): menu MMU off / 512K / 2 MB; NitrOS-9 L2 boots on the
+   Dragon 64 (`mfree` 1904K), bus-identical to XRoar's iMMUnity; with the MMU
+   off OS-9 V1.2, V2.0 and NitrOS-9 L1 boot identically. +280 LUT +184 FF.
+   Watch in Vivado: CPU->sam.b15 is ~84-86 levels (2-clk multicycle).
+   Deviations: 2 MB leaves one drive; no SD boot; no MOOH flash. NitrOS-9
+   ded6a14 krn is $EE0 not $F00 (vectors land at $FECE): to report upstream;
+   tools/os9l2/build.sh pads its own copy.
+   **Testing workflow (user, 13 Nov), branch gatefast:** content-fingerprint
+   gate cache (unchanged inputs are not re-run), rebase-then-gate, short forms
+   for per-branch testing (~1-1.5 h); long forms only in the full tier.
 3. **M10.3** fast media in turbo (no rotational latency; user option).
 4. **M10.4** turbo-only patched BASIC ROM: FP multiply using MUL (fp ×1.9,
    no LUT). The ROMs are never shipped, so the patch ships as a file and is
@@ -78,7 +82,7 @@ levels). FP acceleration by PC (option f) goes to the later pile.
 |---|---|---|
 | HW | KS3 test feedback | fixes from the tester's session, on master first |
 | M7 | CoCo 1/2 (done in sim, 1 Nov; Vivado builds pending) | second bitstream from the same tree (MACHINE parameter); NTSC timing + 60 Hz output, CoCo keyboard, RS-DOS (WD1793 FDC), artefact colours |
-| M9 | OS-9 validation + MMU / 6309 | release gate; M9.1 done (1 Nov); see below |
+| M9 | OS-9 validation + MMU / 6309 | release gate; M9.1 done (1 Nov); M9.2 i-MMU-nity done (13 Nov) |
 | M10 | Speed: turbo | CPU-only turbo; see below |
 | M11 | CPU debug monitor | regs/mem/dis/asm, breakpoints, step, save/load blocks, kept outside the Dragon's memory (helper OSD first, Pi front end later); docs/investigations/debug-monitor.md |
 | M12 | Hotspot/JIT CPU + ROM flag markup | investigation, much later; see below |
@@ -106,7 +110,8 @@ levels). FP acceleration by PC (option f) goes to the later pile.
      DragonDOS controller, ACIA): boot, shell, disk I/O, multitasking.
    - Bus traces compared with XRoar running the same images.
    - Disks: `/home/claude/ref/os9`.
-2. **MMU + 2 MB for NitrOS-9 Level 2** (docs/investigations/mmu-2mb.md):
+2. **MMU + 2 MB for NitrOS-9 Level 2** (docs/investigations/mmu-2mb.md) —
+   done 13 Nov as i-MMU-nity, not MOOH (see Order). Original plan:
    - Design: MOOH semantics, keeping all 8 bits of the $FFAx page registers
      (256 × 8K = 2 MB in KS3 SRAM), through the CPU-cycle SRAM port M5h added.
    - Reference: XRoar's iMMUnity (`-ram 2048`); apply its upstream fix "only the
