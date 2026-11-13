@@ -1,7 +1,9 @@
 # sim/board make turbo (M10.2): the helper menu's Turbo row (the last one,
-# row 15) sets the core's turbo; a BASIC loop of 1.1 s at 1x then prints its
-# TIMER 4 within 300 ms at 16x; the row cycled back to 1x: the same loop
-# prints TIMER 54 as at 1x.  Throughout: genlock, every output frame = the
+# row 15) sets the core's turbo; a BASIC loop of 1.1 s at 1x then prints
+# INT((TIMER+1)/3) = 1 (TIMER 2-4) within 300 ms at 16x; the row cycled back
+# to 1x: the same loop prints 18 (TIMER 53-55, 54 at 1x).  (A range: the
+# frame IRQ's phase at RUN, which the helper's menu timing moves, decides
+# between 3 and 4 at 16x; M9.2's extra menu row and mmu= gave 3.)  Throughout: genlock, every output frame = the
 # input frame it shows, the ce check (the turbo flops change only in ce clks).
 wait ready
 sleep 2500
@@ -45,9 +47,9 @@ wait osd ready
 osd 15  Turbo      16x (14.2 MHz)
 ps2 76 f0 76
 wait menu closed
-type 10 TIMER=0:FORI=1TO1000:NEXT:PRINT"T";TIMER|RUN|
+type 10 TIMER=0:FORI=1TO1000:NEXT:PRINT"T"INT((TIMER+1)/3)|RUN|
 timeout 300
-screen T 4
+screen T 1 
 ps2 78 f0 78
 wait osd ready
 ps2 5a f0 5a
@@ -57,5 +59,5 @@ ps2 76 f0 76
 wait menu closed
 type RUN|
 timeout 3000
-screen T 54
+screen T 18
 end

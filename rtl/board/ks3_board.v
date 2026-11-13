@@ -308,7 +308,8 @@ end endgenerate
 
 // ===========================================================================
 // SRAM arbiter: the core's ROM port (xm_*, M5h: BASIC and cartridge ROM
-// reads, at most one per CPU cycle) first, then its media port (disk / tape
+// reads; M9.2: also the MMU's external RAM reads and writes, at SRAM pages
+// 128-255 (2 MB) or 224-255 (512K); at most one per CPU cycle) first, then its media port (disk / tape
 // image, byte access; in every state, also while loading: the core reads
 // disk headers at any time), then the loader while loading, else the frame
 // buffer writer when its FIFO is half full or the reader is idle, then the
@@ -348,8 +349,9 @@ wire [33:0] ff_q = ff_mem[ff_rp];
 
 reg        busy = 1'b0;
 reg  [2:0] gnt = 3'd0;                           // 0 loader, 1 media, 2 fb write, 3 fb read, 4 helper, 5 ROM port
-wire       xm_req;
+wire       xm_req, xm_we;
 wire [21:0] xm_addr;
+wire [7:0] xm_wdata;
 wire       h_req, h_we, h_wide;
 wire [21:0] h_addr;
 wire [15:0] h_wdata;
@@ -386,9 +388,9 @@ endcase
 
 sram_ctl sram (
     .clk(clk_sys), .reset(por), .req(busy),
-    .we(gnt == 3'd2 || (gnt == 3'd1 && dk_we) || (gnt == 3'd4 && h_we)),
+    .we(gnt == 3'd2 || (gnt == 3'd1 && dk_we) || (gnt == 3'd4 && h_we) || (gnt == 3'd5 && xm_we)),
     .wide(gnt == 3'd2 || gnt == 3'd3 || (gnt == 3'd4 && h_wide)), .addr(s_addr),
-    .wdata(gnt == 3'd2 ? ff_q[15:0] : gnt == 3'd4 ? h_wdata : {8'd0, dk_wdata}),
+    .wdata(gnt == 3'd2 ? ff_q[15:0] : gnt == 3'd4 ? h_wdata : {8'd0, gnt == 3'd5 ? xm_wdata : dk_wdata}),
     .ack(s_ack), .rdata(s_rdata),
     .ram_a(ram_a), .ram_cs_n(ram_cs_n), .ram_oe_n(ram_oe_n), .ram_we_n(ram_we_n),
     .ram_lb_n(ram_lb_n), .ram_ub_n(ram_ub_n), .dq_o(ram_dq_o), .dq_oe(ram_dq_oe), .dq_i(ram_dq_i));
@@ -809,6 +811,7 @@ wire        menu;                             // helper menu open (OSD shown, ke
 wire        h_pause;                          // helper pause request (menu | PAUSE register)
 wire [1:0]  h_vid_art;                        // helper VIDEO [1:0] (M7): artefacts 0 off, 1 KBRW, 2 KRBW
 wire [2:0]  h_turbo;                          // helper TURBO (M10.2): dragon_core turbo
+wire [1:0]  h_mmu;                            // helper MMU (M9.2), taken by the core at its cold reset
 wire        h_mr_req, h_mr_we, h_mr_ack;      // helper -> dragon_core media register port
 wire [9:0]  h_mr_addr;
 wire [31:0] h_mr_wdata, h_mr_rdata;
@@ -829,10 +832,10 @@ dragon_core #(.RAM_INIT(RAM_INIT), .RAM_CLEAR(1), .D64(STANDALONE == 0 && COCO =
     .cart_we(cart_we), .cart_addr(rom_addr[13:0]), .cart_din(rom_din),
     .xm_rom0({1'b0, ROM_PAGE}), .xm_rom1({1'b0, ROM2_PAGE}),
     .xm_cart(cart_on ? cart_src[21:14] : {1'b0, DOS_PAGE}), .xm_cart8k(!cart_on),
-    .xm_req(xm_req), .xm_addr(xm_addr), .xm_rdata(s_rdata[7:0]), .xm_ack(s_done && gnt == 3'd5),
+    .xm_req(xm_req), .xm_addr(xm_addr), .xm_we(xm_we), .xm_wdata(xm_wdata), .xm_rdata(s_rdata[7:0]), .xm_ack(s_done && gnt == 3'd5),
     .cart_present(cart_on | dos_on), .cart_autorun(CART_AUTORUN != 0 && !dos_on),
     // media: SRAM port through the arbiter, register port from the helper
-    .cart_dos(dos_on), .d64(m64), .pause(c_pause), .turbo(h_turbo),
+    .cart_dos(dos_on), .d64(m64), .pause(c_pause), .turbo(h_turbo), .mmu(h_mmu),
     .med_req(c_dsk_req), .med_we(c_dsk_we), .med_addr(c_dsk_addr), .med_wdata(c_dsk_wdata),
     .med_rdata(dsk_rdata), .med_ack(dsk_ack),
     .mr_req(h_mr_req), .mr_we(h_mr_we), .mr_addr(h_mr_addr), .mr_wdata(h_mr_wdata),
@@ -1080,7 +1083,7 @@ helper #(.MEM_KB(HELPER_KB), .FW_HEX(FW_HEX), .VID_ART(COCO != 0 && COCO_PAL == 
     .mr_ack(h_mr_ack), .mr_rdata(h_mr_rdata),
     .cart_base(h_cart_base), .cart_go(h_cart_go), .cart_rom(h_cart_rom), .loading(loading),
     .rom_st({COCO_PAL != 0, COCO != 0, m64, no_dos, DOS_GO != 0, STANDALONE != 0, hold}), .rom_crc(~rom_crc), .cart_crc(~cart_crc),
-    .vid_art(h_vid_art), .turbo(h_turbo),
+    .vid_art(h_vid_art), .turbo(h_turbo), .mmu(h_mmu),
     .rom_go(h_rom_go), .rom_nodos(h_rom_nodos), .rom_rel(h_rom_rel), .rom_d64(h_rom_d64),
     .reboot_rq(key_reboot | btn_reboot), .reboot(h_reboot), .trap(h_trap));
 

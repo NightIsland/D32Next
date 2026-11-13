@@ -1,0 +1,75 @@
+diff -ru xa/src/dragon/dragon.c xb/src/dragon/dragon.c
+--- a/src/dragon/dragon.c	2026-11-07 22:26:36.008267771 +0000
++++ b/src/dragon/dragon.c	2026-11-12 13:43:41.196912643 +0000
+@@ -851,6 +851,25 @@
+ 	xref.firq = firq;
+ }
+ 
++// (0009) iMMUnity replaces cpu_cycle: immunity.c calls xref_immunity_pre()
++// where cpu_cycle has its hooks (IRQ events, RAM write ticks for the
++// late-fetch HAZARD tags), and the bus trace comes after its cycle (it sets
++// CPU->D for its own RAM after dragon_cpu_cycle).
++void xref_immunity_pre(struct dragon *md, bool RnW) {
++	if (xref.enabled && !md->clock_inhibit) {
++		xref_irqs(md);
++		if (!RnW)
++			xref_pre_write(md);
++	}
++}
++
++static void xref_immunity_cycle(void *sptr, bool RnW, uint16_t A) {
++	struct dragon *md = ((struct immunity *)sptr)->dragon;
++	immunity_cpu_cycle(sptr, RnW, A);
++	if (xref.enabled && !md->clock_inhibit)
++		xref_cpu_cycle(md, RnW, A);
++}
++
+ static void xref_keys_frame(struct dragon *md, long frame) {
+ 	bool changed = 0;
+ 	for (unsigned i = 0; i < xref.nkeys; i++) {
+@@ -1144,7 +1163,7 @@
+ 
+ 	// CPU cycle handling
+ 	if (md->immunity) {
+-		md->CPU->mem_cycle = DELEGATE_AS2(void, bool, uint16, immunity_cpu_cycle, md->immunity);
++		md->CPU->mem_cycle = DELEGATE_AS2(void, bool, uint16, xref_immunity_cycle, md->immunity);
+ 	} else {
+ 		md->CPU->mem_cycle = DELEGATE_AS2(void, bool, uint16, cpu_cycle, md);
+ 	}
+diff -ru xa/src/dragon/immunity.c xb/src/dragon/immunity.c
+--- a/src/dragon/immunity.c	2026-07-27 20:58:31.000000000 +0100
++++ b/src/dragon/immunity.c	2026-11-12 13:43:41.200826097 +0000
+@@ -19,6 +19,7 @@
+ #include "top-config.h"
+ 
+ #include <assert.h>
++#include <stdlib.h>
+ 
+ #include "array.h"
+ 
+@@ -142,7 +143,7 @@
+ 
+ void immunity_reset(struct immunity *cj, bool hard) {
+ 	if (hard) {
+-		ram_clear(cj->mem, ram_init_random);
++		ram_clear(cj->mem, getenv("XREF_EXTMEM_SET") ? ram_init_set : ram_init_random);  // (D32Next 0009)
+ 	}
+ 	cj->init0 = 0x80;
+ }
+@@ -210,7 +211,7 @@
+ 		bool int_mem = (!cocoram
+ 				 || (cocoram
+ 				     && ((bank & 0x07) == 0x07)
+-				     && ((A & 0x1e00) == 0x1e00)
++				     && ((A & 0x1f00) == 0x1f00)
+ 				     && !io
+ 				    )
+ 				);
+@@ -255,6 +256,7 @@
+ 	}
+ 
+ 	// Common cycle handling
++	{ void xref_immunity_pre(struct dragon *, bool); xref_immunity_pre(md, RnW); }  // (D32Next 0009)
+ 	dragon_cpu_cycle(md, RnW, A, md->SAM->Zrow, md->SAM->Zcol);
+ 
+ 	// Ensure iMMUnity RAM is used for reads where appropriate

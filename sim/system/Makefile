@@ -42,6 +42,7 @@
 #                   disk + tape, random pauses (below); MEDIA='...' selects
 #   make d64        M6 Dragon 64 (XRoar -machine dragon64) vs XRoar: boot,
 #                   64K mode + RAM test, ACIA, warm reset, DragonDOS (below)
+#   make mmu        M9.2 i-MMU-nity vs XRoar iMMUnity; mmuoff, os9l2 (below)
 #   make coco       M7 Tandy CoCo (dragon_core COCO = 1) vs XRoar -machine
 #                   cocous / coco / coco2bus (below); COS='...' selects
 #   make fmt-short / os9-short / media-short / coco-short: the smoke-tier
@@ -63,7 +64,7 @@ RTL     := $(addprefix $(ROOT)/rtl/,dragon_core.v mc6809i.v sam6883.v vdg6847.v 
 VFLAGS  := -O3 --x-assign fast --x-initial fast --noassert -Wno-fatal \
            -CFLAGS "-O2" $(ROOT)/rtl/lint.vlt
 
-.PHONY: all build run cmp lint clean m2 cart warm ghost tape media fmt rec cue rate d64 coco os9
+.PHONY: all build run cmp lint clean m2 cart warm ghost tape media fmt rec cue rate d64 coco os9 mmu
 all: cmp
 
 $(B)/ram_init.hex: $(GOLDEN)/ram_init.bin
@@ -825,3 +826,25 @@ $(B)/d1/Vdragon_core: tb.cpp $(ROOT)/fw/caswr.c $(ROOT)/fw/caswr.h $(RTL) $(ROOT
 	  -GRAM_INIT='"$(abspath $(B)/ram_init.hex)"' -Mdir $(B)/d1/obj $(RTL) $(abspath tb.cpp) $(ROOT)/fw/caswr.c -o ../Vdragon_core
 turbo-d1: $(B)/d1/Vdragon_core
 	D1=1 TOL=10 ROOT=$(ROOT) B=$(B) sh $(ROOT)/tools/turbo/run.sh out_turbo-d1 $(TURBOS_D1)
+
+# M9.2 MMU (D32Next; tools/mmutest/run.sh lists the scenarios): the
+# i-MMU-nity (dragon_core mmu = 1 512K / 2 2 MB) vs XRoar's iMMUnity
+# (-machine-opt immunity with the upstream fix): a register/mapping test ROM
+# and a 2 MB walk (tools/mmutest/gen.py); the core without it vs plain XRoar;
+# 512K aliasing; turbo 2x/16x (and DEAD1) = 1x.  XMMU = an XRoar built with
+# tools/xroar-ref 0001-0009.
+XMMU ?= $(or $(D32_REF),$(ROOT)/../ref)/xroar-build/src/xroar
+MMUS ?= imm off walk walk512 turbo
+.PHONY: mmu
+mmu: $(B)/Vdragon_core $(B)/d1/Vdragon_core
+	ROOT=$(ROOT) B=$(B) XMMU=$(XMMU) sh $(ROOT)/tools/mmutest/run.sh out_mmu $(MMUS)
+# M9.2: OS-9 with the i-MMU-nity (tools/mmutest/os9.sh): mmuoff = OS-9 V1.2,
+# V2.0 (Spanish) and NitrOS-9 L1 with the board fitted, MMU off: RTL = XRoar immunity, and
+# = plain XRoar except reads of the board's registers; os9l2 = NitrOS-9 L2
+# (tools/os9l2/build.sh, needs lwtools 4.25 + ToolShed) booted on the RTL
+# and XRoar immunity.  ~20 min (mmuoff) / ~1 h (os9l2).
+.PHONY: mmuoff os9l2
+mmuoff: $(B)/Vdragon_core
+	ROOT=$(ROOT) B=$(B) XMMU=$(XMMU) OS9D=$(OS9D) sh $(ROOT)/tools/mmutest/os9.sh out_mmuoff v12s v20 nitro
+os9l2: $(B)/Vdragon_core
+	ROOT=$(ROOT) B=$(B) XMMU=$(XMMU) OS9D=$(OS9D) sh $(ROOT)/tools/mmutest/os9.sh out_os9l2 l2
