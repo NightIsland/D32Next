@@ -18,6 +18,8 @@
 //                  third buffer uses only 0x100000-0x111FFF (288 lines), so
 //   pages  69-71   from 0x114000: the debug monitor overlay (M11, mon.h)
 //   pages  72-255  drives 1-4, 46 pages (736 KiB) each 0x120000 + d * 0xB8000
+//   M9.2: MMU RAM 2 MB = pages 128-255 (drive 1 only), 512K = pages 224-255
+//   (drives 1-3); M_DRIVES
 // A drive slot holds a 720 KiB image plus up to 16 KiB of header (VDK).  The
 // slot beyond the file is kept 0: a format may grow the image there (M5e,
 // dragon_core GEOM), and XRoar saves unwritten new tracks as 0.  A grown
@@ -93,6 +95,7 @@ void media_save(void)
     p = cpy(cpy(cpy(cpy(cpy(cpy(cpy(p, "machine="), coco ? "coco" : machine64 ? "d64" : "d32"), "\nrom="), rom_name), "\ndos="), dos_name), "\n");
     if (coco) { p = cpy(cpy(cpy(p, "ext="), ext_name), "\nartefact="); *p++ = '0' + art_mode; *p++ = '\n'; }
     p = cpy(p, "turbo="); *p++ = '0' + turbo; *p++ = '\n';
+    p = cpy(p, "mmu="); *p++ = '0' + mmu; *p++ = '\n';
     for (int s = 0; s < M_SLOTS; s++) {
         p = cpy(p, slot_key[s]);
         *p++ = '=';
@@ -122,6 +125,7 @@ void media_init(int pass)                      // 0: machine=, rom=, dos= (the R
         if (!pass && !strcmp(l, "machine")) machine64 = !coco && !strncmp(v, "d64", 3);
         if (!pass && coco && !strcmp(l, "artefact") && *v >= '0' && *v <= '2') HW_VIDEO = art_mode = *v - '0';
         if (!pass && !strcmp(l, "turbo") && *v >= '0' && *v <= '4') HW_TURBO = turbo = *v - '0';
+        if (!pass && !strcmp(l, "mmu") && *v >= '0' && *v <= '2' && !(HW_ROM & ROM_SA)) HW_MMU = mmu = *v - '0';
         for (int k = 0; k < 3 && !pass; k++)
             if (!strcmp(l, k == 2 ? "ext" : k ? "dos" : "rom")) {
                 char *d = k == 2 ? ext_name : k ? dos_name : rom_name;
@@ -391,6 +395,7 @@ int media_mount(int s, const char *path, const char *name, int save)
             if (hd[10] & 1) ro = 1;             // VDK write protect flag
         } else if (n % 128 > 4 || (n - n % 128) % 256) err = "Unknown disk image size";   // JVC: header = size % 128
         if (n > DRV_MAX) err = "Disk image too large";
+        if (s >= M_DRIVES) err = "Drive off: SRAM used by the MMU";
     } else if (s == M_TAPE) {
         if (n > TAPE_MAX) err = "Tape image too large";
     } else if (s == M_REC) {
@@ -497,7 +502,7 @@ int media_mount(int s, const char *path, const char *name, int save)
 #define PG_ROM2 0x03C000u                      // page 15 (ROM2_PAGE): Dragon 64 IC18
 char rom_name[13] = "d32.rom", dos_name[13] = "ddos10.rom", ext_name[13] = "extbas11.rom";
 char rom_msg[48];
-uint8_t rom_err, machine64, coco, art_mode, turbo;
+uint8_t rom_err, machine64, coco, art_mode, turbo, mmu;
 
 int rom_known(uint32_t crc, int kind)
 {
@@ -526,7 +531,10 @@ int media_roms(int force)                      // force: the menu changed the ch
     static char path[32];
     uint32_t st = HW_ROM, lcrc[2] = { HW_ROMCRC, HW_CARTCRC }, c = ~0u, cc = 0, pz = 2;
     if (st & ROM_SA) return 0;                 // standalone: the ROMs are in the bitstream
-    if (force) media_save();
+    if (force) {
+        media_save();
+        for (int d = 0; d < 4; d++) nz_end[d] = DRV_MAX;   // (an MMU change: its RAM may have used drive slots)
+    }
     int fw = (st & ROM_D64) || rom_known(lcrc[0], coco ? 7 : 0), dos = (st & ROM_DOS) && strcmp(dos_name, "none"), reload = force;
     int d64 = machine64 && !coco, two = d64 || coco;   // CoCo (M7): ext + bas in the ROM page, as the D64's two ROMs
     if (fw && !d64 && !strcmp(rom_name, coco ? "bas13.rom" : "d32.rom") && (!coco || !strcmp(ext_name, "extbas11.rom")) &&

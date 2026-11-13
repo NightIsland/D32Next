@@ -75,6 +75,9 @@
 #                   colours typed in BASIC, output frames vs XRoar's 2-bit
 #                   renderer), cocofb (VIDEO_FB 858 x 525 27 MHz), cocopal
 #                   (COCO_PAL = 1: 576p, core vs XRoar coco)
+#   make mmu        M9.2: the MMU row (512K, then 2 MB) and BASIC POKE/PEEK of
+#                   external blocks through the board's arbiter (mmu.script;
+#                   not in all)
 #   make ce-mutant  proves that check: the warm-reset CPU strobe without ce
 #                   (the glue before the multicycle change) must fail it
 ROOT    := $(abspath ../..)
@@ -108,7 +111,7 @@ VBASE   := -O3 --x-assign fast --x-initial fast --noassert -Wno-fatal $(ROOT)/rt
 VFLAGS  := $(VBASE) -CFLAGS "-O2 -I$(abspath $(B))" $(B)/ce_check.vlt
 VNCE    := $(VBASE) -CFLAGS "-O2 -DNO_CE -I$(abspath $(B))"
 
-.PHONY: turbo turbo-d1 synth-coco depth-coco lint-coco coco cocoscan cocoart cocofb cocopal cocoall roms romfw romsd rom12a romnone rom64 helper all video scan nocfg keys buttons sound media fb fb64 fbfast fbslow fbrate standalone sados diag dos cas e2e fmt rec tape dac synth depth build lint clean ce-mutant rate os9
+.PHONY: turbo turbo-d1 synth-coco depth-coco lint-coco coco cocoscan cocoart cocofb cocopal cocoall roms romfw romsd rom12a romnone rom64 helper all video scan nocfg keys buttons sound media fb fb64 fbfast fbslow fbrate standalone sados diag dos cas e2e fmt rec tape dac synth depth build lint clean ce-mutant rate os9 mmu
 all: video scan nocfg keys buttons sound media fb fb64 fbfast fbslow fbrate standalone sados diag tape dac helper
 
 # $(call same_bus,A,B,N): bus traces A and B (plain or .gz) agree over the
@@ -235,7 +238,7 @@ buttons: $(B)/Vks3_board
 
 # The check must catch a real violation: rebuild with the warm-reset extra
 # CPU e_fall in the clk after the reset (no ce on the board), run buttons.
-ce-mutant: $(B)/ce_check.h $(B)/ram_init.hex
+ce-mutant: $(B)/ce_check.h $(B)/ram_init.hex $(B)/diag_ref.h
 	mkdir -p $(B)/mutant out/mutant
 	sed 's/(ce \& (~started | warm_d))/(ce \& ~started) | warm_d/' $(filter %dragon_core.v,$(CORE)) > $(B)/mutant/dragon_core.v
 	! cmp -s $(filter %dragon_core.v,$(CORE)) $(B)/mutant/dragon_core.v
@@ -607,6 +610,15 @@ turbo: $(B)/Vks3_board
 	  --script turbo.script --out out/turbo
 	MTOOLS_SKIP_CHECK=1 mtype -i out/turbo/internal.img ::/machines/dragon/d32next.cfg | grep -q '^turbo=0$$'
 	rm -f out/turbo/frames.bin
+# M9.2 MMU: mmu.script (menu row MMU -> 512K -> 2 MB, BASIC POKE/PEEK through
+# segment 7), settings mmu=2
+mmu: $(B)/Vks3_board
+	rm -rf out/mmu && mkdir -p out/mmu
+	python3 $(ROOT)/tools/helper/mkcards.py out/mmu --roms $(ROOT)/roms
+	$(B)/Vks3_board --rom $(ROM) --frames 100000 --sd0 out/mmu/internal.img:sdsc --sd1 out/mmu/external.img \
+	  --script mmu.script --out out/mmu
+	MTOOLS_SKIP_CHECK=1 mtype -i out/mmu/internal.img ::/machines/dragon/d32next.cfg | grep -q '^mmu=2$$'
+	rm -f out/mmu/frames.bin
 # M10.2b: the same on DEAD1 = 1 (CPU strobes in clks without ce, so no ce check)
 turbo-d1: $(B)/d1/Vks3_board
 	rm -rf out/turbo-d1 && mkdir -p out/turbo-d1
