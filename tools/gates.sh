@@ -139,7 +139,7 @@ lane() { for g; do d=${g%%:*}; t=${g#*:}; l=$G/$(basename $d)_$t.log; s=$(date +
     then r=PASS; else r=FAIL; fi
     e=$(( $(date +%s) - s ))
     if [ $r = PASS ] && [ "$f" = "$(case $d in sim/system|sim/board) ;; *) unset XROAR ;; esac; fp)" ]; then
-        c="$d $t $f PASS $e $(date +%F) $(git -C "$R" describe --always --dirty)"
+        c="$d $t $f PASS $e $(date +%F) $(git -C "$R" rev-parse --short HEAD)$(git -C "$R" diff --quiet HEAD || echo +)"
         echo "$c" >> "$C"; (flock 9; echo "$c" >&9) 9>> "$SC"
     elif [ $r = PASS ]; then r="PASS (inputs changed during the run: not cached)"; fi
     echo "$r $d $t ${e}s" | sed 's/^\(PASS\) (\(.*\)) \(.*\)/\1 \3 (\2)/' >> "$S"

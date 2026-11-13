@@ -9,20 +9,26 @@
    run_in_background waiter on each.  Never touch /home/claude/d32next/sim.
 
 ## Done
-- (nothing yet)
+- tools/gates.sh: fingerprint cache (sim/gates/cache.txt + shared
+  /home/claude/gatecache.txt, flock), NOCACHE=1 / `full force`, header docs,
+  area table on short forms; CLAUDE.md Testing (rebase-then-gate, cache).
+- Short variants: system dos-short d64-short turbo-d1-short mmuoff-short
+  (os9.sh v12b) os9l2-short (os9.sh l2s); board mmu-short (mmus.script)
+  turbo-short turbo-d1-short (turbos.script) all-short.
+- Cache logic checked on sim/hdmi:all (PASS, then cached, NOCACHE, FAIL not cached).
 
-## In progress
-- tools/gates.sh fingerprint cache (local + shared), NOCACHE / full force.
-
-## Next
-- short variants: board mmu-short turbo-short turbo-d1-short all-short; system
-  turbo-d1-short d64-short mmuoff-short os9l2-short dos-short; area table.
-- CLAUDE.md "Testing": rebase-then-gate.
-- Verify after d32next's smoke is DONE: (a) smoke twice, (b) touch
-  rtl/pia6821.v, (c) each new short once; trace-cost experiment.
+## In progress / next (after d32next's smoke is DONE)
+- chain (sim/gates/chain.log): smoke (-> smoke1.txt), smoke again (cached,
+  -> smoke2.txt), then the 9 new shorts (sim/gates/gates.txt).
+- (b) touch rtl/pia6821.v: units + fingerprints of system/board; revert.
+- trace-cost experiment (d64 m64-like run with/without --no-bus/--no-frames).
 
 ## Re-run commands
-- smoke: `sh tools/gates.sh smoke` (sim/gates/smoke.txt)
+- chain: `setsid nohup sh -c 'sh tools/gates.sh smoke; mv sim/gates/smoke.txt sim/gates/smoke1.txt; sh tools/gates.sh smoke; mv sim/gates/smoke.txt sim/gates/smoke2.txt; GATES="$SHORTS" sh tools/gates.sh' > sim/gates/chain.log 2>&1 &`
+  SHORTS='sim/system:dos-short sim/system:d64-short sim/system:turbo-d1-short
+  sim/system:mmuoff-short sim/system:os9l2-short sim/board:mmu-short
+  sim/board:turbo-short sim/board:turbo-d1-short sim/board:all-short'
+  (if interrupted, re-run only the missing steps; summaries skip PASS gates)
 
 ## Gates passed
 - none yet
