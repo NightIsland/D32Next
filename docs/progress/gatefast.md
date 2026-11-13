@@ -31,7 +31,8 @@
   (if interrupted, re-run only the missing steps; summaries skip PASS gates)
 
 ## Gates passed
-- none yet
+- (a) smoke1 17/17 PASS 3895 s wall; smoke2 17/17 cached, 8 s wall.
+- (c) shorts started 18:32 (sim/gates/gates.txt).
 
 ## XRoar reference (13 Nov 17:30)
 - Architect asked to rebuild /home/claude/ref/xroar-build with 0001-0009
