@@ -1,61 +1,148 @@
 #!/bin/sh
 # gates.sh - the D32Next gate runner (replaces the per-branch gates_*.sh).
-#   sh tools/gates.sh smoke     smoke tier: every feature branch and merge (~30 min)
-#   sh tools/gates.sh full      every gate (periodic, before packages/Vivado/
-#                               release; ~8 h): setsid nohup sh tools/gates.sh
-#                               full > sim/gates/full.log 2>&1 &
-#   GATES='sim/system:dos sim/board:roms' sh tools/gates.sh
+#   sh tools/gates.sh smoke     smoke tier: every feature branch and merge (~1 h)
+#   sh tools/gates.sh full      every gate in its long form (periodic, before
+#                               packages/Vivado/release; ~18 h uncached):
+#                               setsid nohup sh tools/gates.sh full > sim/gates/full.log 2>&1 &
+#   sh tools/gates.sh full force   the same, ignoring the cache (= NOCACHE=1)
+#   GATES='sim/system:dos-short sim/board:mmu-short' sh tools/gates.sh
 #                               targeted gates (pick them from the table)
 # Lane A: the sim/system gates; lane B: the rest (smoke: balanced by hand).
 # LANES=2 (default) runs both in parallel, J=1 each; LANES=1 runs A then B.
 # Results: one line per gate in sim/gates/<smoke|full|gates>.txt as soon as
-# it ends, logs sim/gates/*.log.  board:os9-short (~13 min) is targeted only.
-# Restart-safe: gates already PASS there are skipped (after a container
-# restart: rm -rf sim/*/build first); delete the file for a new run.
+# it ends, logs sim/gates/*.log.  Restart-safe: gates already PASS there are
+# skipped (after a container restart: rm -rf sim/*/build first); delete the
+# file for a new run.
 #
-# Area (what the change touches)   gates (dir:target; smoke always as well)
-# FDC, media arbiter, dsk_*        system:dos fmt media os9 d64, board:roms e2e
-#                                  fmt os9; CoCo RS-DOS: system:coco
-# tape: cas_player, recorder       system:tape rec cue rate media, board:rec all
-# video: vdg6847, HDMI, scaler     vdg:test hdmi:all, board:all cocoall,
-#                                  system:cmp coco
-# CPU: mc6809i                     system:cputest cmp m2 cart warm ghost d64
-# SAM: sam6883, rates              sam:test, system:rate d64 cmp, board:all
-# PIA, keyboard                    pia:test, system:ghost m2 cart, board:all
-# CoCo (COCO = 1)                  system:coco, board:cocoall
-# board glue, helper, firmware     board:all e2e roms rec fmt os9 ce-mutant
-# debug unit, monitor (M11)       system:dbgbp dbgstep dbgedit dbgbrk dbgmut,
+# Cache: a gate whose inputs are byte-identical to a PASS run is not re-run
+# ("PASS <dir> <target> 0s (cached <commit>)").  Its fingerprint is a sha256
+# over: "<dir> <target> J=1"; verilator/yosys/python3/cc versions; the
+# environment variables the inputs read (every NAME ?= / ${NAME:-} in them,
+# plus D32_REF XROAR XMMU XDBG OS9D NITROS9DIR) as set; and "sha256 path" of
+# every input file.  The input files are a closure: start with the gate dir's
+# files (git ls-files -co --exclude-standard: tracked + new, no out*/build/
+# obj*); scan each text file for repo paths (rtl/ fw/ tools/ sim/golden/
+# roms/, e.g. $(ROOT)/rtl/x.v, ../../fw/caswr.h) and for bare file names that
+# exist beside it (#include "x.h", `include "x.vh"); add what they name and
+# scan that too, until nothing is new.  rtl/ and fw/ files are scanned for
+# bare names only (their paths are comments), and tools/gates.sh is left out
+# (what it passes to make is in the fingerprint).  A path names a file; a directory, or
+# a path with make/shell variables (cut at the last existing directory), adds
+# that directory's files (rtl/ = rtl/*, roms/ = every ROM); any tools/<x>/
+# path adds all of tools/<x>/ (scripts call their siblings).  Outside the
+# repo: the XRoar binary run.sh uses (${XROAR:-$D32_REF/xroar-build/src/xroar},
+# XMMU, XDBG; it carries tools/xroar-ref/*.patch, also hashed) for sim/system
+# and sim/board; XRoar's source tree ($D32_REF/xroar-1.12.1) for the unit sims
+# that compile it; every disk in ${OS9D:-$D32_REF/os9} if OS9D is read; for
+# tools/os9l2: $D32_REF/tools/bin/* and the NitrOS-9 checkout's HEAD + diff.
+# Over-inclusion only costs a re-run.  The cache lines
+# "<dir> <target> <fingerprint> PASS <secs> <date> <commit>" go to
+# sim/gates/cache.txt and to the shared $GATECACHE (default
+# /home/claude/gatecache.txt, appended under flock), both read on lookup, so
+# a gate passed in any worktree (master in /home/claude/d32next, a branch in
+# its own) is not re-run elsewhere on the same inputs.  A FAIL is never
+# cached; neither is a PASS whose inputs changed during the run.
+# NOCACHE=1 (or "full force") runs every gate (PASSes are still recorded).
+#
+# Rebase-then-gate: a branch rebases onto current master before its final
+# targeted gates + smoke, so the merge is a fast-forward of the tested tree
+# and needs no re-run.  If the merged tree differs from the gated one only in
+# docs, the branch's gates stand; the cache enforces both automatically
+# (unchanged inputs = cached), so a re-run on master costs minutes.
+#
+# Per branch / merge: the short targeted gates of the area + smoke (~1-1.5 h).
+# The long forms (no -short) run in the full tier, before a hardware build,
+# package or release, or about weekly.
+# Area (what the change touches)   per-branch gates (dir:target; + smoke)
+# FDC, media arbiter, dsk_*        system:dos-short d64-short, board:os9-short
+#                                  (smoke: system fmt/os9/media-short, board
+#                                  fmt-short); CoCo RS-DOS: system:coco-short
+# tape: cas_player, recorder       system:tape rec cue rate, board:rec all-short
+# video: vdg6847, HDMI, scaler     vdg:test hdmi:all, board:all-short cocoall,
+#                                  system:cmp coco-short
+# CPU: mc6809i                     system:cputest cmp m2 cart warm ghost d64-short
+# SAM: sam6883, rates              sam:test, system:rate d64-short cmp,
+#                                  board:all-short
+# PIA, keyboard                    pia:test, system:ghost m2 cart, board:all-short
+# CoCo (COCO = 1)                  system:coco-short, board:cocoall
+# board glue, helper, firmware     board:all-short os9-short ce-mutant mmu-short
+#                                  turbo-short
+# debug unit, monitor (M11)        system:dbgbp dbgstep dbgedit dbgbrk dbgmut,
 #                                  board:dbg
-# timing, ce, multicycle           board:all ce-mutant synth depth
-# CPU turbo (M10.2), ROM cache     system:turbo turbo-d1 cputest cmp m2 dbgbp, board:turbo turbo-d1
-#                                  all ce-mutant depth
-# MMU (M9.2 i-MMU-nity), xm_* writes system:mmu mmuoff os9l2 cmp m2 d64 turbo
-#                                  turbo-d1 cputest, board:mmu all turbo
+# timing, ce, multicycle           board:all-short ce-mutant synth depth
+# CPU turbo (M10.2), ROM cache     system:turbo-short turbo-d1-short cputest cmp
+#                                  m2 dbgbp, board:turbo-short turbo-d1-short
+#                                  all-short ce-mutant depth
+# MMU (M9.2 i-MMU-nity), xm_* writes system:mmu mmuoff-short os9l2-short cmp m2
+#                                  d64-short turbo-short turbo-d1-short cputest,
+#                                  board:mmu-short all-short turbo-short
 #                                  ce-mutant synth depth (os9l2: lwtools + ToolShed)
 # The CoCo bitstream's synth/depth/lint: board:synth-coco depth-coco lint-coco.
 export D32_REF=${D32_REF:-/home/claude/ref}
 R=$(cd "$(dirname "$0")/.." && pwd)
 G=$R/sim/gates
 T=${1:-gates}
+[ "${2:-}" = force ] && NOCACHE=1
+C=$G/cache.txt
+SC=${GATECACHE:-/home/claude/gatecache.txt}
 U="sim/vdg:test sim/hdmi:all sim/pia:test sim/sam:test"
 case $T in
 smoke) A="sim/system:cmp sim/system:m2 sim/system:dbgbp sim/system:fmt-short sim/system:os9-short sim/system:media-short sim/system:turbo-short $U"
        B="sim/board:lint sim/board:lint-coco sim/board:synth sim/board:depth sim/board:fmt-short sim/system:coco-short" ;;
 full)  A=$(for t in cmp m2 cart warm ghost cputest dbgbp dbgstep dbgedit dbgbrk dbgmut tape dos media rec cue rate d64 coco fmt os9 turbo turbo-d1 mmu mmuoff os9l2; do printf 'sim/system:%s ' $t; done)
        B="$(for t in lint lint-coco all cocoall roms e2e rec ce-mutant dbg turbo turbo-d1 synth synth-coco depth depth-coco os9 fmt mmu; do printf 'sim/board:%s ' $t; done)$U" ;;
-gates) [ -n "$GATES" ] || { sed -n '2,8p' "$0"; exit 2; }
+gates) [ -n "$GATES" ] || { sed -n '2,10p' "$0"; exit 2; }
        A=; B=; for g in $GATES; do case $g in sim/system:*) A="$A $g" ;; *) B="$B $g" ;; esac; done ;;
-*)     sed -n '2,8p' "$0"; exit 2 ;;
+*)     sed -n '2,10p' "$0"; exit 2 ;;
 esac
 S=$G/$T.txt
-mkdir -p "$G"; touch "$S"; sed -i '/^DONE/d' "$S"
+mkdir -p "$G"; touch "$S" "$C"; sed -i '/^DONE/d' "$S"
 unset FMT MEDIA COS OS9S TAPES RECS CUES RATES D64S   # the scenario lists: the Makefiles' own
-lane() { for g; do d=${g%%:*}; t=${g#*:}; l=$G/$(basename "$d")_$t.log; s=$(date +%s)
+# fp: gate $d:$t's fingerprint (header; the environment as make sees it)
+fp() { (cd "$R" || exit 1; L=$G/fp_$(basename "$d")_$t; : > $L.all
+    git ls-files -co --exclude-standard -- "$d" | grep -Ev "^$d/(out|build|obj)" > $L.new
+    while sort -u $L.new | comm -23 - $L.all > $L.todo; [ -s $L.todo ]; do
+        sort -u $L.all $L.todo -o $L.all; : > $L.new
+        while read -r f; do
+            case $f in rtl/*|fw/*|tools/gates.sh) ;; *) grep -IohE '(rtl|fw|tools|sim/golden|roms)/[A-Za-z0-9_.+/-]*' "$f" ;; esac | sort -u | while read -r p; do
+                while [ -n "$p" ] && [ ! -e "$p" ]; do case $p in */*) p=${p%/*} ;; *) p= ;; esac; done
+                case ${p%/} in
+                ''|tools|sim/golden) ;;
+                tools/*) x=${p#tools/}; git ls-files -co --exclude-standard -- "tools/${x%%/*}" ;;
+                roms*) if [ -d "$p" ]; then find -L roms -maxdepth 1 -type f; else echo "$p"; fi ;;
+                *) if [ -d "$p" ]; then git ls-files -co --exclude-standard -- "${p%/}" | grep -v "^${p%/}/.*/"; else echo "$p"; fi ;;
+                esac
+            done
+            grep -IohE '[A-Za-z0-9_][A-Za-z0-9_.-]*\.(v|sv|vh|vlt|h|c|cpp|S|py|sh|script|ys|xdc|ld|tcl)' "$f" | sort -u | while read -r n; do
+                [ -f "${f%/*}/$n" ] && echo "${f%/*}/$n"; done
+        done < $L.todo | grep -Ev '^sim/[^/]+/(out|build|obj)|^tools/gates.sh$' > $L.new
+    done
+    echo "$d $t J=1"; verilator --version; yosys -V 2> /dev/null; python3 --version; cc --version | head -1
+    for n in $(grep -IohE '^[A-Z_][A-Z0-9_]* *\?=|\$\{[A-Z_][A-Z0-9_]*:?[-=]' $(cat $L.all) | tr -dc 'A-Z0-9_\n' | sort -u) D32_REF XROAR XMMU XDBG OS9D NITROS9DIR; do
+        printenv $n > /dev/null && echo "env $n=$(printenv $n)"; done | sort -u
+    xargs -d '\n' sha256sum < $L.all
+    case $d in
+    sim/system|sim/board) for x in "${XROAR:-$D32_REF/xroar-build/src/xroar}" "${XMMU:-}" "${XDBG:-}"; do [ -n "$x" ] && sha256sum "$x"; done ;;
+    *) grep -q XROAR "$d/Makefile" && find "$D32_REF/xroar-1.12.1" -name '*.[ch]' -type f | sort | xargs -d '\n' sha256sum ;;
+    esac
+    grep -ql OS9D $(cat $L.all) && sha256sum "${OS9D:-$D32_REF/os9}"/*
+    if grep -q '^tools/os9l2/' $L.all; then N=${NITROS9DIR:-$D32_REF/nitros9-src/nitros9}
+        sha256sum "$D32_REF"/tools/bin/*; git -C "$N" rev-parse HEAD; git -C "$N" diff | sha256sum; fi
+    rm -f $L.new $L.todo $L.all) 2>&1 | sha256sum | cut -c1-64; }
+lane() { for g; do d=${g%%:*}; t=${g#*:}; l=$G/$(basename $d)_$t.log; s=$(date +%s)
     grep -q "^PASS $d $t " "$S" && continue
+    f=$(case $d in sim/system|sim/board) ;; *) unset XROAR ;; esac; fp)
+    if [ -z "$NOCACHE" ] && h=$(cat "$C" "$SC" 2> /dev/null | grep -m1 "^$d $t $f PASS "); then
+        echo "PASS $d $t 0s (cached $(echo $h | cut -d" " -f7))" >> "$S"; continue; fi
     # the unit sims use XROAR as the XRoar source directory: not the binary
     if (cd "$R/$d" && case $d in sim/system|sim/board) ;; *) unset XROAR ;; esac && make J=1 "$t") > "$l" 2>&1
     then r=PASS; else r=FAIL; fi
-    echo "$r $d $t $(( $(date +%s) - s ))s" >> "$S"
+    e=$(( $(date +%s) - s ))
+    if [ $r = PASS ] && [ "$f" = "$(case $d in sim/system|sim/board) ;; *) unset XROAR ;; esac; fp)" ]; then
+        c="$d $t $f PASS $e $(date +%F) $(git -C "$R" describe --always --dirty)"
+        echo "$c" >> "$C"; (flock 9; echo "$c" >&9) 9>> "$SC"
+    elif [ $r = PASS ]; then r="PASS (inputs changed during the run: not cached)"; fi
+    echo "$r $d $t ${e}s" | sed 's/^\(PASS\) (\(.*\)) \(.*\)/\1 \3 (\2)/' >> "$S"
     # a gate's own outputs only (coco-short runs in lane B in the smoke tier)
     case $d:$t in sim/system:cmp) o=out ;; sim/system:cputest) o=out_cpu ;; sim/system:dbg*) o=out_dbg ;; sim/system:*) o=out_${t%-short} ;; *) o= ;; esac
     [ -n "$o" ] && rm -rf "$R/sim/system/$o"
@@ -65,4 +152,4 @@ s0=$(date +%s)
 if [ "${LANES:-2}" = 2 ]; then lane $A & a=$!; lane $B & b=$!; wait $a; wait $b
 else lane $A; lane $B; fi
 rm -rf "$R"/sim/*/build/obj "$R"/sim/*/build/*/obj
-echo "DONE $T $(( $(date +%s) - s0 ))s wall; $(grep -c '^FAIL' "$S") FAIL; sim/ $(du -sh "$R/sim" | cut -f1)" >> "$S"
+echo "DONE $T $(( $(date +%s) - s0 ))s wall; $(grep -c '^FAIL' "$S") FAIL; $(grep -c '(cached' "$S") cached; sim/ $(du -sh "$R/sim" | cut -f1)" >> "$S"

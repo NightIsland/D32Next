@@ -1,0 +1,51 @@
+# sim/board make mmu-short (per-branch subset of mmu.script): the helper
+# menu's MMU row (row 16) stepped off -> 512K -> 2 MB in one visit, one cold
+# reset, then mmu.script's BASIC check on 2 MB (blocks 8 and 72 distinct:
+# R 77 S 88).  Throughout: the board's RAM through the arbiter, genlock,
+# frames, the ce check.
+wait ready
+sleep 2500
+screen OK
+ps2 78 f0 78
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+osd 16  MMU        off
+ps2 5a f0 5a
+wait osd ready
+osd 16  MMU        i-MMU-nity, 512K
+ps2 5a f0 5a
+wait osd ready
+osd 16  MMU        i-MMU-nity, 2 MB
+ps2 76 f0 76
+wait menu closed
+timeout 3000
+screen OK
+type ~ FORI=0TO7:POKE65440+I,56+I:NEXT:POKE65424,192:E=57344:M=65447:POKEM,8:POKEE,77:POKEM,72:POKEE,88:POKEM,8:A=PEEK(E):POKEM,72:PRINT"R"A"S"PEEK(E):POKEM,63:POKE65424,128|
+timeout 3000
+screen R 77 S 88
+end

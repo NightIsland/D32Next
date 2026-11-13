@@ -46,7 +46,9 @@
 #   make coco       M7 Tandy CoCo (dragon_core COCO = 1) vs XRoar -machine
 #                   cocous / coco / coco2bus (below); COS='...' selects
 #   make fmt-short / os9-short / media-short / coco-short: the smoke-tier
-#                   subsets of fmt / os9 / media / coco (5-15 min each)
+#                   subsets of fmt / os9 / media / coco (5-15 min each);
+#                   dos-short / d64-short / turbo-d1-short / mmuoff-short /
+#                   os9l2-short: the per-branch subsets (tools/gates.sh table)
 #   FRAMES=n KEYS='F:TEXT' OUT=dir TBARGS='extra tb options'
 #   J=1: the scenarios of a target one at a time (default 2: two at once;
 #   tools/gates.sh uses 1 so that at most two heavy sims run)
@@ -252,6 +254,11 @@ dos: $(B)/Vdragon_core
 	  sed 's/^/    /' $(DO)/rv$$v/diff.txt; grep -h wd2797 $(DO)/rv$$v/tb.log | sed 's/^/    /'; \
 	  rm -f $(DO)/[xr]v$$v/bus.txt $(DO)/[xr]v$$v/events.txt $(DO)/[xr]v$$v/frames.bin; done; \
 	exit $$fail
+
+# per-branch: dos-short = DragonDOS 1.0 only (a, d: boot, DIR, LOAD, RUN, SAVE)
+.PHONY: dos-short
+dos-short:
+	$(MAKE) dos DOS_ROMS=ddos10 DOS_VDK_ROMS=
 
 # Tapes: name, frames, keys, tb args (the media model's seed; dsk_size given
 # or not), XA = extra run.sh args.  XRoar and the RTL run the same key script
@@ -594,6 +601,11 @@ d64: $(B)/Vdragon_core
 	  if [ -n "$$p2" ]; then wait $$p2 || fail=1; cat $(D6)/$$b.log; fi; \
 	done; exit $$fail
 
+# per-branch: d64-short = boot, m64 (64K mode, RAM test, map type 1, fast rate)
+.PHONY: d64-short
+d64-short:
+	$(MAKE) d64 D64S='boot m64'
+
 # M7 Tandy CoCo 1/2 (dragon_core COCO = 1) vs XRoar.  Models: build/cocous
 # (NTSC), build/coco (PAL: COCO_PAL = 1), build/coco2bus (NTSC, VDG_T1 = 1).
 # ROM = Extended Colour BASIC 1.1 + Colour BASIC 1.3 (16K, $8000-$BFFF).
@@ -826,6 +838,10 @@ $(B)/d1/Vdragon_core: tb.cpp $(ROOT)/fw/caswr.c $(ROOT)/fw/caswr.h $(RTL) $(ROOT
 	  -GRAM_INIT='"$(abspath $(B)/ram_init.hex)"' -Mdir $(B)/d1/obj $(RTL) $(abspath tb.cpp) $(ROOT)/fw/caswr.c -o ../Vdragon_core
 turbo-d1: $(B)/d1/Vdragon_core
 	D1=1 TOL=10 ROOT=$(ROOT) B=$(B) sh $(ROOT)/tools/turbo/run.sh out_turbo-d1 $(TURBOS_D1)
+# per-branch: turbo-short's scenarios on DEAD1 = 1
+.PHONY: turbo-d1-short
+turbo-d1-short: $(B)/d1/Vdragon_core
+	D1=1 TOL=10 ROOT=$(ROOT) B=$(B) sh $(ROOT)/tools/turbo/run.sh out_turbo-d1 cpu0 m2
 
 # M9.2 MMU (D32Next; tools/mmutest/run.sh lists the scenarios): the
 # i-MMU-nity (dragon_core mmu = 1 512K / 2 2 MB) vs XRoar's iMMUnity
@@ -843,8 +859,14 @@ mmu: $(B)/Vdragon_core $(B)/d1/Vdragon_core
 # = plain XRoar except reads of the board's registers; os9l2 = NitrOS-9 L2
 # (tools/os9l2/build.sh, needs lwtools 4.25 + ToolShed) booted on the RTL
 # and XRoar immunity.  ~20 min (mmuoff) / ~1 h (os9l2).
-.PHONY: mmuoff os9l2
+.PHONY: mmuoff os9l2 mmuoff-short os9l2-short
 mmuoff: $(B)/Vdragon_core
 	ROOT=$(ROOT) B=$(B) XMMU=$(XMMU) OS9D=$(OS9D) sh $(ROOT)/tools/mmutest/os9.sh out_mmuoff v12s v20 nitro
 os9l2: $(B)/Vdragon_core
 	ROOT=$(ROOT) B=$(B) XMMU=$(XMMU) OS9D=$(OS9D) sh $(ROOT)/tools/mmutest/os9.sh out_os9l2 l2
+# per-branch: mmuoff-short = one OS-9 V1.2 boot to the date prompt (v12b);
+# os9l2-short = NitrOS-9 L2 to MFREE (l2s)
+mmuoff-short: $(B)/Vdragon_core
+	ROOT=$(ROOT) B=$(B) XMMU=$(XMMU) OS9D=$(OS9D) sh $(ROOT)/tools/mmutest/os9.sh out_mmuoff v12b
+os9l2-short: $(B)/Vdragon_core
+	ROOT=$(ROOT) B=$(B) XMMU=$(XMMU) OS9D=$(OS9D) sh $(ROOT)/tools/mmutest/os9.sh out_os9l2 l2s
