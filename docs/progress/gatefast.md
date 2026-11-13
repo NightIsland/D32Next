@@ -36,6 +36,11 @@
   d64-short 790, turbo-d1-short 427, mmuoff-short 822, os9l2-short 1469;
   board mmu-short 4172 (full 8092), turbo-short 1654 (full 1633-2218: no gain,
   the cost is boot + menu, ~3 min wall per simulated second).
+- board turbo-short/turbo-d1-short dropped (no gain); mmu-short v2: card
+  cfg mmu=1, one Enter, shorter BASIC line (typing = 120 ms/char): run 20:50,
+  `GATES='sim/board:mmu-short' sh tools/gates.sh` (sim/gates/gates.txt).
+- (b) pia6821.v comment: vdg/hdmi/sam cached, pia re-ran (57 s); system and
+  board fingerprints changed (would re-run); back to cached after revert.
 - trace cost (d64 m64, 960 frames): RTL 674 s with bus/frames/events vs 660 s
   without (~2 %); XRoar 6.6 vs 0.7 s; tracediff 11 s: ~4 % in all.
 
