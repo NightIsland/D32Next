@@ -20,6 +20,8 @@
 #           DIR, PROCS, 2600 frames (MDIR fills the screen and pauses for a
 #           key); RTL mmu = 2 vs XRoar immunity: bus,
 #           frames, events and the disk image identical.
+#   v12b    mmuoff-short: v12s's disk, BOOT to the date prompt only (1100 frames)
+#   l2s     os9l2-short: l2 to MFREE only (2000 frames)
 # Restart-safe: OUT/summary.txt keeps a PASS line per scenario.
 set -u
 O=$1; shift
@@ -40,9 +42,10 @@ rtl() { n=$1 d=$2 f=$3 k=$4; r=$O/$n; rm -rf $r; mkdir -p $r
 	$B/Vdragon_core $D64 --mmu 2 --frames $f --keys "$k" --events --disk $d --disk-out $r/disk.dsk --out $r > $r/tb.log 2>&1
 	e=$?; wait; rm -f $r/bus.txt $r/frames.bin $r/events.txt; [ $e = 0 ] || { tail -2 $r/tb.log; return 1; }; }
 sc() { grep -q "^PASS $1 " $S && return 0; case $1 in
-	v12s|v20|nitro)
+	v12s|v12b|v20|nitro)
 		case $1 in
 		v12s) d=OS9-1.DSK f=1460 k='130:BOOT\n;1089:86/10/31 12:00:00\n;1224:DIR\n' ;;
+		v12b) d=OS9-1.DSK f=1100 k='130:BOOT\n' ;;
 		v20)  d=OS9_V20.VDK f=1500 k='130:BOOT\n;900:DIR\n;1150:MDIR\n' ;;
 		*)    d=NITR09.DSK f=1800 k='130:BOOT\n;1114:2004/11/28 12:00:00\n;1450:DIR\n' ;;
 		esac
@@ -69,17 +72,18 @@ print(d, n, bad or "")
 sys.exit(bad is not None)' $O/p$1/bus.txt.gz $O/x$1/bus.txt.gz) || { echo "$1: plain XRoar differs beyond the register reads: $m"; return 1; }
 		ok $1 "RTL = XRoar immunity ($(echo $m | cut -d' ' -f2) cycles, frames, events); plain XRoar: $(echo $m | cut -d' ' -f1) register/open-bus read bytes differ"
 		rm -rf $O/[xpr]$1 $O/$1.$e ;;
-	l2)
+	l2|l2s)
 		sh $ROOT/tools/os9l2/build.sh $O/l2.dsk > $O/build.log 2>&1 || { tail -5 $O/build.log; return 1; }
-		k='130:BOOT\n;1750:MFREE\n;2000:DIR\n;2300:PROCS\n'
-		xr xl2 $O/l2.dsk 2600 "$k" --mmu immunity & rtl rl2 $O/l2.dsk 2600 "$k" || return 1
+		k='130:BOOT\n;1750:MFREE\n;2000:DIR\n;2300:PROCS\n' f=2600
+		[ $1 = l2s ] && k='130:BOOT\n;1750:MFREE\n' f=2000
+		xr xl2 $O/l2.dsk $f "$k" --mmu immunity & rtl rl2 $O/l2.dsk $f "$k" || return 1
 		wait
 		$TD --bus $O/xl2/bus.txt.gz $O/rl2/bus.txt.gz --frames $O/xl2/frames.bin.gz $O/rl2/frames.bin.gz \
 		  --events $O/xl2/events.txt.gz > $O/l2.diff 2>&1 || { echo "l2: RTL != XRoar immunity"; tail -12 $O/l2.diff; return 1; }
 		cmp -s $O/xl2/disk.dsk $O/rl2/disk.dsk || { echo "l2: disk images differ"; return 1; }
 		zcat $O/xl2/frames.bin.gz | tail -c 284544 > $O/last.bin
 		python3 $ROOT/tools/xroar-ref/frame2ppm.py $O/last.bin $O/l2 --last --crop --ydouble > /dev/null 2>&1; rm -f $O/last.bin
-		ok l2 "NitrOS-9 L2 BOOT, MFREE, DIR, PROCS: $(zcat $O/xl2/bus.txt.gz | wc -l) cycles, frames, events, disk identical"
+		ok $1 "NitrOS-9 L2, $f frames: $(zcat $O/xl2/bus.txt.gz | wc -l) cycles, frames, events, disk identical"
 		rm -rf $O/[xr]l2/*.gz ;;
 	*) echo "os9: unknown scenario $1"; return 1 ;;
 	esac; }
