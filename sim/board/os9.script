@@ -9,10 +9,12 @@ wait vol 1 (External, CS1): mounted
 wait ready
 menu 0
 
-# F11 at a machine tick: the pause, and so the insertion, is at tick 8617728 =
-# 3 revolutions (XRoar inserts at 0: the same disk phase); then Enter on Drive 1:
-# browser on the external card's root; Down Down Enter: disks
-tick 8611572
+# F11 at a machine tick: the pause, and so the insertion, at 3 revolutions
+# (XRoar inserts at 0: the same disk phase; on the Dragon 64 XRoar's phase is
+# 40 ticks later than on the Dragon 32 (fmt), measured: board bus trace =
+# XRoar's); then Enter on Drive 1: browser on the external card's root; Down
+# Down Enter: disks
+tick 8611612
 ps2 78 f0 78
 wait osd ready
 osd 3  Drive 1    -
