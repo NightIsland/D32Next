@@ -25,7 +25,7 @@
 #   D32_COCO_PAL=1      with coco: PAL CoCo (14.237534 MHz crystal, 576p50)
 #   D32_COCO_T1=1       with coco: MC6847T1 VDG (CoCo 2B, lower case)
 #   D32_DEAD1=1         M10.2b: turbo dead cycles in 1 clk (the CPU strobes in
-#                       any clk; ks3_timing.xdc's DEAD1 block); output dir +-d1
+#                       any clk; rtl/board/ks3_dead1.xdc); output dir +-d1
 #   D32_OUT=<dir>       output directory (as -tclargs <outdir>)
 #
 # Needs Vivado 2023.1 or later (free/ML Standard edition covers xc7a35t).
@@ -133,8 +133,8 @@ read_vhdl [list \
     $root/rtl/board/next/membrane.vhd $root/rtl/board/next/md6_joystick_connector_x2.vhd \
     $root/rtl/board/next/flashboot_256.vhd]
 read_xdc $root/rtl/board/ks3.xdc
-set ::d32_dead1 $dead1   ;# ks3_timing.xdc's DEAD1 block (M10.2b)
 read_xdc $root/rtl/board/ks3_timing.xdc
+if {$dead1} { read_xdc $root/rtl/board/ks3_dead1.xdc }   ;# M10.2b overrides (after the 2-clk set)
 
 # Set to 1 for the slow "Explore" directives (official project style). Default
 # directives are much faster, which matters under x64 emulation; use Explore only

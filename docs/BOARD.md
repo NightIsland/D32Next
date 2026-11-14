@@ -170,9 +170,9 @@ player, ROM cartridges, EAR/MIC.
   M5b media ports and ignores them). It reads every `rtl/*.v`.
 * `D32_DEAD1=1` (M10.2b; output directory suffix `-d1`): turbo dead cycles
   in 1 clk (`dragon_core` `DEAD1`, "CPU turbo" below). The CPU then strobes
-  in any clk_sys clk while in turbo, so `ks3_timing.xdc` takes it out of
-  the multicycle set (its DEAD1 block switches itself on when the build
-  has the `tclk` flops). 1x is the same machine in both builds; only the
+  in any clk_sys clk while in turbo, so build.tcl reads
+  `rtl/board/ks3_dead1.xdc` after `ks3_timing.xdc`: it gives the CPU and
+  its strobe-driven flops one clk (overriding the 2-clk set). 1x is the same machine in both builds; only the
   timing constraints differ. Default 0 until a Vivado run confirms timing.
 * The diagnostics screen's second line names the variant.
 * **Vivado GUI** (Tools > Run Tcl Script..., with no project open): the GUI
@@ -913,9 +913,10 @@ Next's own turbo.
   CPU), and the posted-write buffer reaches the SAM through ce copies
   (`pq_*`). New single-cycle path: CPU / debug window -> breakpoint hit ->
   `cep` -> SAM register-write cone, yosys 53 levels (the `pause` -> `cep` ->
-  cone path, single-cycle and met today, is 45.5).  build.tcl passes
-  D32_DEAD1 to ks3_timing.xdc as the Tcl variable `d32_dead1` (set before
-  read_xdc; a cell-name test failed, synthesis renames `tclk`).  The SAM's
+  cone path, single-cycle and met today, is 45.5).  These overrides are
+  `rtl/board/ks3_dead1.xdc`, read by build.tcl only for a D32_DEAD1 build
+  (earlier a cell-name test, then a Tcl variable in the xdc: neither
+  applied in Vivado).  The SAM's
   register-write decode takes `a_sel`/`rnw_sel` (kept nets, in the same
   2-clk exception as `a_bus`/`rnw_bus`).
 * **Fast disk** (M10.3): the menu row after MMU toggles fast media (helper

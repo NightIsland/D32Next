@@ -42,8 +42,10 @@ Post-v1.0 extras, in order (user, 7 Nov, after M12; docs/investigations/hotspot-
    (fits 1 clk, 34.9 ns); worst CPU->SAM 39.2 ns goes through a_bus (allowed
    2 clks). The single-cycle debug-stop path (CPU -> cep -> SAM) is unchecked.
    DEAD1 detection from the build setting: **done (m103, 14 Nov)**:
-   build.tcl sets `d32_dead1` before read_xdc (tools/vivado/dead1real.tcl
-   kept for older checkpoints). DEAD1 stays off until a Vivado -d1 build
+   build.tcl reads rtl/board/ks3_dead1.xdc after ks3_timing.xdc for a -d1
+   build (a Tcl variable tested in the xdc did not apply: a935735's -d1
+   exceptions.rpt = the default build's; tools/vivado/dead1real.tcl kept
+   for older checkpoints). DEAD1 stays off until a Vivado -d1 build
    confirms it.
    **M10.2c done (m103, 14 Nov)**: a 4-entry posted-write buffer: 16x
    PRINT 12.67 -> 13.96 (model 15.59; the rest of the gap: BASIC's other
