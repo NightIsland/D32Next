@@ -22,10 +22,10 @@
   fmts: XRoar's whole 260 frames (4640199 cycles) == board prefix.
 
 ## In progress
-- smoke (sim/gates/smoke.txt), after the targeted gates below.
+- none: DONE, branch ready (rebased on master 20fdd66).
 
 ## Next
-- smoke 0 FAIL -> final report (docs done: BOARD.md, ROADMAP item 4 / M10.3)
+- Architect: merge (fast-forward).
 
 ## Re-run commands
 - `LANES=1 GATES='sim/board:os9-short sim/board:fmt-short sim/board:os9 sim/board:e2e sim/system:os9fast' setsid nohup sh tools/gates.sh > sim/gates/gates.log 2>&1 &`
@@ -36,6 +36,8 @@
 - sim/system os9fast PASS 1871s (fos9: 1x disk = XRoar's; 16x fast: screen + disk = 1x)
 - sim/board os9-short PASS 1191s (21141 accesses = XRoar's first), fmt-short PASS 979s,
   os9 PASS 3500s (image = XRoar's; 49196 accesses), e2e PASS 2607s (image = XRoar's; 14920 accesses)
+- after the rebase on 20fdd66 (docs only): the 5 targeted gates cached (80b5736);
+  smoke 17/17 PASS, 0 FAIL (2684 s, 5 cached)
 
 ## Pitfalls
 - any sim/board file change re-runs every sim/board gate (fingerprint = the dir's files).
