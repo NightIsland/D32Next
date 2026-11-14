@@ -1,7 +1,7 @@
 # dead1real.tcl - the real D32_DEAD1 timing of a -d1 build, without a rebuild.
-# No longer needed for builds after m103 (M10): build.tcl now passes
-# D32_DEAD1 to ks3_timing.xdc (d32_dead1), so a -d1 build is timed with these
-# constraints already.  Kept for checkpoints built before that.
+# No longer needed for builds after m103 (M10): build.tcl reads
+# rtl/board/ks3_dead1.xdc (these constraints) for a -d1 build.  Kept for
+# checkpoints built before that.
 # ks3_timing.xdc enables its DEAD1 block only when it finds tclk_reg cells,
 # which synthesis renames, so a -d1 build is still timed as if DEAD1 were off.
 # This opens the routed -d1 checkpoint and applies the DEAD1 constraints
