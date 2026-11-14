@@ -388,7 +388,7 @@ os9-short: $(B)/dos/Vks3_board
 # M9.1: OS-9 Level One V1.2 booted through the menu on the Dragon 64 (os9.script):
 # the user's OS9-1.DSK (never committed; $(OS9D)) as the card's TEST.DSK
 OS9D ?= $(or $(D32_REF),$(ROOT)/../ref)/os9
-OS9_KEYS := 130:BOOT\n;1089:86/10/31 12:00:00\n;1224:COPY STARTUP X\n
+OS9_KEYS := 130:BOOT\n;1089:86/10/31 12:00:00\n;1224:COPY STARTUP X\n;2000:DIR\n
 os9: $(B)/dos/Vks3_board
 	rm -rf out/os9 && mkdir -p out/os9
 	python3 $(ROOT)/tools/helper/mkcards.py out/os9 --roms $(ROOT)/roms --d64
@@ -403,7 +403,7 @@ os9: $(B)/dos/Vks3_board
 	$(E2E_MT) mcopy -i out/os9/external.img@@1M ::/disks/TEST.DSK out/os9/TEST.DSK
 	! cmp -s out/os9/os9.dsk out/os9/TEST.DSK && echo "os9: the card's image was written back"
 	$(ROOT)/tools/xroar-ref/run.sh --machine dragon64 --rom $(ROOT)/roms/d64_1.rom --altbas $(ROOT)/roms/d64_2.rom \
-	  --frames 1900 --dos $(DOS) --disk out/os9/os9.dsk --keys '$(OS9_KEYS)' --no-frames --no-events --out out/os9/x > /dev/null 2>&1
+	  --frames 2300 --dos $(DOS) --disk out/os9/os9.dsk --keys '$(OS9_KEYS)' --no-frames --no-events --out out/os9/x > /dev/null 2>&1
 	cmp out/os9/x/disk.dsk out/os9/TEST.DSK && echo "os9: card image equals XRoar's after the same commands"
 	awk '$$2 ~ /^ff4[0-3]$$/ && !($$2 == "ff40" && $$3 == "R") { print $$2, $$3, $$4 }' out/os9/x/bus.txt > out/os9/x/fdc.txt
 	rm -f out/os9/x/bus.txt

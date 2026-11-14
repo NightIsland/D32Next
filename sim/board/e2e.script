@@ -11,7 +11,10 @@ wait vol 1 (External, CS1): mounted
 wait ready
 menu 0
 
-# F11, Enter on Drive 1: browser on the external card's root; Down Down Enter: disks
+# F11 at a machine tick: the pause, and so the insertion, is at tick 8617728 =
+# 3 revolutions (XRoar inserts at 0: the same disk phase); then Enter on Drive 1:
+# browser on the external card's root; Down Down Enter: disks
+tick 8611572
 ps2 78 f0 78
 wait osd ready
 osd 3  Drive 1    -
@@ -47,24 +50,185 @@ menu 0
 # DragonDOS: DIR, LOAD"HELLO", RUN, SAVE"NEW" -> write-back after 2 s idle
 # (the menu opened during the Dragon's RAM test: wait for BASIC + DragonDOS)
 screen DRAGONDOS 1.0
-sleep 300
-type DIR|
+# up to SAVE"NEW3" the keys are at XRoar's ticks (Makefile E2E_KEYS; tick <n>
+# = machine ticks since the cold reset, each change inside the gap of $FF00
+# reads around XRoar's)
+tick 37199388
+ps2 23
+tick 38080400
+ps2 f0 23
+tick 38976804
+ps2 43
+tick 39854232
+ps2 f0 43
+tick 40603644
+ps2 2d
+tick 41482416
+ps2 f0 2d
+tick 42377772
+ps2 5a
+tick 43212888
+ps2 f0 5a
 screen FREE BYTES
-sleep 500
-type LOAD"HELLO"|
+tick 85575900
+ps2 4b
+tick 86457024
+ps2 f0 4b
+tick 87353428
+ps2 44
+tick 88238312
+ps2 f0 44
+tick 88987724
+ps2 1c
+tick 89865040
+ps2 f0 1c
+tick 90760396
+ps2 23
+tick 91642624
+ps2 f0 23
+tick 92383504
+ps2 12 1e
+tick 93270224
+ps2 f0 1e f0 12
+tick 94165580
+ps2 33
+tick 95042824
+ps2 f0 33
+tick 95792236
+ps2 24
+tick 96674480
+ps2 f0 24
+tick 97569836
+ps2 4b
+tick 98452008
+ps2 f0 4b
+tick 99347364
+ps2 4b
+tick 100082880
+ps2 f0 4b
+tick 100978236
+ps2 44
+tick 101864168
+ps2 f0 44
+tick 102750824
+ps2 12 1e
+tick 103491600
+ps2 f0 1e f0 12
+tick 104386956
+ps2 5a
+tick 105243480
+ps2 f0 5a
 ram LOADED OK
-sleep 500
-type RUN|
+tick 128246988
+ps2 2d
+tick 129125760
+ps2 f0 2d
+tick 130021116
+ps2 3c
+tick 130904632
+ps2 f0 3c
+tick 131654044
+ps2 31
+tick 132537968
+ps2 f0 31
+tick 133433324
+ps2 5a
+tick 134353448
+ps2 f0 5a
 screen LOADED OK
-sleep 300
-type SAVE"NEW"|
-wait blocks (idle)
+tick 156731740
+ps2 1b
+tick 157611744
+ps2 f0 1b
+tick 158508148
+ps2 1c
+tick 159239520
+ps2 f0 1c
+tick 160134876
+ps2 2a
+tick 161018576
+ps2 f0 2a
+tick 161914980
+ps2 24
+tick 162651280
+ps2 f0 24
+tick 163538272
+ps2 12 1e
+tick 164424992
+ps2 f0 1e f0 12
+tick 165321396
+ps2 31
+tick 166078248
+ps2 f0 31
+tick 166992412
+ps2 24
+tick 167875144
+ps2 f0 24
+tick 168770020
+ps2 1d
+tick 169508672
+ps2 f0 1d
+tick 170394848
+ps2 12 1e
+tick 171282224
+ps2 f0 1e f0 12
+tick 172177268
+ps2 5a
+tick 172964952
+ps2 f0 5a
 # SAVE"NEW2", then eject drive 1 at once: the eject writes back first; remount
 # (SAVE done: "OK" after it and no disk write for 0.6 s; then eject at once, before the
 # 2 s idle write-back)
-type SAVE"NEW2"|
+tick 227862556
+ps2 1b
+tick 228742896
+ps2 f0 1b
+tick 229639300
+ps2 1c
+tick 230370672
+ps2 f0 1c
+tick 231266028
+ps2 2a
+tick 232149728
+ps2 f0 2a
+tick 233046132
+ps2 24
+tick 233928376
+ps2 f0 24
+tick 234669088
+ps2 12 1e
+tick 235555808
+ps2 f0 1e f0 12
+tick 236452548
+ps2 31
+tick 237336136
+ps2 f0 31
+tick 238085548
+ps2 24
+tick 238967792
+ps2 f0 24
+tick 239862100
+ps2 1d
+tick 240747096
+ps2 f0 1d
+tick 241496508
+ps2 1e
+tick 242374496
+ps2 f0 1e
+tick 243261152
+ps2 12 1e
+tick 244148920
+ps2 f0 1e f0 12
+tick 244898668
+ps2 5a
+tick 245808216
+ps2 f0 5a
+# NEW's idle write-back (2 s after its last write: while NEW2 is typed)
+wait blocks (idle)
 screen SAVE"NEW2"                      OK
 diskidle 600
+# F11: pause (and the remount's insertion) at tick 293002752 = 102 revolutions
+tick 292996596
 ps2 78 f0 78
 wait osd ready
 osd 3  Drive 1    TEST.DSK
@@ -83,7 +247,50 @@ osd 3  Drive 1    TEST.DSK
 ps2 76 f0 76
 wait menu closed
 # SAVE"NEW3", then F1 (reboot to Next): the firmware writes back, then reboots
-type SAVE"NEW3"|
+tick 299092132
+ps2 1b
+tick 299826192
+ps2 f0 1b
+tick 300721884
+ps2 1c
+tick 301599200
+ps2 f0 1c
+tick 302495604
+ps2 2a
+tick 303233360
+ps2 f0 2a
+tick 304128716
+ps2 24
+tick 305010960
+ps2 f0 24
+tick 305898664
+ps2 12 1e
+tick 306639440
+ps2 f0 1e f0 12
+tick 307534796
+ps2 31
+tick 308418552
+ps2 f0 31
+tick 309315124
+ps2 24
+tick 310051424
+ps2 f0 24
+tick 310946780
+ps2 1d
+tick 311831776
+ps2 f0 1d
+tick 312728180
+ps2 26
+tick 313461456
+ps2 f0 26
+tick 314348112
+ps2 12 1e
+tick 315234832
+ps2 f0 1e f0 12
+tick 316131236
+ps2 5a
+tick 316944216
+ps2 f0 5a
 screen SAVE"NEW3"                      OK
 diskidle 600
 reboot 0

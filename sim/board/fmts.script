@@ -9,7 +9,10 @@ wait vol 1 (External, CS1): mounted
 wait ready
 menu 0
 
-# F11, Down x7: New blank disk; Enter: the form
+# F11 at a machine tick, as fmt.script: the pause, and so the insertion, is at
+# tick 8617728 = 3 revolutions (XRoar inserts at 0: the same disk phase); Down x7:
+# New blank disk; Enter: the form
+tick 8611572
 ps2 78 f0 78
 wait osd ready
 ps2 e0 72 e0 f0 72
@@ -59,8 +62,11 @@ ps2 76 f0 76
 wait menu closed
 menu 0
 screen WT READY
-sleep 300
-type G
+# G at XRoar's ticks (Makefile --keys 130:G; the ROM polls once a frame)
+tick 37357292
+ps2 34
+tick 38091096
+ps2 f0 34
 timeout 20000
 screen WT OK
 # 2 s idle, then the grown write-back (~720 blocks; wait gives up after 5 s)

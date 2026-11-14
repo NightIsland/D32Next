@@ -9,7 +9,10 @@ wait vol 1 (External, CS1): mounted
 wait ready
 menu 0
 
-# F11, Enter on Drive 1: browser on the external card's root; Down Down Enter: disks
+# F11 at a machine tick: the pause, and so the insertion, is at tick 8617728 =
+# 3 revolutions (XRoar inserts at 0: the same disk phase); then Enter on Drive 1:
+# browser on the external card's root; Down Down Enter: disks
+tick 8611572
 ps2 78 f0 78
 wait osd ready
 osd 3  Drive 1    -
@@ -42,21 +45,183 @@ ps2 76 f0 76
 wait menu closed
 menu 0
 screen OK
-sleep 300
-type BOOT|
+# BOOT: keys at XRoar's ticks (Makefile keys; tick <n> = machine ticks since
+# the cold reset, each change inside the gap of $FF00 reads around XRoar's)
+tick 37218508
+ps2 32
+tick 38098920
+ps2 f0 32
+tick 38997396
+ps2 44
+tick 39737928
+ps2 f0 44
+tick 40635356
+ps2 44
+tick 41522104
+ps2 f0 44
+tick 42420580
+ps2 2c
+tick 43157464
+ps2 f0 2c
+tick 44054892
+ps2 5a
+tick 44920152
+ps2 f0 5a
 vbase B800
 timeout 40000
 screen TIME ?
-sleep 300
-type 86/10/31 12:00:00|
+tick 309982596
+ps2 3e
+tick 310831288
+ps2 f0 3e
+tick 311689860
+ps2 36
+tick 312538552
+ps2 f0 36
+tick 313397124
+ps2 4a
+tick 314244264
+ps2 f0 4a
+tick 315104388
+ps2 16
+tick 315953080
+ps2 f0 16
+tick 316811652
+ps2 45
+tick 317660344
+ps2 f0 45
+tick 318518916
+ps2 4a
+tick 319366056
+ps2 f0 4a
+tick 320226180
+ps2 26
+tick 321074872
+ps2 f0 26
+tick 321933444
+ps2 16
+tick 322782136
+ps2 f0 16
+tick 323640708
+ps2 29
+tick 324487848
+ps2 f0 29
+tick 325347972
+ps2 16
+tick 326196664
+ps2 f0 16
+tick 327055236
+ps2 1e
+tick 327903928
+ps2 f0 1e
+tick 328753800
+ps2 12 4c
+tick 329611192
+ps2 f0 4c f0 12
+tick 330469764
+ps2 45
+tick 331318456
+ps2 f0 45
+tick 332177028
+ps2 45
+tick 333025720
+ps2 f0 45
+tick 333875592
+ps2 12 4c
+tick 334732984
+ps2 f0 4c f0 12
+tick 335591556
+ps2 45
+tick 336440248
+ps2 f0 45
+tick 337298820
+ps2 45
+tick 338147512
+ps2 f0 45
+tick 339006084
+ps2 5a
+tick 339918368
+ps2 f0 5a
 timeout 10000
 screen OS9:
-sleep 300
-# COPY (~10 s in XRoar), then DIR shows X; the copy's writes are flushed 2 s
+# COPY (~10 s in XRoar), then DIR (XRoar frame 2000) shows X; the copy's writes are flushed 2 s
 # after the last one (DIR only reads)
-type COPY STARTUP X|
-sleep 14000
-type DIR|
+tick 348396036
+ps2 21
+tick 349244704
+ps2 f0 21
+tick 350103300
+ps2 44
+tick 350950440
+ps2 f0 44
+tick 351810564
+ps2 4d
+tick 352659232
+ps2 f0 4d
+tick 353517828
+ps2 35
+tick 354366496
+ps2 f0 35
+tick 355225092
+ps2 29
+tick 356072232
+ps2 f0 29
+tick 356932356
+ps2 1b
+tick 357781024
+ps2 f0 1b
+tick 358639620
+ps2 2c
+tick 359488288
+ps2 f0 2c
+tick 360346884
+ps2 1c
+tick 361195552
+ps2 f0 1c
+tick 362054148
+ps2 2d
+tick 362902816
+ps2 f0 2d
+tick 363761412
+ps2 2c
+tick 364610080
+ps2 f0 2c
+tick 365468676
+ps2 3c
+tick 366317344
+ps2 f0 3c
+tick 367175940
+ps2 4d
+tick 368024608
+ps2 f0 4d
+tick 368883204
+ps2 29
+tick 369730344
+ps2 f0 29
+tick 370590468
+ps2 22
+tick 371439136
+ps2 f0 22
+tick 372297732
+ps2 5a
+tick 373146592
+ps2 f0 5a
+tick 569202180
+ps2 23
+tick 570050848
+ps2 f0 23
+tick 570909444
+ps2 43
+tick 571758112
+ps2 f0 43
+tick 572616708
+ps2 2d
+tick 573465376
+ps2 f0 2d
+tick 574323972
+ps2 5a
+tick 575172824
+ps2 f0 5a
 timeout 15000
 screen RUN51     X
 wait blocks (idle)

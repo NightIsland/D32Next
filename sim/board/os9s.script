@@ -7,7 +7,10 @@ wait vol 1 (External, CS1): mounted
 wait ready
 menu 0
 
-# F11, Enter on Drive 1: browser on the external card's root; Down Down Enter: disks
+# F11 at a machine tick: the pause, and so the insertion, is at tick 8617728 =
+# 3 revolutions (XRoar inserts at 0: the same disk phase); then Enter on Drive 1:
+# browser on the external card's root; Down Down Enter: disks
+tick 8611572
 ps2 78 f0 78
 wait osd ready
 osd 3  Drive 1    -
@@ -40,7 +43,28 @@ ps2 76 f0 76
 wait menu closed
 menu 0
 screen OK
-sleep 300
-type BOOT|
-sleep 11000
+# BOOT: keys at XRoar's ticks (Makefile keys; tick <n> = machine ticks since
+# the cold reset, each change inside the gap of $FF00 reads around XRoar's)
+tick 37218508
+ps2 32
+tick 38098920
+ps2 f0 32
+tick 38997396
+ps2 44
+tick 39737928
+ps2 f0 44
+tick 40635356
+ps2 44
+tick 41522104
+ps2 f0 44
+tick 42420580
+ps2 2c
+tick 43157464
+ps2 f0 2c
+tick 44054892
+ps2 5a
+tick 44920152
+ps2 f0 5a
+# 11 s of the boot
+tick 202400000
 end
