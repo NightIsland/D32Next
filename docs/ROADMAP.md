@@ -41,11 +41,14 @@ Post-v1.0 extras, in order (user, 7 Nov, after M12; docs/investigations/hotspot-
    kept its 2-clk multicycle. From that report: CPU->CPU worst arrival 26.6 ns
    (fits 1 clk, 34.9 ns); worst CPU->SAM 39.2 ns goes through a_bus (allowed
    2 clks). The single-cycle debug-stop path (CPU -> cep -> SAM) is unchecked.
-   Follow-up (with M10.2c): detect DEAD1 from the build setting, not a cell
-   name (tclk is renamed or merged by synthesis), rebuild, check. DEAD1 stays
-   off until then. Follow-up
-   **M10.2c**: a 4-entry posted-write buffer (PRINT is 12.67x at 16x, -18.7%
-   from the model, limited by BASIC's 6 back-to-back mode-set writes).
+   DEAD1 detection from the build setting: **done (m103, 14 Nov)**:
+   build.tcl sets `d32_dead1` before read_xdc (tools/vivado/dead1real.tcl
+   kept for older checkpoints). DEAD1 stays off until a Vivado -d1 build
+   confirms it.
+   **M10.2c done (m103, 14 Nov)**: a 4-entry posted-write buffer: 16x
+   PRINT 12.67 -> 13.96 (model 15.59; the rest of the gap: BASIC's other
+   I/O accesses, which wait for the buffer to drain); for/arith/fp/str/gfx/
+   sort unchanged.
 2. **M9.2 done (merged 13 Nov, facfba8).** i-MMU-nity (user decision 12 Nov,
    replacing MOOH): menu MMU off / 512K / 2 MB; NitrOS-9 L2 boots on the
    Dragon 64 (`mfree` 1904K), bus-identical to XRoar's iMMUnity; with the MMU
@@ -55,7 +58,13 @@ Post-v1.0 extras, in order (user, 7 Nov, after M12; docs/investigations/hotspot-
    +0.052, 14,049 LUT (+218), 38.5 BRAM. Worst path is single-cycle: CPU
    Inst1 -> MMU decode (mmu_w9/mmu_xa) -> SAM -> internal RAM ADDRB[15],
    47 levels, 33.8 ns of 34.9. Take the MMU decode off it before M10.2c/M10.3
-   add logic there.
+   add logic there. **Done (m103, 14 Nov):** the SAM's register-write decode
+   (the VDG/b15 glitch cone) takes the unmapped CPU address (sam6883
+   wa/wrnw; a SAM register write maps to itself), mmu_map ends in one mux,
+   and ce left the glitch cone: yosys CPU -> RAM address 53.50 -> 44.00
+   levels (CoCo 47.90 -> 42.50; M10.2 was 44.25). The CoCo's loss was the
+   same path (the MMU is runtime-gated there too; kept, as the menu offers
+   it). Vivado to confirm.
    DEAD1 build (-d1): WNS +0.646, 14,132 LUT; xdc tclk detection missed
    again, so tools/vivado/dead1real.tcl re-timed the routed checkpoint with
    the DEAD1 constraints applied: WNS +0.646 / WHS +0.069 unchanged, CPU->CPU
@@ -73,7 +82,14 @@ Post-v1.0 extras, in order (user, 7 Nov, after M12; docs/investigations/hotspot-
    **Testing workflow (user, 13 Nov), branch gatefast:** content-fingerprint
    gate cache (unchanged inputs are not re-run), rebase-then-gate, short forms
    for per-branch testing (~1-1.5 h); long forms only in the full tier.
-3. **M10.3** fast media in turbo (no rotational latency; user option).
+3. **M10.3** fast media in turbo (no rotational latency; user option):
+   **done (m103, 14 Nov)**. Menu row "Fast disk" (saved as fastdisk=,
+   helper TURBO bit 3); with turbo on, a read/write sector command's first
+   search restarts the disk rotation 2 bytes before the sector's IDAM
+   (wd2797 "fast media"); 1x unchanged. DragonDOS DIR + COPY 32 sectors +
+   DIR at 16x: 3.14x faster than without (16x alone: 1.00x, the FDC runs at
+   1x). Gate: sim/system `fastdisk` (also in `turbo`). OS-9 with the option
+   on is not gated yet (same read/write sector commands).
 4. **M10.4** turbo-only patched BASIC ROM: FP multiply using MUL (fp ×1.9,
    no LUT). The ROMs are never shipped, so the patch ships as a file and is
    applied to the user's own ROM; it is used only while turbo is on.
