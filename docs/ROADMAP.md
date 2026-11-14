@@ -63,6 +63,9 @@ Post-v1.0 extras, in order (user, 7 Nov, after M12; docs/investigations/hotspot-
    CoCo build: WNS +0.796 (was +3.768), WHS +0.060, 14,103 LUT (was
    13,898), 38.5 BRAM; same single-cycle CPU->RAM ADDRB path (47 levels).
    User (14 Nov): keep the i-MMU-nity menu option in the CoCo bitstream too.
+   Branch m103 a935735 (MMU decode off the CPU->RAM path), Dragon build
+   14 Nov: WNS +3.900, WHS +0.049, 14,064 LUT, 38.5 BRAM; CPU->RAM ADDRB now
+   +4.243 ns at 39 levels.
    Deviations: 2 MB leaves one drive; no SD boot; no MOOH flash. NitrOS-9
    ded6a14 krn is $EE0 not $F00 (vectors land at $FECE): to report upstream;
    tools/os9l2/build.sh pads its own copy.
