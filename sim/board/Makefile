@@ -458,7 +458,13 @@ rec: $(B)/nce/Vks3_board
 #           d32next.cfg ends with machine=d32; pkg2: two machine clock
 #           switches (Dragon 64 chain before the first start, Dragon 32 for
 #           the menu change), the genlock re-acquired once after the change
-roms: romfw romsd rom12a romnone rom64
+#   romsel  (romsel) the menu's ROM page with copies of the ROMs under other
+#           names (made here in the card image, never committed): BASIC ROM
+#           MYBASIC.ROM (bus = XRoar d32 + DragonDOS 1.0), D64 ROMs
+#           ED64_1.ROM + its partner ED64_2.ROM (= XRoar dragon64), BASIC ROM
+#           default; d32next.cfg keeps the choices; a second power-on with
+#           machine=d64 loads ED64_1/ED64_2 at once (= XRoar dragon64)
+roms: romfw romsd rom12a romnone rom64 romsel
 ROMRUN = $(B)/dos/Vks3_board --rom $(ROM) --dos $(DOS) --frames 100000 --no-ce --sd1 out/$@/external.img \
 	  --sd0 out/$@/internal.img:sdsc --bus out/$@/bus --out out/$@
 ROMLOG = > out/$@/log.txt || { tail -n 40 out/$@/log.txt; exit 1; }; grep -E "^fw: rom|^rom:|^bus|^rom port|^helper: stack|^clock|^video: [0-9]|RESULT" out/$@/log.txt
@@ -509,6 +515,30 @@ rom64: $(B)/dos/Vks3_board out/x64/bus.txt out/x10/bus.txt
 	$(E2E_MT) mtype -i out/$@/internal.img ::/machines/dragon/d32next.cfg | tee out/$@/d32next.cfg | head -n 3
 	grep -q '^machine=d32$$' out/$@/d32next.cfg && grep -q '^rom=d32.rom$$' out/$@/d32next.cfg
 	rm -f out/$@/bus.*.txt out/$@/frames.bin
+romsel: $(B)/dos/Vks3_board out/x64/bus.txt out/x10/bus.txt
+	rm -rf out/$@ && mkdir -p out/$@/p2
+	python3 $(ROOT)/tools/helper/mkcards.py out/$@ --roms $(ROOT)/roms --d64
+	$(E2E_MT) mcopy -i out/$@/internal.img $(ROOT)/roms/d32.rom ::/machines/dragon/MYBASIC.ROM
+	$(E2E_MT) mcopy -i out/$@/internal.img $(ROOT)/roms/d64_1.rom ::/machines/dragon/ED64_1.ROM
+	$(E2E_MT) mcopy -i out/$@/internal.img $(ROOT)/roms/d64_2.rom ::/machines/dragon/ED64_2.ROM
+	$(ROMRUN) --script romsel.script $(ROMLOG)
+	$(call same_bus,out/x10/bus.txt,out/$@/bus.0.txt,1800000)
+	$(call same_bus,out/x10/bus.txt,out/$@/bus.1.txt,1800000)
+	$(call same_bus,out/x64/bus.txt,out/$@/bus.2.txt,1800000)
+	test -e out/$@/bus.3.txt && test ! -e out/$@/bus.4.txt
+	$(E2E_MT) mtype -i out/$@/internal.img ::/machines/dragon/d32next.cfg | tr -d '\r' > out/$@/d32next.cfg; head -n 5 out/$@/d32next.cfg
+	grep -q '^machine=d32$$' out/$@/d32next.cfg && grep -q '^rom=d32.rom$$' out/$@/d32next.cfg
+	grep -q '^d64rom1=ED64_1.ROM$$' out/$@/d32next.cfg && grep -q '^d64rom2=ED64_2.ROM$$' out/$@/d32next.cfg
+	sed 's/^machine=d32$$/machine=d64/' out/$@/d32next.cfg > out/$@/cfg
+	$(E2E_MT) mcopy -o -i out/$@/internal.img out/$@/cfg ::/machines/dragon/d32next.cfg
+	printf 'wait rom: 0:/machines/dragon/ED64_1.ROM 84f68bf9\nwait rom: 0:/machines/dragon/ED64_2.ROM 17893a42\nwait ready\nsleep 2500\ncrc e6f290da 6db4b13a\nend\n' > out/$@/p2.script
+	$(B)/dos/Vks3_board --rom $(ROM) --dos $(DOS) --frames 100000 --no-ce --sd1 out/$@/external.img --sd0 out/$@/internal.img:sdsc \
+	  --bus out/$@/p2/bus --out out/$@/p2 --script out/$@/p2.script > out/$@/p2/log.txt || { tail -n 40 out/$@/p2/log.txt; exit 1; }
+	grep -E "^rom:|^helper: stack|RESULT" out/$@/p2/log.txt
+	$(call same_bus,out/x64/bus.txt,out/$@/p2/bus.0.txt,1800000)
+	test ! -e out/$@/p2/bus.1.txt
+	rm -f out/$@/bus.*.txt out/$@/frames.bin out/$@/p2/bus.*.txt out/$@/p2/frames.bin
+
 romnone: $(B)/dos/Vks3_board
 	rm -rf out/$@ && mkdir -p out/$@
 	python3 $(ROOT)/tools/helper/mkcards.py out/$@

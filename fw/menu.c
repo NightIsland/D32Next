@@ -10,9 +10,17 @@
 // recorded to: Enter picks a file to append to, Back stops and writes it
 // back) and "New tape" (the same form with the name only: <name>.CAS on the
 // external card, recorded to).  M5d: "ROMs" shows the BASIC and DOS ROMs
-// (media.c "Machine ROMs"); Enter lists "none" and the 8 KiB files in
-// ROM_DIR, Enter on one makes it the DOS (saved, cold reset); the ROM
-// status (warnings, a missing BASIC ROM) is on rows 20-21.  M6: "Machine"
+// (media.c "Machine ROMs"); the ROM status (warnings, a missing BASIC ROM)
+// is on rows 20-21.  romsel (14 Nov): Enter opens the ROM page, three lines
+// with the chosen files: Dragon "BASIC ROM" (16 KiB, rom=), "D64 ROMs" (IC17
+// + IC18, 16 KiB each, d64rom1= d64rom2=), "DOS ROM" (8 KiB, dos=); CoCo
+// "Color BASIC" (rom=), "Ext. BASIC" (ext=), "DOS ROM" (dos=), 8 KiB each.
+// Enter on a line lists "default (<standard name>)" (DOS: also "none") and
+// the files of that size in ROM_DIR; Enter on one saves it, reloads the ROMs
+// with a cold reset (as a DOS choice did) and returns to the page.  Dragon:
+// the BASIC line makes the machine a Dragon 32, the D64 line a Dragon 64;
+// the IC18 file is the chosen IC17 name with its last '1' made '2' (d64_1.rom
+// -> d64_2.rom).  Back: the page -> the main screen.  M6: "Machine"
 // shows Dragon 32 / 64 (what the core runs); Enter switches to the other
 // (saved as machine=, ROMs loaded, cold reset).  Main screen rows: the six
 // media slots, Rewind tape, New disk, Record, New tape, ROMs, Machine.
@@ -64,7 +72,12 @@ static int msel;                             // main screen row
 #define R_ROMS (M_SLOTS + 3)
 #define R_MACH (M_SLOTS + 4)
 #define R_ART  (M_SLOTS + 5)                 // CoCo only
-#define S_DOS M_SLOTS                        // browsing for the DOS ROM
+#define S_ROM  M_SLOTS                       // browsing ROM_DIR for ROM page line rl
+#define S_ROMS (M_SLOTS + 1)                 // the ROM page
+static int rl, nfix;                         // ROM page line 0-2; list entries kept first
+static const char *rlab[6] = { "BASIC ROM", "D64 ROMs", "DOS ROM", "Color BASIC", "Ext. BASIC", "DOS ROM" },
+                  *rdef[6] = { "d32.rom", "d64_1.rom", "ddos10.rom", "bas13.rom", "extbas11.rom", "disk11.rom" };
+#define RNAME(l) ((l) == 2 ? dos_name : !(l) ? rom_name : coco ? ext_name : d64_name[0])   // the setting of line l
 static const char *mlabel[M_SLOTS + 6] = { "Drive 1", "Drive 2", "Drive 3", "Drive 4", "Tape", "Cart", "Rewind tape",
                                            "New disk", "Record", "New tape", "ROMs", "Machine", "Artefacts" };
 static const char *art_txt[3] = { "off", "on, blue/red (KBRW)", "on, red/blue (KRBW)" };
@@ -91,7 +104,7 @@ static int before(const struct ent *a, const struct ent *b)   // dirs first, the
 static int add(void *ctx, const char *name, const char *sfn, uint32_t size, int isdir)
 {
     (void)ctx;
-    if (slot == S_DOS && (isdir || size != 8192)) return 0;
+    if (slot == S_ROM && (isdir || size != (!coco && rl < 2 ? 16384u : 8192u))) return 0;
     if (n_ent == MAX_ENT) { more = 1; return 1; }
     int i = n_ent++, k = i;
     struct ent *e = &ents[k];
@@ -102,7 +115,7 @@ static int add(void *ctx, const char *name, const char *sfn, uint32_t size, int 
     e->sfn[12] = 0;
     e->dir = isdir;
     e->size = size;
-    while (i > (depth || slot == S_DOS ? 1 : 0) && before(e, ENT(i - 1))) { ord[i] = ord[i - 1]; i--; }   // insertion sort
+    while (i > nfix && before(e, ENT(i - 1))) { ord[i] = ord[i - 1]; i--; }   // insertion sort
     ord[i] = k;
     return 0;
 }
@@ -122,14 +135,17 @@ static void load(void)
             }
         return;
     }
-    if (depth || slot == S_DOS) {            // parent entry / no DOS, kept first
-        strcpy(ents[0].name, depth ? ".." : "none");
-        ents[0].dir = depth != 0;
-        ents[0].sfn[0] = 0;
-        ents[0].size = 0;
-        ord[0] = 0;
-        n_ent = 1;
+    for (int i = 0; i < (depth ? 1 : slot == S_ROM ? 1 + (rl == 2) : 0); i++) {   // parent entry / default, none: kept first
+        struct ent *e = &ents[i];
+        strcpy(e->name, depth ? ".." : i ? "none" : "default (");
+        if (!depth && !i) strcat(strcat(e->name, rdef[rl + 3 * coco]), ")");
+        e->dir = depth != 0;
+        e->sfn[0] = 0;
+        e->size = 0;
+        ord[i] = i;
+        n_ent++;
     }
+    nfix = n_ent;
     if (bd_list(path, add, 0) < 0) status = "Cannot read directory";
 }
 
@@ -174,7 +190,16 @@ static void main_draw(void)
     osd_clear(A_BG);
     osd_text(0, 0, OSD_W, " D32Next media", A_BAR);
     osd_rtext(30, 0, 10, "F11 close ", A_BAR);
-    for (int r = 0; r < MROWS; r++) {
+    if (slot == S_ROMS) {                    // the ROM page: its lines with the chosen files
+        osd_text(1, 1, 38, ROM_DIR, A_BG);
+        for (int r = 0; r < 3; r++) {
+            char b[28];
+            strcpy(b, RNAME(r));
+            if (r == 1 && !coco) strcat(strcat(b, " + "), d64_name[1]);
+            osd_text(1, 3 + r, 12, rlab[r + 3 * coco], r == rl ? A_CUR : A_BG);
+            osd_text(13, 3 + r, 26, b, r == rl ? A_CUR : A_DIR);
+        }
+    } else for (int r = 0; r < MROWS; r++) {
         uint8_t a = r == msel ? A_CUR : A_BG;
         osd_text(1, 3 + r, 11, r == R_TURBO ? "Turbo" : r == R_MMU ? "MMU" : r == R_FAST ? "Fast disk" : mlabel[r], a);
         if (ROW_SLOT(r) >= 0) {
@@ -195,7 +220,7 @@ static void main_draw(void)
             osd_text(12, 3 + r, 27, art_txt[art_mode], r == msel ? A_CUR : A_DIR);
         } else if (r == R_ROMS) {
             char b[28];
-            strcpy(b, HW_ROM & ROM_D64 ? "d64_1+d64_2" : rom_name);
+            strcpy(b, HW_ROM & ROM_D64 ? d64_name[0] : rom_name);
             strcat(b, " + ");
             strcat(b, dos_name);
             if (HW_ROM & ROM_SA) strcpy(b, "built in (standalone)");
@@ -205,14 +230,14 @@ static void main_draw(void)
     if (rom_err) osd_text(1, 20, 38, coco ? "No BASIC ROM in 0:/machines/coco/" : "No BASIC ROM in 0:/machines/dragon/", A_BAR);
     osd_text(1, 21, 38, rom_msg, A_INFO);
     if (status[0]) osd_text(1, 22, 38, status, A_INFO);
-    osd_text(1, 23, 38, "Enter choose  Bksp eject  Esc close", A_INFO);
+    osd_text(1, 23, 38, slot == S_ROMS ? "Enter choose  Bksp back  Esc close" : "Enter choose  Bksp eject  Esc close", A_INFO);
     con_puts("osd ready\n");
 }
 
 void menu_draw(void)
 {
     if (nf) { new_draw(); return; }
-    if (slot < 0) { main_draw(); return; }
+    if (slot < 0 || slot == S_ROMS) { main_draw(); return; }
     osd_clear(A_BG);
     osd_text(0, 0, OSD_W, " D32Next media", A_BAR);
     osd_rtext(30, 0, 10, "F11 close ", A_BAR);
@@ -273,12 +298,19 @@ static void enter(void)
         strcat(path, e->sfn);
         strcat(disp, "/");
         strcat(disp, e->name);
-    } else if (slot == S_DOS) {              // a DOS ROM (or none): saved, ROMs reloaded, cold reset
-        strcpy(dos_name, e->sfn[0] ? e->sfn : "none");
+    } else if (slot == S_ROM) {              // a ROM (default, none): saved, ROMs reloaded, cold reset
+        char *d = RNAME(rl), *o;
+        strcpy(d, e->sfn[0] ? e->sfn : e->name[0] == 'n' ? "none" : rdef[rl + 3 * coco]);
+        if (!coco && rl < 2) machine64 = rl;
+        if (d == d64_name[0]) {              // IC18: the IC17 name with its last '1' made '2' (none: missing)
+            if ((o = strrchr(strcpy(d64_name[1], d), '1'))) *o = '2';
+            else d64_name[1][0] = 0;
+        }
         osd_text(1, 22, 38, "Loading...", A_INFO);
         media_roms(1);
-        status = rom_msg[0] ? rom_msg : "DOS changed, reset";
-        slot = vol = -1;
+        status = rom_msg[0] ? rom_msg : "ROMs changed, reset";
+        slot = S_ROMS;
+        vol = -1;
         path[0] = 0;                         // the media browser starts afresh
         menu_draw();
         return;
@@ -303,10 +335,15 @@ static void enter(void)
 
 static void main_key(int k)
 {
+    int rp = slot == S_ROMS;                 // the ROM page
     switch (k) {
-    case K_UP:    if (msel > 0) msel--; break;
-    case K_DOWN:  if (msel + 1 < MROWS) msel++; break;
-    case K_BACK:  if (ROW_SLOT(msel) >= 0) { media_eject(ROW_SLOT(msel), 1); status = media_msg; } break;
+    case K_UP:    if (rp) { if (rl) rl--; } else if (msel > 0) msel--; break;
+    case K_DOWN:  if (rp) { if (rl < 2) rl++; } else if (msel + 1 < MROWS) msel++; break;
+    case K_BACK:
+        status = "";
+        if (rp) slot = -1;
+        else if (ROW_SLOT(msel) >= 0) { media_eject(ROW_SLOT(msel), 1); status = media_msg; }
+        break;
     case K_ENTER:
         status = "";
         if (msel == M_REC) { media_rewind(); status = media_msg; break; }
@@ -343,7 +380,8 @@ static void main_key(int k)
             status = rom_msg[0] ? rom_msg : HW_ROM & ROM_D64 ? "Dragon 64, reset" : "Dragon 32, reset";
             break;
         }
-        slot = msel == R_ROMS ? S_DOS : ROW_SLOT(msel);
+        if (msel == R_ROMS && !rp) { slot = S_ROMS; break; }   // (the page: msel stays R_ROMS, so it gets here)
+        slot = rp ? S_ROM : ROW_SLOT(msel);
         menu_open();
         return;
     default: return;
@@ -378,7 +416,7 @@ void menu_key(int k)
         new_draw();
         return;
     }
-    if (slot < 0) { main_key(k); return; }
+    if (slot < 0 || slot == S_ROMS) { main_key(k); return; }
     switch (k) {
     case K_UP:    if (sel > 0) sel--; break;
     case K_DOWN:  if (sel + 1 < n_ent) sel++; break;
@@ -387,7 +425,7 @@ void menu_key(int k)
     case K_ENTER: enter(); return;
     case K_BACK:
         status = "";
-        if (slot == S_DOS) { path[0] = 0; vol = -1; }
+        if (slot == S_ROM) { path[0] = 0; vol = -1; slot = S_ROMS; break; }
         if (vol < 0) { slot = -1; break; }
         if (depth == 0) { vol = -1; sel = stack[0].sel; top = stack[0].top; }
         else {
@@ -413,7 +451,7 @@ void menu_open(void)
     if (slot < 0) { main_draw(); return; }
     for (int v = 0; v < BOARD_VOLUMES; v++)
         if (!mounted[v]) mounted[v] = bd_mount(v) == 0;
-    if (slot == S_DOS) {                     // ROM_DIR on the internal card
+    if (slot == S_ROM) {                     // ROM_DIR on the internal card
         vol = 0;
         depth = 0;
         strcpy(path, ROM_DIR);

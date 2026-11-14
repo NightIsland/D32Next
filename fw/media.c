@@ -94,6 +94,7 @@ void media_save(void)
     char *t = (char *)buf, *p = t;           // (the transfer buffer is free here)
     p = cpy(cpy(cpy(cpy(cpy(cpy(cpy(p, "machine="), coco ? "coco" : machine64 ? "d64" : "d32"), "\nrom="), rom_name), "\ndos="), dos_name), "\n");
     if (coco) { p = cpy(cpy(cpy(p, "ext="), ext_name), "\nartefact="); *p++ = '0' + art_mode; *p++ = '\n'; }
+    else p = cpy(cpy(cpy(cpy(cpy(p, "d64rom1="), d64_name[0]), "\nd64rom2="), d64_name[1]), "\n");
     p = cpy(p, "turbo="); *p++ = '0' + turbo; *p++ = '\n';
     p = cpy(p, "fastdisk="); *p++ = '0' + fastdisk; *p++ = '\n';
     p = cpy(p, "mmu="); *p++ = '0' + mmu; *p++ = '\n';
@@ -128,9 +129,11 @@ void media_init(int pass)                      // 0: machine=, rom=, dos= (the R
         if (!pass && !strcmp(l, "turbo") && *v >= '0' && *v <= '4') HW_TURBO = (turbo = *v - '0') | fastdisk << 3;
         if (!pass && !strcmp(l, "fastdisk") && *v >= '0' && *v <= '1') HW_TURBO = turbo | (fastdisk = *v - '0') << 3;
         if (!pass && !strcmp(l, "mmu") && *v >= '0' && *v <= '2' && !(HW_ROM & ROM_SA)) HW_MMU = mmu = *v - '0';
-        for (int k = 0; k < 3 && !pass; k++)
-            if (!strcmp(l, k == 2 ? "ext" : k ? "dos" : "rom")) {
-                char *d = k == 2 ? ext_name : k ? dos_name : rom_name;
+        static const char *rkey[5] = { "rom", "dos", "ext", "d64rom1", "d64rom2" };
+        static char *const rset[5] = { rom_name, dos_name, ext_name, d64_name[0], d64_name[1] };
+        for (int k = 0; k < 5 && !pass; k++)
+            if (!strcmp(l, rkey[k])) {
+                char *d = rset[k];
                 int i = 0;
                 for (; i < 12 && v[i] > ' '; i++) d[i] = v[i];
                 d[i] = 0;
@@ -494,15 +497,18 @@ int media_mount(int s, const char *path, const char *name, int save)
 // one, else BASIC -> error message on the OSD (the core runs whatever is in
 // its ROM), DOS -> none.  Unknown CRCs are used, with a warning.
 // M6: machine=d64 (settings, menu row "Machine") makes the Dragon a Dragon
-// 64: d64_1.rom (IC17, 32K-mode BASIC) to page 12 and d64_2.rom (IC18,
-// 64K-mode BASIC) to page 15, the board loads both (HW_ROM [3]).  If either
-// is missing or has the wrong size, the Dragon stays (or becomes) a Dragon
-// 32 with rom= and the menu says why.
+// 64: d64rom1= (IC17, 32K-mode BASIC; default d64_1.rom) to page 12 and
+// d64rom2= (IC18, 64K-mode BASIC; default d64_2.rom) to page 15, the board
+// loads both (HW_ROM [3]).  If either is missing or has the wrong size, the
+// Dragon stays (or becomes) a Dragon 32 with rom= and the menu says why.
+// romsel: the menu's ROM page sets rom=, d64rom1=/d64rom2=, ext=, dos= to any
+// file of the right size in ROM_DIR; the firmware's preloaded ROMs are used
+// as they are only when the names are the defaults (below).
 
 #define PG_ROM  0x030000u                      // page 12 (ks3_board ROM_PAGE)
 #define PG_DOS  0x034000u                      // page 13 (DOS_PAGE), 8 KiB
 #define PG_ROM2 0x03C000u                      // page 15 (ROM2_PAGE): Dragon 64 IC18
-char rom_name[13] = "d32.rom", dos_name[13] = "ddos10.rom", ext_name[13] = "extbas11.rom";
+char rom_name[13] = "d32.rom", dos_name[13] = "ddos10.rom", ext_name[13] = "extbas11.rom", d64_name[2][13] = { "d64_1.rom", "d64_2.rom" };
 char rom_msg[48];
 uint8_t rom_err, machine64, coco, art_mode, turbo, mmu, fastdisk;
 
@@ -545,14 +551,14 @@ int media_roms(int force)                      // force: the menu changed the ch
     rom_msg[0] = 0;
     rom_err = 0;
     for (int k = 0; d64 && k < 2; k++) {       // both Dragon 64 ROMs there? else a Dragon 32
-        cpy(cpy(path, ROM_DIR), k ? "d64_2.rom" : "d64_1.rom");
+        cpy(cpy(path, ROM_DIR), d64_name[k]);
         int h = bd_open(path, BD_READ), bad = h < 0 || bd_size(h) != 16384;
         if (h >= 0) bd_close(h);
         if (bad) { cpy(cpy(cpy(rom_msg, path + strlen(ROM_DIR)), h < 0 ? ": missing" : ": wrong size"), ", D32"); d64 = 0; two = 0; }
     }
     for (int k = 0; k < 3; k++) {              // BASIC (D64: IC17; CoCo: Extended BASIC), D64 IC18 (CoCo: Colour BASIC), DOS
         if ((k == 1 && !two) || (k == 2 && !dos)) continue;
-        const char *nm = k == 2 ? dos_name : coco ? (k ? rom_name : ext_name) : k ? "d64_2.rom" : d64 ? "d64_1.rom" : rom_name, *why = 0;
+        const char *nm = k == 2 ? dos_name : coco ? (k ? rom_name : ext_name) : k ? d64_name[1] : d64 ? d64_name[0] : rom_name, *why = 0;
         uint32_t n = k == 2 || coco ? 8192 : 16384, base = k == 2 ? PG_DOS : !k ? PG_ROM : coco ? PG_ROM + 8192 : PG_ROM2, fc = 0;
         cc = c;                                // D64 IC18 / CoCo BASIC: cc goes on over both (the board's ROMCRC)
         c = ~0u;

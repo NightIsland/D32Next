@@ -70,6 +70,25 @@ Most other `sim/system` targets generate their XRoar reference on the fly via
 `tools/xroar-ref/run.sh`. Long runs write large frame dumps; keep a few GB
 free.
 
+## Using other ROMs (enhanced BASIC, other revisions)
+
+On the board the helper loads the machine ROMs from the internal SD card:
+`0:/machines/dragon/` (Dragon) or `0:/machines/coco/` (CoCo). Copy any ROM
+files there (Dragon BASIC 16 KiB, Dragon 64 IC17 + IC18 16 KiB each, DOS
+8 KiB; CoCo Color / Extended BASIC and DOS 8 KiB each), e.g. Steve
+Woolham's Enhanced Dragon 32/64 BASIC. Then press F11, select **ROMs** and
+press Enter: the ROM page shows one line per ROM with the file in use.
+Enter on a line lists `default` (the standard file name) and every file of
+the right size; Enter on one saves the choice and restarts the machine with
+it (choosing the Dragon BASIC line makes it a Dragon 32, the D64 line a
+Dragon 64). A Dragon 64 pair is found by name: the IC18 file is the IC17
+file's name with its last `1` changed to `2` (`ED64_1.ROM` + `ED64_2.ROM`).
+Back returns to the main menu. The choices are kept in
+`d32next.cfg` (`rom=`, `d64rom1=`, `d64rom2=`, `ext=`, `dos=`), which can
+also be edited by hand. A ROM whose CRC is unknown is used with a warning
+on the menu. Choose `default` to go back to the standard ROMs (the Next
+firmware's preloaded copies are used only under the default names).
+
 ## Notes for SAM / VDG hardware work
 
 * `sam6883.v` and `vdg6847.v` are **behavioural ports of XRoar's models**,

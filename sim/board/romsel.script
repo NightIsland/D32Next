@@ -1,0 +1,146 @@
+# sim/board make romsel (romsel, 14 Nov): the menu's ROM page.  The internal
+# card has the default ROMs plus copies under other names (made by the
+# Makefile, never committed): MYBASIC.ROM = d32.rom, ED64_1.ROM / ED64_2.ROM
+# = d64_1.rom / d64_2.rom.  No d32next.cfg: the defaults (bus.0 = XRoar d32 +
+# DragonDOS 1.0).  ROMs row -> the page; BASIC ROM -> MYBASIC.ROM: loaded
+# from that file, cold reset (bus.1 = the same golden boot); D64 ROMs ->
+# ED64_1.ROM, its IC18 partner ED64_2.ROM by the naming rule: a Dragon 64
+# (bus.2 = XRoar dragon64); BASIC ROM -> default: d32.rom, a Dragon 32 again.
+# The Makefile checks d32next.cfg and powers on again with machine=d64.
+wait rom: 0:/machines/dragon/d32.rom e3879310
+wait rom: 0:/machines/dragon/ddos10.rom b44536f6
+wait ready
+sleep 2500
+ps2 78 f0 78
+wait osd ready
+osd 13  ROMs       d32.rom + ddos10.rom
+# ten times Down: the ROMs row; Enter: the ROM page
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+attr 13 1 58
+ps2 5a f0 5a
+wait osd ready
+dump page
+osd 1  0:/machines/dragon/
+osd 3  BASIC ROM   d32.rom
+osd 4  D64 ROMs    d64_1.rom + d64_2.rom
+osd 5  DOS ROM     ddos10.rom
+osd 6
+osd 23  Enter choose  Bksp back  Esc close
+attr 3 1 58
+# Enter: the BASIC ROM chooser (default + the 16 KiB files, sorted)
+ps2 5a f0 5a
+wait osd ready
+dump chooser
+osd 1  Internal:/machines/dragon/
+osd 3  default (d32.rom)
+osd 4  d32.rom                         16384B
+osd 5  d64_1.rom                       16384B
+osd 6  d64_2.rom                       16384B
+osd 7  ED64_1.ROM                      16384B
+osd 8  ED64_2.ROM                      16384B
+osd 9  MYBASIC.ROM                     16384B
+osd 10
+# Down x6, Enter: MYBASIC.ROM, saved, reloaded, cold reset; back on the page
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 5a f0 5a
+wait rom: 0:/machines/dragon/MYBASIC.ROM e3879310
+wait rom: loaded, reset
+wait osd ready
+osd 3  BASIC ROM   MYBASIC.ROM
+osd 21
+osd 22  ROMs changed, reset
+crc e3879310 6db4b13a
+ps2 76 f0 76
+wait menu closed
+sleep 2500
+screen OK
+# the page again (the menu reopens on the main screen; the row summary)
+ps2 78 f0 78
+wait osd ready
+osd 13  ROMs       MYBASIC.ROM + ddos10.rom
+ps2 5a f0 5a
+wait osd ready
+# Down: D64 ROMs; Enter: the chooser; Down x4: ED64_1.ROM -> + ED64_2.ROM, a Dragon 64
+ps2 e0 72 e0 f0 72
+wait osd ready
+attr 4 1 58
+ps2 5a f0 5a
+wait osd ready
+osd 3  default (d64_1.rom)
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 5a f0 5a
+wait rom: 0:/machines/dragon/ED64_1.ROM 84f68bf9
+wait rom: 0:/machines/dragon/ED64_2.ROM 17893a42
+wait rom: loaded, reset
+wait osd ready
+osd 4  D64 ROMs    ED64_1.ROM + ED64_2.ROM
+osd 22  ROMs changed, reset
+crc e6f290da 6db4b13a
+ps2 76 f0 76
+wait menu closed
+sleep 2500
+screen OK
+# Back from the page: the main screen (Machine: Dragon 64)
+ps2 78 f0 78
+wait osd ready
+ps2 5a f0 5a
+wait osd ready
+ps2 66 f0 66
+wait osd ready
+osd 13  ROMs       ED64_1.ROM + ddos10.rom
+osd 14  Machine    Dragon 64
+# the page, Up: BASIC ROM, Enter, Enter on default: d32.rom, a Dragon 32
+ps2 5a f0 5a
+wait osd ready
+ps2 e0 75 e0 f0 75
+wait osd ready
+attr 3 1 58
+ps2 5a f0 5a
+wait osd ready
+ps2 5a f0 5a
+wait rom: 0:/machines/dragon/d32.rom e3879310
+wait rom: loaded, reset
+wait osd ready
+osd 3  BASIC ROM   d32.rom
+osd 4  D64 ROMs    ED64_1.ROM + ED64_2.ROM
+crc e3879310 6db4b13a
+ps2 76 f0 76
+wait menu closed
+end

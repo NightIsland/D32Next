@@ -16,7 +16,7 @@ crc e6f290da 6db4b13a
 screen OK
 ps2 78 f0 78
 wait osd ready
-osd 13  ROMs       d64_1+d64_2 + ddos10.rom
+osd 13  ROMs       d64_1.rom + ddos10.rom
 osd 14  Machine    Dragon 64
 osd 21
 # eleven times Down: the Machine row; Enter: Dragon 32

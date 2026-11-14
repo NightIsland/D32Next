@@ -664,8 +664,8 @@ started by `rom_go` (one cold start). A known firmware ROM caps the wait at
 byte): a slow card starts the firmware's ROMs and reloads later (one
 restart, as before). The STANDALONE build has no hold and ignores the ROM choice.
 **Dragon 64 (M6).** `machine=d64` (d32next.cfg, menu row "Machine") makes the
-helper load `d64_1.rom` (IC17) into page 12 and `d64_2.rom` (IC18) into page
-15 and write ROM with bit 3 set along with the reload: the board's `m64`
+helper load `d64_1.rom` (IC17; `d64rom1=`, romsel) into page 12 and
+`d64_2.rom` (IC18; `d64rom2=`) into page 15 and write ROM with bit 3 set along with the reload: the board's `m64`
 (dragon_core `d64`) is set, the ROM step copies 32 KiB (page 12, then
 ROM2_PAGE 15), ROMCRC is the CRC-32 of both, the cold reset lasts >= 66 559
 clks (64K RAM clear); ROM bit 5 reads it back.  Power-on is always a Dragon 32
@@ -779,10 +779,22 @@ is committed and read by `$readmemh`; build.tcl passes it as `D32_FW_HEX`).
   tape`; Enter on a slot opens the browser (card list -> directories/files,
   dirs first, sorted; up/down/page, enter, back; starts on the external card,
   then where it was), Enter on a file mounts it on the slot; Back on a slot
-  ejects it; Esc / F11 closes. Results show on row 22. **ROMs** (M5d, last
-  row): the BASIC and DOS ROM in use; Enter lists `none` and the 8 KiB files
-  in `0:/machines/dragon/`, Enter on one makes it the DOS (saved in
-  d32next.cfg, ROMs reloaded, cold reset); row 21 shows the ROM status (a
+  ejects it; Esc / F11 closes. Results show on row 22. **ROMs** (M5d): the
+  BASIC and DOS ROM in use (a short summary); Enter opens the **ROM page**
+  (romsel, 14 Nov): three lines with the chosen files, Dragon `BASIC ROM`
+  (16 KiB, `rom=`, makes the machine a Dragon 32), `D64 ROMs` (IC17 + IC18,
+  16 KiB each, `d64rom1=` / `d64rom2=`, makes it a Dragon 64), `DOS ROM`
+  (8 KiB, `dos=`); CoCo `Color BASIC` (`rom=`), `Ext. BASIC` (`ext=`), `DOS
+  ROM` (`dos=`), 8 KiB each. Enter on a line lists `default (<standard
+  name>)` (DOS: also `none`) and the files of that size in the family's ROM
+  directory; Enter on one saves it in d32next.cfg, reloads the ROMs with a
+  cold reset and returns to the page; Back returns to the main screen. The
+  IC18 file is the chosen IC17 name with its last `1` made `2` (`d64_1.rom`
+  -> `d64_2.rom`, `ED64_1.ROM` -> `ED64_2.ROM`; a name without a `1` has no
+  partner: "missing", the Dragon stays a Dragon 32; another pair can be set
+  by hand in d32next.cfg). Names are the card's 8.3 names; choose `default`
+  for the standard ROM, so the Next firmware's preloaded ROMs (`resource=`)
+  are used as they are (that fast path needs the default names). Row 21 shows the ROM status (a
   file missing / of the wrong size / with an unknown CRC), row 20 "No BASIC
   ROM" when the Dragon has none (the menu then opens by itself). **New blank disk**
   (M5e): a form (name typed A-Z/0-9 on PS/2 or the membrane, Back deletes;
@@ -833,7 +845,8 @@ is committed and read by `$readmemh`; build.tcl passes it as `D32_FW_HEX`).
   are refused; data beyond 128 KiB or a ring overrun is reported ("Recording:
   data lost").
 * **Persistence**: `0:/machines/dragon/d32next.cfg` (`BOARD_CFG_PATH`, the
-  internal card) holds `rom=<file>` and `dos=<file>|none` (M5d, read first:
+  internal card) holds `rom=<file>` and `dos=<file>|none` (M5d, read first;
+  romsel: Dragon `d64rom1=` / `d64rom2=`, CoCo `ext=`:
   the ROMs before the media) and one line per slot, `drive1=<path>|<name>` ...
   `tape=`, `cart=`, `record=` (empty = none), rewritten after each mount / eject; at
   start-up every listed medium is mounted again (a cartridge resets the
@@ -1147,10 +1160,16 @@ diagnostics screen shows them, and MIC = DAC bit 5.
   `romsd` no firmware ROMs: the core waits, the helper loads both, the same
   bus trace; `rom12a` d32next.cfg `dos=ddos12a.rom`: reload with a cold reset
   (RAM cleared), bus trace from it = XRoar's d32 + DragonDOS 1.2a boot; then
-  the menu: ROMs row, DOS chooser (none + 8 KiB files), an unknown 8 KiB
+  the menu: ROMs row, the ROM page's DOS line (default, none + 8 KiB files), an unknown 8 KiB
   file (warning, its mirrored CRC as loaded), `none` (bus trace = the golden
   plain boot), d32next.cfg saved; `romnone` no ROMs anywhere: the menu opens
-  with "No BASIC ROM ... d32.rom: missing" and still works.
+  with "No BASIC ROM ... d32.rom: missing" and still works; `rom64`
+  machine=d64 start, menu Machine -> Dragon 32; `romsel` (romsel) the ROM
+  page with copies of the ROMs under other names made in the card image:
+  BASIC ROM `MYBASIC.ROM` (bus = XRoar d32 boot), D64 ROMs `ED64_1.ROM` +
+  partner `ED64_2.ROM` (= XRoar dragon64), BASIC ROM default; d32next.cfg
+  keeps `d64rom1=` / `d64rom2=`; a second power-on with machine=d64 loads
+  that pair at once (= XRoar dragon64).
 
 * `fmt` (slow, ~3 h, not in `all`; DOS_LOAD build, `--no-ce`): `fmt.script`:
   menu "New blank disk" `FMT` (40 x 1) on drive 1, `DSKINIT1,2` (the core

@@ -34,11 +34,11 @@ int  media_new(int d, const char *name, int tracks, int sides);   // 0 = ok
 int  media_new_tape(const char *name);
 
 // machine ROMs (M5d): files in ROM_DIR on the internal card, chosen in the
-// settings file (rom=, dos=; dos=none: no DOS); see media.c "Machine ROMs"
+// settings file (rom=, dos=; dos=none: no DOS; Dragon 64: d64rom1=, d64rom2=); see media.c "Machine ROMs"
 // M7: the CoCo bitstream uses 0:/machines/coco/ (BASIC = ext= Extended Colour
 // BASIC 8K at $8000 + rom= Colour BASIC 8K at $A000, dos= the RS-DOS ROM)
 #define ROM_DIR (coco ? "0:/machines/coco/" : "0:/machines/dragon/")
-extern char rom_name[13], dos_name[13], ext_name[13];
+extern char rom_name[13], dos_name[13], ext_name[13], d64_name[2][13];   // d64_name: settings d64rom1=, d64rom2= (romsel)
 extern uint8_t turbo;                  // CPU turbo 0..4 (settings turbo=, HW_TURBO; M10.2)
 extern uint8_t fastdisk;               // fast media 0/1 (settings fastdisk=, HW_TURBO bit 3; M10.3)
 extern uint8_t mmu;                    // i-MMU-nity 0 none, 1 512K, 2 2 MB (settings mmu=, HW_MMU; M9.2)
