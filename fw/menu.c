@@ -24,7 +24,9 @@
 // M9.2: the row after it, "MMU", cycles off / i-MMU-nity 512K / 2 MB (HW_MMU, saved as
 // mmu=); drives whose SRAM slot the MMU RAM takes are ejected (written back)
 // first, then the ROMs are reloaded with a cold reset (the core takes HW_MMU
-// there).  Not in the standalone build.
+// there).  Not in the standalone build.  M10.3: the last row, "Fast disk",
+// toggles fast media (no rotational latency for the FDC while turbo is on;
+// HW_TURBO bit 3, saved as fastdisk=).
 #include "menu.h"
 #include "media.h"
 #include "blockdev.h"
@@ -55,9 +57,10 @@ static uint8_t mounted[BOARD_VOLUMES];
 static const char *status = "";
 static int slot = -1;                        // browsing for this slot; -1: main screen
 static int msel;                             // main screen row
-#define MROWS (M_SLOTS + 7 + coco)
+#define MROWS (M_SLOTS + 8 + coco)
 #define R_TURBO (M_SLOTS + 5 + coco)
-#define R_MMU  (M_SLOTS + 6 + coco)          // last row
+#define R_MMU  (M_SLOTS + 6 + coco)
+#define R_FAST (M_SLOTS + 7 + coco)          // last row
 #define R_ROMS (M_SLOTS + 3)
 #define R_MACH (M_SLOTS + 4)
 #define R_ART  (M_SLOTS + 5)                 // CoCo only
@@ -173,7 +176,7 @@ static void main_draw(void)
     osd_rtext(30, 0, 10, "F11 close ", A_BAR);
     for (int r = 0; r < MROWS; r++) {
         uint8_t a = r == msel ? A_CUR : A_BG;
-        osd_text(1, 3 + r, 11, r == R_TURBO ? "Turbo" : r == R_MMU ? "MMU" : mlabel[r], a);
+        osd_text(1, 3 + r, 11, r == R_TURBO ? "Turbo" : r == R_MMU ? "MMU" : r == R_FAST ? "Fast disk" : mlabel[r], a);
         if (ROW_SLOT(r) >= 0) {
             const struct mslot *m = &mslot[ROW_SLOT(r)];
             osd_text(12, 3 + r, 27, m->path[0] ? m->name : "-", r == msel ? A_CUR : A_DIR);
@@ -186,6 +189,8 @@ static void main_draw(void)
             osd_text(12, 3 + r, 27, turbo_txt[turbo], r == msel ? A_CUR : A_DIR);
         } else if (r == R_MMU) {
             osd_text(12, 3 + r, 27, mmu_txt[mmu], r == msel ? A_CUR : A_DIR);
+        } else if (r == R_FAST) {
+            osd_text(12, 3 + r, 27, fastdisk ? "on" : "off", r == msel ? A_CUR : A_DIR);
         } else if (r == R_ART) {
             osd_text(12, 3 + r, 27, art_txt[art_mode], r == msel ? A_CUR : A_DIR);
         } else if (r == R_ROMS) {
@@ -307,7 +312,12 @@ static void main_key(int k)
         if (msel == M_REC) { media_rewind(); status = media_msg; break; }
         if (msel == M_REC + 1 || msel == M_REC + 3) { nf = msel == M_REC + 1 ? 1 : 2; nrow = 0; new_draw(); return; }
         if (msel == R_TURBO) {               // CPU turbo 1x .. 16x (saved; auto 1x for tape/disk in the core)
-            HW_TURBO = turbo = (turbo + 1) % 5;
+            HW_TURBO = (turbo = (turbo + 1) % 5) | fastdisk << 3;
+            media_save();
+            break;
+        }
+        if (msel == R_FAST) {                // fast media (M10.3; saved)
+            HW_TURBO = turbo | (fastdisk ^= 1) << 3;
             media_save();
             break;
         }

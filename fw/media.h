@@ -40,6 +40,7 @@ int  media_new_tape(const char *name);
 #define ROM_DIR (coco ? "0:/machines/coco/" : "0:/machines/dragon/")
 extern char rom_name[13], dos_name[13], ext_name[13];
 extern uint8_t turbo;                  // CPU turbo 0..4 (settings turbo=, HW_TURBO; M10.2)
+extern uint8_t fastdisk;               // fast media 0/1 (settings fastdisk=, HW_TURBO bit 3; M10.3)
 extern uint8_t mmu;                    // i-MMU-nity 0 none, 1 512K, 2 2 MB (settings mmu=, HW_MMU; M9.2)
 #define M_DRIVES (mmu == 2 ? 1 : mmu ? 3 : 4)   // drives whose SRAM slot is clear of the MMU RAM
 extern uint8_t art_mode;               // artefact colours (CoCo; settings artefact=, HW_VIDEO)

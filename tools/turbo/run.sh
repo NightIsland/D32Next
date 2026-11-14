@@ -29,6 +29,11 @@
 #            registers = 1x's in order (ticks aside), the tb's stop checks
 #   coco     cocous (COCO = 1 build): for, print at 16x: results = 1x's, speed
 #   d64      Dragon 64 (ROM 0, the PIA1 ROM select): PRINT at 16x = 1x
+#   fdos     M10.3 fast media: DragonDOS DIR, COPY of a 32-sector file, DIR
+#            (a program between the POKE1535 markers) at 16x with and
+#            without --fastdisk: screen and disk image equal, the window's
+#            speed-up (fast/plain) >= FMIN (default 2); at 1x --fastdisk
+#            changes nothing: bus trace and screen = plain 1x's
 set -u
 O=$1; shift
 mkdir -p $O
@@ -38,6 +43,7 @@ touch $S
 TB=$B/${D1:+d1/}Vdragon_core
 CK="python3 $ROOT/tools/turbo/check.py"
 TOL=${TOL:-5}   # speed-up vs model, % (print: 4 x TOL)
+FMIN=${FMIN:-2}   # fdos: least fast media speed-up at 16x
 K2="--hold 2 --gap 2"
 fail=0
 
@@ -169,6 +175,28 @@ coco)  grep -q "^PASS coco " $S && return 0
          v="$w x16 $(python3 -c "print('%.2f' % (($4 - $1) / (${10} - $7)))")"; echo "coco $v" >> $O/speed.txt; c="$c$v; "
        done
        ok coco "results = 1x; $c" ;;
+fdos)  grep -q "^PASS fdos " $S && return 0
+       python3 -c 'import sys; open(sys.argv[1], "wb").write(bytes([0x55, 2, 0x30, 0, 0x20, 0, 0x30, 0, 0xaa]) + bytes(range(256)) * 32)' $O/big.bin
+       python3 $ROOT/tools/dos/mkdisk.py $O/fd.dsk BIG.BIN=$O/big.bin > /dev/null || return 1
+       k=$(keys '10 POKE1535,1:DIR:COPY"BIG.BIN"TO"BIG2.BIN":DIR:POKE1535,2|' 130)
+       fa="--dos $ROOT/roms/ddos10.rom --disk $O/fd.dsk $K2 --mark 5ff --no-frames"
+       tb fd.1 $fa --keys "$k" --frames 1300 --disk-out $O/fd.1.dsk --dump $O/fd.1.ram || return 1
+       tb fd.1f $fa --keys "$k" --frames 1300 --disk-out $O/fd.1f.dsk --dump $O/fd.1f.ram --fastdisk || return 1
+       cmp -s $O/fd.1/bus.txt $O/fd.1f/bus.txt || { echo "fdos: 1x --fastdisk: bus traces differ"; return 1; }
+       rm -f $O/fd.1/bus.txt $O/fd.1f/bus.txt
+       for v in t tf; do f=; [ $v = tf ] && f=--fastdisk
+         tb fd.$v $fa --keys "$k" --no-bus --frames 1000 --disk-out $O/fd.$v.dsk --dump $O/fd.$v.ram --turbo 4 --iocheck $f || return 1; done
+       for v in 1f t tf; do
+         cmp -s $O/fd.1.dsk $O/fd.$v.dsk || { echo "fdos $v: disk images differ"; return 1; }
+         $CK text $O/fd.1.ram > $O/fd.1.txt; $CK text $O/fd.$v.ram > $O/fd.$v.txt
+         cmp -s $O/fd.1.txt $O/fd.$v.txt || { echo "fdos $v: screens differ"; diff $O/fd.1.txt $O/fd.$v.txt | head; return 1; }
+       done
+       set -- $(mark $O/fd.1.log 1) $(mark $O/fd.1.log 2) $(mark $O/fd.t.log 1) $(mark $O/fd.t.log 2) $(mark $O/fd.tf.log 1) $(mark $O/fd.tf.log 2)
+       [ -n "${16:-}" ] || { echo "fdos: a window is missing"; return 1; }
+       r=$(python3 -c "import sys; a = [int(x) for x in sys.argv[1:]]; w1, wt, wf = a[3] - a[0], a[9] - a[6], a[15] - a[12]; print('16x %.2f, 16x fast %.2f (x%.2f)' % (w1 / wt, w1 / wf, wt / wf)); sys.exit(wt / wf < $FMIN)" "$@") ||
+         { echo "fdos: $r"; return 1; }
+       echo "fdos $r" >> $O/speed.txt
+       ok fdos "1x: --fastdisk = plain (bus, screen, disk); 16x fast: screen and disk = 1x; windows vs 1x: $r" ;;
 d64)   grep -q "^PASS d64 " $S && return 0
        r=$(pair d64 4 "" --machine dragon64 --rom $ROOT/roms/d64_1.rom --frames 150 --keys '66:PRINT 1+1\n' --no-bus --no-frames) ||
          { echo "d64: $r"; return 1; }

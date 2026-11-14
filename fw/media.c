@@ -95,6 +95,7 @@ void media_save(void)
     p = cpy(cpy(cpy(cpy(cpy(cpy(cpy(p, "machine="), coco ? "coco" : machine64 ? "d64" : "d32"), "\nrom="), rom_name), "\ndos="), dos_name), "\n");
     if (coco) { p = cpy(cpy(cpy(p, "ext="), ext_name), "\nartefact="); *p++ = '0' + art_mode; *p++ = '\n'; }
     p = cpy(p, "turbo="); *p++ = '0' + turbo; *p++ = '\n';
+    p = cpy(p, "fastdisk="); *p++ = '0' + fastdisk; *p++ = '\n';
     p = cpy(p, "mmu="); *p++ = '0' + mmu; *p++ = '\n';
     for (int s = 0; s < M_SLOTS; s++) {
         p = cpy(p, slot_key[s]);
@@ -124,7 +125,8 @@ void media_init(int pass)                      // 0: machine=, rom=, dos= (the R
         *v++ = 0;
         if (!pass && !strcmp(l, "machine")) machine64 = !coco && !strncmp(v, "d64", 3);
         if (!pass && coco && !strcmp(l, "artefact") && *v >= '0' && *v <= '2') HW_VIDEO = art_mode = *v - '0';
-        if (!pass && !strcmp(l, "turbo") && *v >= '0' && *v <= '4') HW_TURBO = turbo = *v - '0';
+        if (!pass && !strcmp(l, "turbo") && *v >= '0' && *v <= '4') HW_TURBO = (turbo = *v - '0') | fastdisk << 3;
+        if (!pass && !strcmp(l, "fastdisk") && *v >= '0' && *v <= '1') HW_TURBO = turbo | (fastdisk = *v - '0') << 3;
         if (!pass && !strcmp(l, "mmu") && *v >= '0' && *v <= '2' && !(HW_ROM & ROM_SA)) HW_MMU = mmu = *v - '0';
         for (int k = 0; k < 3 && !pass; k++)
             if (!strcmp(l, k == 2 ? "ext" : k ? "dos" : "rom")) {
@@ -502,7 +504,7 @@ int media_mount(int s, const char *path, const char *name, int save)
 #define PG_ROM2 0x03C000u                      // page 15 (ROM2_PAGE): Dragon 64 IC18
 char rom_name[13] = "d32.rom", dos_name[13] = "ddos10.rom", ext_name[13] = "extbas11.rom";
 char rom_msg[48];
-uint8_t rom_err, machine64, coco, art_mode, turbo, mmu;
+uint8_t rom_err, machine64, coco, art_mode, turbo, mmu, fastdisk;
 
 int rom_known(uint32_t crc, int kind)
 {
