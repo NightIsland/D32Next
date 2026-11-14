@@ -34,8 +34,8 @@ Lower link.ld stack guard 4096 -> 3072 after measuring the high-water.
 - `GATES='sim/board:roms sim/board:romsel ...' sh tools/gates.sh`
 - `sh tools/gates.sh smoke`
 
-## Gates passed
-- (none yet)
+## Gates passed (sim/gates/gates.txt, rebased on 20fdd66)
+- board roms all-short os9-short ce-mutant mmu-short cocoall PASS; dbg, smoke running
 
 ## Pitfalls
 - Another agent (worktree /home/claude/pin) shares the container: one long
