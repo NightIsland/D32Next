@@ -22,22 +22,20 @@
   fmts: XRoar's whole 260 frames (4640199 cycles) == board prefix.
 
 ## In progress
-- LANES=1 GATES='sim/board:os9-short sim/board:fmt-short sim/board:os9 sim/board:e2e sim/system:os9fast'
-  (sim/gates/gates.txt; ~4 h)
+- smoke (sim/gates/smoke.txt), after the targeted gates below.
 
 ## Next
-- pin os9s/os9/fmts/e2e scripts (tick <n>: F11 at 3 rev - 6156, keys mid-gap of XRoar's $FF00 reads)
-- probe: os9-short with a board-clock perturbation + --bus == XRoar bus trace
-- sim/system os9fast (OS-9 boot + COPY at 1x vs 16x fastdisk) in gates.sh table
-- rebase, targeted gates + smoke, docs
+- smoke 0 FAIL -> final report (docs done: BOARD.md, ROADMAP item 4 / M10.3)
 
 ## Re-run commands
 - `LANES=1 GATES='sim/board:os9-short sim/board:fmt-short sim/board:os9 sim/board:e2e sim/system:os9fast' setsid nohup sh tools/gates.sh > sim/gates/gates.log 2>&1 &`
   (then fmt-short, os9, e2e, sim/system:os9fast one at a time; delete gates.txt between runs or keep PASS lines)
 - waiter: `until grep -q '^DONE' sim/gates/gates.txt; do sleep 60; done`
 
-## Gates passed
-- (none yet)
+## Gates passed (tree 80b5736, master de113d8 = base)
+- sim/system os9fast PASS 1871s (fos9: 1x disk = XRoar's; 16x fast: screen + disk = 1x)
+- sim/board os9-short PASS 1191s (21141 accesses = XRoar's first), fmt-short PASS 979s,
+  os9 PASS 3500s (image = XRoar's; 49196 accesses), e2e PASS 2607s (image = XRoar's; 14920 accesses)
 
 ## Pitfalls
 - any sim/board file change re-runs every sim/board gate (fingerprint = the dir's files).
