@@ -92,6 +92,19 @@ Post-v1.0 extras, in order (user, 7 Nov, after M12; docs/investigations/hotspot-
    DIR at 16x: 3.14x faster than without (16x alone: 1.00x, the FDC runs at
    1x). Gate: sim/system `fastdisk` (also in `turbo`). OS-9 with the option
    on is not gated yet (same read/write sector commands).
+   **M10.2c + M10.3 merged 14 Nov (a7b8e15)** after full suite green
+   (48 PASS, tag green-2026-11-14 on 8ce77c2). Vivado core-8fd1ea6 (same
+   RTL): Dragon WNS +1.901 / WHS +0.066, 14,563 LUT; DEAD1 +1.423 / +0.052,
+   14,521 LUT (DEAD1 constraints applied); CoCo +2.262 / +0.024, 14,483 LUT.
+   Worst path in all three: CPU Inst1 -> EA adders -> internal RAM ADDRB,
+   single-cycle (BRAM is not in the ce multicycle set), ~75% routing; the
+   Dragon lost ~2 ns vs a935735 to congestion from the new logic.
+   **Explore is now the default for every Vivado build** (user, 14 Nov:
+   build time doesn't matter): build.tcl `explore 1` (ExploreWithRemap
+   opt, Explore place/route, phys_opt before and after route). Reserved for
+   need or a crisis: a CPU -> BRAM address multicycle and a CPU/RAM pblock.
+   Firmware stack: 8 bytes spare of 4 KiB; budget it before the next
+   firmware feature.
 4. **M10.4** turbo-only patched BASIC ROM: FP multiply using MUL (fp ×1.9,
    no LUT). The ROMs are never shipped, so the patch ships as a file and is
    applied to the user's own ROM; it is used only while turbo is on.
