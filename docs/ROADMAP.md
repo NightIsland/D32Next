@@ -103,6 +103,11 @@ Post-v1.0 extras, in order (user, 7 Nov, after M12; docs/investigations/hotspot-
    build time doesn't matter): build.tcl `explore 1` (ExploreWithRemap
    opt, Explore place/route, phys_opt before and after route). Reserved for
    need or a crisis: a CPU -> BRAM address multicycle and a CPU/RAM pblock.
+   First Explore builds (core-04944c8 = master 04944c8, same RTL): Dragon
+   WNS +2.420 (c1_sys +2.669) / WHS +0.049, 14,791 LUT (+228), 38.5 BRAM,
+   12.5 min; CoCo +2.613 / +0.024, 14,711 LUT, 10.5 min. Worst path
+   unchanged (CPU CpuState -> RAM ADDRB, 35/40 levels); ce worst +18.6 /
+   +15.6.
    Firmware stack: 8 bytes spare of 4 KiB; budget it before the next
    firmware feature.
 4. **M10.4** turbo-only patched BASIC ROM: FP multiply using MUL (fp ×1.9,
