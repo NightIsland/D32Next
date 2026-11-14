@@ -15,8 +15,15 @@
   XRoar's keys (frame 2000, --frames 2300).
 - 32f6686 sim/system os9fast (tools/turbo/run.sh fos9), gates.sh table + full.
 
+- 969fed5 D64 (os9, os9s): F11 at 8611612: XRoar's D64 phase is 40 ticks later
+  (private XRoar XREF_ROT_SHIFT search: board = shift -40 at 8611572).
+- probes (board-clock perturbation: sleep 37 after wait ready, sleep 53 before
+  the keys; --bus): os9s 6293854 cycles to tick 100.7M == XRoar default;
+  fmts: XRoar's whole 260 frames (4640199 cycles) == board prefix.
+
 ## In progress
-- gate board os9-short (sim/gates/gates.txt), then probe (perturbed, --bus vs XRoar).
+- LANES=1 GATES='sim/board:os9-short sim/board:fmt-short sim/board:os9 sim/board:e2e sim/system:os9fast'
+  (sim/gates/gates.txt; ~4 h)
 
 ## Next
 - pin os9s/os9/fmts/e2e scripts (tick <n>: F11 at 3 rev - 6156, keys mid-gap of XRoar's $FF00 reads)
@@ -25,7 +32,7 @@
 - rebase, targeted gates + smoke, docs
 
 ## Re-run commands
-- `GATES='sim/board:os9-short' setsid nohup sh tools/gates.sh > sim/gates/gates.log 2>&1 &`
+- `LANES=1 GATES='sim/board:os9-short sim/board:fmt-short sim/board:os9 sim/board:e2e sim/system:os9fast' setsid nohup sh tools/gates.sh > sim/gates/gates.log 2>&1 &`
   (then fmt-short, os9, e2e, sim/system:os9fast one at a time; delete gates.txt between runs or keep PASS lines)
 - waiter: `until grep -q '^DONE' sim/gates/gates.txt; do sleep 60; done`
 
