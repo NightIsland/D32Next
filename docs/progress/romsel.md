@@ -18,11 +18,16 @@ Lower link.ld stack guard 4096 -> 3072 after measuring the high-water.
 - menu.c ROM page, media.c d64rom1=/d64rom2=, sim/board romsel target +
   romsel.script; rom12a/rom64 scripts updated; BOARD.md, README docs
 
+- direct runs PASS: romsel (stack 848/768 B), rom12a (848), rom64 (784); ROADMAP
+
 ## In progress
-- `cd sim/board && make romsel` (then rom12a rom64)
+- gates + smoke (log sim/gates/romsel_run.log):
+  `LANES=1 GATES='sim/board:roms sim/board:all-short sim/board:os9-short
+  sim/board:ce-mutant sim/board:mmu-short sim/board:cocoall sim/board:dbg'
+  sh tools/gates.sh; LANES=1 sh tools/gates.sh smoke`
 
 ## Next
-- ROADMAP line; rebase on master; gates; smoke
+- commit sim/gates/gates.txt + smoke.txt, final report
 
 ## Re-run commands
 - `cd sim/board && make romsel roms` (ROM page + ROM loading)
