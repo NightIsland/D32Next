@@ -110,13 +110,22 @@ Post-v1.0 extras, in order (user, 7 Nov, after M12; docs/investigations/hotspot-
    +15.6.
    Firmware stack: 8 bytes spare of 4 KiB; budget it before the next
    firmware feature.
-4. **M10.4** turbo-only patched BASIC ROM: FP multiply using MUL (fp ×1.9,
-   no LUT). The ROMs are never shipped, so the patch ships as a file and is
-   applied to the user's own ROM; it is used only while turbo is on.
-   Check first (user, 7 Nov): can the patch be applied when the core loads,
-   not beforehand? The helper already loads the ROMs from the card into SRAM,
-   so it could apply the patch file there, possibly keeping both copies and
-   switching with turbo. Compare that with patching at package time.
+4. **M10.4** turbo FP multiply (MUL). Phase 1 study done 14 Nov (branch
+   m104, docs/investigations/patched-rom.md): in-place 94-byte routine at
+   $9279-$92D6, fp x1.60 at 1x, byte-identical in 500 products; same
+   addresses in Dragon 32 BASIC and D64 IC17 (32K mode); CoCo Color BASIC 1.3
+   at $BAD0-$BB2E. User decisions 14 Nov:
+   - Choose any ROM file from the menu first (branch romsel, "ROMs" page;
+     Steve Woolham's Enhanced ROMs then run as the user's own file; we only
+     link to the download, never ship them).
+   - The routine is offered to Steve Woolham / Zephyr for the Enhanced ROMs,
+     dedicated to the public domain (CC0; credit "Claude Opus and Ian
+     Wellock"); the user messaged Zephyr 14 Nov.
+   - **Wait until 5 Dec 2026.** No positive answer by then: build our own
+     patch (phases 2-4 of patched-rom.md), applied automatically to the stock
+     ROMs at load time and used only while turbo is above 1x; no menu row
+     (Turbo shows "16x +FP"). Positive answer: test the updated Enhanced ROMs
+     and point to them.
 5. **M11** phases 2-3; **M8** Pi Zero back end; **M13** KS2 basic Dragon 64
    build, if wanted; investigations **M14** serial, **M15** network, **M16**
    Dragon Beta, **M17** NextDOS (below).
