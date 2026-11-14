@@ -13,15 +13,16 @@ Main-screen "ROMs" row opens a page: Dragon BASIC (16K) / D64 ROMs (IC17+IC18)
 Lower link.ld stack guard 4096 -> 3072 after measuring the high-water.
 
 ## Done
-- (nothing yet)
+- baseline stack high-water (master de113d8): rom12a 832, fmt-short 768 of
+  4104 B; link.ld guard 4096 -> 3072 (fw text 33082, stack area 3265 B)
+- menu.c ROM page, media.c d64rom1=/d64rom2=, sim/board romsel target +
+  romsel.script; rom12a/rom64 scripts updated; BOARD.md, README docs
 
 ## In progress
-- baseline stack high-water: `cd sim/board && make rom12a fmt-short`
+- `cd sim/board && make romsel` (then rom12a rom64)
 
 ## Next
-- menu.c ROM page, media.c d64rom1=/d64rom2=, new sim/board target romsel
-- docs: menu.c header, BOARD.md, README, ROADMAP
-- rebase on master, gates, smoke
+- ROADMAP line; rebase on master; gates; smoke
 
 ## Re-run commands
 - `cd sim/board && make romsel roms` (ROM page + ROM loading)

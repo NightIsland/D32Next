@@ -15,6 +15,11 @@ SECTIONS {
     } > ram
     __stack_top = ORIGIN(ram) + LENGTH(ram);
     __stack_size = __stack_top - __bss_end;
-    ASSERT(__stack_size >= 4096, "helper firmware: less than 4 KiB left for the stack")
+    /* 3 KiB (romsel, 14 Nov; was 4 KiB): crt0 paints the stack and sim/board
+       prints its high-water mark: 448-936 bytes over every logged board run
+       (docs/investigations/patched-rom.md section 5), 832 (rom12a: menu, DOS
+       chooser, reloads, settings write) and 768 (fmt-short: write-back) on
+       master de113d8; 3072 keeps > 3x the worst measured. */
+    ASSERT(__stack_size >= 3072, "helper firmware: less than 3 KiB left for the stack")
     /DISCARD/ : { *(.comment) *(.riscv.attributes) *(.eh_frame*) }
 }
