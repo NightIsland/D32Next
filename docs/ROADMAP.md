@@ -208,6 +208,12 @@ levels). FP acceleration by PC (option f) goes to the later pile.
 
 ## Post-v1.0 investigations (user, 1 Nov)
 
+* **i-MMU-nity on the Dragon 32** (user, 14 Nov): the MMU RTL isn't
+  machine-specific, but NitrOS-9 L2 has only a Dragon 64 recipe (stage0_d64).
+  Check after v1.0: boot the L2 disk in XRoar `-machine dragon32` with
+  immunity, then the RTL; OS-9's video-memory placement rule and the 32's
+  memory pressure with the default software are the open questions.
+
 * **M14 Serial out of the Next.** Can the Next's USB ports act as serial ports
   to and from the Dragon 64 (printers are the obvious use, so check the effort
   is worth it), possibly with the Pi Zero as the intermediary? Starting
