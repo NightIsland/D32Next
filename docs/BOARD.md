@@ -882,9 +882,9 @@ Next's own turbo.
   ticks apart, with the SAM's address translation of the CPU address (a
   second decoder in `sam6883`). Everything else (PIA, FDC, SAM registers)
   takes the next whole SAM cycle, as at 1x. Writes to $FF00-$FFDF (not
-  the SAM's P/R/M/TY bits) are posted: one buffer, the CPU goes on while
-  the write waits for its SAM cycle; any later I/O access waits for the
-  buffer, so the devices see the CPU's order.
+  the SAM's P/R/M/TY bits) are posted: up to 4 in a queue (M10.2c), the
+  CPU goes on while they wait for their SAM cycles; any later I/O access
+  waits for the queue to drain, so the devices see the CPU's order.
 * **ROM cache** (firmware builds: the ROMs are read from SRAM, which is too
   slow for a 2-clk bus cycle): 32 K x 9 bits of BRAM (8 RAMB36), indexed by
   CPU address $8000 + A14..0, filled by every ROM/cartridge read of a 1x
@@ -913,7 +913,15 @@ Next's own turbo.
   CPU), and the posted-write buffer reaches the SAM through ce copies
   (`pq_*`). New single-cycle path: CPU / debug window -> breakpoint hit ->
   `cep` -> SAM register-write cone, yosys 53 levels (the `pause` -> `cep` ->
-  cone path, single-cycle and met today, is 45.5).
+  cone path, single-cycle and met today, is 45.5).  build.tcl passes
+  D32_DEAD1 to ks3_timing.xdc as the Tcl variable `d32_dead1` (set before
+  read_xdc; a cell-name test failed, synthesis renames `tclk`).  The SAM's
+  register-write decode takes `a_sel`/`rnw_sel` (kept nets, in the same
+  2-clk exception as `a_bus`/`rnw_bus`).
+* **Fast disk** (M10.3): the menu row after MMU toggles fast media (helper
+  TURBO bit 3, saved as `fastdisk=`). With turbo on, the FDC finds a read
+  or write sector's sector without waiting for the disk to turn (wd2797.v
+  "fast media"); at 1x it has no effect.
 
 ## CPU debug monitor (M11)
 

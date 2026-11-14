@@ -210,8 +210,50 @@ DEAD1 gains +6-10 % at 16x (for 14.84 -> 16.12, fp 15.85 -> 16.86, sort
 shortfall against its model at 16x is the I/O accesses (each costs a whole
 SAM cycle plus the wait, a larger share once everything else is faster).
 
+**M10.2c (14 Nov, branch m103)**: the posted-write buffer is 4 entries deep
+(`pw_n`, `pw_r`, `pw_a`/`pw_d` in dragon_core; drained in order, one per
+SAM cycle; the CPU waits only when all 4 are full; DEAD1: the SAM side's
+`pq_*` copy moves to the next entry at the drain's e_fall).  16x, the same
+windows (sim/system, --turbo 4):
+
+| workload | before | after | model 16x |
+|---|---|---|---|
+| for | 14.84 | 14.84 | 15.24 |
+| arith | 15.69 | 15.69 | 15.82 |
+| fp | 15.85 | 15.85 | 15.94 |
+| print | 12.67 | **13.96** | 15.59 |
+| str | 15.52 | 15.52 | 15.79 |
+| gfx | 15.74 | 15.74 | 15.93 |
+| sort | 15.72 | 15.71 | 15.78 |
+
+PRINT recovers 1.3 of the 2.9 missing; what is left are BASIC's other I/O
+accesses in the PRINT path (reads that must wait for the buffer to drain,
+each a whole SAM cycle).
+
 Cost (yosys `synth_xilinx`, dragon_core alone): LUT 12 436 -> 12 579
 (+143), FF 4 321 -> 4 406 (+85), RAMB36 16 -> 24 (+8, the ROM cache);
 DEAD1: LUT 12 544, FF 4 442 (abc noise of +-50 LUT). Board: +3 FF (TURBO
 register). Logic depth (yosys, `make depth`): CPU -> RAM address 44.25
 levels (master 43.75), CPU -> `sam.b15` 80.75 (multicycle; 78.25).
+
+## 6. M10.3 fast media (14 Nov 2026, branch m103)
+
+A user option (menu row "Fast disk", saved as `fastdisk=`, helper TURBO bit
+3, dragon_core `fast_media`), active only while the turbo setting is not 1x.
+The WD2797 model keeps XRoar's rotation and byte timing; the option removes
+only the rotational latency: when a read or write sector command starts its
+first IDAM search (S_T21 -> ttni) on a track that has the wanted sector (TR =
+cylinder, SR 1-18, formatted, double density), the rotation restarts with
+the head 2 bytes before that sector's IDAM (track_start, the rotation
+counter and the index event move together; precomputed one clk ahead in
+`w_*`).  Everything after that (ID, data, DRQ per byte, lost data, CRCs) is
+the normal model, so the sectors read and written are the same.  A miss
+(wrong track, no such sector) searches as before and ends by index holes.
+The FDC still runs at 1x time (turbo drops to 1x while it is busy).
+
+XRoar has no equivalent, so the gate (sim/system `fastdisk`, scenario fdos
+in tools/turbo/run.sh) is: at 1x the option changes nothing (bus trace,
+screen and disk image = plain 1x); at 16x with it the screen and disk image
+equal 1x's.  Measured on DIR + COPY of a 32-sector file + DIR (window between
+POKE1535 markers): 1x 85.2 M ticks; 16x 1.00x (disk-bound); 16x with fast
+media **3.14x**.
