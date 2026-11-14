@@ -21,7 +21,8 @@ Lower link.ld stack guard 4096 -> 3072 after measuring the high-water.
 - direct runs PASS: romsel (stack 848/768 B), rom12a (848), rom64 (784); ROADMAP
 
 ## In progress
-- (nothing) - DONE 14 Nov: all gates + smoke PASS, branch ready to merge (ff).
+- master moved to d61e89d (pin: sim/board Makefile + disk scripts): rebased,
+  gates + smoke re-running (sim/gates/romsel_run.log; old results *-20fdd66.txt)
 
 ## Next
 - merge (fast-forward); M10.4 patcher needs room beyond the 193 B left.
