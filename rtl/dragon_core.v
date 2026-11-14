@@ -518,8 +518,9 @@ wire        t_id   = t_map[39];          // the SAM sees the CPU's address
 // bank, cache misses) waits for the next SAM cycle_start and takes that
 // whole SAM cycle as at 1x (sc: strobe at its e_fall).  Posted writes: a
 // write to $FF00-$FFDF (not the SAM's P, R, M, TY bits: they change the
-// CPU's map) is buffered (pw) at the CPU's strobe and the CPU goes on; the
-// buffer takes the next SAM cycle (pd).  A slow access waits until the
+// CPU's map) is buffered at the CPU's strobe and the CPU goes on; up to 4
+// (M10.2c: BASIC's mode set writes 6 in a row), each takes the next SAM
+// cycle, oldest first (pd); the CPU waits only when all 4 are full.  A slow access waits until the
 // buffer has drained, so the devices see every I/O access in program order;
 // on the Dragon 64 ROM reads wait too (a PIA1 write may switch the ROM).
 // Auto 1x (tw = 0): cassette motor on, FDC busy (RS-DOS: or HALT armed), a warm
@@ -548,9 +549,14 @@ wire [15:0] tz;
 reg         tm = 1'b0;                 // turbo: the CPU runs on cs_t
 reg         sc = 1'b0;                 // the SAM cycle carries the CPU's own access (to its e_fall)
 reg         tq = 1'b0;                 // turbo: the CPU's access waits for a SAM cycle
-reg         pw = 1'b0, pd = 1'b0;      // posted write buffered / in this SAM cycle
-reg  [15:0] pw_a = 16'd0;
-reg  [7:0]  pw_d = 8'd0;
+reg         pd = 1'b0;                 // the oldest posted write is in this SAM cycle
+reg  [2:0]  pw_n = 3'd0;               // posted writes buffered (M10.2c: up to 4, in order)
+reg  [1:0]  pw_r = 2'd0;               // the oldest's entry
+reg  [63:0] pw_a = 64'd0;              // entries: address, data
+reg  [31:0] pw_d = 32'd0;
+wire        pw  = pw_n != 3'd0;
+wire [1:0]  pw_w = pw_r + pw_n[1:0];   // the next free entry
+wire [1:0]  pw_r1 = pw_r + 2'd1;
 reg  [3:0]  tdiv = 4'd0;               // ticks since the last CPU strobe
 reg  [8:0]  xm_tq = 9'd0;              // ROM cache entry at a (XROM = 1): {valid, byte}
 reg         tw = 1'b0;                 // turbo wanted (registered: its inputs include ports and every-clk flops)
@@ -564,8 +570,8 @@ reg         pq = 1'b0;                 // DEAD1: pw as of the last cep (the buff
 reg  [15:0] pq_a = 16'd0;
 reg  [7:0]  pq_d = 8'd0;
 wire        pv  = DEAD1 != 0 ? pq : pw;       // (DEAD1: pw may change in any clk; the SAM side uses ce flops)
-wire [15:0] pv_a = DEAD1 != 0 ? pq_a : pw_a;
-wire [7:0]  pv_d = DEAD1 != 0 ? pq_d : pw_d;
+wire [15:0] pv_a = DEAD1 != 0 ? pq_a : pw_a[{pw_r, 4'd0} +: 16];
+wire [7:0]  pv_d = DEAD1 != 0 ? pq_d : pw_d[{pw_r, 3'd0} +: 8];
 reg         fq_h = 1'b0;               // DEAD1: fq's D64 ROM select
 wire [7:0]  cpu_d;                     // the CPU's D input
 wire        t_io  = a[15:8] == 8'hff && a[7:5] != 3'd7;                    // $FF00-$FFDF
@@ -575,7 +581,7 @@ wire        t_hit = XROM == 0 || (!rom_hi && xm_tq[8]);
 wire        t_ram = tras0 && (rnw || r64 || !a[15]);   // RAM (S = 0 read, S = 7 write; 64K: any RAM write)
 wire        t_dead = DEAD1 != 0 && a == 16'hffff && rnw && fq[8] && fq_h == rom_hi && t_id;
 wire        t_slow = !tw || !t_id || !(t_ram || (t_rom && (t_hit || t_dead)) || t_pst);
-wire        t_fast = tm && !t_slow && !sc && !tq && !(pw && (t_pst || (t_rom && m64)));
+wire        t_fast = tm && !t_slow && !sc && !tq && !((pw_n[2] && t_pst) || (pw && t_rom && m64));
 wire        t_slot = DEAD1 != 0 ? tm && !(pause | dbg_hold) && (t_dead || tclk >= (5'd31 >> tstep))
                                 : tm && cep && tdiv >= (4'd15 >> tstep);
 wire        cs_t  = t_fast && t_slot;
@@ -584,9 +590,10 @@ wire        cs    = tm ? cs_t | (e_fall & sc) : e_fall;   // the CPU strobe
 wire        take  = tm && !pv && tq;   // at cycle_start: the SAM cycle takes the CPU's access (flops only)
 wire [7:0]  t_rd  = t_dead ? fq[7:0] : ts == 3'd0 ? ram_q : XROM != 0 ? xm_tq[7:0] : ts == 3'd3 ? cart_q : rom_q;
 wire [7:0]  t_val = rnw ? t_rd : cpu_dout;
+integer pw_i;
 always @(posedge clk)
     if (reset) begin
-        tm <= 1'b0; sc <= 1'b0; tq <= 1'b0; pw <= 1'b0; pd <= 1'b0; tdiv <= 4'd0; tw <= 1'b0;
+        tm <= 1'b0; sc <= 1'b0; tq <= 1'b0; pw_n <= 3'd0; pw_r <= 2'd0; pd <= 1'b0; tdiv <= 4'd0; tw <= 1'b0;
         tclk <= 5'd0; fq[8] <= 1'b0; pq <= 1'b0;
     end else begin
         if (DEAD1 != 0) begin
@@ -597,11 +604,13 @@ always @(posedge clk)
             tw <= turbo != 3'd0 && started && !cas_motor && !(cart_dos && fdc_busy) && !warm_req && !reset_warm;
             tstep <= turbo;
             tq <= tm && t_slow && !cs && !sc && !(cycle_start && take);
-            pq <= pw; pq_a <= pw_a; pq_d <= pw_d;
+            pq <= pw; pq_a <= pw_a[{pw_r, 4'd0} +: 16]; pq_d <= pw_d[{pw_r, 3'd0} +: 8];
             if (!tq) begin tq_a <= a; tq_r <= rnw; tq_d <= cpu_dout; end
             tdiv <= cs ? 4'd0 : tdiv + {3'd0, tdiv != 4'd15};
         end
-        if (cs_t && t_pst) begin pw <= 1'b1; pw_a <= a; pw_d <= cpu_dout; end
+        for (pw_i = 0; pw_i < 4; pw_i = pw_i + 1)   // (a loop, as mmu_tr)
+            if (cs_t && t_pst && pw_w == pw_i[1:0]) begin pw_a[pw_i*16 +: 16] <= a; pw_d[pw_i*8 +: 8] <= cpu_dout; end
+        pw_n <= pw_n + {2'd0, cs_t && t_pst} - {2'd0, e_fall && pd};
         if (cycle_start) begin
             sc <= !warm_d && (!tm || take);
             pd <= tm && pv;
@@ -609,7 +618,10 @@ always @(posedge clk)
         end
         if (e_fall) begin
             sc <= 1'b0;
-            if (pd) begin pw <= 1'b0; pq <= 1'b0; pd <= 1'b0; end
+            if (pd) begin   // drained; the SAM side sees the next one at once
+                pd <= 1'b0; pw_r <= pw_r1;
+                pq <= pw_n > 3'd1; pq_a <= pw_a[{pw_r1, 4'd0} +: 16]; pq_d <= pw_d[{pw_r1, 3'd0} +: 8];
+            end
             if (!tm && tw) tm <= 1'b1;
         end
     end

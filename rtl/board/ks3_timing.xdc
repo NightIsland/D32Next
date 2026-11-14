@@ -186,7 +186,7 @@ set ce_excl {
 set dead1 [expr {[info exists ::d32_dead1] && $::d32_dead1}]
 if {$dead1} {
     lappend ce_excl board/core/cpu/* board/core/tclk_reg* board/core/fq_reg* board/core/fq_h_reg* \
-        board/core/pw_reg* board/core/pw_a_reg* board/core/pw_d_reg* board/core/dbus_reg* \
+        board/core/pw_*_reg* board/core/dbus_reg* \
         board/core/dbg_bwin_reg* board/core/dbg_skip_reg* board/core/dbg_cyc_reg*
 }
 set ce_filter {NAME =~ board/core/* && REF_NAME =~ FD*}
