@@ -136,10 +136,10 @@ read_xdc $root/rtl/board/ks3.xdc
 read_xdc $root/rtl/board/ks3_timing.xdc
 if {$dead1} { read_xdc $root/rtl/board/ks3_dead1.xdc }   ;# M10.2b overrides (after the 2-clk set)
 
-# Set to 1 for the slow "Explore" directives (official project style). Default
-# directives are much faster, which matters under x64 emulation; use Explore only
-# if timing fails with the defaults.
-set explore 0
+# Explore directives plus pre- and post-route phys_opt (official project
+# style): about twice the build time, more margin on the wire-heavy CPU ->
+# RAM address path.  Always on (user, 14 Nov); 0 gives the fast defaults.
+set explore 1
 set log [open $out/progress.log w]
 proc step {name} {
     global log out
