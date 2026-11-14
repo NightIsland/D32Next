@@ -842,6 +842,12 @@ $(B)/d1/Vdragon_core: tb.cpp $(ROOT)/fw/caswr.c $(ROOT)/fw/caswr.h $(RTL) $(ROOT
 	  -GRAM_INIT='"$(abspath $(B)/ram_init.hex)"' -Mdir $(B)/d1/obj $(RTL) $(abspath tb.cpp) $(ROOT)/fw/caswr.c -o ../Vdragon_core
 turbo-d1: $(B)/d1/Vdragon_core
 	D1=1 TOL=10 ROOT=$(ROOT) B=$(B) sh $(ROOT)/tools/turbo/run.sh out_turbo-d1 $(TURBOS_D1)
+# M10.3 fast media under OS-9 (turbo scenario fos9: BOOT, COPY at 1x = XRoar's
+# image, at 16x --fastdisk = 1x's screen and image; ~1 h; per-branch gate for
+# FDC and turbo changes)
+.PHONY: os9fast
+os9fast: $(B)/Vdragon_core
+	OS9D=$(OS9D) ROOT=$(ROOT) B=$(B) sh $(ROOT)/tools/turbo/run.sh out_os9fast fos9
 # per-branch: turbo-short's scenarios on DEAD1 = 1
 .PHONY: turbo-d1-short
 turbo-d1-short: $(B)/d1/Vdragon_core

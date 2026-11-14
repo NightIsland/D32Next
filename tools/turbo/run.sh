@@ -34,6 +34,11 @@
 #            without --fastdisk: screen and disk image equal, the window's
 #            speed-up (fast/plain) >= FMIN (default 2); at 1x --fastdisk
 #            changes nothing: bus trace and screen = plain 1x's
+#   fos9     M10.3 fast media under OS-9 (Dragon 64, the user's OS9-1.DSK, OS-9
+#            Level One V1.2; ${OS9D:-$D32_REF/os9}): BOOT, the date, COPY STARTUP X
+#            at XRoar's key frames (sim/board os9's), at 1x and at 16x with
+#            --fastdisk: 1x's disk image = XRoar's after the same keys; 16x
+#            fast: the OS-9 screen ($B800) and the disk image = 1x's
 set -u
 O=$1; shift
 mkdir -p $O
@@ -197,6 +202,20 @@ fdos)  grep -q "^PASS fdos " $S && return 0
          { echo "fdos: $r"; return 1; }
        echo "fdos $r" >> $O/speed.txt
        ok fdos "1x: --fastdisk = plain (bus, screen, disk); 16x fast: screen and disk = 1x; windows vs 1x: $r" ;;
+fos9)  grep -q "^PASS fos9 " $S && return 0
+       cp ${OS9D:-$D32_REF/os9}/OS9-1.DSK $O/o9.dsk && chmod 644 $O/o9.dsk || return 1
+       k='130:BOOT\n;1089:86/10/31 12:00:00\n;1224:COPY STARTUP X\n'
+       m="--machine dragon64 --rom $ROOT/roms/d64_1.rom --altbas $ROOT/roms/d64_2.rom --dos $ROOT/roms/ddos10.rom"
+       $ROOT/tools/xroar-ref/run.sh $m --disk $O/o9.dsk --keys "$k" --frames 1800 --no-bus --no-events --no-frames --out $O/o9.x > /dev/null 2>&1 ||
+         { echo "fos9: xroar failed"; return 1; }
+       tb o9.1 $m --disk $O/o9.dsk --keys "$k" --frames 1800 --no-bus --no-frames --disk-out $O/o9.1.dsk --dump $O/o9.1.ram || return 1
+       cmp -s $O/o9.x/disk.dsk $O/o9.1.dsk || { echo "fos9: 1x disk image != XRoar's"; return 1; }
+       cmp -s $O/o9.dsk $O/o9.1.dsk && { echo "fos9: COPY wrote nothing"; return 1; }
+       tb o9.tf $m --disk $O/o9.dsk --keys "$k" --frames 1800 --no-bus --no-frames --disk-out $O/o9.tf.dsk --dump $O/o9.tf.ram --turbo 4 --iocheck --fastdisk || return 1
+       cmp -s $O/o9.1.dsk $O/o9.tf.dsk || { echo "fos9: 16x fast disk image != 1x's"; return 1; }
+       cmp -s -i 47104 -n 512 $O/o9.1.ram $O/o9.tf.ram || { echo "fos9: 16x fast OS-9 screen != 1x's"; return 1; }
+       rm -f $O/o9.dsk $O/o9.x/disk.dsk
+       ok fos9 "1x disk image = XRoar's; 16x fast: OS-9 screen and disk image = 1x; $(grep -h '^tb: turbo' $O/o9.tf.log)" ;;
 d64)   grep -q "^PASS d64 " $S && return 0
        r=$(pair d64 4 "" --machine dragon64 --rom $ROOT/roms/d64_1.rom --frames 150 --keys '66:PRINT 1+1\n' --no-bus --no-frames) ||
          { echo "d64: $r"; return 1; }
