@@ -1159,6 +1159,31 @@ diagnostics screen shows them, and MIC = DAC bit 5.
   after DSKINIT1,2 on the same blank VDK, the WD2797 accesses equal XRoar's,
   fsck.fat is clean.
 
+* **Machine-tick pinning** (tb `tick <n>`: wait until the core has run n
+  ticks since its last cold reset, FAIL if already past; fmt 8 Nov, `os9`,
+  `os9-short`, `fmt-short`, `e2e` 14 Nov). A disk script's outcome can
+  depend on the disk rotation phase and on when keys reach the Dragon
+  (DragonDOS 1.0 DSKINIT1,2 fails at some phases, in XRoar too), and both
+  used to follow the firmware's board-clock timing. Now F11 is sent at a
+  fixed tick, so the menu pause, and with it the insertion (the FDC sees the
+  disk at the next tick), is at 3 revolutions (2 872 576 ticks each), the
+  disk phase of XRoar's start-up insertion: F11 at **8 611 572** on the
+  Dragon 32, **8 611 612** on the Dragon 64 (XRoar's D64 phase is 40 ticks
+  later; found with a private XRoar rotation-shift build); e2e's remount
+  (eject + insert in one pause) at 102 revolutions (F11 at 292 996 596).
+  Each key change goes in at the middle of the gap between the two $FF00
+  reads around the matching XRoar `KEYS` change (run.sh --keys, the
+  Makefile's), minus the PS/2 time to the matrix (1 byte ~6300 ticks, 2
+  bytes ~15 000; an open gap with no polling: XRoar's own tick), so the
+  Dragon sees XRoar's keyboard. The values come from XRoar runs of the same
+  images (events + bus trace). os9 types DIR at XRoar frame 2000 as well
+  (XRoar 2300 frames). Proof: with board-clock perturbations (sleep 37 ms
+  after `wait ready`, 53 ms before the keys) the board's bus trace equals
+  XRoar's default one cycle for cycle (os9-short to tick 100.7 M, 6.29 M
+  cycles; fmt-short: all of XRoar's 260 frames, the whole format). Not
+  pinned (no rotation or XRoar timing involved): menu (no Dragon disk I/O),
+  rec (tape), e2e after the F1 reboot (tape, cartridge, power cycle).
+
 * `helper`: two SD cards on the SPI pins (`sdcard.h`: SPI-mode model,
   internal = SDSC v1 superfloppy, external = SDHC with MBR; FAT32 images from
   `tools/helper/mkcards.py`, mtools). `menu.script`: the firmware mounts both,

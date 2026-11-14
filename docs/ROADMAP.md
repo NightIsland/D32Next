@@ -27,8 +27,10 @@ machines arriving later in November; everything else is a post-v1.0 extra.
    not RTL: DSKINIT1,2 on DragonDOS 1.0 fails or passes by disk rotation phase
    and key ticks, in XRoar too; M11's firmware timing moved the board script's
    board-clock waits. The script now pins keys and the disk insertion to
-   XRoar's machine ticks (tb `tick <n>`). Open: pin os9, fmt-short and e2e
-   the same way; XRoar tick-key/rotation patch as 0009 when no gates run.
+   XRoar's machine ticks (tb `tick <n>`). **os9, os9-short, fmt-short and
+   e2e pinned the same way (pin, 14 Nov**; docs/BOARD.md "Machine-tick
+   pinning": D64 F11 tick 40 later; perturbed board bus traces = XRoar's).
+   OS-9 with M10.3 fast disk: sim/system `os9fast` (FDC/turbo areas).
 5. **R v1.0** release (KS3): docs, package, offer to the Next team.
 
 Post-v1.0 extras, in order (user, 7 Nov, after M12; docs/investigations/hotspot-jit.md):
@@ -90,8 +92,8 @@ Post-v1.0 extras, in order (user, 7 Nov, after M12; docs/investigations/hotspot-
    search restarts the disk rotation 2 bytes before the sector's IDAM
    (wd2797 "fast media"); 1x unchanged. DragonDOS DIR + COPY 32 sectors +
    DIR at 16x: 3.14x faster than without (16x alone: 1.00x, the FDC runs at
-   1x). Gate: sim/system `fastdisk` (also in `turbo`). OS-9 with the option
-   on is not gated yet (same read/write sector commands).
+   1x). Gate: sim/system `fastdisk` (also in `turbo`); OS-9 with the option
+   on: sim/system `os9fast` (pin, 14 Nov).
    **M10.2c + M10.3 merged 14 Nov (a7b8e15)** after full suite green
    (48 PASS, tag green-2026-11-14 on 8ce77c2). Vivado core-8fd1ea6 (same
    RTL): Dragon WNS +1.901 / WHS +0.066, 14,563 LUT; DEAD1 +1.423 / +0.052,
