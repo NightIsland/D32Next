@@ -111,7 +111,17 @@ Post-v1.0 extras, in order (user, 7 Nov, after M12; docs/investigations/hotspot-
    unchanged (CPU CpuState -> RAM ADDRB, 35/40 levels); ce worst +18.6 /
    +15.6.
    Firmware stack: 8 bytes spare of 4 KiB; budget it before the next
-   firmware feature.
+   firmware feature. **Done (romsel, 14 Nov):** guard lowered to 3 KiB
+   (measured high-water 768-832 B; logged runs 448-936 B).
+3b. **ROM selection (romsel, user 14 Nov): done.** The menu's ROMs row
+   opens a ROM page: Dragon BASIC ROM (16 KiB, rom=) / D64 ROMs (IC17 +
+   IC18, d64rom1= d64rom2=; IC18 = the IC17 name with its last '1' made
+   '2') / DOS (8 KiB, dos=); CoCo Color BASIC / Ext. BASIC / DOS (8 KiB
+   each). Any right-sized file in the family's ROM directory, or default;
+   saved, cold reset (e.g. Steve Woolham's Enhanced BASIC). sim/board
+   `romsel`. Firmware text 33,082 (+807), stack area 3,265 B of the 3 KiB
+   guard: the M10.4 patcher (~300-400 B) still needs room (MEM_KB 44 or
+   savings).
 4. **M10.4** turbo FP multiply (MUL). Phase 1 study done 14 Nov (branch
    m104, docs/investigations/patched-rom.md): in-place 94-byte routine at
    $9279-$92D6, fp x1.60 at 1x, byte-identical in 500 products; same

@@ -52,12 +52,12 @@ wait osd ready
 dump chooser
 osd 1  Internal:/machines/dragon/
 osd 3  default (d32.rom)
-osd 4  d32.rom                         16384B
-osd 5  d64_1.rom                       16384B
-osd 6  d64_2.rom                       16384B
-osd 7  ED64_1.ROM                      16384B
-osd 8  ED64_2.ROM                      16384B
-osd 9  MYBASIC.ROM                     16384B
+osd 4  d32.rom                            16K
+osd 5  d64_1.rom                          16K
+osd 6  d64_2.rom                          16K
+osd 7  ED64_1.ROM                         16K
+osd 8  ED64_2.ROM                         16K
+osd 9  MYBASIC.ROM                        16K
 osd 10
 # Down x6, Enter: MYBASIC.ROM, saved, reloaded, cold reset; back on the page
 ps2 e0 72 e0 f0 72
