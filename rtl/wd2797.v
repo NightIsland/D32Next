@@ -154,6 +154,7 @@ module wd2797 #(
     output wire [3:0]  dsk_bad,        // image header decoded and not loadable
     output wire [47:0] dsk_geom,       // {drive 3..0} x {grown, split, sides[1:0], cylinders[7:0]}
     output wire [39:0] regs,           // M11 debug shadow: {CR, DR, SR, TR, ST} (no side effects)
+    input  wire        fast,           // M10.3 fast media: no rotational latency (see "Fast media")
     output wire        busy            // M10.2 auto-1x: a command runs (ST busy) or HALT (RS-DOS) enabled (DragonDOS leaves NMI enabled)
 );
 
@@ -257,6 +258,22 @@ reg [1:0]  z_drv = 2'd0;  reg [22:0] z_base = 23'd0;  reg [18:1] z_mask = 18'd0;
 // precomputed from the registers (one clk behind cyl/side/head)
 reg [22:0] trk_off = 23'd0;
 reg [15:0] idc = 16'd0;
+// M10.3 fast media (fast = 1: the user's option, in turbo only).  A read or
+// write sector search (ttni towards S_T22) on a track that has the wanted
+// sector (TR = cylinder, SR = 1..18, formatted, double density; the first
+// search of a command, from S_T21, so a miss still ends by index holes) does not
+// wait for the disk: the rotation is restarted so that the head is 2 bytes
+// before that sector's IDAM (track_start and the index event move with it;
+// index pulses keep coming once per revolution from there).  The rest of
+// the command (ID and data bytes, DRQ timing, CRCs, lost data) is the
+// normal model, so the sectors read and written are the same; only the
+// rotational latency (on average half a revolution, 100 ms, per sector) is
+// gone.  w_*: the restart, precomputed one clk ahead from SR and the
+// track's shift (used only while they still match).  fast = 0: unused.
+reg [31:0] w_ts = 32'd0;                  // track_start for it
+reg [4:0]  w_k = 5'd0;  reg [8:0] w_r = 9'd0;   // the rotation then (physical)
+reg [7:0]  w_sr = 8'd0, w_sh = 8'd0;
+reg        wz;                            // fast media restart in this clk
 
 // next-state copies
 reg [31:0] n_idx_at, n_ridx_at, n_tstart, n_m_now;
@@ -464,6 +481,12 @@ task ttni(input [4:0] s);
             if (m_v) begin tk = rz ? 5'd0 : m_rk; tr9 = rz ? 9'd233 : m_rr; end
             else if (rz) begin tk = 5'd0; tr9 = 9'd233; end
             else begin tk = rk1; tr9 = rr1; end
+            if (fast && run == S_T21 && dden && trk_ok && !noidam && tr == cyl && sr >= 8'd1 && sr <= 8'd18 &&
+                w_sr == sr && w_sh == sh) begin   // M10.3: the wanted IDAM comes next
+                wz = 1'b1; tk = w_k; tr9 = w_r;
+                n_tstart = w_ts; n_idx_at = w_ts + TPER; n_idx_q = 1'b1;
+                n_m_rk = w_k; n_m_rr = w_r;
+            end
             // physical (rotation) -> shifted head coordinates (M5e)
             t_d = {1'b0, tr9} - {{2{sh[7]}}, sh};
             if (t_d[9]) begin tk = tk - 5'd1; tr9 = t_d[8:0] + 9'd338; end
@@ -612,7 +635,7 @@ always @* begin
     n_hen = hen; n_iq = iq;
     n_m_v = 1'b0; n_m_st = m_st; n_m_rk = m_rk; n_m_rr = m_rr;
     n_fr_go = 1'b0; n_fr_we = fr_we; n_fr_k = fr_k; n_fr_r = fr_r; n_fr_wd = fr_wd;
-    rz = 1'b0; nw = m_v ? m_now : tick1;
+    rz = 1'b0; wz = 1'b0; nw = m_v ? m_now : tick1;
     sk = K_NONE; sk_dt = 32'd0; sk_k = 5'd0; sk_r = 9'd0; sk_x = 9'd0;
     nid_k = 5'd0; nid_ok = 1'b0; tk = 5'd0; tr9 = 9'd0; fdata = 8'd0;
     e_hk = hk; e_hr = hr;
@@ -904,7 +927,9 @@ always @* begin
     if (sk != K_NONE) begin n_ev_q = 1'b1; n_fdc_first = 1'b0; end
 
     // rotation counter for tick t+1
-    if (rz) begin
+    if (wz) begin
+        n_rk = w_k; n_rr = w_r; n_rrem = 9'd0;
+    end else if (rz) begin
         n_rk = 5'd0; n_rr = 9'd233; n_rrem = tick1[8:0] - n_tstart[8:0];
     end else begin
         n_rk = rk1 == 5'd31 ? 5'd30 : rk1; n_rr = rr1; n_rrem = r_wrap ? 9'd0 : rrem + 9'd1;
@@ -930,6 +955,19 @@ wire [15:0] idc_n = crc_b(crc_b(crc_b(crc_b(16'hb230, cyl), {7'd0, side}), {3'd0
 wire [22:0] fr_off = fr_wt ? trk_off + {10'd0, fr_sec - 5'd1, fr_j}
                            : trk_off + {10'd0, secno(fr_k) - 5'd1, 8'd0} + {14'd0, fr_r} - 23'd56;
 wire        fr_ok = fr_off < c_lim;
+// M10.3: SR's slot (secno inverted), its IDAM - 2 bytes in physical (rotation) coordinates
+wire [4:0]  w_sm = sr[4:0] - 5'd1;
+wire [6:0]  w_s5 = {2'd0, w_sm} * 7'd5;          // RS-DOS: s = 5 (n - 1) mod 18
+/* verilator lint_off UNUSEDSIGNAL */
+wire [6:0]  w_s7 = RSDOS != 0 ? (w_s5 >= 7'd72 ? w_s5 - 7'd72 : w_s5 >= 7'd54 ? w_s5 - 7'd54 :
+                                 w_s5 >= 7'd36 ? w_s5 - 7'd36 : w_s5 >= 7'd18 ? w_s5 - 7'd18 : w_s5)
+                              : {2'd0, w_sm < 5'd9 ? {w_sm[3:0], 1'b0} : {w_sm[3:0] - 4'd9, 1'b1}};
+/* verilator lint_on UNUSEDSIGNAL */
+wire [4:0]  w_s = w_s7[4:0];
+wire [9:0]  w_r9 = 10'd9 + {{2{sh[7]}}, sh};
+wire [4:0]  w_k0 = w_s + 5'd1 - {4'd0, w_r9[9]};
+wire [8:0]  w_r0 = w_r9[9] ? w_r9[8:0] + 9'd338 : w_r9[8:0];
+wire [12:0] w_b = {w_k0, 8'd0} + {2'd0, w_k0, 6'd0} + {4'd0, w_k0, 4'd0} + {7'd0, w_k0, 1'b0} + {4'd0, w_r0} - 13'd233;   // q - 233
 wire [31:0] p_at = p_kind == K_DT ? p_now + p_dt : p_kind == K_IDX ? p_ix :
                    $signed(p_tmh - p_now) > 0 ? p_tmh : p_now + 32'd1;
 
@@ -1003,6 +1041,9 @@ always @(posedge clk)
         trk_off <= {7'd0, c_base} + {1'b0, trk_n, 12'd0} + {4'd0, trk_n, 9'd0}     // trk*18*256
                    + (c_split && side ? 23'd368640 : 23'd0);
         idc <= idc_n;
+        w_sr <= sr; w_sh <= sh; w_k <= w_k0; w_r <= w_r0;
+        w_ts <= tick + 32'd2 - ({11'd0, w_b, 8'd0} + {12'd0, w_b, 7'd0} + {13'd0, w_b, 6'd0} + {16'd0, w_b, 3'd0}
+                                + {18'd0, w_b, 1'b0});   // the rotation at tick + 2 = tick1 next clk: q, byte start
 `ifdef VERILATOR
         if (p3 && $signed(p_at - tick) < 3 && ev_q)
             $display("wd2797: tick %0d: event at %0d scheduled too close", tick, p_at);

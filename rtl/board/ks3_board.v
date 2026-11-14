@@ -810,7 +810,7 @@ reg         diag = 1'b0;
 wire        menu;                             // helper menu open (OSD shown, keys to the helper)
 wire        h_pause;                          // helper pause request (menu | PAUSE register)
 wire [1:0]  h_vid_art;                        // helper VIDEO [1:0] (M7): artefacts 0 off, 1 KBRW, 2 KRBW
-wire [2:0]  h_turbo;                          // helper TURBO (M10.2): dragon_core turbo
+wire [3:0]  h_turbo;                          // helper TURBO (M10.2): dragon_core turbo, [3] fast_media (M10.3)
 wire [1:0]  h_mmu;                            // helper MMU (M9.2), taken by the core at its cold reset
 wire        h_mr_req, h_mr_we, h_mr_ack;      // helper -> dragon_core media register port
 wire [9:0]  h_mr_addr;
@@ -835,7 +835,7 @@ dragon_core #(.RAM_INIT(RAM_INIT), .RAM_CLEAR(1), .D64(STANDALONE == 0 && COCO =
     .xm_req(xm_req), .xm_addr(xm_addr), .xm_we(xm_we), .xm_wdata(xm_wdata), .xm_rdata(s_rdata[7:0]), .xm_ack(s_done && gnt == 3'd5),
     .cart_present(cart_on | dos_on), .cart_autorun(CART_AUTORUN != 0 && !dos_on),
     // media: SRAM port through the arbiter, register port from the helper
-    .cart_dos(dos_on), .d64(m64), .pause(c_pause), .turbo(h_turbo), .mmu(h_mmu),
+    .cart_dos(dos_on), .d64(m64), .pause(c_pause), .turbo(h_turbo[2:0]), .fast_media(h_turbo[3]), .mmu(h_mmu),
     .med_req(c_dsk_req), .med_we(c_dsk_we), .med_addr(c_dsk_addr), .med_wdata(c_dsk_wdata),
     .med_rdata(dsk_rdata), .med_ack(dsk_ack),
     .mr_req(h_mr_req), .mr_we(h_mr_we), .mr_addr(h_mr_addr), .mr_wdata(h_mr_wdata),

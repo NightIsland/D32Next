@@ -121,6 +121,9 @@
 //                 auto 1x while the cassette motor runs or the FDC is busy).
 //                 Any time; it takes effect at a SAM cycle boundary.  Needs ce
 //                 at most every other clk (the board).  See "CPU turbo".
+//   fast_media    M10.3: the user's fast media option: with turbo != 0 the
+//                 FDC finds a read/write sector's sector without waiting for
+//                 the disk (wd2797.v "fast media"); at 1x it has no effect.
 //   mmu           M9.2 i-MMU-nity: 0 none, 1 512K, 2 2 MB of board RAM, taken
 //                 at reset (see "MMU"); its RAM through xm_* (xm_we, xm_wdata)
 //   med_*         media SRAM port (one request in flight): med_req (one clk)
@@ -318,6 +321,7 @@ module dragon_core #(
     input  wire        d64,
     input  wire        pause,
     input  wire [2:0]  turbo,
+    input  wire        fast_media,
     input  wire [1:0]  mmu,
     output reg         med_req = 1'b0,
     output reg         med_we = 1'b0,
@@ -938,7 +942,8 @@ wd2797 #(.RSDOS(COCO)) fdc (
     .dsk_req(fdc_req), .dsk_we(fdc_we), .dsk_drv(fdc_drv), .dsk_addr(fdc_addr), .dsk_wdata(fdc_wdata),
     .dsk_rdata(med_rdata), .dsk_ack(med_ack && mp_own == 2'd0),
     .dsk_present(mp_dp & {4{cart_dos}}), .dsk_wp(mp_wp), .dsk_size(mp_size[87:0]),
-    .dsk_ins(dsk_ins), .dsk_bad(dsk_bad), .dsk_geom(dsk_geom), .regs(fdc_regs), .busy(fdc_busy));
+    .dsk_ins(dsk_ins), .dsk_bad(dsk_bad), .dsk_geom(dsk_geom), .regs(fdc_regs),
+    .fast(fast_media && turbo != 3'd0), .busy(fdc_busy));
 
 // ---------------------------------------------------------------------------
 // PIAs

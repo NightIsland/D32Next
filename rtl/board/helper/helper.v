@@ -69,7 +69,8 @@
 //   0x38 VIDEO   (M7) [1:0] artefact colours (CoCo builds): 0 off, 1 KBRW,
 //                2 KRBW; power-on VID_ART
 //   0x3C TURBO   (M10.2) [2:0] CPU turbo: 0 = 1x, 1..4 = 2/4/8/16x
-//                (dragon_core turbo; power-on 0)
+//                (dragon_core turbo; power-on 0); [3] (M10.3) fast media
+//                (dragon_core fast_media; in turbo only)
 //   0x40 MMU     (M9.2) [1:0] dragon_core mmu (i-MMU-nity): 0 none, 1 512K,
 //                2 2 MB; taken by the core at its next cold reset (power-on 0)
 // Unmapped addresses read 0 and ignore writes.
@@ -131,7 +132,7 @@ module helper #(
     output reg         reboot = 1'b0,   // reboot now
     output wire        trap,            // CPU halted (illegal / misaligned)
     output reg  [1:0]  vid_art = VID_ART, // VIDEO register (M7)
-    output reg  [2:0]  turbo = 3'd0,    // TURBO register (M10.2)
+    output reg  [3:0]  turbo = 4'd0,    // TURBO register (M10.2; [3] fast media, M10.3)
     output reg  [1:0]  mmu = 2'd0       // MMU register (M9.2)
 );
 
@@ -328,7 +329,7 @@ always @(posedge clk) begin
         6'h0c: io_q <= rom_crc;
         6'h0d: io_q <= cart_crc;
         6'h0e: begin io_q <= {30'd0, vid_art}; if (wr) vid_art <= mem_wdata[1:0]; end
-        6'h0f: begin io_q <= {29'd0, turbo}; if (wr) turbo <= mem_wdata[2:0]; end
+        6'h0f: begin io_q <= {28'd0, turbo}; if (wr) turbo <= mem_wdata[3:0]; end
         6'h10: begin io_q <= {30'd0, mmu}; if (wr) mmu <= mem_wdata[1:0]; end
         default: ;
         endcase
