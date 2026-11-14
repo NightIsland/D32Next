@@ -152,7 +152,8 @@ Test (XRoar, `win.sh` in the scratchpad): products of random operands over
 10^-10..10^10 times ±2^-20..2^20 (many zero mantissa bytes), x(1+1/256),
 squares, SIN*SQR and small integers. Each product's 5 bytes are written to
 a mailbox address ($05FE) and the sequences of all variants are compared:
-**(result below)**. Phase 2 replaces this with the exhaustive form used for
+**500 products (2,500 bytes): identical for the ROM, in-place and unrolled
+variants** (the whole program also runs 1.20x / 1.23x faster). Phase 2 replaces this with the exhaustive form used for
 M10.2: a 6809 harness ROM that runs the ROM routine and the patch on millions
 of operand pairs in XRoar, including random $5B values, and compares every
 byte above.
