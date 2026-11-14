@@ -21,21 +21,24 @@ Lower link.ld stack guard 4096 -> 3072 after measuring the high-water.
 - direct runs PASS: romsel (stack 848/768 B), rom12a (848), rom64 (784); ROADMAP
 
 ## In progress
-- gates + smoke (log sim/gates/romsel_run.log):
-  `LANES=1 GATES='sim/board:roms sim/board:all-short sim/board:os9-short
-  sim/board:ce-mutant sim/board:mmu-short sim/board:cocoall sim/board:dbg'
-  sh tools/gates.sh; LANES=1 sh tools/gates.sh smoke`
+- (nothing) - DONE 14 Nov: all gates + smoke PASS, branch ready to merge (ff).
 
 ## Next
-- commit sim/gates/gates.txt + smoke.txt, final report
+- merge (fast-forward); M10.4 patcher needs room beyond the 193 B left.
 
 ## Re-run commands
 - `cd sim/board && make romsel roms` (ROM page + ROM loading)
 - `GATES='sim/board:roms sim/board:romsel ...' sh tools/gates.sh`
 - `sh tools/gates.sh smoke`
 
-## Gates passed (sim/gates/gates.txt, rebased on 20fdd66)
-- board roms all-short os9-short ce-mutant mmu-short cocoall PASS; dbg, smoke running
+## Gates passed (rebased on master 20fdd66; sim/gates/*.txt)
+- targeted (LANES=1): board roms 2223s, all-short 318s, os9-short 1094s,
+  ce-mutant 35s, mmu-short 2441s, cocoall 1664s, dbg 750s: 0 FAIL
+- smoke: system cmp m2 dbgbp fmt-short os9-short media-short turbo-short
+  coco-short, vdg hdmi pia sam (cached), board lint lint-coco synth depth
+  fmt-short: 0 FAIL (3495 s)
+- stack high-water (3 KiB guard, 3260 B area): romsel 848, rom12a 848,
+  rom64 784, romsel power-on 768
 
 ## Pitfalls
 - Another agent (worktree /home/claude/pin) shares the container: one long
