@@ -42,7 +42,7 @@ Not confirmed on the user's board: whether a Pi Zero is fitted (only the
 "+ Accelerator"/accelerated models have one), and the exact case openings.
 The [Wikipedia model list](https://en.wikipedia.org/wiki/ZX_Spectrum_Next)
 gives 4 MB RAM, RTC and Wi-Fi on every KS3 model, and the Pi only on the
-accelerated ones. The guide's quick start says Pi Zero or Zero W, not the
+accelerated ones. The quick-start article says Pi Zero or Zero W, not the
 Zero 2 W.
 
 ## 2. What the Dragons have
