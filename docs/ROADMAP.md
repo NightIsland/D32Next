@@ -339,6 +339,14 @@ levels). FP acceleration by PC (option f) goes to the later pile.
   DragonDOS command set, BASIC hooks and disk format (CoCo precedent:
   SDC-DOS and HDB-DOS). The FDC stays either way, for OS-9, other DOSes and
   games with their own loaders. Investigate after M10.3.
+  **Disk images streamed from the SD card** (user, 15 Nov; goes with M17):
+  hold only the tracks in use in SRAM (fetched by the helper during head
+  steps, written back after) instead of whole 720K images. Removes the
+  MMU/drive trade-off (today 2 MB leaves one drive, 512K three: the SRAM map
+  has 56 pages left for disks with 2 MB, two full drives need 92) and
+  allows larger or hard-disk images. ~40-60 h; risks: cycle-exact WD2797
+  timing at 1x, turbo/fast disk. A 1 MB MMU option or image-sized slots
+  were considered and declined (partial answers, no XRoar reference).
 
 ## Later pile
 
