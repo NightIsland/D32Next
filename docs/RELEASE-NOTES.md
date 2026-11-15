@@ -101,8 +101,8 @@ there is hardware evidence otherwise.
   by their 8.3 names.
 * Turbo also speeds up software timing loops (`SOUND`, `PLAY`, some games).
 * The MMU's extra memory shares space with the disk drives: with 512K,
-  drives 1 to 3 stay available (enough for NitrOS-9 Level 2 with two or
-  three drives); with 2 MB, only drive 1. OS-9 boots from a disk image in a
+  drives 1 to 3 stay available; with 2 MB, only drive 1. NitrOS-9 Level 2
+  has been tested with 2 MB. OS-9 boots from a disk image in a
   drive, as on a real Dragon; there is no OS-9 driver for the SD card
   itself.
 * The fallback HDMI version has about one frame more delay, repeats or
