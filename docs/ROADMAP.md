@@ -32,6 +32,14 @@ machines arriving later in November; everything else is a post-v1.0 extra.
    pinning": D64 F11 tick 40 later; perturbed board bus traces = XRoar's).
    OS-9 with M10.3 fast disk: sim/system `os9fast` (FDC/turbo areas).
 5. **R v1.0** release (KS3): docs, package, offer to the Next team.
+   **Order (user, 15 Nov):** (a) CoCo ROM-page test + firmware headroom
+   (branch tidy) and the user guide + release notes (branch guide), now;
+   (b) full suite + package after (a); (c) the user tries it on real KS3
+   hardware; (d) **re-investigate KS1 and KS2** first (Phoebus has said
+   publicly that all software should run on all Next machines; the 31 Oct
+   decision dropped KS1 for lack of a toolchain and limited KS2 to a basic
+   D64 build, docs/investigations/ks1-ks2.md): what is actually possible on
+   each, before (e) any offer to the Next team.
 
 Post-v1.0 extras, in order (user, 7 Nov, after M12; docs/investigations/hotspot-jit.md):
 1. **M10.2** turbo + posted I/O writes and **M10.2b** dead@1clk: **merged 7 Nov**
