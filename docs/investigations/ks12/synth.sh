@@ -3,16 +3,20 @@
 # Restart-safe: a config already in results.txt is skipped.  Logs go to build/ (gitignored).
 # Usage: sh docs/investigations/ks12/synth.sh [config ...]
 #   config = <family>_<machine>_<variant>[_h]   family xc7|xc6s, machine d|c,
-#   variant full | nodbg | nommu | noturbo | min (= nodbg+nommu+noturbo); _h = -noflatten (per-block)
+#   variant full | nodbg | nommu | noturbo | min (= nodbg+nommu+noturbo)
+#   suffixes: _f = -flatten (constants cross module ports; needed for noturbo/min to drop the
+#   turbo logic), _n = plain abc instead of abc9 (xc6s always uses plain abc).
+#   Without _f the run is hierarchical and build/<cfg>/stat.txt has the per-module breakdown.
 set -u
 D=$(cd "$(dirname "$0")" && pwd); R=$(cd "$D/../../.." && pwd); B=$D/build
 mkdir -p $B; touch $D/results.txt
-CFGS=${*:-"xc7_d_full xc7_d_min xc6s_d_min xc7_d_full_h xc6s_d_min_h xc7_c_min xc6s_c_min xc7_d_nodbg xc7_d_nommu xc7_d_noturbo xc6s_d_full"}
+CFGS=${*:-"xc7_d_full xc7_d_min xc6s_d_min xc7_d_min_n xc7_d_min_f xc6s_d_min_f xc7_c_min xc7_c_min_f xc6s_c_min_f xc7_d_noturbo_f xc7_d_full_f"}
 DEFS="-DD32_CORE_MEDIA -DD32_CORE_TAPE -DD32_CORE_DOS"
 for c in $CFGS; do
   grep -q "^$c " $D/results.txt && { echo "skip $c"; continue; }
-  fam=${c%%_*}; rest=${c#*_}; m=${rest%%_*}; v=${rest#*_}; h=0
-  case $v in *_h) h=1; v=${v%_h};; esac
+  fam=${c%%_*}; rest=${c#*_}; m=${rest%%_*}; v=${rest#*_}; f=0; n=0
+  case $v in *_n) n=1; v=${v%_n};; esac
+  case $v in *_f) f=1; v=${v%_f};; esac
   o=$B/$c; mkdir -p $o
   # scratch copy of the board file: turbo tied off for noturbo/min
   sed 's/\.turbo(h_turbo\[2:0\]), \.fast_media(h_turbo\[3\])/.turbo(3'"'"'d0), .fast_media(1'"'"'b0)/' $R/rtl/board/ks3_board.v > $o/ks3_board_nt.v
@@ -20,8 +24,8 @@ for c in $CFGS; do
   cp=""; [ $v = nodbg -o $v = min ] && cp="$cp chparam -set DEBUG 0 dragon_core;"
   [ $v = nommu -o $v = min ] && cp="$cp chparam -set MMU 0 dragon_core;"
   md=""; [ $m = c ] && md="-DD32_COCO=1"
-  fl=""; [ $h = 1 ] && fl="-noflatten"
-  a9="-abc9"; [ $fam = xc6s ] && a9=""
+  fl=""; [ $f = 1 ] && fl="-flatten"
+  a9="-abc9"; [ $fam = xc6s -o $n = 1 ] && a9=""
   cat > $o/s.ys <<EOT
 ghdl --std=08 -frelaxed -fsynopsys $R/rtl/board/next/membrane.vhd -e membrane
 ghdl --std=08 -fsynopsys $R/rtl/board/next/md6_joystick_connector_x2.vhd -e md6_joystick_connector_x2
