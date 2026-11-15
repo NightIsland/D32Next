@@ -31,7 +31,7 @@ machines arriving later in November; everything else is a post-v1.0 extra.
    e2e pinned the same way (pin, 14 Nov**; docs/BOARD.md "Machine-tick
    pinning": D64 F11 tick 40 later; perturbed board bus traces = XRoar's).
    OS-9 with M10.3 fast disk: sim/system `os9fast` (FDC/turbo areas).
-5. **R v1.0** release (KS3): docs, package, offer to the Next team.
+5. **R v1.0** release (KS3): docs, package, released freely by us.
    **Order (user, 15 Nov):** (a) CoCo ROM-page test + firmware headroom
    (branch tidy) and the user guide + release notes (branch guide), now;
    (b) full suite + package after (a); (c) the user tries it on real KS3
@@ -39,7 +39,11 @@ machines arriving later in November; everything else is a post-v1.0 extra.
    publicly that all software should run on all Next machines; the 31 Oct
    decision dropped KS1 for lack of a toolchain and limited KS2 to a basic
    D64 build, docs/investigations/ks1-ks2.md): what is actually possible on
-   each, before (e) any offer to the Next team.
+   each, before (e) any offer to the Next team. **Decided 15 Nov (user,
+   after reading the KS1/KS2 re-investigation):** no offer to the Next team
+   (they would very likely require KS1/KS2); we release it freely ourselves,
+   KS3 only. Other boards only if enough people ask (then see what they need
+   and what is possible; K2-T is the known KS2 option).
    **Guide done 15 Nov** (docs/GUIDE.md, docs/RELEASE-NOTES.md). For the
    package step: tools/next/package.sh copies ROMs (fine for private tester
    packages; a public v1.0 package needs a ROM-less variant), the Dragon
@@ -179,7 +183,7 @@ levels). FP acceleration by PC (option f) goes to the later pile.
 | M11 | CPU debug monitor | regs/mem/dis/asm, breakpoints, step, save/load blocks, kept outside the Dragon's memory (helper OSD first, Pi front end later); docs/investigations/debug-monitor.md |
 | M12 | Hotspot/JIT CPU + ROM flag markup | investigation, much later; see below |
 | M8 | Pi Zero back end | block protocol over the KS3 SPI |
-| R | v1.0 release (target: KS3 machines arriving late Nov) | docs, package, offer to the Next team; M9.1 green (done), HW fixes, M11 phase 1 |
+| R | v1.0 release (target: KS3 machines arriving late Nov) | docs, package, free release by us (no Next team offer, user 15 Nov); M9.1 green (done), HW fixes, M11 phase 1 |
 | M13 | KS2 basic Dragon 64 build, **after release, if wanted** (KS1 dropped; user 31 Oct: KS3 releases first) | separate Artix-7 XC7A15T bitstream: D64 + tape/disk/cart/SD media only, no later features; first a D64-only Vivado synthesis for real LUT numbers, then groundwork (Dragon RAM in SRAM, WD2797 diet, helper trim, multicycle CPU paths), then the issue 4 board top + 2 MB SRAM map; docs/investigations/ks1-ks2.md |
 
 ## M7 — CoCo 1/2 (done in sim; Vivado builds pending)
