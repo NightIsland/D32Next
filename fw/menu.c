@@ -32,9 +32,10 @@
 // M9.2: the row after it, "MMU", cycles off / i-MMU-nity 512K / 2 MB (HW_MMU, saved as
 // mmu=); drives whose SRAM slot the MMU RAM takes are ejected (written back)
 // first, then the ROMs are reloaded with a cold reset (the core takes HW_MMU
-// there).  Not in the standalone build.  M10.3: the last row, "Fast disk",
+// there).  Not in the standalone build.  M10.3: the row after it, "Fast disk",
 // toggles fast media (no rotational latency for the FDC while turbo is on;
-// HW_TURBO bit 3, saved as fastdisk=).
+// HW_TURBO bit 3, saved as fastdisk=).  Power cycle (15 Nov): the last row
+// reloads the ROMs with a cold reset (RAM cleared), changing nothing.
 #include "menu.h"
 #include "media.h"
 #include "blockdev.h"
@@ -65,10 +66,11 @@ static uint8_t mounted[BOARD_VOLUMES];
 static const char *status = "";
 static int slot = -1;                        // browsing for this slot; -1: main screen
 static int msel;                             // main screen row
-#define MROWS (M_SLOTS + 8 + coco)
+#define MROWS (M_SLOTS + 9 + coco)
 #define R_TURBO (M_SLOTS + 5 + coco)
 #define R_MMU  (M_SLOTS + 6 + coco)
-#define R_FAST (M_SLOTS + 7 + coco)          // last row
+#define R_FAST (M_SLOTS + 7 + coco)
+#define R_PWR  (M_SLOTS + 8 + coco)          // last row
 #define R_ROMS (M_SLOTS + 3)
 #define R_MACH (M_SLOTS + 4)
 #define R_ART  (M_SLOTS + 5)                 // CoCo only
@@ -215,7 +217,7 @@ static void main_draw(void)
         uint8_t a = r == msel ? A_CUR : A_BG;
         char b[28];
         const char *v = "";
-        osd_text(1, 3 + r, 11, r == R_TURBO ? "Turbo" : r == R_MMU ? "MMU" : r == R_FAST ? "Fast disk" : mlabel[r], a);
+        osd_text(1, 3 + r, 11, r == R_TURBO ? "Turbo" : r == R_MMU ? "MMU" : r == R_FAST ? "Fast disk" : r == R_PWR ? "Power cycle" : mlabel[r], a);
         if (ROW_SLOT(r) >= 0) v = mslot[ROW_SLOT(r)].path[0] ? mslot[ROW_SLOT(r)].name : "-";
         else if (r == R_MACH)
             v = coco ? (HW_ROM & ROM_COCOPAL ? "Tandy CoCo 2, 64K (PAL)" : "Tandy CoCo 2, 64K (NTSC)") :
@@ -367,6 +369,7 @@ static void main_key(int k)
             reload("MMU changed, reset");
             break;
         }
+        if (msel == R_PWR) { reload("Power cycled"); break; }   // a cold reset, nothing changed
         if (msel == R_MACH && coco) break;   // one CoCo
         if (msel == R_MACH) {                // the other machine: saved, ROMs loaded, cold reset
             machine64 = !(HW_ROM & ROM_D64);

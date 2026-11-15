@@ -171,7 +171,7 @@ They are on the Internal card under the core's folder.
 |-------------------|-------------------------------------|--------------------------------------------------------------------|
 | **F11**           | NMI + M                             | open or close the media menu (the machine pauses)                  |
 | **F9**            | NMI + 9                             | stop the machine and open the CPU debug monitor; again to carry on |
-| **F4** or **F12** | NMI + 4, or RESET pressed briefly   | reset the Dragon/CoCo (a warm reset: your BASIC program is kept)   |
+| **F4** or **F12** | NMI + 4, or RESET pressed briefly   | press the machine's RESET button (see below)                       |
 | **F1**            | NMI + 1, or RESET held for 1 second | leave the core and go back to the Next                             |
 | **F2**            | NMI + 2                             | VGA: switch between 31 kHz and 15 kHz RGB                          |
 | **F7**            | NMI + 7                             | scanlines: change the strength                                     |
@@ -187,9 +187,16 @@ running behind it, but gets no keys.
 Before going back to the Next (F1), the core saves any disk or tape
 changes that are still waiting to be written to the card.
 
-There is no hotkey for a cold reset (memory cleared). The machine gets a
-cold reset when you change a ROM, the machine type, the MMU, or the
-cartridge.
+F4, F12, NMI + 4 and a short press of RESET all do what the Dragon's or
+CoCo's own RESET button does. Memory is kept, and BASIC decides what
+happens next: if memory location &H71 holds &H55, BASIC does a warm start
+and your program is kept; otherwise it starts afresh, as at switch-on. So
+`POKE &H71,0` followed by RESET clears BASIC, as on the real machine.
+
+For a true switch-off and switch-on (memory cleared, every chip reset),
+choose **Power cycle** at the bottom of the media menu. The machine also
+gets this cold reset when you change a ROM, the machine type, the MMU, or
+the cartridge.
 
 ### Keyboard
 
@@ -253,6 +260,7 @@ The bottom line of the screen always shows the keys you can use. Messages
 | **Turbo**                  | 1x (0.9 MHz) to 16x (14.2 MHz)                        | next speed                                        |                         |
 | **MMU**                    | off / i-MMU-nity, 512K / i-MMU-nity, 2 MB             | next setting                                      |                         |
 | **Fast disk**              | off / on                                              | switch                                            |                         |
+| **Power cycle**            |                                                       | switch off and on (a cold reset, memory cleared)  |                         |
 
 Section 11 explains Machine, Artefacts, Turbo, MMU and Fast disk.
 

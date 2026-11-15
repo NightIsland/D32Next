@@ -6,6 +6,7 @@
 # from that file, cold reset (bus.1 = the same golden boot); Dragon 64 ->
 # ED64_1.ROM, its IC18 partner ED64_2.ROM by the naming rule: a Dragon 64
 # (bus.2 = XRoar dragon64); Dragon 32 -> default: d32.rom, a Dragon 32 again.
+# Then Power cycle: a cold reset, nothing changed (bus.4 = the golden boot).
 # The Makefile checks d32next.cfg and powers on again with machine=d64.
 wait rom: 0:/machines/dragon/d32.rom e3879310
 wait rom: 0:/machines/dragon/ddos10.rom b44536f6
@@ -143,4 +144,30 @@ osd 4  Dragon 64   ED64_1.ROM + ED64_2.ROM
 crc e3879310 6db4b13a
 ps2 76 f0 76
 wait menu closed
+sleep 2500
+# Power cycle (15 Nov): the menu reopens on the ROMs row; Down x5: the last
+# row; Enter: the same ROMs reloaded, cold reset (bus.4 = the golden boot)
+ps2 78 f0 78
+wait osd ready
+osd 18  Power cycle
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+attr 18 1 58
+ps2 5a f0 5a
+wait rom: 0:/machines/dragon/d32.rom e3879310
+wait rom: loaded, reset
+wait osd ready
+osd 22  Power cycled
+ps2 76 f0 76
+wait menu closed
+sleep 2500
+screen OK
 end

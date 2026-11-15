@@ -17,7 +17,8 @@ use it: [GUIDE.md](GUIDE.md).
   * cassette playback from `.CAS` files, including XRoar's timing data;
   * cassette recording (`CSAVE`, `CSAVEM`) to `.CAS` files;
   * ROM cartridges (8 or 16 KiB);
-  * new blank disks and tapes.
+  * new blank disks and tapes;
+  * Power cycle (a cold reset, memory cleared).
   Files come from either SD card, and the last disks, tape and cartridge
   are loaded again at start-up.
 * **DragonDOS** (WD2797) on the Dragon and **RS-DOS** (WD2793) on the CoCo,

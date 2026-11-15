@@ -55,6 +55,10 @@ machines arriving later in November; everything else is a post-v1.0 extra.
    change does) without changing anything; no hotkey. GUIDE: F4/F12/NMI+4/
    RESET = the Dragon's RESET button (BASIC warm-starts only if $71 = $55
    and $72-73 points at a NOP; POKE &H71,0 then RESET cold-starts).
+   **Done 15 Nov** (branch pwrcycle): the last main-menu row (fw/menu.c
+   R_PWR, reload("Power cycled")); sim/board romsel checks it (bus.4 =
+   the golden cold boot); fw stack area 4040 B (968 B over the 3 KiB guard).
+   **tidy merged 15 Nov** (9bf9781): romcoco + 1032 B fw headroom.
 
 Post-v1.0 extras, in order (user, 7 Nov, after M12; docs/investigations/hotspot-jit.md):
 1. **M10.2** turbo + posted I/O writes and **M10.2b** dead@1clk: **merged 7 Nov**

@@ -533,7 +533,8 @@ romsel: $(B)/dos/Vks3_board out/x64/bus.txt out/x10/bus.txt
 	$(call same_bus,out/x10/bus.txt,out/$@/bus.0.txt,1800000)
 	$(call same_bus,out/x10/bus.txt,out/$@/bus.1.txt,1800000)
 	$(call same_bus,out/x64/bus.txt,out/$@/bus.2.txt,1800000)
-	test -e out/$@/bus.3.txt && test ! -e out/$@/bus.4.txt
+	$(call same_bus,out/x10/bus.txt,out/$@/bus.4.txt,1800000)
+	test -e out/$@/bus.3.txt && test ! -e out/$@/bus.5.txt
 	$(E2E_MT) mtype -i out/$@/internal.img ::/machines/dragon/d32next.cfg | tr -d '\r' > out/$@/d32next.cfg; head -n 5 out/$@/d32next.cfg
 	grep -q '^machine=d32$$' out/$@/d32next.cfg && grep -q '^rom=d32.rom$$' out/$@/d32next.cfg
 	grep -q '^d64rom1=ED64_1.ROM$$' out/$@/d32next.cfg && grep -q '^d64rom2=ED64_2.ROM$$' out/$@/d32next.cfg
