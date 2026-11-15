@@ -15,7 +15,9 @@ MEM_KB ?= 40
 B      := build
 PICO   ?= /usr/lib/picolibc/riscv64-unknown-elf
 ARCH   := -march=rv32ic -mabi=ilp32
-CFLAGS := $(ARCH) -Os -flto -msave-restore -std=c11 -Wall -Wextra -ffreestanding -ffunction-sections -fdata-sections \
+# -mtune=size -fno-jump-tables: 600 B less text than plain -Os (tidy, 15 Nov;
+# the helper BRAM is full: link.ld)
+CFLAGS := $(ARCH) -Os -mtune=size -fno-jump-tables -flto -msave-restore -std=c11 -Wall -Wextra -ffreestanding -ffunction-sections -fdata-sections \
           -fno-common -I. -I$(B) -Ifatfs -isystem $(PICO)/include
 FATFS  := $(wildcard fatfs/ff.c)
 SRC    := main.c con.c osd.c sd.c menu.c media.c caswr.c \
@@ -25,7 +27,7 @@ LIBS   := $(PICO)/lib/rv32i/ilp32/libc.a $(shell $(CC) -march=rv32i -mabi=ilp32 
 
 all: helper_fw.hex d32mon.bin
 
-$(B)/%.o: %.c $(wildcard *.h fatfs/*.h) | $(B)/fatfs
+$(B)/%.o: %.c $(wildcard *.h fatfs/*.h) Makefile | $(B)/fatfs
 	$(CC) $(CFLAGS) -c $< -o $@
 $(B)/crt0.o: crt0.S | $(B)/fatfs
 	$(CC) $(ARCH) -c $< -o $@
@@ -49,7 +51,7 @@ $(shell mkdir -p $(B)/fatfs $(B)/mon; echo '#define BUILD_ID $(ID)u' | cmp -s - 
 $(B)/main.o: $(B)/build_id.h
 MON_SRC := mon.c dbg_hw.c dis6809.c osd.c
 MON_OBJ := $(patsubst %.c,$(B)/mon/%.o,$(MON_SRC))
-$(B)/mon/%.o: %.c $(wildcard *.h) $(B)/build_id.h
+$(B)/mon/%.o: %.c $(wildcard *.h) $(B)/build_id.h Makefile
 	$(CC) $(filter-out -flto,$(CFLAGS)) -c $< -o $@
 d32mon.bin: $(MON_OBJ) mon.ld
 	$(CC) $(ARCH) -Os -msave-restore -nostdlib -nostartfiles -Wl,--gc-sections -Wl,-T,mon.ld -Wl,-Map,$(B)/mon.map \

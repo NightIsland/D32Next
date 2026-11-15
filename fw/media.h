@@ -28,10 +28,9 @@ int  media_mount(int s, const char *path, const char *name, int save);   // 0 = 
 void media_eject(int s, int save);
 void media_rewind(void);
 void media_poll(void);                 // write-back, deferred tape insertion, reboot
-// create a blank disk (VDK, all data 0) "<BOARD_START_VOL>:/<name>.VDK" and mount it on drive d
+// create a blank disk (VDK, all data 0) "<BOARD_START_VOL>:/<name>.VDK" and mount it on drive d;
+// d = M_REC: an empty "<BOARD_START_VOL>:/<name>.CAS", recorded to
 int  media_new(int d, const char *name, int tracks, int sides);   // 0 = ok
-// create an empty "<BOARD_START_VOL>:/<name>.CAS" and record to it (M_REC)
-int  media_new_tape(const char *name);
 
 // machine ROMs (M5d): files in ROM_DIR on the internal card, chosen in the
 // settings file (rom=, dos=; dos=none: no DOS; Dragon 64: d64rom1=, d64rom2=); see media.c "Machine ROMs"

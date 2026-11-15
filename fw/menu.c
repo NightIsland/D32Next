@@ -149,6 +149,22 @@ static void load(void)
     if (bd_list(path, add, 0) < 0) status = "Cannot read directory";
 }
 
+static void head(void)                       // the title bar on a cleared screen
+{
+    osd_clear(A_BG);
+    osd_text(0, 0, OSD_W, " D32Next media", A_BAR);
+    osd_rtext(30, 0, 10, "F11 close ", A_BAR);
+}
+
+// the ROM choice changed (saved): reload with a cold reset; ok: the status
+// line (0: the machine now running)
+static void reload(const char *ok)
+{
+    osd_text(1, 22, 38, "Loading...", A_INFO);
+    media_roms(1);
+    status = rom_msg[0] ? rom_msg : ok ? ok : HW_ROM & ROM_D64 ? "Dragon 64, reset" : "Dragon 32, reset";
+}
+
 static void size_str(char *b, uint32_t s)
 {
     char u = 'B';
@@ -169,9 +185,7 @@ static void new_draw(void)
     v[1][0] = '0' + ntr / 10; v[1][1] = '0' + ntr % 10; v[1][2] = 0;
     v[2][0] = '0' + nsd; v[2][1] = 0;
     v[3][0] = '1' + ndrv; v[3][1] = 0;
-    osd_clear(A_BG);
-    osd_text(0, 0, OSD_W, " D32Next media", A_BAR);
-    osd_rtext(30, 0, 10, "F11 close ", A_BAR);
+    head();
     osd_text(1, 1, 38, nf == 2 ? "New tape to record (External, .CAS)" : coco ? "New blank disk (External card, .DSK)"
                                 : "New blank disk (External card, .VDK)", A_BG);
     for (int r = 0; r < 5; r++) {
@@ -187,9 +201,7 @@ static void new_draw(void)
 
 static void main_draw(void)
 {
-    osd_clear(A_BG);
-    osd_text(0, 0, OSD_W, " D32Next media", A_BAR);
-    osd_rtext(30, 0, 10, "F11 close ", A_BAR);
+    head();
     if (slot == S_ROMS) {                    // the ROM page: its lines with the chosen files
         osd_text(1, 1, 38, ROM_DIR, A_BG);
         for (int r = 0; r < 3; r++) {
@@ -201,33 +213,23 @@ static void main_draw(void)
         }
     } else for (int r = 0; r < MROWS; r++) {
         uint8_t a = r == msel ? A_CUR : A_BG;
+        char b[28];
+        const char *v = "";
         osd_text(1, 3 + r, 11, r == R_TURBO ? "Turbo" : r == R_MMU ? "MMU" : r == R_FAST ? "Fast disk" : mlabel[r], a);
-        if (ROW_SLOT(r) >= 0) {
-            const struct mslot *m = &mslot[ROW_SLOT(r)];
-            osd_text(12, 3 + r, 27, m->path[0] ? m->name : "-", r == msel ? A_CUR : A_DIR);
-            if (m->path[0] && m->ro && r < 4) osd_text(36, 3 + r, 3, "RO", r == msel ? A_CUR : A_INFO);
-        } else if (r == R_MACH) {
-            osd_text(12, 3 + r, 27, coco ? (HW_ROM & ROM_COCOPAL ? "Tandy CoCo 2, 64K (PAL)" : "Tandy CoCo 2, 64K (NTSC)") :
-                     HW_ROM & ROM_SA ? "Dragon 32 (standalone)" : HW_ROM & ROM_D64 ? "Dragon 64" : "Dragon 32",
-                     r == msel ? A_CUR : A_DIR);
-        } else if (r == R_TURBO) {
-            osd_text(12, 3 + r, 27, turbo_txt[turbo], r == msel ? A_CUR : A_DIR);
-        } else if (r == R_MMU) {
-            osd_text(12, 3 + r, 27, mmu_txt[mmu], r == msel ? A_CUR : A_DIR);
-        } else if (r == R_FAST) {
-            osd_text(12, 3 + r, 27, fastdisk ? "on" : "off", r == msel ? A_CUR : A_DIR);
-        } else if (r == R_ART) {
-            osd_text(12, 3 + r, 27, art_txt[art_mode], r == msel ? A_CUR : A_DIR);
-        } else if (r == R_ROMS) {
-            char b[28];
-            strcpy(b, HW_ROM & ROM_D64 ? d64_name[0] : rom_name);
-            strcat(b, " + ");
-            strcat(b, dos_name);
-            if (HW_ROM & ROM_SA) strcpy(b, "built in (standalone)");
-            osd_text(12, 3 + r, 27, b, r == msel ? A_CUR : A_DIR);
-        } else osd_text(12, 3 + r, 27, "", a);
+        if (ROW_SLOT(r) >= 0) v = mslot[ROW_SLOT(r)].path[0] ? mslot[ROW_SLOT(r)].name : "-";
+        else if (r == R_MACH)
+            v = coco ? (HW_ROM & ROM_COCOPAL ? "Tandy CoCo 2, 64K (PAL)" : "Tandy CoCo 2, 64K (NTSC)") :
+                HW_ROM & ROM_SA ? "Dragon 32 (standalone)" : HW_ROM & ROM_D64 ? "Dragon 64" : "Dragon 32";
+        else if (r == R_TURBO) v = turbo_txt[turbo];
+        else if (r == R_MMU) v = mmu_txt[mmu];
+        else if (r == R_FAST) v = fastdisk ? "on" : "off";
+        else if (r == R_ART) v = art_txt[art_mode];
+        else if (r == R_ROMS)
+            v = HW_ROM & ROM_SA ? "built in (standalone)" : strcat(strcat(strcpy(b, HW_ROM & ROM_D64 ? d64_name[0] : rom_name), " + "), dos_name);
+        osd_text(12, 3 + r, 27, v, *v || ROW_SLOT(r) >= 0 ? (r == msel ? A_CUR : A_DIR) : a);
+        if (r < 4 && mslot[r].path[0] && mslot[r].ro) osd_text(36, 3 + r, 3, "RO", r == msel ? A_CUR : A_INFO);
     }
-    if (rom_err) osd_text(1, 20, 38, coco ? "No BASIC ROM in 0:/machines/coco/" : "No BASIC ROM in 0:/machines/dragon/", A_BAR);
+    if (rom_err) { osd_text(1, 20, 16, "No BASIC ROM in ", A_BAR); osd_text(17, 20, 22, ROM_DIR, A_BAR); }
     osd_text(1, 21, 38, rom_msg, A_INFO);
     if (status[0]) osd_text(1, 22, 38, status, A_INFO);
     osd_text(1, 23, 38, slot == S_ROMS ? "Enter choose  Bksp back  Esc close" : "Enter choose  Bksp eject  Esc close", A_INFO);
@@ -238,9 +240,7 @@ void menu_draw(void)
 {
     if (nf) { new_draw(); return; }
     if (slot < 0 || slot == S_ROMS) { main_draw(); return; }
-    osd_clear(A_BG);
-    osd_text(0, 0, OSD_W, " D32Next media", A_BAR);
-    osd_rtext(30, 0, 10, "F11 close ", A_BAR);
+    head();
     if (vol < 0) osd_text(1, 1, 38, "Cards", A_BG);
     else {
         char b[OSD_W + 1];
@@ -306,9 +306,7 @@ static void enter(void)
             if ((o = strrchr(strcpy(d64_name[1], d), '1'))) *o = '2';
             else d64_name[1][0] = 0;
         }
-        osd_text(1, 22, 38, "Loading...", A_INFO);
-        media_roms(1);
-        status = rom_msg[0] ? rom_msg : "ROMs changed, reset";
+        reload("ROMs changed, reset");
         slot = S_ROMS;
         vol = -1;
         path[0] = 0;                         // the media browser starts afresh
@@ -367,17 +365,13 @@ static void main_key(int k)
         if (msel == R_MMU) {                 // MMU off / i-MMU-nity 512K / 2 MB: drives off, saved, ROMs reloaded, cold reset
             HW_MMU = mmu = (mmu + 1) % 3;
             for (int d = M_DRIVES; d < 4; d++) media_eject(d, 0);
-            osd_text(1, 22, 38, "Loading...", A_INFO);
-            media_roms(1);
-            status = rom_msg[0] ? rom_msg : "MMU changed, reset";
+            reload("MMU changed, reset");
             break;
         }
         if (msel == R_MACH && coco) break;   // one CoCo
         if (msel == R_MACH) {                // the other machine: saved, ROMs loaded, cold reset
             machine64 = !(HW_ROM & ROM_D64);
-            osd_text(1, 22, 38, "Loading...", A_INFO);
-            media_roms(1);
-            status = rom_msg[0] ? rom_msg : HW_ROM & ROM_D64 ? "Dragon 64, reset" : "Dragon 32, reset";
+            reload(0);
             break;
         }
         if (msel == R_ROMS && !rp) { slot = S_ROMS; break; }   // (the page: msel stays R_ROMS, so it gets here)
@@ -408,7 +402,7 @@ void menu_key(int k)
             else if (!l) status = "Type a name";
             else {
                 osd_text(1, 22, 38, "Creating...", A_INFO);
-                int r = nf == 2 ? media_new_tape(nname) : media_new(ndrv, nname, ntr, nsd);
+                int r = media_new(nf == 2 ? M_REC : ndrv, nname, ntr, nsd);
                 status = media_msg;
                 if (!r) { msel = nf == 2 ? M_REC + 2 : ndrv; nf = 0; main_draw(); return; }
             }
