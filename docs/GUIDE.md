@@ -40,10 +40,10 @@ Contents
 
 There are two cores, each in its own folder:
 
-| folder | core | machines |
-|---|---|---|
-| `machines/dragon/` | Dragon 32/64 | Dragon 32 and Dragon 64 (switch in the menu), DragonDOS |
-| `machines/coco/` | Tandy CoCo 1/2 | a 64K Tandy CoCo 2 (NTSC), RS-DOS; runs CoCo 1 and 2 software |
+| folder             | core           | machines                                                      |
+|--------------------|----------------|---------------------------------------------------------------|
+| `machines/dragon/` | Dragon 32/64   | Dragon 32 and Dragon 64 (switch in the menu), DragonDOS       |
+| `machines/coco/`   | Tandy CoCo 1/2 | a 64K Tandy CoCo 2 (NTSC), RS-DOS; runs CoCo 1 and 2 software |
 
 Each folder contains:
 
@@ -84,23 +84,23 @@ must be exact.
 
 **Dragon core** (`machines/dragon/`)
 
-| file | what | size | CRC-32 | needed? |
-|---|---|---|---|---|
-| `d32.rom` | Dragon 32 BASIC | 16 KiB (16384 bytes) | E3879310 | yes, for a Dragon 32 |
-| `ddos10.rom` | DragonDOS 1.0 | 8 KiB (8192 bytes) | B44536F6 | for disks |
-| `d64_1.rom` | Dragon 64 BASIC, IC17 (32K mode) | 16 KiB | 84F68BF9, 60A4634C or EE33AE92 | for a Dragon 64 |
-| `d64_2.rom` | Dragon 64 BASIC, IC18 (64K mode) | 16 KiB | 17893A42 or 1660AE35 | for a Dragon 64 |
+| file         | what                             | size                 | CRC-32                         | needed?              |
+|--------------|----------------------------------|----------------------|--------------------------------|----------------------|
+| `d32.rom`    | Dragon 32 BASIC                  | 16 KiB (16384 bytes) | E3879310                       | yes, for a Dragon 32 |
+| `ddos10.rom` | DragonDOS 1.0                    | 8 KiB (8192 bytes)   | B44536F6                       | for disks            |
+| `d64_1.rom`  | Dragon 64 BASIC, IC17 (32K mode) | 16 KiB               | 84F68BF9, 60A4634C or EE33AE92 | for a Dragon 64      |
+| `d64_2.rom`  | Dragon 64 BASIC, IC18 (64K mode) | 16 KiB               | 17893A42 or 1660AE35           | for a Dragon 64      |
 
 DragonDOS 1.2a (CRC-32 D4041F0A) and several other 8 KiB DOS ROMs are
 also recognised; choose them on the ROM page (section 10).
 
 **CoCo core** (`machines/coco/`)
 
-| file | what | size | CRC-32 | needed? |
-|---|---|---|---|---|
-| `bas13.rom` | Colour BASIC 1.3 | 8 KiB | D8F4D15E | yes |
-| `extbas11.rom` | Extended Colour BASIC 1.1 | 8 KiB | A82A6254 | yes |
-| `disk11.rom` | RS-DOS (Disk Extended Colour BASIC 1.1) | 8 KiB | 0B9C5415 | for disks |
+| file           | what                                    | size  | CRC-32   | needed?   |
+|----------------|-----------------------------------------|-------|----------|-----------|
+| `bas13.rom`    | Colour BASIC 1.3                        | 8 KiB | D8F4D15E | yes       |
+| `extbas11.rom` | Extended Colour BASIC 1.1               | 8 KiB | A82A6254 | yes       |
+| `disk11.rom`   | RS-DOS (Disk Extended Colour BASIC 1.1) | 8 KiB | 0B9C5415 | for disks |
 
 You can use other ROM files too, with any 8.3 file name (section 10). The
 core checks each ROM's CRC-32 against a list of known ROMs. An unknown ROM
@@ -153,13 +153,13 @@ which folder it looked in (section 16).
 **Test files.** The package's `carts`, `disks` and `tapes` folders hold
 small test files we made ourselves:
 
-| file | try |
-|---|---|
-| `carts/TESTAUTO.ROM` | load as a cartridge: it starts by itself |
-| `carts/TESTEXEC.ROM` | load as a cartridge, then `EXEC 49152` |
-| `disks/TEST.DSK` (Dragon) | `DIR`, `LOAD"HELLO"`, `RUN`: prints `LOADED OK 42` |
+| file                      | try                                                              |
+|---------------------------|------------------------------------------------------------------|
+| `carts/TESTAUTO.ROM`      | load as a cartridge: it starts by itself                         |
+| `carts/TESTEXEC.ROM`      | load as a cartridge, then `EXEC 49152`                           |
+| `disks/TEST.DSK` (Dragon) | `DIR`, `LOAD"HELLO"`, `RUN`: prints `LOADED OK 42`               |
 | `tapes/TEST.CAS` (Dragon) | `CLOAD"HELLO"`, `RUN`: prints `TAPE OK 42`; also `CLOADM"BYTES"` |
-| `tapes/TESTMC.CAS` (CoCo) | `CLOADM`, then `EXEC`: prints `MC LOADED OK` |
+| `tapes/TESTMC.CAS` (CoCo) | `CLOADM`, then `EXEC`: prints `MC LOADED OK`                     |
 
 They are on the Internal card under the core's folder.
 
@@ -167,15 +167,15 @@ They are on the Internal card under the core's folder.
 
 ### Hotkeys
 
-| PS/2 keyboard | Next membrane | what it does |
-|---|---|---|
-| **F11** | NMI + M | open or close the media menu (the machine pauses) |
-| **F9** | NMI + 9 | stop the machine and open the CPU debug monitor; again to carry on |
-| **F4** or **F12** | NMI + 4, or RESET pressed briefly | reset the Dragon/CoCo (a warm reset: your BASIC program is kept) |
-| **F1** | NMI + 1, or RESET held for 1 second | leave the core and go back to the Next |
-| **F2** | NMI + 2 | VGA: switch between 31 kHz and 15 kHz RGB |
-| **F7** | NMI + 7 | scanlines: change the strength |
-| **F10** | NMI + D | diagnostics screen on or off |
+| PS/2 keyboard     | Next membrane                       | what it does                                                       |
+|-------------------|-------------------------------------|--------------------------------------------------------------------|
+| **F11**           | NMI + M                             | open or close the media menu (the machine pauses)                  |
+| **F9**            | NMI + 9                             | stop the machine and open the CPU debug monitor; again to carry on |
+| **F4** or **F12** | NMI + 4, or RESET pressed briefly   | reset the Dragon/CoCo (a warm reset: your BASIC program is kept)   |
+| **F1**            | NMI + 1, or RESET held for 1 second | leave the core and go back to the Next                             |
+| **F2**            | NMI + 2                             | VGA: switch between 31 kHz and 15 kHz RGB                          |
+| **F7**            | NMI + 7                             | scanlines: change the strength                                     |
+| **F10**           | NMI + D                             | diagnostics screen on or off                                       |
 
 "NMI + key" means hold the NMI button on the side of the Next and press
 the key. The key itself is not passed to the machine. Holding NMI while
@@ -197,18 +197,18 @@ Both the Next's own keyboard and a PS/2 keyboard work. The keys follow
 their printed legends: press `"` and you get `"`, even though the Dragon
 has that symbol in another place. The PS/2 keyboard uses the UK layout.
 
-| PS/2 key | Next key | Dragon / CoCo key |
-|---|---|---|
-| Esc | BREAK | **BREAK** |
-| Home | EDIT | **CLEAR** |
-| cursor keys | cursor keys | arrow keys |
-| Backspace | DELETE | left arrow |
-| Caps Lock | CAPS LOCK | SHIFT + 0 (upper / lower case) |
-| Shift | CAPS SHIFT | SHIFT |
-| `^` (Shift + 6) | SYMBOL SHIFT + H | up arrow |
-| `[` and `]` | SYMBOL SHIFT + F / G | SHIFT + down / SHIFT + right (as XRoar) |
-| `\` | SYMBOL SHIFT + D | SHIFT + CLEAR |
-| keypad | | the same characters |
+| PS/2 key        | Next key             | Dragon / CoCo key                       |
+|-----------------|----------------------|-----------------------------------------|
+| Esc             | BREAK                | **BREAK**                               |
+| Home            | EDIT                 | **CLEAR**                               |
+| cursor keys     | cursor keys          | arrow keys                              |
+| Backspace       | DELETE               | left arrow                              |
+| Caps Lock       | CAPS LOCK            | SHIFT + 0 (upper / lower case)          |
+| Shift           | CAPS SHIFT           | SHIFT                                   |
+| `^` (Shift + 6) | SYMBOL SHIFT + H     | up arrow                                |
+| `[` and `]`     | SYMBOL SHIFT + F / G | SHIFT + down / SHIFT + right (as XRoar) |
+| `\`             | SYMBOL SHIFT + D     | SHIFT + CLEAR                           |
+| keypad          |                      | the same characters                     |
 
 On the Next's keyboard, SYMBOL SHIFT plus a key gives that key's red
 symbol, where the Dragon has it. EXTEND, GRAPH, TRUE VIDEO, INV VIDEO and
@@ -224,35 +224,35 @@ the menu again. Press **Esc** or **F11** to close it.
 
 ### Menu keys
 
-| PS/2 keyboard | Next membrane | action |
-|---|---|---|
-| Up / Down (or keypad 8 / 2) | cursor up / down | move |
-| Page Up / Page Down (or keypad 9 / 3) | | a page at a time in file lists |
-| Enter or Right | ENTER or cursor right | choose / open |
-| Backspace, Delete or Left | DELETE or cursor left | eject (main screen), or go back |
-| Esc | BREAK | close the menu |
-| A-Z, 0-9 | letters, digits | type a name (New disk / New tape) |
+| PS/2 keyboard                         | Next membrane         | action                            |
+|---------------------------------------|-----------------------|-----------------------------------|
+| Up / Down (or keypad 8 / 2)           | cursor up / down      | move                              |
+| Page Up / Page Down (or keypad 9 / 3) |                       | a page at a time in file lists    |
+| Enter or Right                        | ENTER or cursor right | choose / open                     |
+| Backspace, Delete or Left             | DELETE or cursor left | eject (main screen), or go back   |
+| Esc                                   | BREAK                 | close the menu                    |
+| A-Z, 0-9                              | letters, digits       | type a name (New disk / New tape) |
 
 The bottom line of the screen always shows the keys you can use. Messages
 (such as "Disk inserted") appear just above it.
 
 ### Main screen
 
-| row | shows | Enter | Backspace |
-|---|---|---|---|
-| **Drive 1** to **Drive 4** | the disk in each drive, or `-`; `RO` = read-only | choose a disk image | eject it |
-| **Tape** | the tape to play | choose a `.CAS` file | eject it |
-| **Cart** | the cartridge | choose a ROM cartridge file | remove it |
-| **Rewind tape** | | rewind the tape to the start | |
-| **New disk** | | make a blank disk (section 7) | |
-| **Record** | the tape file being recorded to | choose a `.CAS` file to record to | stop recording and save |
-| **New tape** | | make a new tape file and record to it (section 8) | |
-| **ROMs** | the BASIC and DOS ROM files in use | open the ROM page (section 10) | |
-| **Machine** | Dragon 32, Dragon 64, or Tandy CoCo 2, 64K (NTSC/PAL) | Dragon: switch between Dragon 32 and 64 | |
-| **Artefacts** (CoCo only) | off / on, blue/red (KBRW) / on, red/blue (KRBW) | next setting | |
-| **Turbo** | 1x (0.9 MHz) to 16x (14.2 MHz) | next speed | |
-| **MMU** | off / i-MMU-nity, 512K / i-MMU-nity, 2 MB | next setting | |
-| **Fast disk** | off / on | switch | |
+| row                        | shows                                                 | Enter                                             | Backspace               |
+|----------------------------|-------------------------------------------------------|---------------------------------------------------|-------------------------|
+| **Drive 1** to **Drive 4** | the disk in each drive, or `-`; `RO` = read-only      | choose a disk image                               | eject it                |
+| **Tape**                   | the tape to play                                      | choose a `.CAS` file                              | eject it                |
+| **Cart**                   | the cartridge                                         | choose a ROM cartridge file                       | remove it               |
+| **Rewind tape**            |                                                       | rewind the tape to the start                      |                         |
+| **New disk**               |                                                       | make a blank disk (section 7)                     |                         |
+| **Record**                 | the tape file being recorded to                       | choose a `.CAS` file to record to                 | stop recording and save |
+| **New tape**               |                                                       | make a new tape file and record to it (section 8) |                         |
+| **ROMs**                   | the BASIC and DOS ROM files in use                    | open the ROM page (section 10)                    |                         |
+| **Machine**                | Dragon 32, Dragon 64, or Tandy CoCo 2, 64K (NTSC/PAL) | Dragon: switch between Dragon 32 and 64           |                         |
+| **Artefacts** (CoCo only)  | off / on, blue/red (KBRW) / on, red/blue (KRBW)       | next setting                                      |                         |
+| **Turbo**                  | 1x (0.9 MHz) to 16x (14.2 MHz)                        | next speed                                        |                         |
+| **MMU**                    | off / i-MMU-nity, 512K / i-MMU-nity, 2 MB             | next setting                                      |                         |
+| **Fast disk**              | off / on                                              | switch                                            |                         |
 
 Section 11 explains Machine, Artefacts, Turbo, MMU and Fast disk.
 
@@ -393,11 +393,11 @@ Only plain ROM cartridges are supported.
 Select **ROMs** on the main screen and press Enter. The ROM page shows
 three lines, each with the file in use:
 
-| Dragon core | CoCo core |
-|---|---|
-| **Dragon 32**: BASIC, 16 KiB | **Color BASIC**: 8 KiB |
-| **Dragon 64**: IC17 + IC18, 16 KiB each | **Ext. BASIC**: 8 KiB |
-| **DOS ROM**: 8 KiB | **DOS ROM**: 8 KiB |
+| Dragon core                             | CoCo core              |
+|-----------------------------------------|------------------------|
+| **Dragon 32**: BASIC, 16 KiB            | **Color BASIC**: 8 KiB |
+| **Dragon 64**: IC17 + IC18, 16 KiB each | **Ext. BASIC**: 8 KiB  |
+| **DOS ROM**: 8 KiB                      | **DOS ROM**: 8 KiB     |
 
 Enter on a line lists:
 
@@ -512,9 +512,9 @@ black-and-white patterns of PMODE 4 show as blue and orange. The
 
 ### HDMI
 
-| core | HDMI picture |
-|---|---|
-| Dragon | 720 x 576, 50 Hz |
+| core        | HDMI picture     |
+|-------------|------------------|
+| Dragon      | 720 x 576, 50 Hz |
 | CoCo (NTSC) | 720 x 480, 60 Hz |
 
 The picture is locked to the machine's own timing, so every frame is shown
@@ -557,10 +557,10 @@ to the machine's clock; screens normally do not mind.
 
 Atari-style joysticks and Mega Drive pads work in both joystick ports.
 
-| Next port | machine |
-|---|---|
-| left | **right** joystick (the one most games use) |
-| right | left joystick |
+| Next port | machine                                     |
+|-----------|---------------------------------------------|
+| left      | **right** joystick (the one most games use) |
+| right     | left joystick                               |
 
 The fire button is A, B or C. The joysticks are digital, so the machine
 sees each direction as fully over to one side, or centred.
@@ -578,18 +578,18 @@ standard settings and makes a new file the first time you change something.
 
 You can edit it by hand on a computer. One setting per line:
 
-| key | values | menu |
-|---|---|---|
-| `machine=` | `d32`, `d64` (Dragon core) or `coco` | Machine |
-| `rom=` | Dragon 32 BASIC, or the CoCo's Colour BASIC (default `d32.rom` / `bas13.rom`) | ROM page |
-| `d64rom1=`, `d64rom2=` | Dragon 64 IC17 and IC18 (default `d64_1.rom`, `d64_2.rom`) | ROM page |
-| `ext=` | CoCo Extended Colour BASIC (default `extbas11.rom`) | ROM page |
-| `dos=` | the DOS ROM, or `none` (default `ddos10.rom` / `disk11.rom`) | ROM page |
-| `artefact=` | CoCo: `0` off, `1` KBRW, `2` KRBW | Artefacts |
-| `turbo=` | `0` to `4` (1x, 2x, 4x, 8x, 16x) | Turbo |
-| `fastdisk=` | `0` off, `1` on | Fast disk |
-| `mmu=` | `0` off, `1` 512K, `2` 2 MB | MMU |
-| `drive1=` ... `drive4=`, `tape=`, `cart=`, `record=` | `<path>|<name>`, or empty | the media rows |
+| key                                                  | values                                                                        | menu              |                |
+|------------------------------------------------------|-------------------------------------------------------------------------------|-------------------|----------------|
+| `machine=`                                           | `d32`, `d64` (Dragon core) or `coco`                                          | Machine           |                |
+| `rom=`                                               | Dragon 32 BASIC, or the CoCo's Colour BASIC (default `d32.rom` / `bas13.rom`) | ROM page          |                |
+| `d64rom1=`, `d64rom2=`                               | Dragon 64 IC17 and IC18 (default `d64_1.rom`, `d64_2.rom`)                    | ROM page          |                |
+| `ext=`                                               | CoCo Extended Colour BASIC (default `extbas11.rom`)                           | ROM page          |                |
+| `dos=`                                               | the DOS ROM, or `none` (default `ddos10.rom` / `disk11.rom`)                  | ROM page          |                |
+| `artefact=`                                          | CoCo: `0` off, `1` KBRW, `2` KRBW                                             | Artefacts         |                |
+| `turbo=`                                             | `0` to `4` (1x, 2x, 4x, 8x, 16x)                                              | Turbo             |                |
+| `fastdisk=`                                          | `0` off, `1` on                                                               | Fast disk         |                |
+| `mmu=`                                               | `0` off, `1` 512K, `2` 2 MB                                                   | MMU               |                |
+| `drive1=` ... `drive4=`, `tape=`, `cart=`, `record=` | `<path>                                                                       | <name>`, or empty | the media rows |
 
 ROM names are the files' short 8.3 names (up to 12 characters) in the
 core's folder. Media paths start with `0:/` (Internal card) or `1:/`
@@ -623,33 +623,33 @@ package). Without it, F9 does nothing.
 
 ### Commands
 
-| command | what it does |
-|---|---|
-| `r` | show the registers |
-| `r a=12 x=4000 ...` | set registers (`a b d x y u s pc dp cc`; `cc=` as 8 letters `EFHINZVC` or dots) |
-| `m addr` | show memory at addr |
-| `m addr = 12 34 "text"` | write bytes |
-| `f start end bytes...` | fill memory |
-| `mv start end dest` | move (copy) memory |
-| `fd start end bytes...` | find bytes |
-| `cmp start end dest` | compare two blocks |
-| `d [addr]` | disassemble (from the PC if no address) |
-| `b [addr]` | list breakpoints, or set one (up to 8) |
-| `bc n`, `bc *` | clear breakpoint n, or all |
-| `bd n`, `be n` | disable / enable breakpoint n |
-| `s [n]` | step one instruction (or n) |
-| `n` | step over a subroutine call (JSR, BSR, LBSR, SWI) |
-| `u addr` | run until addr |
-| `fin` | run until the current subroutine returns |
-| `g [addr]` | go (from addr if given) |
-| `fr [n]` | run one frame (or n) |
-| `tk t` | run to machine tick t |
-| `io` | show the I/O chip registers (reading them here changes nothing) |
-| `scr` | show the machine's text screen |
-| `v` | hide the monitor to see the picture (any key returns) |
-| `save "file" start end [exec] [raw\|bin\|s19\|cas]` | save memory to a file |
-| `load "file" [addr]` | load a file into memory |
-| `?` | help |
+| command                                             | what it does                                                                    |
+|-----------------------------------------------------|---------------------------------------------------------------------------------|
+| `r`                                                 | show the registers                                                              |
+| `r a=12 x=4000 ...`                                 | set registers (`a b d x y u s pc dp cc`; `cc=` as 8 letters `EFHINZVC` or dots) |
+| `m addr`                                            | show memory at addr                                                             |
+| `m addr = 12 34 "text"`                             | write bytes                                                                     |
+| `f start end bytes...`                              | fill memory                                                                     |
+| `mv start end dest`                                 | move (copy) memory                                                              |
+| `fd start end bytes...`                             | find bytes                                                                      |
+| `cmp start end dest`                                | compare two blocks                                                              |
+| `d [addr]`                                          | disassemble (from the PC if no address)                                         |
+| `b [addr]`                                          | list breakpoints, or set one (up to 8)                                          |
+| `bc n`, `bc *`                                      | clear breakpoint n, or all                                                      |
+| `bd n`, `be n`                                      | disable / enable breakpoint n                                                   |
+| `s [n]`                                             | step one instruction (or n)                                                     |
+| `n`                                                 | step over a subroutine call (JSR, BSR, LBSR, SWI)                               |
+| `u addr`                                            | run until addr                                                                  |
+| `fin`                                               | run until the current subroutine returns                                        |
+| `g [addr]`                                          | go (from addr if given)                                                         |
+| `fr [n]`                                            | run one frame (or n)                                                            |
+| `tk t`                                              | run to machine tick t                                                           |
+| `io`                                                | show the I/O chip registers (reading them here changes nothing)                 |
+| `scr`                                               | show the machine's text screen                                                  |
+| `v`                                                 | hide the monitor to see the picture (any key returns)                           |
+| `save "file" start end [exec] [raw\|bin\|s19\|cas]` | save memory to a file                                                           |
+| `load "file" [addr]`                                | load a file into memory                                                         |
+| `?`                                                 | help                                                                            |
 
 Numbers are hexadecimal unless marked: `$` hex, `%` binary, `#` decimal.
 You can use register names in addresses (`x`, `y`, `u`, `s`, `pc`, `dp`;
@@ -683,37 +683,37 @@ Not in this version: a line assembler, watchpoints and a trace history.
 The ROM status appears near the bottom of the main menu screen and on the
 ROM page.
 
-| message | meaning | what to do |
-|---|---|---|
+| message                                                | meaning                                                             | what to do                                                                        |
+|--------------------------------------------------------|---------------------------------------------------------------------|-----------------------------------------------------------------------------------|
 | `No BASIC ROM in 0:/machines/dragon/` (or `.../coco/`) | the BASIC ROM file is missing or unusable; the menu opens by itself | copy the ROM into that folder (section 2), or choose another file on the ROM page |
-| `<file>: missing` | the chosen file is not in the folder | check the name, or choose `default` |
-| `<file>: wrong size` | the file is not 16 KiB (Dragon BASIC) or 8 KiB (DOS, CoCo ROMs) | use a correct ROM dump |
-| `<file>: read error` | the card could not be read | check the card |
-| `..., firmware's kept` (after one of the above) | the core is using the copy the Next firmware loaded instead | fix the file when convenient |
-| `..., no DOS` | the DOS ROM could not be loaded; the machine runs without one | as above |
-| `<file>: missing, D32` | a Dragon 64 ROM is missing, so the machine stays a Dragon 32 | add both Dragon 64 ROM files |
-| `<file>: unknown CRC 1234ABCD` | the ROM is not one the core knows; it is used anyway | nothing, if it is the ROM you meant (for example an Enhanced ROM) |
+| `<file>: missing`                                      | the chosen file is not in the folder                                | check the name, or choose `default`                                               |
+| `<file>: wrong size`                                   | the file is not 16 KiB (Dragon BASIC) or 8 KiB (DOS, CoCo ROMs)     | use a correct ROM dump                                                            |
+| `<file>: read error`                                   | the card could not be read                                          | check the card                                                                    |
+| `..., firmware's kept` (after one of the above)        | the core is using the copy the Next firmware loaded instead         | fix the file when convenient                                                      |
+| `..., no DOS`                                          | the DOS ROM could not be loaded; the machine runs without one       | as above                                                                          |
+| `<file>: missing, D32`                                 | a Dragon 64 ROM is missing, so the machine stays a Dragon 32        | add both Dragon 64 ROM files                                                      |
+| `<file>: unknown CRC 1234ABCD`                         | the ROM is not one the core knows; it is used anyway                | nothing, if it is the ROM you meant (for example an Enhanced ROM)                 |
 
 ### Messages about media
 
-| message | meaning |
-|---|---|
-| `Disk inserted` / `Tape inserted` / `Cartridge loaded, reset` / `Ejected` / `Tape rewound` / `Recording armed` | done |
-| Disk set (no DragonDOS) | the disk is in the drive, but no DOS is loaded |
-| Cannot open file | the file could not be opened |
-| Unknown disk image size | not a disk image size the core knows |
-| Disk image too large / Tape image too large / Tape file too large | over 720 KiB (disk), 400 KiB (tape) or 128 KiB (record) |
-| Not a loadable disk image | the image header is not valid |
-| Drive off: SRAM used by the MMU | that drive is not available with the MMU setting (section 11) |
-| Cartridge: 8 or 16 KiB only | not a cartridge size the core supports |
-| Read-only file | a read-only file cannot be recorded to |
-| File in the other tape slot | the same file cannot be on Tape and Record at once |
-| Empty file | the file is empty |
-| Tape: CUE data too large | the tape's timing section is too big |
-| Read error / Write error / Write-back failed | the card could not be read or written; check the card and that the file is not read-only |
-| Recording: data lost | the recording went over 128 KiB, or data came too fast |
-| File exists / Cannot create file / Type a name | New disk / New tape: pick another name, check the External card, type a name |
-| Cannot read directory / Too deep | the folder could not be read / folders deeper than 8 levels |
+| message                                                                                                        | meaning                                                                                  |
+|----------------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------------|
+| `Disk inserted` / `Tape inserted` / `Cartridge loaded, reset` / `Ejected` / `Tape rewound` / `Recording armed` | done                                                                                     |
+| Disk set (no DragonDOS)                                                                                        | the disk is in the drive, but no DOS is loaded                                           |
+| Cannot open file                                                                                               | the file could not be opened                                                             |
+| Unknown disk image size                                                                                        | not a disk image size the core knows                                                     |
+| Disk image too large / Tape image too large / Tape file too large                                              | over 720 KiB (disk), 400 KiB (tape) or 128 KiB (record)                                  |
+| Not a loadable disk image                                                                                      | the image header is not valid                                                            |
+| Drive off: SRAM used by the MMU                                                                                | that drive is not available with the MMU setting (section 11)                            |
+| Cartridge: 8 or 16 KiB only                                                                                    | not a cartridge size the core supports                                                   |
+| Read-only file                                                                                                 | a read-only file cannot be recorded to                                                   |
+| File in the other tape slot                                                                                    | the same file cannot be on Tape and Record at once                                       |
+| Empty file                                                                                                     | the file is empty                                                                        |
+| Tape: CUE data too large                                                                                       | the tape's timing section is too big                                                     |
+| Read error / Write error / Write-back failed                                                                   | the card could not be read or written; check the card and that the file is not read-only |
+| Recording: data lost                                                                                           | the recording went over 128 KiB, or data came too fast                                   |
+| File exists / Cannot create file / Type a name                                                                 | New disk / New tape: pick another name, check the External card, type a name             |
+| Cannot read directory / Too deep                                                                               | the folder could not be read / folders deeper than 8 levels                              |
 
 ### Other problems
 
