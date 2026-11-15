@@ -10,8 +10,13 @@
 4. Continue from "next" below.
 
 ## Done
-- Full suite started 15 Nov (from 93518ae tree; no gate reads tools/next,
-  so the package work below does not affect it).
+- Full suite started 15 Nov, then stopped (PGID 31468): every ROM-using gate
+  FAILed in seconds ("can't open ROM /home/claude/rc1/roms/d32.rom"). The
+  other worktrees have a `roms -> /home/claude/d32next/roms` symlink (not in
+  git); creating it here was DENIED by the permission classifier, so the run
+  is BLOCKED until the user allows that symlink (or sets it up). Then:
+  `rm -rf sim/gates sim/*/build`, restart as step 3. (No gate reads
+  tools/next, so the package work does not affect the suite.)
 
 ## In progress
 - Full suite (sim/gates/full.txt, full.log).
