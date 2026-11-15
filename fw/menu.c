@@ -12,13 +12,13 @@
 // external card, recorded to).  M5d: "ROMs" shows the BASIC and DOS ROMs
 // (media.c "Machine ROMs"); the ROM status (warnings, a missing BASIC ROM)
 // is on rows 20-21.  romsel (14 Nov): Enter opens the ROM page, three lines
-// with the chosen files: Dragon "BASIC ROM" (16 KiB, rom=), "D64 ROMs" (IC17
+// with the chosen files: Dragon "Dragon 32" (16 KiB, rom=), "Dragon 64" (IC17
 // + IC18, 16 KiB each, d64rom1= d64rom2=), "DOS ROM" (8 KiB, dos=); CoCo
 // "Color BASIC" (rom=), "Ext. BASIC" (ext=), "DOS ROM" (dos=), 8 KiB each.
 // Enter on a line lists "default (<standard name>)" (DOS: also "none") and
 // the files of that size in ROM_DIR; Enter on one saves it, reloads the ROMs
 // with a cold reset (as a DOS choice did) and returns to the page.  Dragon:
-// the BASIC line makes the machine a Dragon 32, the D64 line a Dragon 64;
+// the Dragon 32 line makes the machine a Dragon 32, the Dragon 64 line a D64;
 // the IC18 file is the chosen IC17 name with its last '1' made '2' (d64_1.rom
 // -> d64_2.rom).  Back: the page -> the main screen.  M6: "Machine"
 // shows Dragon 32 / 64 (what the core runs); Enter switches to the other
@@ -75,7 +75,7 @@ static int msel;                             // main screen row
 #define S_ROM  M_SLOTS                       // browsing ROM_DIR for ROM page line rl
 #define S_ROMS (M_SLOTS + 1)                 // the ROM page
 static int rl, nfix;                         // ROM page line 0-2; list entries kept first
-static const char *rlab[6] = { "BASIC ROM", "D64 ROMs", "DOS ROM", "Color BASIC", "Ext. BASIC", "DOS ROM" },
+static const char *rlab[6] = { "Dragon 32", "Dragon 64", "DOS ROM", "Color BASIC", "Ext. BASIC", "DOS ROM" },
                   *rdef[6] = { "d32.rom", "d64_1.rom", "ddos10.rom", "bas13.rom", "extbas11.rom", "disk11.rom" };
 #define RNAME(l) ((l) == 2 ? dos_name : !(l) ? rom_name : coco ? ext_name : d64_name[0])   // the setting of line l
 static const char *mlabel[M_SLOTS + 6] = { "Drive 1", "Drive 2", "Drive 3", "Drive 4", "Tape", "Cart", "Rewind tape",

@@ -459,9 +459,9 @@ rec: $(B)/nce/Vks3_board
 #           switches (Dragon 64 chain before the first start, Dragon 32 for
 #           the menu change), the genlock re-acquired once after the change
 #   romsel  (romsel) the menu's ROM page with copies of the ROMs under other
-#           names (made here in the card image, never committed): BASIC ROM
-#           MYBASIC.ROM (bus = XRoar d32 + DragonDOS 1.0), D64 ROMs
-#           ED64_1.ROM + its partner ED64_2.ROM (= XRoar dragon64), BASIC ROM
+#           names (made here in the card image, never committed): Dragon 32
+#           MYBASIC.ROM (bus = XRoar d32 + DragonDOS 1.0), Dragon 64
+#           ED64_1.ROM + its partner ED64_2.ROM (= XRoar dragon64), Dragon 32
 #           default; d32next.cfg keeps the choices; a second power-on with
 #           machine=d64 loads ED64_1/ED64_2 at once (= XRoar dragon64)
 roms: romfw romsd rom12a romnone rom64 romsel

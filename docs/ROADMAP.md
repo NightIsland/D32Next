@@ -114,7 +114,7 @@ Post-v1.0 extras, in order (user, 7 Nov, after M12; docs/investigations/hotspot-
    firmware feature. **Done (romsel, 14 Nov):** guard lowered to 3 KiB
    (measured high-water 768-832 B; logged runs 448-936 B).
 3b. **ROM selection (romsel, user 14 Nov): done.** The menu's ROMs row
-   opens a ROM page: Dragon BASIC ROM (16 KiB, rom=) / D64 ROMs (IC17 +
+   opens a ROM page: "Dragon 32" (16 KiB, rom=) / "Dragon 64" (IC17 +
    IC18, d64rom1= d64rom2=; IC18 = the IC17 name with its last '1' made
    '2') / DOS (8 KiB, dos=); CoCo Color BASIC / Ext. BASIC / DOS (8 KiB
    each). Any right-sized file in the family's ROM directory, or default;

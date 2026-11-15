@@ -781,8 +781,8 @@ is committed and read by `$readmemh`; build.tcl passes it as `D32_FW_HEX`).
   then where it was), Enter on a file mounts it on the slot; Back on a slot
   ejects it; Esc / F11 closes. Results show on row 22. **ROMs** (M5d): the
   BASIC and DOS ROM in use (a short summary); Enter opens the **ROM page**
-  (romsel, 14 Nov): three lines with the chosen files, Dragon `BASIC ROM`
-  (16 KiB, `rom=`, makes the machine a Dragon 32), `D64 ROMs` (IC17 + IC18,
+  (romsel, 14 Nov): three lines with the chosen files, Dragon `Dragon 32`
+  (16 KiB, `rom=`, makes the machine a Dragon 32), `Dragon 64` (IC17 + IC18,
   16 KiB each, `d64rom1=` / `d64rom2=`, makes it a Dragon 64), `DOS ROM`
   (8 KiB, `dos=`); CoCo `Color BASIC` (`rom=`), `Ext. BASIC` (`ext=`), `DOS
   ROM` (`dos=`), 8 KiB each. Enter on a line lists `default (<standard
@@ -1166,8 +1166,8 @@ diagnostics screen shows them, and MIC = DAC bit 5.
   with "No BASIC ROM ... d32.rom: missing" and still works; `rom64`
   machine=d64 start, menu Machine -> Dragon 32; `romsel` (romsel) the ROM
   page with copies of the ROMs under other names made in the card image:
-  BASIC ROM `MYBASIC.ROM` (bus = XRoar d32 boot), D64 ROMs `ED64_1.ROM` +
-  partner `ED64_2.ROM` (= XRoar dragon64), BASIC ROM default; d32next.cfg
+  Dragon 32 `MYBASIC.ROM` (bus = XRoar d32 boot), Dragon 64 `ED64_1.ROM` +
+  partner `ED64_2.ROM` (= XRoar dragon64), Dragon 32 default; d32next.cfg
   keeps `d64rom1=` / `d64rom2=`; a second power-on with machine=d64 loads
   that pair at once (= XRoar dragon64).
 
