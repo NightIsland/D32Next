@@ -8,6 +8,8 @@ Licence: GPLv3 (`COPYING`). Contains logic ported from XRoar (GPLv3), Greg
 Miller's cycle-accurate 6809 core (BSD, modified) and a few official ZX Next
 board files (GPLv3). **No ROM images are included**; supply your own (below).
 
+User guide (installing and using the core on the Next): [docs/GUIDE.md](docs/GUIDE.md).
+
 ## Status (27 Oct 2026)
 
 * Dragon 32 cold boot, keyboard (incl. ghosting), ROM cartridges, warm reset,

@@ -7,11 +7,13 @@
 4. Docs-only: no gates. Finish with `git rebase master`.
 
 ## Done
-- docs/GUIDE.md first full draft (sources read: README, BOARD, MEDIA, fw/menu.c media.c main.c, package.sh, core.cfg, ROADMAP, ISSUES, distro-26.11, debug-monitor)
+- docs/GUIDE.md (sources: README, BOARD, MEDIA, fw/menu.c media.c main.c mon.c,
+  package.sh, core.cfg, ROADMAP, ISSUES, distro-26.11, debug-monitor).
+- docs/RELEASE-NOTES.md (1.0 draft, date TBD, testers TBD).
+- README.md links docs/GUIDE.md.
 
 ## In progress
-- docs/RELEASE-NOTES.md, README link
+- (none)
 
 ## Next
-- Write docs/GUIDE.md, docs/RELEASE-NOTES.md, link GUIDE from README.
 - Rebase onto master, report.

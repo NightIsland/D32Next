@@ -1,0 +1,127 @@
+# D32Next release notes
+
+**Version:** 1.0 (draft)
+**Date:** TBD
+
+D32Next is a Dragon 32, Dragon 64 and Tandy CoCo 2 core for the ZX
+Spectrum Next KS3. This is its first public release. How to install and
+use it: [GUIDE.md](GUIDE.md).
+
+## Headline features
+
+* **Two cores:** Dragon 32/64 (switch between the two in the menu) and
+  Tandy CoCo 1/2 (a 64K NTSC CoCo 2).
+* **Bus-cycle-exact** against the XRoar emulator in simulation (below).
+* **On-screen media menu (F11)**, with the machine paused while it is open:
+  * four disk drives, with changes saved back to the image files;
+  * cassette playback from `.CAS` files, including XRoar's timing data;
+  * cassette recording (`CSAVE`, `CSAVEM`) to `.CAS` files;
+  * ROM cartridges (8 or 16 KiB);
+  * new blank disks and tapes.
+  Files come from either SD card, and the last disks, tape and cartridge
+  are loaded again at start-up.
+* **DragonDOS** (WD2797) on the Dragon and **RS-DOS** (WD2793) on the CoCo,
+  including disk formatting. Disk formats: VDK, raw/JVC `.DSK` images of
+  up to 720 KiB (40 or 80 tracks, 1 or 2 sides; CoCo also 35 tracks).
+* **Choose your own ROMs** from the menu's ROM page, for example Steve
+  Woolham's Enhanced Dragon BASIC, kept in a plain-text settings file.
+* **CPU turbo** 2x to 16x (CPU only; the picture, timers, disk and tape
+  keep real time), plus **fast disk** for turbo.
+* **i-MMU-nity memory expansion** (512K or 2 MB) for NitrOS-9 Level 2.
+* **CPU debug monitor (F9):** registers, memory, disassembler, 8
+  breakpoints, step, step over, run to address or frame, I/O view, and
+  memory saved to or loaded from the SD card.
+* **Video:** HDMI 720x576 at 50 Hz (Dragon) or 720x480 at 60 Hz (CoCo),
+  locked to the machine for smooth motion; VGA at 31 kHz or 15 kHz RGB;
+  scanlines; CoCo artefact colours. A fallback HDMI version is available
+  for screens that need a fully standard signal.
+* Next membrane and PS/2 keyboards, two joysticks, sound on the audio jack,
+  speaker and HDMI, EAR/MIC for real cassettes, and a diagnostics screen.
+
+## Machines
+
+| core | machine | as in XRoar |
+|---|---|---|
+| Dragon 32/64 | Dragon 32 (PAL, 14.31818 MHz crystal) | `dragon32` |
+| | Dragon 64 (PAL, 14.218 MHz crystal) | `dragon64` |
+| Tandy CoCo 1/2 | Tandy CoCo 2, 64K, NTSC | `cocous` |
+
+Each machine runs at its own crystal's speed; the core changes clocks when
+you switch between the Dragon 32 and 64. A PAL CoCo is a build option.
+
+## Accuracy
+
+At normal speed (turbo 1x), D32Next is bus-cycle-exact against XRoar
+1.12.1 in simulation: on every cycle the CPU's address, data and
+read/write lines are the same as XRoar's, and every video frame is
+identical. The SAM, VDG and PIA chips were each run in lockstep with
+XRoar's own C code on random input and compared at every tick. The whole
+machine was then simulated and compared with an instrumented build of
+XRoar running the same software: cold boot, keyboard (including key
+ghosting), cartridges, warm reset, DragonDOS and RS-DOS disk work and
+formatting, tape loading and recording, the Dragon 64, the CoCo, and
+OS-9 Level One V1.2 and NitrOS-9 Level 1 and Level 2 (with the MMU). Board
+level tests drive the complete design (menu, SD card, disk write-back) and
+compare the resulting disk and tape files with XRoar's. The full test suite
+passed on 14 November 2026 (48 tests). Turbo is, by design, not
+cycle-exact.
+
+Where XRoar simplifies the real hardware, D32Next follows XRoar unless
+there is hardware evidence otherwise.
+
+## Requirements
+
+* A ZX Spectrum Next **KS3** (PCB issue 5). KS3 only for now.
+* Next firmware that can start extra cores. For System/Next 26.11 the core
+  is supplied as `core3.bit`; `core.bit` is the same core for older
+  firmware.
+* Your own ROM files, which are not included: Dragon 32 BASIC (and Dragon
+  64 BASIC for a Dragon 64), Colour BASIC and Extended Colour BASIC for the
+  CoCo, and a DOS ROM for disk use. Names, sizes and checksums are in
+  GUIDE.md section 2.
+* An SD card formatted FAT12, FAT16 or FAT32. A second card in the External
+  slot is optional (needed for New disk and New tape).
+
+## Known issues and limitations
+
+* **Hardware testing is under way.** The core has been tested thoroughly in
+  simulation and built for the KS3, but these are still to be confirmed on a
+  real KS3: the HDMI modes (the default signal has 624 / 524 lines instead
+  of 625 / 525; strict screens may need the fallback version), VGA 15 kHz,
+  CoCo artefact colours, EAR/MIC, the Next firmware's video settings
+  (config block), the 26.11 core browser entry, and which SD slot is
+  "Internal" and which "External".
+* No ROMs or DOS are included.
+* The Dragon is PAL only; the CoCo core is a 64K NTSC CoCo 2 (no other RAM
+  sizes, no CoCo 3).
+* SD cards: no exFAT.
+* Disk images up to 720 KiB, tapes up to 400 KiB, recordings up to
+  128 KiB; `.CAS` only (no `.WAV`); the tape position is not remembered.
+* The file browser lists up to 96 entries per folder; ROM files are saved
+  by their 8.3 names.
+* Turbo also speeds up software timing loops (`SOUND`, `PLAY`, some games).
+* The MMU takes memory from the disk drives: 512K leaves three drives, 2 MB
+  leaves one. No booting OS-9 directly from the SD card.
+* The fallback HDMI version has about one frame more delay, repeats or
+  drops a frame every few seconds, and has no 15 kHz VGA.
+* Dragon 32 HDMI sound runs at 48.3 kHz instead of 48 kHz.
+* Debug monitor: no line assembler, watchpoints or trace yet; a stop in the
+  first moments after a cold reset causes one extra picture roll.
+* The PS/2 keyboard's lights are not set.
+
+## Credits
+
+* **Authors:** Claude Opus and Ian Wellock.
+* **Reference:** XRoar by Ciaran Anscomb. D32Next's SAM, VDG, PIA, disk
+  controller and tape logic are ports of XRoar's code, and every test
+  compares against it.
+* **Also includes:** Greg Miller's cycle-accurate 6809 core (BSD licence,
+  modified), the official ZX Next board files (membrane, joystick,
+  flash boot, EAR conditioning by Alvin Albrecht; GPLv3), the PicoRV32 CPU
+  for the helper (ISC licence) and ChaN's FatFs (BSD-style licence).
+* **Testers:** TBD.
+
+## Licence
+
+GNU General Public License version 3 (GPLv3); see `COPYING`. ROM images
+are not part of D32Next and are not covered by this licence.
