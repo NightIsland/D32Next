@@ -36,8 +36,13 @@ B. >= ~1 KiB helper BRAM headroom (40 KiB, 3 KiB stack guard kept).
 ## Re-run commands
 - `make -C fw` (size line; `grep __stack_size fw/build/fw.map`)
 - `cd sim/board && make romcoco`
-- `GATES='sim/board:roms sim/board:all-short sim/board:os9-short sim/board:dbg sim/board:cocoall sim/board:mmu-short' LANES=1 sh tools/gates.sh`
-- `LANES=1 sh tools/gates.sh smoke`
+- rebased on master c804a8f (docs only). Targeted (~5.5 h, detached; log
+  sim/gates/tidy-gates.log): `GATES='sim/board:roms sim/board:all-short
+  sim/board:os9-short sim/board:dbg sim/board:cocoall sim/board:mmu-short
+  sim/board:ce-mutant sim/board:rec sim/board:turbo' LANES=1 setsid nohup sh
+  tools/gates.sh > sim/gates/tidy-gates.log 2>&1 &` (rec: New tape path;
+  turbo: settings save)
+- then `LANES=1 setsid nohup sh tools/gates.sh smoke > sim/gates/tidy-smoke.log 2>&1 &`
 
 ## Gates passed
 - (none yet)
