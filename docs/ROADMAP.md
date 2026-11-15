@@ -316,12 +316,14 @@ levels). FP acceleration by PC (option f) goes to the later pile.
   routing it to a real UART; check what the KS3 USB ports actually connect to
   before anything else; Dragon printers were mostly parallel (PIA printer
   port), so a printer path may need that too.
+  Write-up: docs/investigations/m14-serial.md (printer to SD file ~8-12 h; 6551 only with M15).
 * **M15 Network via the ESP8266** (Phoebus's idea; KS2/KS3 have one on a
   UART). What is possible within the Dragon's memory and speed: ACIA ↔ ESP AT
   firmware for terminal/telnet-style use; DriveWire-style disk and network
   over serial (NitrOS-9 has Dragon DriveWire drivers); the ESP or Pi doing the
   heavy lifting (TCP, TLS, HTTP) behind a simple byte or block protocol.
   Shares the UART plumbing with M14 and M8.
+  Write-up: docs/investigations/m15-network.md (Becker port + helper DriveWire server, then ESP channels; ~45-75 h).
 
 * **M16 Dragon Beta / Dragon 128** (user, 1 Nov; first look by the Architect).
   - Hardware (MAME dgn_beta driver notes; World of Dragon forum, Phill's
@@ -367,6 +369,8 @@ levels). FP acceleration by PC (option f) goes to the later pile.
   allows larger or hard-disk images. ~40-60 h; risks: cycle-exact WD2797
   timing at 1x, turbo/fast disk. A 1 MB MMU option or image-sized slots
   were considered and declined (partial answers, no XRoar reference).
+  Write-up: docs/investigations/m17-nextdos.md (streaming ~45-60 h first; NextDOS ~130-190 h, own decision).
+* **M18 Hard disks** (user, 15 Nov). Write-up: docs/investigations/m18-harddisk.md (DriveWire hard disks with M15, +6-10 h; Glenside IDE on demand ~35-45 h).
 
 ## Later pile
 
