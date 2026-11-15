@@ -40,6 +40,12 @@ machines arriving later in November; everything else is a post-v1.0 extra.
    decision dropped KS1 for lack of a toolchain and limited KS2 to a basic
    D64 build, docs/investigations/ks1-ks2.md): what is actually possible on
    each, before (e) any offer to the Next team.
+   **Guide done 15 Nov** (docs/GUIDE.md, docs/RELEASE-NOTES.md). For the
+   package step: tools/next/package.sh copies ROMs (fine for private tester
+   packages; a public v1.0 package needs a ROM-less variant), the Dragon
+   core.cfg `resource=` lines need the files or RESOURCES=0, and decide
+   whether fallback (fb) builds ship. Seven "(to be confirmed on hardware)"
+   points in the guide go on the user's hardware checklist.
 
 Post-v1.0 extras, in order (user, 7 Nov, after M12; docs/investigations/hotspot-jit.md):
 1. **M10.2** turbo + posted I/O writes and **M10.2b** dead@1clk: **merged 7 Nov**
