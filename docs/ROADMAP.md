@@ -46,6 +46,11 @@ machines arriving later in November; everything else is a post-v1.0 extra.
    core.cfg `resource=` lines need the files or RESOURCES=0, and decide
    whether fallback (fb) builds ship. Seven "(to be confirmed on hardware)"
    points in the guide go on the user's hardware checklist.
+   **Power cycle (user, 15 Nov), after tidy merges, before the suite:** a
+   main-menu row "Power cycle" that does the existing cold reset (as a ROM
+   change does) without changing anything; no hotkey. GUIDE: F4/F12/NMI+4/
+   RESET = the Dragon's RESET button (BASIC warm-starts only if $71 = $55
+   and $72-73 points at a NOP; POKE &H71,0 then RESET cold-starts).
 
 Post-v1.0 extras, in order (user, 7 Nov, after M12; docs/investigations/hotspot-jit.md):
 1. **M10.2** turbo + posted I/O writes and **M10.2b** dead@1clk: **merged 7 Nov**
