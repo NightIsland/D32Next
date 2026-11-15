@@ -15,9 +15,10 @@ MEM_KB ?= 40
 B      := build
 PICO   ?= /usr/lib/picolibc/riscv64-unknown-elf
 ARCH   := -march=rv32ic -mabi=ilp32
-# -mtune=size -fno-jump-tables: 600 B less text than plain -Os (tidy, 15 Nov;
-# the helper BRAM is full: link.ld)
-CFLAGS := $(ARCH) -Os -mtune=size -fno-jump-tables -flto -msave-restore -std=c11 -Wall -Wextra -ffreestanding -ffunction-sections -fdata-sections \
+# -fno-jump-tables -fno-caller-saves: 230 B less text than plain -Os (tidy,
+# 15 Nov; the helper BRAM is full: link.ld).  -mstrict-align: picorv32 traps
+# on a misaligned access (-mtune=size would emit them).
+CFLAGS := $(ARCH) -Os -mstrict-align -fno-jump-tables -fno-caller-saves -flto -msave-restore -std=c11 -Wall -Wextra -ffreestanding -ffunction-sections -fdata-sections \
           -fno-common -I. -I$(B) -Ifatfs -isystem $(PICO)/include
 FATFS  := $(wildcard fatfs/ff.c)
 SRC    := main.c con.c osd.c sd.c menu.c media.c caswr.c \

@@ -16,8 +16,16 @@ B. >= ~1 KiB helper BRAM headroom (40 KiB, 3 KiB stack guard kept).
 - baseline (d75ea90): fw.elf text 33066 data 161 bss 4452; stack area 3276 B
   (0xccc) -> 204 B over the 3 KiB guard
 
+- B: stack area 3276 -> 4104 B (1032 over the guard): -fno-jump-tables
+  -fno-caller-saves -mstrict-align, settings keys in one table (media_init +
+  media_save), menu title/reload/value column merged, media_new_tape merged,
+  flush log merged, enter() path builder shared
+- A draft: romcoco target + romcoco.script (old fw: page/chooser OK; bus.0 =
+  XRoar; bus.1 differs only in the CRA/CRB IRQ flags at lines 17/24 ->
+  normalised in the Makefile)
+
 ## In progress
-- B: size savings in fw/
+- A: first full romcoco run with the new firmware
 
 ## Next
 - A: romcoco target + script; BOARD.md, ROADMAP; gates; rebase; smoke
@@ -32,4 +40,5 @@ B. >= ~1 KiB helper BRAM headroom (40 KiB, 3 KiB stack guard kept).
 - (none yet)
 
 ## Pitfalls
+- -mtune=size emits misaligned loads/stores: picorv32 traps (keep -mstrict-align)
 - one long sim at a time (other worktrees share the container)

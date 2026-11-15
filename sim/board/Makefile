@@ -112,7 +112,7 @@ VBASE   := -O3 --x-assign fast --x-initial fast --noassert -Wno-fatal $(ROOT)/rt
 VFLAGS  := $(VBASE) -CFLAGS "-O2 -I$(abspath $(B))" $(B)/ce_check.vlt
 VNCE    := $(VBASE) -CFLAGS "-O2 -DNO_CE -I$(abspath $(B))"
 
-.PHONY: turbo turbo-d1 synth-coco depth-coco lint-coco coco cocoscan cocoart cocofb cocopal cocoall roms romfw romsd rom12a romnone rom64 helper all video scan nocfg keys buttons sound media fb fb64 fbfast fbslow fbrate standalone sados diag dos cas e2e fmt rec tape dac synth depth build lint clean ce-mutant rate os9 mmu
+.PHONY: turbo turbo-d1 synth-coco depth-coco lint-coco coco cocoscan cocoart cocofb cocopal cocoall roms romfw romsd rom12a romnone rom64 romsel romcoco helper all video scan nocfg keys buttons sound media fb fb64 fbfast fbslow fbrate standalone sados diag dos cas e2e fmt rec tape dac synth depth build lint clean ce-mutant rate os9 mmu
 all: video scan nocfg keys buttons sound media fb fb64 fbfast fbslow fbrate standalone sados diag tape dac helper
 
 # $(call same_bus,A,B,N): bus traces A and B (plain or .gz) agree over the
@@ -183,6 +183,8 @@ $(B)/coco/Vks3_board: $(TBDEPS)
 	$(call vbuild,$(B)/coco,-GCOCO=1)
 $(B)/cocofb/Vks3_board: $(TBDEPS)
 	$(call vbuild,$(B)/cocofb,-GCOCO=1 -GVIDEO_FB=1 -GDOS_LOAD=1)
+$(B)/cocodos/Vks3_board: $(TBDEPS)
+	$(call vbuild,$(B)/cocodos,-GCOCO=1 -GDOS_LOAD=1,$(VNCE))
 $(B)/cocopal/Vks3_board: $(TBDEPS)
 	$(call vbuild,$(B)/cocopal,-GCOCO=1 -GCOCO_PAL=1)
 CO_FR := 40
@@ -464,7 +466,13 @@ rec: $(B)/nce/Vks3_board
 #           ED64_1.ROM + its partner ED64_2.ROM (= XRoar dragon64), Dragon 32
 #           default; d32next.cfg keeps the choices; a second power-on with
 #           machine=d64 loads ED64_1/ED64_2 at once (= XRoar dragon64)
-roms: romfw romsd rom12a romnone rom64 romsel
+#   romcoco (tidy) the CoCo ROM page (COCO = 1 DOS_LOAD build, NTSC), the
+#           CoCo ROMs in 0:/machines/coco/ plus copies MYBAS.ROM = bas13.rom,
+#           MYEXT.ROM = extbas11.rom (made here, never committed): Color
+#           BASIC -> MYBAS.ROM, Ext. BASIC -> MYEXT.ROM, Color BASIC ->
+#           default; every boot (power-on and the three menu resets) = XRoar
+#           cocous + RS-DOS 1.1; d32next.cfg keeps rom=bas13.rom, ext=MYEXT.ROM
+roms: romfw romsd rom12a romnone rom64 romsel romcoco
 ROMRUN = $(B)/dos/Vks3_board --rom $(ROM) --dos $(DOS) --frames 100000 --no-ce --sd1 out/$@/external.img \
 	  --sd0 out/$@/internal.img:sdsc --bus out/$@/bus --out out/$@
 ROMLOG = > out/$@/log.txt || { tail -n 40 out/$@/log.txt; exit 1; }; grep -E "^fw: rom|^rom:|^bus|^rom port|^helper: stack|^clock|^video: [0-9]|RESULT" out/$@/log.txt
@@ -538,6 +546,30 @@ romsel: $(B)/dos/Vks3_board out/x64/bus.txt out/x10/bus.txt
 	$(call same_bus,out/x64/bus.txt,out/$@/p2/bus.0.txt,1800000)
 	test ! -e out/$@/p2/bus.1.txt
 	rm -f out/$@/bus.*.txt out/$@/frames.bin out/$@/p2/bus.*.txt out/$@/p2/frames.bin
+out/xcoco/bus.txt:
+	$(ROOT)/tools/xroar-ref/run.sh --machine cocous --frames 130 --dos $(ROOT)/roms/disk11.rom --no-frames --no-events --out out/xcoco > /dev/null 2>&1
+romcoco: $(B)/cocodos/Vks3_board $(COROM) out/xcoco/bus.txt
+	rm -rf out/$@ && mkdir -p out/$@
+	python3 $(ROOT)/tools/helper/mkcards.py out/$@
+	$(E2E_MT) mmd -i out/$@/internal.img ::/machines/coco
+	for f in bas13 extbas11 disk11; do $(E2E_MT) mcopy -i out/$@/internal.img $(ROOT)/roms/$$f.rom ::/machines/coco/$$f.rom || exit 1; done
+	$(E2E_MT) mcopy -i out/$@/internal.img $(ROOT)/roms/bas13.rom ::/machines/coco/MYBAS.ROM
+	$(E2E_MT) mcopy -i out/$@/internal.img $(ROOT)/roms/extbas11.rom ::/machines/coco/MYEXT.ROM
+	$(B)/cocodos/Vks3_board --coco --rom $(COROM) --dos $(ROOT)/roms/disk11.rom --frames 100000 --no-ce --sd1 out/$@/external.img \
+	  --sd0 out/$@/internal.img:sdsc --bus out/$@/bus --out out/$@ --script romcoco.script $(ROMLOG)
+	$(call same_bus,out/xcoco/bus.txt,out/$@/bus.0.txt,1800000)
+	# bus.1-3 (menu cold resets): the IRQ flags of Color BASIC's first CRA / CRB reads
+	# ($FF1D, $FF1F) may be set: XRoar's mc6821_reset keeps irq1_received (HS / FS
+	# edges before the reset), as pia6821.v; the rest = XRoar's power-on boot
+	for i in 1 2 3; do sed -i '17s/^272 ff1d R 80$$/272 ff1d R 00/; 24s/^384 ff1f R 80$$/384 ff1f R 00/' out/$@/bus.$$i.txt || exit 1; done
+	$(call same_bus,out/xcoco/bus.txt,out/$@/bus.1.txt,1800000)
+	$(call same_bus,out/xcoco/bus.txt,out/$@/bus.2.txt,1800000)
+	$(call same_bus,out/xcoco/bus.txt,out/$@/bus.3.txt,1800000)
+	test ! -e out/$@/bus.4.txt
+	$(E2E_MT) mtype -i out/$@/internal.img ::/machines/coco/d32next.cfg | tr -d '\r' > out/$@/d32next.cfg; head -n 4 out/$@/d32next.cfg
+	grep -q '^machine=coco$$' out/$@/d32next.cfg && grep -q '^rom=bas13.rom$$' out/$@/d32next.cfg
+	grep -q '^ext=MYEXT.ROM$$' out/$@/d32next.cfg && grep -q '^dos=disk11.rom$$' out/$@/d32next.cfg
+	rm -f out/$@/bus.*.txt out/$@/frames.bin
 
 romnone: $(B)/dos/Vks3_board
 	rm -rf out/$@ && mkdir -p out/$@

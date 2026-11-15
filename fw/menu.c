@@ -277,6 +277,10 @@ static void enter(void)
 {
     if (sel >= n_ent) return;
     struct ent *e = ENT(sel);
+    static char f[MAX_PATH + 14];            // path/sfn (a directory's or a file's)
+    strcpy(f, path);
+    if (*f && f[strlen(f) - 1] != '/') strcat(f, "/");
+    strcat(f, e->sfn);
     status = "";
     if (vol < 0) {                           // a card
         stack[0].sel = sel; stack[0].top = top;
@@ -294,8 +298,7 @@ static void enter(void)
             return;
         }
         stack[++depth].sel = sel; stack[depth].top = top;
-        if (path[strlen(path) - 1] != '/') strcat(path, "/");
-        strcat(path, e->sfn);
+        strcpy(path, f);
         strcat(disp, "/");
         strcat(disp, e->name);
     } else if (slot == S_ROM) {              // a ROM (default, none): saved, ROMs reloaded, cold reset
@@ -313,10 +316,6 @@ static void enter(void)
         menu_draw();
         return;
     } else {                                 // a file: mount it on the slot
-        static char f[MAX_PATH + 14];
-        strcpy(f, path);
-        if (f[strlen(f) - 1] != '/') strcat(f, "/");
-        strcat(f, e->sfn);
         con_puts("select ");
         con_puts(f);
         con_putc('\n');

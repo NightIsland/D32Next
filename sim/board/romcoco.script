@@ -1,0 +1,132 @@
+# sim/board make romcoco (tidy, 15 Nov): the CoCo ROM page (COCO = 1
+# DOS_LOAD build).  The internal card's 0:/machines/coco/ has the CoCo ROMs
+# plus copies under other names (made by the Makefile, never committed):
+# MYBAS.ROM = bas13.rom, MYEXT.ROM = extbas11.rom.  No d32next.cfg: the
+# defaults (bus.0 = XRoar cocous + RS-DOS 1.1).  ROMs row -> the page; Color
+# BASIC -> MYBAS.ROM (bus.1), Ext. BASIC -> MYEXT.ROM (bus.2), Color BASIC ->
+# default (bus.3): each loaded, cold reset, the same boot.  The Makefile
+# checks the bus traces and d32next.cfg.
+wait rom: 0:/machines/coco/extbas11.rom
+wait rom: 0:/machines/coco/bas13.rom
+wait rom: 0:/machines/coco/disk11.rom
+wait ready
+sleep 2500
+ps2 78 f0 78
+wait osd ready
+osd 13  ROMs       bas13.rom + disk11.rom
+osd 14  Machine    Tandy CoCo 2, 64K (NTSC)
+# ten times Down: the ROMs row; Enter: the ROM page
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+attr 13 1 58
+ps2 5a f0 5a
+wait osd ready
+osd 1  0:/machines/coco/
+osd 3  Color BASIC bas13.rom
+osd 4  Ext. BASIC  extbas11.rom
+osd 5  DOS ROM     disk11.rom
+osd 6
+osd 23  Enter choose  Bksp back  Esc close
+attr 3 1 58
+# Enter: the Color BASIC chooser (default + the 8 KiB files, sorted)
+ps2 5a f0 5a
+wait osd ready
+osd 1  Internal:/machines/coco/
+osd 3  default (bas13.rom)
+osd 4  bas13.rom                        8192B
+osd 5  disk11.rom                       8192B
+osd 6  extbas11.rom                     8192B
+osd 7  MYBAS.ROM                        8192B
+osd 8  MYEXT.ROM                        8192B
+osd 9
+# Down x4, Enter: MYBAS.ROM, saved, reloaded, cold reset; back on the page
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 5a f0 5a
+wait rom: 0:/machines/coco/MYBAS.ROM
+wait rom: loaded, reset
+wait osd ready
+osd 3  Color BASIC MYBAS.ROM
+osd 22  ROMs changed, reset
+ps2 76 f0 76
+wait menu closed
+sleep 2500
+screen OK
+# the page again; Down: Ext. BASIC; Enter; Down x5: MYEXT.ROM
+ps2 78 f0 78
+wait osd ready
+osd 13  ROMs       MYBAS.ROM + disk11.rom
+ps2 5a f0 5a
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+attr 4 1 58
+ps2 5a f0 5a
+wait osd ready
+osd 3  default (extbas11.rom)
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 5a f0 5a
+wait rom: 0:/machines/coco/MYEXT.ROM
+wait rom: loaded, reset
+wait osd ready
+osd 4  Ext. BASIC  MYEXT.ROM
+osd 22  ROMs changed, reset
+ps2 76 f0 76
+wait menu closed
+sleep 2500
+screen OK
+# the page, Up: Color BASIC, Enter, Enter on default: bas13.rom
+ps2 78 f0 78
+wait osd ready
+ps2 5a f0 5a
+wait osd ready
+ps2 e0 75 e0 f0 75
+wait osd ready
+attr 3 1 58
+ps2 5a f0 5a
+wait osd ready
+ps2 5a f0 5a
+wait rom: 0:/machines/coco/bas13.rom
+wait rom: loaded, reset
+wait osd ready
+osd 3  Color BASIC bas13.rom
+osd 4  Ext. BASIC  MYEXT.ROM
+osd 5  DOS ROM     disk11.rom
+ps2 76 f0 76
+wait menu closed
+sleep 2500
+screen OK
+end

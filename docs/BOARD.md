@@ -1169,7 +1169,16 @@ diagnostics screen shows them, and MIC = DAC bit 5.
   Dragon 32 `MYBASIC.ROM` (bus = XRoar d32 boot), Dragon 64 `ED64_1.ROM` +
   partner `ED64_2.ROM` (= XRoar dragon64), Dragon 32 default; d32next.cfg
   keeps `d64rom1=` / `d64rom2=`; a second power-on with machine=d64 loads
-  that pair at once (= XRoar dragon64).
+  that pair at once (= XRoar dragon64). `romcoco` (tidy, 15 Nov) the CoCo ROM page on a
+  COCO = 1 DOS_LOAD build (NTSC): `0:/machines/coco/` with the CoCo ROMs and
+  copies `MYBAS.ROM` (= bas13.rom) and `MYEXT.ROM` (= extbas11.rom) made in
+  the card image; the page's lines Color BASIC / Ext. BASIC / DOS ROM and
+  the chooser (default + the 8 KiB files); Color BASIC -> `MYBAS.ROM`, Ext.
+  BASIC -> `MYEXT.ROM`, Color BASIC -> default, each a cold reset; the
+  power-on boot and all three resets = XRoar cocous + RS-DOS 1.1 (bus
+  trace, 1.8 M cycles); d32next.cfg ends with `rom=bas13.rom`,
+  `ext=MYEXT.ROM`, `dos=disk11.rom`. No tick pinning: no disk, and the
+  keys go to the menu, not the machine.
 
 * `fmt` (slow, ~3 h, not in `all`; DOS_LOAD build, `--no-ce`): `fmt.script`:
   menu "New blank disk" `FMT` (40 x 1) on drive 1, `DSKINIT1,2` (the core

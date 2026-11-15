@@ -89,15 +89,21 @@ static uint32_t core_stop(void)
 
 // ---- settings file ----------------------------------------------------------
 
+// keys after machine=: file names (0-4), then one digit 0..max (5-8)
+static const char *key[9] = { "rom", "dos", "ext", "d64rom1", "d64rom2", "artefact", "turbo", "fastdisk", "mmu" };
+static char *const set[9] = { rom_name, dos_name, ext_name, d64_name[0], d64_name[1],
+                              (char *)&art_mode, (char *)&turbo, (char *)&fastdisk, (char *)&mmu };
+
 void media_save(void)
 {
     char *t = (char *)buf, *p = t;           // (the transfer buffer is free here)
-    p = cpy(cpy(cpy(cpy(cpy(cpy(cpy(p, "machine="), coco ? "coco" : machine64 ? "d64" : "d32"), "\nrom="), rom_name), "\ndos="), dos_name), "\n");
-    if (coco) { p = cpy(cpy(cpy(p, "ext="), ext_name), "\nartefact="); *p++ = '0' + art_mode; *p++ = '\n'; }
-    else p = cpy(cpy(cpy(cpy(cpy(p, "d64rom1="), d64_name[0]), "\nd64rom2="), d64_name[1]), "\n");
-    p = cpy(p, "turbo="); *p++ = '0' + turbo; *p++ = '\n';
-    p = cpy(p, "fastdisk="); *p++ = '0' + fastdisk; *p++ = '\n';
-    p = cpy(p, "mmu="); *p++ = '0' + mmu; *p++ = '\n';
+    p = cpy(cpy(cpy(p, "machine="), coco ? "coco" : machine64 ? "d64" : "d32"), "\n");
+    for (int k = 0; k < 9; k++) {
+        if (coco ? k == 3 || k == 4 : k == 2 || k == 5) continue;   // CoCo: no d64rom1/2; Dragon: no ext, artefact
+        p = cpy(cpy(p, key[k]), "=");
+        if (k > 4) *p++ = '0' + *set[k]; else p = cpy(p, set[k]);
+        *p++ = '\n';
+    }
     for (int s = 0; s < M_SLOTS; s++) {
         p = cpy(p, slot_key[s]);
         *p++ = '=';
@@ -125,16 +131,11 @@ void media_init(int pass)                      // 0: machine=, rom=, dos= (the R
         if (!v) continue;
         *v++ = 0;
         if (!pass && !strcmp(l, "machine")) machine64 = !coco && !strncmp(v, "d64", 3);
-        if (!pass && coco && !strcmp(l, "artefact") && *v >= '0' && *v <= '2') HW_VIDEO = art_mode = *v - '0';
-        if (!pass && !strcmp(l, "turbo") && *v >= '0' && *v <= '4') HW_TURBO = (turbo = *v - '0') | fastdisk << 3;
-        if (!pass && !strcmp(l, "fastdisk") && *v >= '0' && *v <= '1') HW_TURBO = turbo | (fastdisk = *v - '0') << 3;
-        if (!pass && !strcmp(l, "mmu") && *v >= '0' && *v <= '2' && !(HW_ROM & ROM_SA)) HW_MMU = mmu = *v - '0';
-        static const char *rkey[5] = { "rom", "dos", "ext", "d64rom1", "d64rom2" };
-        static char *const rset[5] = { rom_name, dos_name, ext_name, d64_name[0], d64_name[1] };
-        for (int k = 0; k < 5 && !pass; k++)
-            if (!strcmp(l, rkey[k])) {
-                char *d = rset[k];
+        for (int k = 0; k < 9 && !pass; k++)
+            if (!strcmp(l, key[k])) {
+                char *d = set[k];
                 int i = 0;
+                if (k > 4) { if (*v >= '0' && *v <= "2412"[k - 5]) *d = *v - '0'; continue; }   // a digit 0..max
                 for (; i < 12 && v[i] > ' '; i++) d[i] = v[i];
                 d[i] = 0;
             }
@@ -148,7 +149,13 @@ void media_init(int pass)                      // 0: machine=, rom=, dos= (the R
                 con_puts(r ? " failed\n" : " ok\n");
             }
     }
-    if (!pass) media_roms(0);
+    if (!pass) {
+        if (HW_ROM & ROM_SA) mmu = 0;          // (no MMU in the standalone build)
+        else HW_MMU = mmu;
+        if (coco) HW_VIDEO = art_mode;
+        HW_TURBO = turbo | fastdisk << 3;
+        media_roms(0);
+    }
 }
 
 // ---- write-back --------------------------------------------------------------
@@ -168,14 +175,14 @@ static void flush(int d, const char *why)  // why: shown on the console
 {
     if (!writable(d)) return;
     uint32_t b0, b1, base = SLOT_DRV(d), end = base + mslot[d].size;
-    int h = -1, n = 0, bad = 0;
+    int h = -1, n = 0, bad = 0, g = grown(d);
     drv_blocks(d, &b0, &b1);
-    if (grown(d)) {                             // clear the dirty bits, then the whole file
+    if (g) {                                    // clear the dirty bits, then the whole file
         for (uint32_t w = b0 >> 5, v; w <= b1 >> 5; w++) if ((v = MR_DIRTY(w))) { MR_DIRTY(w) = v; n = 1; }
         if (!n) return;
         // the whole file, as XRoar's vdisk_save_vdk / vdisk_save_jvc
         const volatile uint8_t *im = SRAM + base;
-        uint32_t g = MR_GEOM(d), nc = g & 0xff, nh = g >> 8 & 3, split = g >> 10 & 1, hs, k = 0, o = 0;
+        uint32_t geo = MR_GEOM(d), nc = geo & 0xff, nh = geo >> 8 & 3, split = geo >> 10 & 1, hs, k = 0, o = 0;
         uint8_t *b = (uint8_t *)buf;
         if ((h = bd_open(mslot[d].path, BD_WRITE)) < 0) bad = 1;
         else if (im[0] == 'd' && im[1] == 'k') {
@@ -197,19 +204,8 @@ static void flush(int d, const char *why)  // why: shown on the console
                 }
             }
         if (!bad && k) { bad = bd_write(h, o, b, k) != (int)k; o += k; }
-        if (h >= 0 && bd_close(h)) bad = 1;
-        if (!bad) mslot[d].size = o;
-        n = bad ? -1 : (int)o;
-        con_puts("writeback: drive ");
-        con_dec(d + 1);
-        if (n < 0) { con_puts(" FAILED"); media_msg = "Write-back failed"; }
-        else { con_puts(" grown image, "); con_dec(n); con_puts(" bytes"); }
-        con_puts(" (");
-        con_puts(why);
-        con_puts(")\n");
-        return;
-    }
-    for (uint32_t w = b0 >> 5; w <= b1 >> 5; w++) {
+        if (!bad) mslot[d].size = n = o;
+    } else for (uint32_t w = b0 >> 5; w <= b1 >> 5; w++) {
         uint32_t bits = MR_DIRTY(w);
         if (!bits) continue;
         MR_DIRTY(w) = bits;                     // clear first: a later write marks it again
@@ -232,12 +228,12 @@ static void flush(int d, const char *why)  // why: shown on the console
         if (bad) break;
     }
     if (h >= 0 && bd_close(h)) bad = 1;
-    if (n || bad) {
+    if (n || bad) {                             // grown: "FAILED" / "grown image, <n> bytes"
         con_puts("writeback: drive ");
         con_dec(d + 1);
-        con_puts(bad ? " FAILED " : " ");
-        con_dec(n);
-        con_puts(" blocks (");
+        con_puts(bad ? (g ? " FAILED" : " FAILED ") : g ? " grown image, " : " ");
+        if (!bad || !g) { con_dec(n); con_puts(g ? " bytes" : " blocks"); }
+        con_puts(" (");
         con_puts(why);
         con_puts(")\n");
         if (bad) media_msg = "Write-back failed";
