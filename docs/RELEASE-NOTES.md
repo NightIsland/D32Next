@@ -40,11 +40,11 @@ use it: [GUIDE.md](GUIDE.md).
 
 ## Machines
 
-| core | machine | as in XRoar |
-|---|---|---|
-| Dragon 32/64 | Dragon 32 (PAL, 14.31818 MHz crystal) | `dragon32` |
-| | Dragon 64 (PAL, 14.218 MHz crystal) | `dragon64` |
-| Tandy CoCo 1/2 | Tandy CoCo 2, 64K, NTSC | `cocous` |
+| core | machine |
+|---|---|
+| Dragon 32/64 | Dragon 32 (PAL, 14.31818 MHz crystal) |
+| | Dragon 64 (PAL, 14.218 MHz crystal) |
+| Tandy CoCo 1/2 | Tandy CoCo 2, 64K, NTSC |
 
 Each machine runs at its own crystal's speed; the core changes clocks when
 you switch between the Dragon 32 and 64. A PAL CoCo is a build option.
@@ -100,8 +100,11 @@ there is hardware evidence otherwise.
 * The file browser lists up to 96 entries per folder; ROM files are saved
   by their 8.3 names.
 * Turbo also speeds up software timing loops (`SOUND`, `PLAY`, some games).
-* The MMU takes memory from the disk drives: 512K leaves three drives, 2 MB
-  leaves one. No booting OS-9 directly from the SD card.
+* The MMU's extra memory shares space with the disk drives: with 512K,
+  drives 1 to 3 stay available (enough for NitrOS-9 Level 2 with two or
+  three drives); with 2 MB, only drive 1. OS-9 boots from a disk image in a
+  drive, as on a real Dragon; there is no OS-9 driver for the SD card
+  itself.
 * The fallback HDMI version has about one frame more delay, repeats or
   drops a frame every few seconds, and has no 15 kHz VGA.
 * Dragon 32 HDMI sound runs at 48.3 kHz instead of 48 kHz.

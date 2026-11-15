@@ -751,8 +751,9 @@ ROM page.
 * The file browser shows up to 96 entries per folder. ROM files are
   chosen and saved by their short 8.3 names.
 * Turbo speeds up software timing loops (sound, some games).
-* The MMU uses disk drive memory: 512K leaves 3 drives, 2 MB leaves 1. The
-  core cannot boot OS-9 straight from the SD card; use a disk image.
+* The MMU shares memory with the disk drives: 512K leaves drives 1 to 3,
+  2 MB leaves drive 1 only. OS-9 boots from a disk image in a drive; there
+  is no OS-9 driver for the SD card itself.
 * The default HDMI signal is slightly non-standard (section 12); the
   fallback version has one frame more delay and no 15 kHz VGA.
 * Debug monitor: no line assembler, watchpoints or trace yet. If it stops
