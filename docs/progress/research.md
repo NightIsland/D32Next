@@ -13,12 +13,13 @@ gates. Never touch /home/claude/d32next or /home/claude/rc1.
 ## Done
 - research notes gathered (sources below)
 - m17-nextdos.md
+- m14-serial.md
 
 ## In progress
-- m14-serial.md (done)
+- m15-network.md
 
 ## Next
-- m15-network.md, m18-harddisk.md, ROADMAP one-line pointers
+- m18-harddisk.md, ROADMAP one-line pointers
 
 ## Facts found (so a resume needn't redo the research)
 - KS3 rear "USB" holes = the Pi Zero's micro-USB ports (retrocombs quick
