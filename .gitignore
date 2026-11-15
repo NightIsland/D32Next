@@ -11,3 +11,4 @@ tools/m12/out/*.dsk
 tools/m12/out/*.bin
 tools/m12/out/*.log
 tools/m12/out/*.tmp
+/out/
