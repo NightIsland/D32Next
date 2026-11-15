@@ -28,7 +28,8 @@ B. >= ~1 KiB helper BRAM headroom (40 KiB, 3 KiB stack guard kept).
   for 1956354 cycles; cfg rom=bas13.rom ext=MYEXT.ROM dos=disk11.rom)
 
 ## In progress
-- (nothing) - DONE 15 Nov: rebased on c804a8f, targeted gates + smoke 0 FAIL;
+- (nothing) - DONE 15 Nov: gated on c804a8f, rebased on 00c97fe (docs only:
+  all 9 targeted + 17 smoke gates cached PASS), 0 FAIL;
   merge is a fast-forward
 
 ## Next
