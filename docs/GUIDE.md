@@ -1,0 +1,769 @@
+# D32Next user guide
+
+D32Next turns a ZX Spectrum Next (KS3) into a Dragon 32, a Dragon 64 or a
+Tandy Colour Computer (CoCo) 2. It is an FPGA core: the Next's chip is
+rewired to behave like the original machine's chips, cycle by cycle, rather
+than running an emulator program. It was built and checked against the
+XRoar emulator, which is the reference for how a Dragon or CoCo behaves.
+
+This guide is for people who know the Dragon, the CoCo or the Next. You do
+not need to know anything about FPGAs.
+
+A note on hardware testing: the core has been tested very thoroughly in
+simulation, but testing on real KS3 machines has only just started. Points
+not yet seen working on a real KS3 are marked "(to be confirmed on
+hardware)".
+
+Contents
+
+1. What you get
+2. ROM files you need to supply
+3. Installing on the Next
+4. First start
+5. Keys and hotkeys
+6. The media menu (F11)
+7. Disks
+8. Tapes
+9. Cartridges
+10. Choosing ROMs, including Enhanced ROMs
+11. Machine, turbo, fast disk, MMU and artefact colours
+12. Video and sound
+13. Joysticks
+14. Settings file (d32next.cfg)
+15. CPU debug monitor (F9)
+16. Troubleshooting
+17. Known limitations
+
+---
+
+## 1. What you get
+
+There are two cores, each in its own folder:
+
+| folder | core | machines |
+|---|---|---|
+| `machines/dragon/` | Dragon 32/64 | Dragon 32 and Dragon 64 (switch in the menu), DragonDOS |
+| `machines/coco/` | Tandy CoCo 1/2 | a 64K Tandy CoCo 2 (NTSC), RS-DOS; runs CoCo 1 and 2 software |
+
+Each folder contains:
+
+* `core3.bit`: the core itself, for System/Next 26.11 firmware on a KS3;
+* `core.bit`: the same core again, for older firmware;
+* `core.cfg`: tells the Next firmware how to start the core;
+* `core.nxi`: the picture shown by the 26.11 core browser;
+* `d32mon.bin`: the CPU debug monitor (F9);
+* `README.txt`: a short summary of the keys;
+* `carts/`, `disks/`, `tapes/`: small test files made by us (section 4).
+
+Your package may also have a fallback version of a core in a folder such
+as `machines/cocofb/`. Use it only if your screen will not show the normal
+version over HDMI (section 12).
+
+**Not included:** no ROMs and no disk images. The Dragon and CoCo BASIC
+ROMs and the disk operating systems (DragonDOS, RS-DOS) are still under
+copyright, so you need your own copies (section 2). The core will not
+start BASIC without them.
+
+The core is free software under the GNU General Public License version 3
+(GPLv3).
+
+## 2. ROM files you need to supply
+
+Copy your ROM files into the core's folder on the Next's SD card:
+
+* Dragon: `machines/dragon/`
+* CoCo: `machines/coco/`
+
+The core reads them from there each time it starts. The menu shows this
+card as **Internal**. Inside the core it is drive `0:`, so the full paths
+are `0:/machines/dragon/` and `0:/machines/coco/`.
+
+These are the standard file names the core looks for. The file name must
+match (upper or lower case does not matter on the SD card), and the size
+must be exact.
+
+**Dragon core** (`machines/dragon/`)
+
+| file | what | size | CRC-32 | needed? |
+|---|---|---|---|---|
+| `d32.rom` | Dragon 32 BASIC | 16 KiB (16384 bytes) | E3879310 | yes, for a Dragon 32 |
+| `ddos10.rom` | DragonDOS 1.0 | 8 KiB (8192 bytes) | B44536F6 | for disks |
+| `d64_1.rom` | Dragon 64 BASIC, IC17 (32K mode) | 16 KiB | 84F68BF9, 60A4634C or EE33AE92 | for a Dragon 64 |
+| `d64_2.rom` | Dragon 64 BASIC, IC18 (64K mode) | 16 KiB | 17893A42 or 1660AE35 | for a Dragon 64 |
+
+DragonDOS 1.2a (CRC-32 D4041F0A) and several other 8 KiB DOS ROMs are
+also recognised; choose them on the ROM page (section 10).
+
+**CoCo core** (`machines/coco/`)
+
+| file | what | size | CRC-32 | needed? |
+|---|---|---|---|---|
+| `bas13.rom` | Colour BASIC 1.3 | 8 KiB | D8F4D15E | yes |
+| `extbas11.rom` | Extended Colour BASIC 1.1 | 8 KiB | A82A6254 | yes |
+| `disk11.rom` | RS-DOS (Disk Extended Colour BASIC 1.1) | 8 KiB | 0B9C5415 | for disks |
+
+You can use other ROM files too, with any 8.3 file name (section 10). The
+core checks each ROM's CRC-32 against a list of known ROMs. An unknown ROM
+is still used; the menu just shows a warning.
+
+## 3. Installing on the Next
+
+1. Copy the `machines` folder from the package onto the root of the Next's
+   SD card. It merges with the `machines` folder that is already there.
+2. Copy your ROM files into `machines/dragon/` and `machines/coco/`
+   (section 2).
+3. Start the core from the Next:
+   * **System/Next 26.11 firmware:** the cores appear in the core browser
+     as "Dragon 32/64" (maker Dragon Data, 1982) and "Tandy CoCo 1/2"
+     (maker Tandy, 1980), with their picture and licence. The firmware
+     loads `core3.bit` on a KS3. (To be confirmed on hardware.)
+   * **Older firmware:** hold **C** during a hard reset to open the extra
+     cores menu, pick a free slot (8 to 31), press SPACE to choose the core
+     and flash it, then ENTER to run it. Once a core is flashed, NextBASIC's
+     `.CORE` command can start it (for example `.CORE DRAGON`).
+
+The Next firmware passes your video settings from the Next's own
+configuration (VGA scandoubler on or off, scanlines, HDMI sound) to the
+core when it starts it. Without them the core uses VGA 31 kHz, no
+scanlines and HDMI sound on. (To be confirmed on hardware.)
+
+**About `core.cfg`.** The Dragon core's `core.cfg` may contain two
+`resource=` lines. With them, the Next firmware also loads `d32.rom` and
+`ddos10.rom` itself, so the Dragon starts a fraction of a second sooner;
+both files must then be in the folder. Without them, the core loads the
+ROMs from the card itself. Either way works. The CoCo's `core.cfg` has no
+such lines. Do not change the `config=14,0` line.
+
+## 4. First start
+
+When the core starts, it reads `d32next.cfg` (its settings file, section
+14), loads the ROMs you chose, puts back the disks, tape and cartridge you
+had last time, and starts the machine. You should see the normal start-up
+screen within a few seconds:
+
+* Dragon 32: `(C) 1982 DRAGON DATA LTD`, `16K BASIC INTERPRETER 1.0`,
+  `(C) 1982 BY MICROSOFT`, then `OK`. DragonDOS is in the cartridge slot by
+  default.
+* CoCo: the Extended Colour BASIC banner, plus Disk Extended Colour BASIC
+  if `disk11.rom` is there.
+
+If the BASIC ROM is missing, the media menu opens by itself and tells you
+which folder it looked in (section 16).
+
+**Test files.** The package's `carts`, `disks` and `tapes` folders hold
+small test files we made ourselves:
+
+| file | try |
+|---|---|
+| `carts/TESTAUTO.ROM` | load as a cartridge: it starts by itself |
+| `carts/TESTEXEC.ROM` | load as a cartridge, then `EXEC 49152` |
+| `disks/TEST.DSK` (Dragon) | `DIR`, `LOAD"HELLO"`, `RUN`: prints `LOADED OK 42` |
+| `tapes/TEST.CAS` (Dragon) | `CLOAD"HELLO"`, `RUN`: prints `TAPE OK 42`; also `CLOADM"BYTES"` |
+| `tapes/TESTMC.CAS` (CoCo) | `CLOADM`, then `EXEC`: prints `MC LOADED OK` |
+
+They are on the Internal card under the core's folder.
+
+## 5. Keys and hotkeys
+
+### Hotkeys
+
+| PS/2 keyboard | Next membrane | what it does |
+|---|---|---|
+| **F11** | NMI + M | open or close the media menu (the machine pauses) |
+| **F9** | NMI + 9 | stop the machine and open the CPU debug monitor; again to carry on |
+| **F4** or **F12** | NMI + 4, or RESET pressed briefly | reset the Dragon/CoCo (a warm reset: your BASIC program is kept) |
+| **F1** | NMI + 1, or RESET held for 1 second | leave the core and go back to the Next |
+| **F2** | NMI + 2 | VGA: switch between 31 kHz and 15 kHz RGB |
+| **F7** | NMI + 7 | scanlines: change the strength |
+| **F10** | NMI + D | diagnostics screen on or off |
+
+"NMI + key" means hold the NMI button on the side of the Next and press
+the key. The key itself is not passed to the machine. Holding NMI while
+the core starts (in the first 2 seconds) also opens the diagnostics
+screen. The diagnostics screen is a check page for the board (clocks,
+ROM checksums, raw keyboard and joystick inputs). The machine keeps
+running behind it, but gets no keys.
+
+Before going back to the Next (F1), the core saves any disk or tape
+changes that are still waiting to be written to the card.
+
+There is no hotkey for a cold reset (memory cleared). The machine gets a
+cold reset when you change a ROM, the machine type, the MMU, or the
+cartridge.
+
+### Keyboard
+
+Both the Next's own keyboard and a PS/2 keyboard work. The keys follow
+their printed legends: press `"` and you get `"`, even though the Dragon
+has that symbol in another place. The PS/2 keyboard uses the UK layout.
+
+| PS/2 key | Next key | Dragon / CoCo key |
+|---|---|---|
+| Esc | BREAK | **BREAK** |
+| Home | EDIT | **CLEAR** |
+| cursor keys | cursor keys | arrow keys |
+| Backspace | DELETE | left arrow |
+| Caps Lock | CAPS LOCK | SHIFT + 0 (upper / lower case) |
+| Shift | CAPS SHIFT | SHIFT |
+| `^` (Shift + 6) | SYMBOL SHIFT + H | up arrow |
+| `[` and `]` | SYMBOL SHIFT + F / G | SHIFT + down / SHIFT + right (as XRoar) |
+| `\` | SYMBOL SHIFT + D | SHIFT + CLEAR |
+| keypad | | the same characters |
+
+On the Next's keyboard, SYMBOL SHIFT plus a key gives that key's red
+symbol, where the Dragon has it. EXTEND, GRAPH, TRUE VIDEO, INV VIDEO and
+the DRIVE button are not used. The CoCo uses the same keys as the Dragon.
+
+The PS/2 keyboard's lights (Caps Lock and so on) are not controlled.
+
+## 6. The media menu (F11)
+
+Press **F11** (or NMI + M) to open the menu. The machine pauses while the
+menu is open, so a game or program carries on where it was when you close
+the menu again. Press **Esc** or **F11** to close it.
+
+### Menu keys
+
+| PS/2 keyboard | Next membrane | action |
+|---|---|---|
+| Up / Down (or keypad 8 / 2) | cursor up / down | move |
+| Page Up / Page Down (or keypad 9 / 3) | | a page at a time in file lists |
+| Enter or Right | ENTER or cursor right | choose / open |
+| Backspace, Delete or Left | DELETE or cursor left | eject (main screen), or go back |
+| Esc | BREAK | close the menu |
+| A-Z, 0-9 | letters, digits | type a name (New disk / New tape) |
+
+The bottom line of the screen always shows the keys you can use. Messages
+(such as "Disk inserted") appear just above it.
+
+### Main screen
+
+| row | shows | Enter | Backspace |
+|---|---|---|---|
+| **Drive 1** to **Drive 4** | the disk in each drive, or `-`; `RO` = read-only | choose a disk image | eject it |
+| **Tape** | the tape to play | choose a `.CAS` file | eject it |
+| **Cart** | the cartridge | choose a ROM cartridge file | remove it |
+| **Rewind tape** | | rewind the tape to the start | |
+| **New disk** | | make a blank disk (section 7) | |
+| **Record** | the tape file being recorded to | choose a `.CAS` file to record to | stop recording and save |
+| **New tape** | | make a new tape file and record to it (section 8) | |
+| **ROMs** | the BASIC and DOS ROM files in use | open the ROM page (section 10) | |
+| **Machine** | Dragon 32, Dragon 64, or Tandy CoCo 2, 64K (NTSC/PAL) | Dragon: switch between Dragon 32 and 64 | |
+| **Artefacts** (CoCo only) | off / on, blue/red (KBRW) / on, red/blue (KRBW) | next setting | |
+| **Turbo** | 1x (0.9 MHz) to 16x (14.2 MHz) | next speed | |
+| **MMU** | off / i-MMU-nity, 512K / i-MMU-nity, 2 MB | next setting | |
+| **Fast disk** | off / on | switch | |
+
+Section 11 explains Machine, Artefacts, Turbo, MMU and Fast disk.
+
+### Choosing a file
+
+Enter on Drive, Tape, Cart or Record opens the file browser. The first
+time, it opens the root of the **External** card (the SD card in the
+Next's outside slot). After that it opens where you were last time.
+
+* Folders are listed first (with a `/` after the name), then files, in
+  name order, with their sizes.
+* Enter on a folder opens it; `..` or Backspace goes up a level.
+* Backspace at the top of a card shows the list of cards ("Internal",
+  "External"); Backspace there goes back to the main screen.
+* Enter on a file loads it into the slot and returns to the main screen.
+
+Any folder on either card works. Only cards that are present and readable
+are listed. Folders can be up to 8 levels deep. Long file names are shown
+(cut to 31 characters). A folder with more than 96 entries shows the first
+96 and the note "(more files not shown)".
+
+The cards must be formatted FAT12, FAT16 or FAT32. exFAT is not supported.
+
+## 7. Disks
+
+### Drives and formats
+
+There are four drives. A disk image is loaded whole into the Next's
+memory, so the drive runs at real speed with no card delays.
+
+* **Dragon (DragonDOS):** VDK images, and raw images (`.DSK` and similar)
+  of 180, 360 or 720 KiB: 40 or 80 tracks, single or double sided, 18
+  sectors of 256 bytes.
+* **CoCo (RS-DOS):** JVC / `.DSK` images (35, 40 or 80 tracks, with or
+  without the small JVC header) and VDK images.
+
+The largest image is 720 KiB plus its header. Other sizes are refused with
+"Unknown disk image size" or "Disk image too large".
+
+Drive 1 in the menu is DragonDOS's drive 1 (and RS-DOS's drive 0).
+
+### Saving changes
+
+Anything the machine writes to a disk is saved back to the image file on
+the SD card:
+
+* about 2 seconds after the last write;
+* when you eject or change the disk;
+* before you go back to the Next (F1).
+
+A read-only file, or a VDK image with its write-protect flag set, is never
+written. The menu shows `RO` next to it, and the machine sees the disk as
+write-protected.
+
+### New disk
+
+**New disk** makes a blank disk on the External card and puts it in a
+drive:
+
+1. Type a name: up to 8 letters or digits (Backspace deletes). Press Enter.
+2. **Tracks:** Enter changes it. Dragon: 40 / 80. CoCo: 40 / 80 / 35.
+3. **Sides:** 1 / 2.
+4. **Drive:** 1 to 4.
+5. Move to **Create** and press Enter.
+
+The Dragon core makes `<NAME>.VDK`, the CoCo core `<NAME>.DSK`, in the
+root folder of the External card. The disk is blank: format it before use
+with `DSKINIT` (DragonDOS) or `DSKINI0` (RS-DOS; the drive number to
+suit). If a file of that name already exists, the menu says "File exists"
+and nothing is changed.
+
+A disk can also be formatted to a larger size than its file: the image
+grows, and the whole file is saved with the new size.
+
+If the DOS ROM is set to `none`, a disk can still be put in a drive ("Disk
+set (no DragonDOS)"), but the machine cannot use it.
+
+## 8. Tapes
+
+### Playing a tape
+
+Choose a `.CAS` file on the **Tape** row, then type `CLOAD`, `CLOADM`
+or `SKIPF` as usual. The tape runs only while the machine's cassette motor
+is on, just like a real recorder, and plays at the real speed. Tapes with
+XRoar's timing information (a "CUE" section at the end of the file) play
+with their original gaps and timing.
+
+* **Rewind tape** puts the tape back to the start.
+* Tape files can be up to 400 KiB.
+* Only `.CAS` files are supported (no `.WAV`).
+* The tape position is not remembered: after a restart the tape is back
+  at the start.
+
+### Recording (CSAVE)
+
+The core can record the machine's cassette output (`CSAVE`, `CSAVEM`, or
+a program's own tape saver) into a `.CAS` file:
+
+* **New tape:** type a name (up to 8 letters or digits) and choose
+  **Create**. This makes an empty `<NAME>.CAS` in the root of the External
+  card and gets it ready to record. Then type `CSAVE"NAME"` (or similar).
+* **Record:** choose an existing `.CAS` file to record to. Note XRoar's
+  rule: a file made by the core or by XRoar (with a CUE section) is
+  **added to**; any other `.CAS` file is **overwritten** from the start
+  when recording begins.
+
+The recording is saved to the card about 2 seconds after the cassette
+motor stops, when you press Backspace on **Record** (which stops
+recording), and before you go back to the Next. A recording can be up to
+128 KiB; beyond that the menu says "Recording: data lost".
+
+The same file cannot be on the Tape and Record rows at once. To load what
+you recorded, stop recording (Backspace on Record) and choose the file on
+the Tape row.
+
+### Real cassettes (EAR and MIC)
+
+You can also use the Next's EAR socket to load from a real cassette player
+(or a phone or computer playing a tape recording), and the MIC socket to
+save to one. (To be confirmed on hardware.)
+
+## 9. Cartridges
+
+Choose an 8 KiB or 16 KiB ROM cartridge file on the **Cart** row. The
+machine restarts with the cartridge in place (a cold reset, so memory is
+cleared), and a cartridge that starts itself does so.
+
+Backspace on **Cart** removes the cartridge and restarts the machine.
+With no cartridge loaded, the disk controller with its DOS ROM sits in the
+cartridge slot, as on a real machine with a disk interface plugged in.
+
+Only plain ROM cartridges are supported.
+
+## 10. Choosing ROMs, including Enhanced ROMs
+
+### The ROM page
+
+Select **ROMs** on the main screen and press Enter. The ROM page shows
+three lines, each with the file in use:
+
+| Dragon core | CoCo core |
+|---|---|
+| **Dragon 32**: BASIC, 16 KiB | **Color BASIC**: 8 KiB |
+| **Dragon 64**: IC17 + IC18, 16 KiB each | **Ext. BASIC**: 8 KiB |
+| **DOS ROM**: 8 KiB | **DOS ROM**: 8 KiB |
+
+Enter on a line lists:
+
+* `default (<file>)`: the standard file (for example `default (d32.rom)`);
+* `none` (DOS ROM line only): no DOS at all;
+* every file in the core's folder (`machines/dragon/` or `machines/coco/`)
+  of the right size.
+
+Enter on one of them chooses it. The core saves the choice, loads the ROMs
+and restarts the machine with a cold reset (memory is cleared), then shows
+the ROM page again. Backspace returns to the main screen.
+
+On the Dragon, the line you choose from also sets the machine: choosing a
+file on the **Dragon 32** line makes the machine a Dragon 32, and choosing
+one on the **Dragon 64** line makes it a Dragon 64.
+
+**Dragon 64 pairs.** A Dragon 64 needs two ROMs. You choose the IC17 file;
+the core finds the IC18 file by name: the IC17 name with its last `1`
+changed to `2`. For example `d64_1.rom` goes with `d64_2.rom`, and
+`ED64_1.ROM` with `ED64_2.ROM`. If there is no such file, the machine
+stays a Dragon 32 and the menu says so. You can name a different pair by
+hand in `d32next.cfg` (`d64rom1=` and `d64rom2=`, section 14).
+
+After a choice, the page shows the card's short (8.3) file name, which is
+what is saved.
+
+Choose `default` to go back to the standard ROMs. (The Next firmware's
+early ROM loading, if `core.cfg` has the `resource=` lines, only applies to
+the standard names.)
+
+### Enhanced ROMs
+
+Steve Woolham's Enhanced Dragon 32/64 BASIC ROMs work with D32Next as
+your own files. They are not part of D32Next and are not included in the
+package; get them from their author. Then:
+
+1. Copy the ROM files into `machines/dragon/` on the Internal card. For
+   the Dragon 64 version, make sure the two files are named as a pair
+   (the IC18 name is the IC17 name with its last `1` changed to `2`).
+2. Press F11, select **ROMs**, press Enter.
+3. Choose the Dragon 32 file on the **Dragon 32** line, or the IC17 file
+   on the **Dragon 64** line.
+
+The menu will show "unknown CRC" for these files. That is only a note that
+the file is not one of the standard ROMs; it is used normally.
+
+## 11. Machine, turbo, fast disk, MMU and artefact colours
+
+### Machine (Dragon core)
+
+Enter on **Machine** switches between Dragon 32 and Dragon 64. The core
+saves the choice, loads the ROMs and restarts the machine with a cold
+reset. The machine's clock also changes (the two machines had slightly
+different crystals), so your screen may blank for a moment while it
+re-syncs. A Dragon 64 needs both of its ROMs (section 2); without them it
+stays a Dragon 32 and the menu says why. On the Dragon 64, `EXEC` (with no
+address) starts its 64K mode.
+
+The CoCo core is always a 64K CoCo 2. Switching between the Dragon and the
+CoCo means starting the other core from the Next.
+
+### Turbo
+
+**Turbo** speeds up only the CPU: 1x (0.9 MHz, normal), 2x, 4x, 8x or 16x
+(14.2 MHz). Each Enter moves to the next speed; the setting is saved, and
+it changes at once, without a reset.
+
+* The picture, the 50/60 Hz interrupt, `TIMER`, and disk and tape timing
+  stay at normal speed.
+* The core drops back to 1x by itself while the cassette motor runs, while
+  the disk controller is busy, and during a reset, so loading and saving
+  work at any turbo setting.
+* Anything that counts time with a CPU loop runs faster: `SOUND`, `PLAY`,
+  some games and timed loaders. Use 1x for those.
+* At 1x the machine is exactly as accurate as without turbo.
+
+### Fast disk
+
+**Fast disk** removes the wait for the disk to turn to the right sector,
+so disk work is much quicker in turbo. It works only while Turbo is above
+1x; at 1x the disk always runs at real speed.
+
+### MMU (i-MMU-nity)
+
+**MMU** adds an i-MMU-nity style memory expansion: 512K or 2 MB of RAM in
+8K pages. It is meant for NitrOS-9 Level 2 on the Dragon 64. Ordinary
+BASIC software does not need it; leave it off.
+
+The extra memory comes from the space the disk drives use:
+
+* 512K: drives 1 to 3 remain;
+* 2 MB: only drive 1 remains.
+
+Changing the MMU ejects (and saves) the disks in drives that are no longer
+available, then restarts the machine with a cold reset. Choosing a disk for
+an unavailable drive gives "Drive off: SRAM used by the MMU".
+
+### Artefacts (CoCo core)
+
+Many CoCo games use "artefact colours": on an NTSC television, the fine
+black-and-white patterns of PMODE 4 show as blue and orange. The
+**Artefacts** row sets this:
+
+* **off**: plain black and white;
+* **on, blue/red (KBRW)**: the usual setting (the default on the NTSC CoCo);
+* **on, red/blue (KRBW)**: the colours swapped. A real CoCo could start
+  with either; if a game's colours look wrong, try this one.
+
+(To be confirmed on hardware.)
+
+## 12. Video and sound
+
+### HDMI
+
+| core | HDMI picture |
+|---|---|
+| Dragon | 720 x 576, 50 Hz |
+| CoCo (NTSC) | 720 x 480, 60 Hz |
+
+The picture is locked to the machine's own timing, so every frame is shown
+once, with no stutter and almost no delay. To do this the signal is very
+slightly non-standard (624 lines instead of 625 for the Dragon, 524
+instead of 525 for the CoCo). Most screens accept it, but some strict ones
+may not. (To be confirmed on hardware.)
+
+If your screen shows "no signal", "unsupported" or a rolling picture,
+use the **fallback** version of the core if your package has one (a folder
+ending in `fb`). It sends a fully standard signal. The cost: about one
+frame more delay, a frame shown twice or skipped every few seconds (the
+Next's clock and the machine's differ slightly), and no 15 kHz VGA.
+
+### VGA and RGB
+
+The VGA output carries a 31 kHz picture by default. Press **F2** (or NMI +
+2) to switch to 15 kHz RGB for a TV or monitor that needs it, and again to
+go back. The starting setting comes from the Next's own scandoubler
+setting. HDMI is unaffected. (To be confirmed on hardware.)
+
+### Scanlines
+
+**F7** (or NMI + 7) changes the strength of the scanline effect on HDMI
+and 31 kHz VGA: every second line is dimmed a little, more, or most, or
+not at all. The starting setting comes from the Next's own configuration.
+
+### Colours
+
+The colours are XRoar's default palette for each machine.
+
+### Sound
+
+Sound goes to the Next's audio jack and internal speaker, and over HDMI
+(if HDMI sound is on in the Next's settings). On the Dragon 32 core the
+HDMI sound rate is 48.3 kHz instead of 48 kHz, because the sound is locked
+to the machine's clock; screens normally do not mind.
+
+## 13. Joysticks
+
+Atari-style joysticks and Mega Drive pads work in both joystick ports.
+
+| Next port | machine |
+|---|---|
+| left | **right** joystick (the one most games use) |
+| right | left joystick |
+
+The fire button is A, B or C. The joysticks are digital, so the machine
+sees each direction as fully over to one side, or centred.
+
+## 14. Settings file (d32next.cfg)
+
+The core keeps its settings in a plain text file on the Internal card:
+
+* Dragon core: `machines/dragon/d32next.cfg`
+* CoCo core: `machines/coco/d32next.cfg`
+
+The menu writes it each time you change something; you do not need to edit
+it. It is read when the core starts. If it is missing, the core uses the
+standard settings and makes a new file the first time you change something.
+
+You can edit it by hand on a computer. One setting per line:
+
+| key | values | menu |
+|---|---|---|
+| `machine=` | `d32`, `d64` (Dragon core) or `coco` | Machine |
+| `rom=` | Dragon 32 BASIC, or the CoCo's Colour BASIC (default `d32.rom` / `bas13.rom`) | ROM page |
+| `d64rom1=`, `d64rom2=` | Dragon 64 IC17 and IC18 (default `d64_1.rom`, `d64_2.rom`) | ROM page |
+| `ext=` | CoCo Extended Colour BASIC (default `extbas11.rom`) | ROM page |
+| `dos=` | the DOS ROM, or `none` (default `ddos10.rom` / `disk11.rom`) | ROM page |
+| `artefact=` | CoCo: `0` off, `1` KBRW, `2` KRBW | Artefacts |
+| `turbo=` | `0` to `4` (1x, 2x, 4x, 8x, 16x) | Turbo |
+| `fastdisk=` | `0` off, `1` on | Fast disk |
+| `mmu=` | `0` off, `1` 512K, `2` 2 MB | MMU |
+| `drive1=` ... `drive4=`, `tape=`, `cart=`, `record=` | `<path>|<name>`, or empty | the media rows |
+
+ROM names are the files' short 8.3 names (up to 12 characters) in the
+core's folder. Media paths start with `0:/` (Internal card) or `1:/`
+(External card), for example `drive1=1:/GAMES/CHUCKIE.VDK|Chuckie.vdk`.
+
+At start-up, every disk, tape and cartridge listed is loaded again. A
+cartridge listed there restarts the machine once more after start-up.
+
+## 15. CPU debug monitor (F9)
+
+The core has a built-in machine-code monitor for looking inside a running
+program. It works the same on the Dragon and the CoCo, at any turbo
+setting.
+
+Press **F9** (or NMI + 9): the whole machine stops at the end of the
+current instruction and the monitor appears over the picture. Press F9
+again (or type `g`) and the machine carries on as if nothing had happened.
+The monitor also opens by itself when a breakpoint is reached.
+
+The monitor needs the file `d32mon.bin` in the core's folder (it is in the
+package). Without it, F9 does nothing.
+
+### The screen
+
+* a status line: why it stopped, the machine's tick count, and the cycles
+  run since the last stop;
+* the CPU registers;
+* 12 lines of disassembly (`>` marks the PC, `*` a breakpoint);
+* 5 lines of memory (8 bytes each, with their characters);
+* the command line and a message line.
+
+### Commands
+
+| command | what it does |
+|---|---|
+| `r` | show the registers |
+| `r a=12 x=4000 ...` | set registers (`a b d x y u s pc dp cc`; `cc=` as 8 letters `EFHINZVC` or dots) |
+| `m addr` | show memory at addr |
+| `m addr = 12 34 "text"` | write bytes |
+| `f start end bytes...` | fill memory |
+| `mv start end dest` | move (copy) memory |
+| `fd start end bytes...` | find bytes |
+| `cmp start end dest` | compare two blocks |
+| `d [addr]` | disassemble (from the PC if no address) |
+| `b [addr]` | list breakpoints, or set one (up to 8) |
+| `bc n`, `bc *` | clear breakpoint n, or all |
+| `bd n`, `be n` | disable / enable breakpoint n |
+| `s [n]` | step one instruction (or n) |
+| `n` | step over a subroutine call (JSR, BSR, LBSR, SWI) |
+| `u addr` | run until addr |
+| `fin` | run until the current subroutine returns |
+| `g [addr]` | go (from addr if given) |
+| `fr [n]` | run one frame (or n) |
+| `tk t` | run to machine tick t |
+| `io` | show the I/O chip registers (reading them here changes nothing) |
+| `scr` | show the machine's text screen |
+| `v` | hide the monitor to see the picture (any key returns) |
+| `save "file" start end [exec] [raw\|bin\|s19\|cas]` | save memory to a file |
+| `load "file" [addr]` | load a file into memory |
+| `?` | help |
+
+Numbers are hexadecimal unless marked: `$` hex, `%` binary, `#` decimal.
+You can use register names in addresses (`x`, `y`, `u`, `s`, `pc`, `dp`;
+write `.a`, `.b`, `.d`, `.cc` for the ones that look like hex digits),
+`[e]` for the word stored at e, and `+` and `-`.
+
+Pressing Enter on an empty line repeats `s`, `n`, `d` or `m`. Esc clears
+the line, Up brings back the last command. F11 opens the media menu from
+inside the monitor (for example to put in a disk before a `load`), and
+returns to the monitor.
+
+**save / load** write and read files on the External card, or on the
+Internal card if the name starts with `0:/`. Formats: `raw` (plain
+bytes, the default), `bin` (a DragonDOS binary file; on the CoCo a Disk
+BASIC binary), `s19` (Motorola S-records) or `cas` (a tape file that
+`CLOADM` can load). The monitor saves to files on the SD card, not into a
+disk image.
+
+**Keys in the monitor:** a PS/2 keyboard uses the US layout here. On the
+Next's keyboard, SYMBOL SHIFT gives the red symbols (`" : ; , . / ? = + -
+* < >` and so on) and CAPS SHIFT + 0 deletes. When you type `g`, the
+monitor waits until all keys are released, so the machine does not see
+the Enter.
+
+Not in this version: a line assembler, watchpoints and a trace history.
+
+## 16. Troubleshooting
+
+### Messages about ROMs
+
+The ROM status appears near the bottom of the main menu screen and on the
+ROM page.
+
+| message | meaning | what to do |
+|---|---|---|
+| `No BASIC ROM in 0:/machines/dragon/` (or `.../coco/`) | the BASIC ROM file is missing or unusable; the menu opens by itself | copy the ROM into that folder (section 2), or choose another file on the ROM page |
+| `<file>: missing` | the chosen file is not in the folder | check the name, or choose `default` |
+| `<file>: wrong size` | the file is not 16 KiB (Dragon BASIC) or 8 KiB (DOS, CoCo ROMs) | use a correct ROM dump |
+| `<file>: read error` | the card could not be read | check the card |
+| `..., firmware's kept` (after one of the above) | the core is using the copy the Next firmware loaded instead | fix the file when convenient |
+| `..., no DOS` | the DOS ROM could not be loaded; the machine runs without one | as above |
+| `<file>: missing, D32` | a Dragon 64 ROM is missing, so the machine stays a Dragon 32 | add both Dragon 64 ROM files |
+| `<file>: unknown CRC 1234ABCD` | the ROM is not one the core knows; it is used anyway | nothing, if it is the ROM you meant (for example an Enhanced ROM) |
+
+### Messages about media
+
+| message | meaning |
+|---|---|
+| `Disk inserted` / `Tape inserted` / `Cartridge loaded, reset` / `Ejected` / `Tape rewound` / `Recording armed` | done |
+| Disk set (no DragonDOS) | the disk is in the drive, but no DOS is loaded |
+| Cannot open file | the file could not be opened |
+| Unknown disk image size | not a disk image size the core knows |
+| Disk image too large / Tape image too large / Tape file too large | over 720 KiB (disk), 400 KiB (tape) or 128 KiB (record) |
+| Not a loadable disk image | the image header is not valid |
+| Drive off: SRAM used by the MMU | that drive is not available with the MMU setting (section 11) |
+| Cartridge: 8 or 16 KiB only | not a cartridge size the core supports |
+| Read-only file | a read-only file cannot be recorded to |
+| File in the other tape slot | the same file cannot be on Tape and Record at once |
+| Empty file | the file is empty |
+| Tape: CUE data too large | the tape's timing section is too big |
+| Read error / Write error / Write-back failed | the card could not be read or written; check the card and that the file is not read-only |
+| Recording: data lost | the recording went over 128 KiB, or data came too fast |
+| File exists / Cannot create file / Type a name | New disk / New tape: pick another name, check the External card, type a name |
+| Cannot read directory / Too deep | the folder could not be read / folders deeper than 8 levels |
+
+### Other problems
+
+* **The core does not appear or will not start:** check that the folder
+  is `machines/dragon` (or `machines/coco`) on the Next's SD card and has
+  `core3.bit` and `core.bit` in it.
+* **The Next firmware complains about a missing file when starting the
+  Dragon core:** `core.cfg` has `resource=` lines and `d32.rom` or
+  `ddos10.rom` is not in the folder. Add them, or delete the two
+  `resource=` lines (section 3).
+* **No picture on HDMI:** try the VGA output, or press F10 to see whether
+  the diagnostics screen appears. If the core is running but your screen
+  will not show the HDMI picture, use the fallback version (section 12).
+* **New disk / New tape fail, or the browser does not show the External
+  card:** they need a FAT-formatted card in the Next's External slot.
+* **F9 does nothing:** `d32mon.bin` is missing from the core's folder.
+* **A game runs too fast or its music sounds wrong:** set Turbo to 1x.
+* **Disk changes are not saved:** the file is read-only (`RO` in the
+  menu) or the VDK is write-protected. Give the core 2 seconds after the
+  disk stops, or eject the disk, before switching off.
+* **Which card is which:** the core assumes the first SD card it sees is
+  the Internal one (with `machines/`). (To be confirmed on hardware.) If
+  the menu's "Internal" and "External" are the wrong way round, please
+  tell us.
+
+## 17. Known limitations
+
+* KS3 only for now.
+* No ROMs or DOS are included; you need your own (section 2).
+* The Dragon core is a PAL machine; the CoCo core is an NTSC 64K CoCo 2.
+  No 4K/16K/32K CoCo, no CoCo 3, no Dragon Professional (Alpha).
+* SD cards: FAT12/16/32 only, not exFAT.
+* Disk images up to 720 KiB, tapes up to 400 KiB, recordings up to 128 KiB;
+  `.CAS` tapes only (no `.WAV`); the tape position is not remembered.
+* The file browser shows up to 96 entries per folder. ROM files are
+  chosen and saved by their short 8.3 names.
+* Turbo speeds up software timing loops (sound, some games).
+* The MMU uses disk drive memory: 512K leaves 3 drives, 2 MB leaves 1. The
+  core cannot boot OS-9 straight from the SD card; use a disk image.
+* The default HDMI signal is slightly non-standard (section 12); the
+  fallback version has one frame more delay and no 15 kHz VGA.
+* Debug monitor: no line assembler, watchpoints or trace yet. If it stops
+  the machine in the very first moments after a cold reset (before the
+  first picture), the picture rolls once more when it carries on.
+* The PS/2 keyboard's lights are not set.
+* Hardware testing on the KS3 is still under way: HDMI modes, 15 kHz VGA,
+  artefact colours, EAR/MIC, the Next's video settings and the 26.11 core
+  browser are designed and tested in simulation but still to be confirmed
+  on a real KS3.
+
+Planned after v1.0: faster floating-point maths in turbo, more debug
+monitor features (line assembler, watchpoints, trace), and support for the
+Next's Raspberry Pi Zero.
