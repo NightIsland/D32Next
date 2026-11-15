@@ -40,11 +40,11 @@ use it: [GUIDE.md](GUIDE.md).
 
 ## Machines
 
-| core | machine |
-|---|---|
-| Dragon 32/64 | Dragon 32 (PAL, 14.31818 MHz crystal) |
-| | Dragon 64 (PAL, 14.218 MHz crystal) |
-| Tandy CoCo 1/2 | Tandy CoCo 2, 64K, NTSC |
+| core           | machine                               |
+|----------------|---------------------------------------|
+| Dragon 32/64   | Dragon 32 (PAL, 14.31818 MHz crystal) |
+|                | Dragon 64 (PAL, 14.218 MHz crystal)   |
+| Tandy CoCo 1/2 | Tandy CoCo 2, 64K, NTSC               |
 
 Each machine runs at its own crystal's speed; the core changes clocks when
 you switch between the Dragon 32 and 64. A PAL CoCo is a build option.
