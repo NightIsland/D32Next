@@ -21,8 +21,8 @@ Lower link.ld stack guard 4096 -> 3072 after measuring the high-water.
 - direct runs PASS: romsel (stack 848/768 B), rom12a (848), rom64 (784); ROADMAP
 
 ## In progress
-- master moved to d61e89d (pin: sim/board Makefile + disk scripts): rebased,
-  gates + smoke re-running (sim/gates/romsel_run.log; old results *-20fdd66.txt)
+- (nothing) - DONE 15 Nov: rebased on d61e89d (pin merged), all gates +
+  smoke re-run PASS; merge is a fast-forward.
 
 ## Next
 - merge (fast-forward); M10.4 patcher needs room beyond the 193 B left.
@@ -32,12 +32,12 @@ Lower link.ld stack guard 4096 -> 3072 after measuring the high-water.
 - `GATES='sim/board:roms sim/board:romsel ...' sh tools/gates.sh`
 - `sh tools/gates.sh smoke`
 
-## Gates passed (rebased on master 20fdd66; sim/gates/*.txt)
-- targeted (LANES=1): board roms 2223s, all-short 318s, os9-short 1094s,
-  ce-mutant 35s, mmu-short 2441s, cocoall 1664s, dbg 750s: 0 FAIL
+## Gates passed (rebased on master d61e89d; sim/gates/*.txt)
+- targeted (LANES=1): board roms 2149s, all-short 287s, os9-short 1125s,
+  ce-mutant 19s, mmu-short 2385s, cocoall 1553s, dbg 737s: 0 FAIL
 - smoke: system cmp m2 dbgbp fmt-short os9-short media-short turbo-short
   coco-short, vdg hdmi pia sam (cached), board lint lint-coco synth depth
-  fmt-short: 0 FAIL (3495 s)
+  fmt-short: 0 FAIL (3588 s). (Same set also PASS on 20fdd66.)
 - stack high-water (3 KiB guard, 3260 B area): romsel 848, rom12a 848,
   rom64 784, romsel power-on 768
 
