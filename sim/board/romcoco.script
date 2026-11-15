@@ -6,9 +6,9 @@
 # BASIC -> MYBAS.ROM (bus.1), Ext. BASIC -> MYEXT.ROM (bus.2), Color BASIC ->
 # default (bus.3): each loaded, cold reset, the same boot.  The Makefile
 # checks the bus traces and d32next.cfg.
-wait rom: 0:/machines/coco/extbas11.rom
-wait rom: 0:/machines/coco/bas13.rom
-wait rom: 0:/machines/coco/disk11.rom
+wait rom: 0:/machines/coco/extbas11.rom a82a6254
+wait rom: 0:/machines/coco/bas13.rom d8f4d15e
+wait rom: 0:/machines/coco/disk11.rom 0b9c5415
 wait ready
 sleep 2500
 ps2 78 f0 78
@@ -67,7 +67,7 @@ wait osd ready
 ps2 e0 72 e0 f0 72
 wait osd ready
 ps2 5a f0 5a
-wait rom: 0:/machines/coco/MYBAS.ROM
+wait rom: 0:/machines/coco/MYBAS.ROM d8f4d15e
 wait rom: loaded, reset
 wait osd ready
 osd 3  Color BASIC MYBAS.ROM
@@ -99,7 +99,7 @@ wait osd ready
 ps2 e0 72 e0 f0 72
 wait osd ready
 ps2 5a f0 5a
-wait rom: 0:/machines/coco/MYEXT.ROM
+wait rom: 0:/machines/coco/MYEXT.ROM a82a6254
 wait rom: loaded, reset
 wait osd ready
 osd 4  Ext. BASIC  MYEXT.ROM
@@ -119,7 +119,7 @@ attr 3 1 58
 ps2 5a f0 5a
 wait osd ready
 ps2 5a f0 5a
-wait rom: 0:/machines/coco/bas13.rom
+wait rom: 0:/machines/coco/bas13.rom d8f4d15e
 wait rom: loaded, reset
 wait osd ready
 osd 3  Color BASIC bas13.rom

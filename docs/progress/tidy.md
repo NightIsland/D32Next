@@ -24,11 +24,14 @@ B. >= ~1 KiB helper BRAM headroom (40 KiB, 3 KiB stack guard kept).
   XRoar; bus.1 differs only in the CRA/CRB IRQ flags at lines 17/24 ->
   normalised in the Makefile)
 
+- A: `make romcoco` PASS (stack high-water 880 of 4104 B; bus.0-3 = XRoar
+  for 1956354 cycles; cfg rom=bas13.rom ext=MYEXT.ROM dos=disk11.rom)
+
 ## In progress
-- A: first full romcoco run with the new firmware
+- rebase on master, targeted gates, smoke
 
 ## Next
-- A: romcoco target + script; BOARD.md, ROADMAP; gates; rebase; smoke
+- report (fw sizes in ROADMAP 3b)
 
 ## Re-run commands
 - `make -C fw` (size line; `grep __stack_size fw/build/fw.map`)

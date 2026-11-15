@@ -1176,7 +1176,10 @@ diagnostics screen shows them, and MIC = DAC bit 5.
   the chooser (default + the 8 KiB files); Color BASIC -> `MYBAS.ROM`, Ext.
   BASIC -> `MYEXT.ROM`, Color BASIC -> default, each a cold reset; the
   power-on boot and all three resets = XRoar cocous + RS-DOS 1.1 (bus
-  trace, 1.8 M cycles); d32next.cfg ends with `rom=bas13.rom`,
+  trace, 1.96 M cycles; after a menu reset Color BASIC's first CRA / CRB
+  reads, $FF1D / $FF1F, may show the IRQ flag of an HS / FS edge from
+  before the reset, which XRoar's mc6821_reset keeps too: those two values
+  are masked); d32next.cfg ends with `rom=bas13.rom`,
   `ext=MYEXT.ROM`, `dos=disk11.rom`. No tick pinning: no disk, and the
   keys go to the menu, not the machine.
 

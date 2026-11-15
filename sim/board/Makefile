@@ -559,7 +559,7 @@ romcoco: $(B)/cocodos/Vks3_board $(COROM) out/xcoco/bus.txt
 	  --sd0 out/$@/internal.img:sdsc --bus out/$@/bus --out out/$@ --script romcoco.script $(ROMLOG)
 	$(call same_bus,out/xcoco/bus.txt,out/$@/bus.0.txt,1800000)
 	# bus.1-3 (menu cold resets): the IRQ flags of Color BASIC's first CRA / CRB reads
-	# ($FF1D, $FF1F) may be set: XRoar's mc6821_reset keeps irq1_received (HS / FS
+	# ($$FF1D, $$FF1F) may be set: XRoar's mc6821_reset keeps irq1_received (HS / FS
 	# edges before the reset), as pia6821.v; the rest = XRoar's power-on boot
 	for i in 1 2 3; do sed -i '17s/^272 ff1d R 80$$/272 ff1d R 00/; 24s/^384 ff1f R 80$$/384 ff1f R 00/' out/$@/bus.$$i.txt || exit 1; done
 	$(call same_bus,out/xcoco/bus.txt,out/$@/bus.1.txt,1800000)

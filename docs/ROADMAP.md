@@ -143,10 +143,14 @@ Post-v1.0 extras, in order (user, 7 Nov, after M12; docs/investigations/hotspot-
    each). Any right-sized file in the family's ROM directory, or default;
    saved, cold reset (e.g. Steve Woolham's Enhanced BASIC). sim/board
    `romsel`; the CoCo page: `romcoco` (tidy, 15 Nov). Firmware text 33,082
-   (+807), stack area 3,265 B of the 3 KiB guard. **tidy (15 Nov):** stack
-   area 4,128 B (1,056 B over the guard; MEM_KB stays 40) by -mtune=size
-   -fno-jump-tables (-600 B) and merged menu/media duplication (-250 B):
-   room for the M10.4 patcher (~300-400 B).
+   (+807), stack area 3,265 B of the 3 KiB guard. **tidy (15 Nov):** firmware
+   text 32,256 (-810), bss 4,436 (-16): stack area 4,104 B, 1,032 B over
+   the 3 KiB guard (high-water 880 B, romcoco); MEM_KB stays 40. By
+   -fno-jump-tables -fno-caller-saves (-230 B; -mtune=size would save more
+   only through misaligned accesses, which trap the picorv32) and merged
+   duplication (settings keys in one table, menu title / reload / value
+   column, media_new_tape into media_new, flush log): room for the M10.4
+   patcher (~300-400 B).
 4. **M10.4** turbo FP multiply (MUL). Phase 1 study done 14 Nov (branch
    m104, docs/investigations/patched-rom.md): in-place 94-byte routine at
    $9279-$92D6, fp x1.60 at 1x, byte-identical in 500 products; same
