@@ -44,8 +44,11 @@ B. >= ~1 KiB helper BRAM headroom (40 KiB, 3 KiB stack guard kept).
   turbo: settings save)
 - then `LANES=1 setsid nohup sh tools/gates.sh smoke > sim/gates/tidy-smoke.log 2>&1 &`
 
-## Gates passed
-- (none yet)
+## Gates passed (rebased on master c804a8f; sim/gates/gates.txt)
+- targeted LANES=1: board roms 3740s, all-short 399s, os9-short 1466s, dbg
+  929s, cocoall 2033s, mmu-short 3169s, ce-mutant 26s, rec 1772s, turbo
+  1571s: 0 FAIL. Stack high-water <= 880 B (helper test: 1280, as master)
+- smoke: running
 
 ## Pitfalls
 - -mtune=size emits misaligned loads/stores: picorv32 traps (keep -mstrict-align)
