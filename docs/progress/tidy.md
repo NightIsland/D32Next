@@ -28,10 +28,11 @@ B. >= ~1 KiB helper BRAM headroom (40 KiB, 3 KiB stack guard kept).
   for 1956354 cycles; cfg rom=bas13.rom ext=MYEXT.ROM dos=disk11.rom)
 
 ## In progress
-- rebase on master, targeted gates, smoke
+- (nothing) - DONE 15 Nov: rebased on c804a8f, targeted gates + smoke 0 FAIL;
+  merge is a fast-forward
 
 ## Next
-- report (fw sizes in ROADMAP 3b)
+- merge (fast-forward)
 
 ## Re-run commands
 - `make -C fw` (size line; `grep __stack_size fw/build/fw.map`)
@@ -48,7 +49,7 @@ B. >= ~1 KiB helper BRAM headroom (40 KiB, 3 KiB stack guard kept).
 - targeted LANES=1: board roms 3740s, all-short 399s, os9-short 1466s, dbg
   929s, cocoall 2033s, mmu-short 3169s, ce-mutant 26s, rec 1772s, turbo
   1571s: 0 FAIL. Stack high-water <= 880 B (helper test: 1280, as master)
-- smoke: running
+- smoke LANES=1: 0 FAIL (4442 s; 4 cached)
 
 ## Pitfalls
 - -mtune=size emits misaligned loads/stores: picorv32 traps (keep -mstrict-align)
