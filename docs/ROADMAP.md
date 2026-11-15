@@ -55,7 +55,7 @@ machines arriving later in November; everything else is a post-v1.0 extra.
    change does) without changing anything; no hotkey. GUIDE: F4/F12/NMI+4/
    RESET = the Dragon's RESET button (BASIC warm-starts only if $71 = $55
    and $72-73 points at a NOP; POKE &H71,0 then RESET cold-starts).
-   **Done 15 Nov** (branch pwrcycle): the last main-menu row (fw/menu.c
+   **Merged 15 Nov** (51ebb0c; board gates + smoke 0 FAIL): the last main-menu row (fw/menu.c
    R_PWR, reload("Power cycled")); sim/board romsel checks it (bus.4 =
    the golden cold boot); fw stack area 4040 B (968 B over the 3 KiB guard).
    **tidy merged 15 Nov** (9bf9781): romcoco + 1032 B fw headroom.
@@ -173,7 +173,8 @@ Post-v1.0 extras, in order (user, 7 Nov, after M12; docs/investigations/hotspot-
      and point to them.
 5. **M11** phases 2-3; **M8** Pi Zero back end; **M13** KS2 basic Dragon 64
    build, if wanted; investigations **M14** serial, **M15** network, **M16**
-   Dragon Beta, **M17** NextDOS (below).
+   Dragon Beta, **M17** NextDOS, **M18** hard disks (below). Research
+   write-ups for M14, M15, M17 and M18 started 15 Nov (user).
 
 **M9.3 HD6309 is on hold** (user, 7 Nov): possibly only for a later CoCo 3
 implementation, and it first needs a proper investigation of its benefits
