@@ -390,10 +390,13 @@ levels). FP acceleration by PC (option f) goes to the later pile.
   Plan: docs/investigations/pi-storage-network.md (16 Nov, Pi-hosted hard disks + network; original OS-9 answer; BASIC access; MPI as stage P1m before IDE; corrects m18 on `ide-dragon` and on IDE needing M17).
 
 * **Fast disk at 1x** (user, 16 Nov: worth having because it works).
-  Today Fast disk applies only while Turbo is above 1x; allow it at 1x too
-  (no rotational wait; still ~2 byte times before the first byte, index
-  pulses kept). Off by default; not cycle-exact while on. A few hours with
-  tests; update GUIDE section 11.
+  **Done (fd1x, 16 Nov).** dragon_core passes fast_media to the WD2797 at
+  any turbo (was turbo > 1x only): no rotational wait, ~2 byte times before
+  the first byte, index pulses kept. Off by default; not cycle-exact while
+  on; off, 1x stays bus-cycle-exact (gates unchanged). Gate: sim/system
+  `fastdisk` = fdos (DragonDOS COPY at 1x fast: screen and disk = plain 1x,
+  2.64x faster; 16x fast 3.14x) + frsdos (CoCo RS-DOS LOADM + DSKI$ at 1x
+  fast = plain 1x). GUIDE section 11, RELEASE-NOTES updated.
 
 ## Later pile
 
