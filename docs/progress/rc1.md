@@ -1,7 +1,8 @@
 # rc1 - v1.0 release candidate 1 package (branch rc1, from master 93518ae)
 
 ## Resume after interruption
-1. `cd /home/claude/rc1 && rm -rf sim/*/build`
+1. `cd /home/claude/rc1 && rm -rf sim/*/build` (roms -> /home/claude/d32next/roms
+   symlink is set up by the user: untracked, never commit it).
 2. Check sim/gates/full.txt (one line per gate) and `git log --oneline -3`.
 3. Is the suite still running? `ps -eo pid,args | grep "gates.sh full"`.
    If not and full.txt is incomplete, restart it (restart-safe, skips PASS):
@@ -10,30 +11,29 @@
 4. Continue from "next" below.
 
 ## Done
-- Full suite started 15 Nov, then stopped (PGID 31468): every ROM-using gate
-  FAILed in seconds ("can't open ROM /home/claude/rc1/roms/d32.rom"). The
-  other worktrees have a `roms -> /home/claude/d32next/roms` symlink (not in
-  git); creating it here was DENIED by the permission classifier, so the run
-  is BLOCKED until the user allows that symlink (or sets it up). Then:
-  `rm -rf sim/gates sim/*/build`, restart as step 3. (No gate reads
-  tools/next, so the package work does not affect the suite.)
+- 15 Nov: first suite start failed (no roms/ link); user made the link.
+- 16 Nov ~00:00: full suite restarted (PGID 13660) on the 93518ae tree.
+- c75c3bf: package.sh ROMDIR `none` (public, RESOURCES=0); tools/next/release.sh
+  (KS3 zip + source zip w/o sim/golden/d32_boot bus/events/frames/last_frame
+  and docs/archive chat-*/emails/agent-reports); README "Building the
+  bitstreams"; RELEASE-NOTES 1.0 RC1 + Source; Woolham name removed (user,
+  until after 5 Dec); GUIDE: fb uses machines/dragon|coco ROMs. Tools/docs
+  only: no gate reads tools/next, README or docs.
+- Tested release.sh with dummy bitstreams (scratchpad): no *.rom, no resource=.
 
 ## In progress
 - Full suite (sim/gates/full.txt, full.log).
-- Package: package.sh ROM-less public mode (ROMDIR `none`), release.sh
-  (public zip + source zip), RELEASE-NOTES "1.0 RC1", Vivado build steps.
 
 ## Next
-- Suite green: tag master 93518ae `green-2026-11-<dd>`; update the
-  RELEASE-NOTES "full test suite passed" sentence (date, count).
-- Build out/ (source zip; SD zip needs the user's bitstreams).
-
-## Re-run commands
-- Suite: as step 3.  Package: `sh tools/next/release.sh 1.0-RC1 build out`
+- Suite green: `git tag green-2026-11-<dd> 93518ae`; RELEASE-NOTES "The full
+  test suite passed on <date> (<n> tests)"; commit; then
+  `sh tools/next/release.sh 1.0-RC1 none out` (source zip; the KS3 zip needs
+  the user's bitstreams in build/).
 
 ## Gates passed
-- (pending)
+- see sim/gates/full.txt
 
 ## Pitfalls
-- Never ship ROMs/disk images; public package = ROMDIR `none`, RESOURCES=0.
-- Only kill PIDs we started (suite PGID 31468).
+- Never ship ROMs/disk images (TEST.DSK is ours: shipped, user 15 Nov).
+- fb cores read ROMs/settings from machines/dragon|coco (fw/media.h ROM_DIR).
+- Only kill PIDs we started (suite PGID 13660).
