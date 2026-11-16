@@ -33,7 +33,7 @@
 // mmu=); drives whose SRAM slot the MMU RAM takes are ejected (written back)
 // first, then the ROMs are reloaded with a cold reset (the core takes HW_MMU
 // there).  Not in the standalone build.  M10.3: the row after it, "Fast disk",
-// toggles fast media (no rotational latency for the FDC while turbo is on;
+// toggles fast media (no rotational latency for the FDC, at any turbo;
 // HW_TURBO bit 3, saved as fastdisk=).  Power cycle (15 Nov): the last row
 // reloads the ROMs with a cold reset (RAM cleared), changing nothing.
 #include "menu.h"

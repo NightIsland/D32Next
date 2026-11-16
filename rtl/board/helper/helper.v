@@ -70,7 +70,7 @@
 //                2 KRBW; power-on VID_ART
 //   0x3C TURBO   (M10.2) [2:0] CPU turbo: 0 = 1x, 1..4 = 2/4/8/16x
 //                (dragon_core turbo; power-on 0); [3] (M10.3) fast media
-//                (dragon_core fast_media; in turbo only)
+//                (dragon_core fast_media; at any turbo, 1x too)
 //   0x40 MMU     (M9.2) [1:0] dragon_core mmu (i-MMU-nity): 0 none, 1 512K,
 //                2 2 MB; taken by the core at its next cold reset (power-on 0)
 // Unmapped addresses read 0 and ignore writes.

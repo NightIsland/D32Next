@@ -32,8 +32,13 @@
 #   fdos     M10.3 fast media: DragonDOS DIR, COPY of a 32-sector file, DIR
 #            (a program between the POKE1535 markers) at 16x with and
 #            without --fastdisk: screen and disk image equal, the window's
-#            speed-up (fast/plain) >= FMIN (default 2); at 1x --fastdisk
-#            changes nothing: bus trace and screen = plain 1x's
+#            speed-up (fast/plain) >= FMIN (default 2); at 1x (fd1x, 16 Nov)
+#            the same: 1x --fastdisk's screen and disk image = plain 1x's,
+#            its window >= FMIN times shorter (plain 1x = XRoar: dos, dos-short)
+#   frsdos   fast media on the CoCo (cocous, RS-DOS 1.1): DIR, LOADM of a
+#            33-sector file (8K to $4000) at 1x with and without --fastdisk:
+#            the file in RAM and the screen equal, the window >= FMIN times
+#            shorter
 #   fos9     M10.3 fast media under OS-9 (Dragon 64, the user's OS9-1.DSK, OS-9
 #            Level One V1.2; ${OS9D:-$D32_REF/os9}): BOOT, the date, COPY STARTUP X
 #            at XRoar's key frames (sim/board os9's), at 1x and at 16x with
@@ -48,7 +53,7 @@ touch $S
 TB=$B/${D1:+d1/}Vdragon_core
 CK="python3 $ROOT/tools/turbo/check.py"
 TOL=${TOL:-5}   # speed-up vs model, % (print: 4 x TOL)
-FMIN=${FMIN:-2}   # fdos: least fast media speed-up at 16x
+FMIN=${FMIN:-2}   # fdos, frsdos: least fast media speed-up (1x, 16x)
 K2="--hold 2 --gap 2"
 fail=0
 
@@ -185,10 +190,8 @@ fdos)  grep -q "^PASS fdos " $S && return 0
        python3 $ROOT/tools/dos/mkdisk.py $O/fd.dsk BIG.BIN=$O/big.bin > /dev/null || return 1
        k=$(keys '10 POKE1535,1:DIR:COPY"BIG.BIN"TO"BIG2.BIN":DIR:POKE1535,2|' 130)
        fa="--dos $ROOT/roms/ddos10.rom --disk $O/fd.dsk $K2 --mark 5ff --no-frames"
-       tb fd.1 $fa --keys "$k" --frames 1300 --disk-out $O/fd.1.dsk --dump $O/fd.1.ram || return 1
-       tb fd.1f $fa --keys "$k" --frames 1300 --disk-out $O/fd.1f.dsk --dump $O/fd.1f.ram --fastdisk || return 1
-       cmp -s $O/fd.1/bus.txt $O/fd.1f/bus.txt || { echo "fdos: 1x --fastdisk: bus traces differ"; return 1; }
-       rm -f $O/fd.1/bus.txt $O/fd.1f/bus.txt
+       for v in 1 1f; do f=; [ $v = 1f ] && f=--fastdisk
+         tb fd.$v $fa --keys "$k" --no-bus --frames 1300 --disk-out $O/fd.$v.dsk --dump $O/fd.$v.ram $f || return 1; done
        for v in t tf; do f=; [ $v = tf ] && f=--fastdisk
          tb fd.$v $fa --keys "$k" --no-bus --frames 1000 --disk-out $O/fd.$v.dsk --dump $O/fd.$v.ram --turbo 4 --iocheck $f || return 1; done
        for v in 1f t tf; do
@@ -196,12 +199,35 @@ fdos)  grep -q "^PASS fdos " $S && return 0
          $CK text $O/fd.1.ram > $O/fd.1.txt; $CK text $O/fd.$v.ram > $O/fd.$v.txt
          cmp -s $O/fd.1.txt $O/fd.$v.txt || { echo "fdos $v: screens differ"; diff $O/fd.1.txt $O/fd.$v.txt | head; return 1; }
        done
-       set -- $(mark $O/fd.1.log 1) $(mark $O/fd.1.log 2) $(mark $O/fd.t.log 1) $(mark $O/fd.t.log 2) $(mark $O/fd.tf.log 1) $(mark $O/fd.tf.log 2)
-       [ -n "${16:-}" ] || { echo "fdos: a window is missing"; return 1; }
-       r=$(python3 -c "import sys; a = [int(x) for x in sys.argv[1:]]; w1, wt, wf = a[3] - a[0], a[9] - a[6], a[15] - a[12]; print('16x %.2f, 16x fast %.2f (x%.2f)' % (w1 / wt, w1 / wf, wt / wf)); sys.exit(wt / wf < $FMIN)" "$@") ||
+       set -- $(for v in 1 1f t tf; do mark $O/fd.$v.log 1; mark $O/fd.$v.log 2; done)
+       [ -n "${24:-}" ] || { echo "fdos: a window is missing"; return 1; }
+       r=$(python3 -c "import sys; a = [int(x) for x in sys.argv[1:]]; w1, wf1, wt, wf = (a[6 * i + 3] - a[6 * i] for i in range(4)); print('1x fast %.2f, 16x %.2f, 16x fast %.2f (x%.2f)' % (w1 / wf1, w1 / wt, w1 / wf, wt / wf)); sys.exit(min(w1 / wf1, wt / wf) < $FMIN)" "$@") ||
          { echo "fdos: $r"; return 1; }
        echo "fdos $r" >> $O/speed.txt
-       ok fdos "1x: --fastdisk = plain (bus, screen, disk); 16x fast: screen and disk = 1x; windows vs 1x: $r" ;;
+       ok fdos "1x fast and 16x (fast): screen and disk = 1x; windows vs 1x: $r" ;;
+frsdos) grep -q "^PASS frsdos " $S && return 0
+       python3 -c 'import sys
+d = bytearray(b"\xff" * 161280); f = bytes([0, 0x20, 0, 0x40, 0]) + bytes(range(256)) * 32 + bytes([0xff, 0, 0, 0x40, 0])
+d[:len(f)] = f; d[307 * 256:307 * 256 + 4] = bytes([1, 2, 3, 0xc6])   # granules 0-3 (track 0-1), FAT at 17/2
+d[308 * 256:308 * 256 + 16] = b"BIG     BIN" + bytes([2, 0, 0, 0, 10])   # directory at 17/3
+open(sys.argv[1], "wb").write(d)' $O/rs.dsk
+       k=$(keys '10 POKE1535,1:DIR:LOADM"BIG":POKE1535,2|' 170)
+       TB=$B/cocous/Vdragon_core
+       for v in 1 1f; do f=; [ $v = 1f ] && f=--fastdisk
+         tb rs.$v --machine cocous --rom $B/coco.rom --dos $ROOT/roms/disk11.rom --disk $O/rs.dsk --keys "$k" $K2 --frames 1500 \
+           --mark 5ff --no-bus --no-frames --dump $O/rs.$v.ram $f || { TB=$B/${D1:+d1/}Vdragon_core; return 1; }; done
+       TB=$B/${D1:+d1/}Vdragon_core
+       for v in 1 1f; do
+         python3 -c 'import sys; sys.exit(open(sys.argv[1], "rb").read()[0x4000:0x6000] != bytes(range(256)) * 32)' $O/rs.$v.ram ||
+           { echo "frsdos $v: the file is not in RAM"; return 1; }
+         $CK text $O/rs.$v.ram > $O/rs.$v.txt; done
+       cmp -s $O/rs.1.txt $O/rs.1f.txt || { echo "frsdos: screens differ"; diff $O/rs.1.txt $O/rs.1f.txt | head; return 1; }
+       set -- $(mark $O/rs.1.log 1) $(mark $O/rs.1.log 2) $(mark $O/rs.1f.log 1) $(mark $O/rs.1f.log 2)
+       [ -n "${12:-}" ] || { echo "frsdos: a window is missing"; return 1; }
+       r=$(python3 -c "import sys; a = [int(x) for x in sys.argv[1:]]; x = (a[3] - a[0]) / (a[9] - a[6]); print('1x fast %.2f' % x); sys.exit(x < $FMIN)" "$@") ||
+         { echo "frsdos: $r"; return 1; }
+       echo "frsdos $r" >> $O/speed.txt
+       ok frsdos "1x fast: the file in RAM and the screen = plain 1x; window vs 1x: $r" ;;
 fos9)  grep -q "^PASS fos9 " $S && return 0
        cp ${OS9D:-$D32_REF/os9}/OS9-1.DSK $O/o9.dsk && chmod 644 $O/o9.dsk || return 1
        k='130:BOOT\n;1089:86/10/31 12:00:00\n;1224:COPY STARTUP X\n'

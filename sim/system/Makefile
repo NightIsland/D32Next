@@ -823,16 +823,17 @@ $(DBGT): $(B)/Vdragon_core
 # within two SAM cycles); the BASIC workloads also check the 1x window
 # against XRoar's (tools/m12) and the speed-up against hotspot-jit.md's
 # model (TOL %).  turbo-short (smoke): cputest part 0 and PRINT 1+1.
-TURBOS ?= cpu m2 sw firq dos tape dbg d64 coco for arith fp print str gfx sort fdos
+TURBOS ?= cpu m2 sw firq dos tape dbg d64 coco for arith fp print str gfx sort fdos frsdos
 .PHONY: turbo turbo-short
 turbo: $(B)/Vdragon_core $(B)/cocous/Vdragon_core $(COROM)
 	ROOT=$(ROOT) B=$(B) sh $(ROOT)/tools/turbo/run.sh out_turbo $(TURBOS)
 turbo-short: $(B)/Vdragon_core
 	ROOT=$(ROOT) B=$(B) sh $(ROOT)/tools/turbo/run.sh out_turbo cpu0 m2
-# M10.3 fast media (the turbo scenario fdos alone; per-branch gate for FDC changes)
+# M10.3 fast media (the turbo scenarios fdos, frsdos: DragonDOS at 1x and 16x,
+# RS-DOS at 1x, with and without it; per-branch gate for FDC and turbo changes)
 .PHONY: fastdisk
-fastdisk: $(B)/Vdragon_core
-	ROOT=$(ROOT) B=$(B) sh $(ROOT)/tools/turbo/run.sh out_fastdisk fdos
+fastdisk: $(B)/Vdragon_core $(B)/cocous/Vdragon_core $(COROM)
+	ROOT=$(ROOT) B=$(B) sh $(ROOT)/tools/turbo/run.sh out_fastdisk fdos frsdos
 # M10.2b: the same scenarios on dragon_core DEAD1 = 1 (dead cycles in 1 clk)
 TURBOS_D1 ?= cpu m2 dbg firq for fp print sort
 .PHONY: turbo-d1

@@ -258,7 +258,7 @@ reg [1:0]  z_drv = 2'd0;  reg [22:0] z_base = 23'd0;  reg [18:1] z_mask = 18'd0;
 // precomputed from the registers (one clk behind cyl/side/head)
 reg [22:0] trk_off = 23'd0;
 reg [15:0] idc = 16'd0;
-// M10.3 fast media (fast = 1: the user's option, in turbo only).  A read or
+// M10.3 fast media (fast = 1: the user's option, at any turbo).  A read or
 // write sector search (ttni towards S_T22) on a track that has the wanted
 // sector (TR = cylinder, SR = 1..18, formatted, double density; the first
 // search of a command, from S_T21, so a miss still ends by index holes) does not

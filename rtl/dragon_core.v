@@ -121,9 +121,10 @@
 //                 auto 1x while the cassette motor runs or the FDC is busy).
 //                 Any time; it takes effect at a SAM cycle boundary.  Needs ce
 //                 at most every other clk (the board).  See "CPU turbo".
-//   fast_media    M10.3: the user's fast media option: with turbo != 0 the
-//                 FDC finds a read/write sector's sector without waiting for
-//                 the disk (wd2797.v "fast media"); at 1x it has no effect.
+//   fast_media    M10.3: the user's fast media option: the FDC finds a
+//                 read/write sector's sector without waiting for the disk
+//                 (wd2797.v "fast media"), in turbo and (fd1x, 16 Nov) at 1x;
+//                 while on, 1x is not cycle-exact (0: the machine above).
 //   mmu           M9.2 i-MMU-nity: 0 none, 1 512K, 2 2 MB of board RAM, taken
 //                 at reset (see "MMU"); its RAM through xm_* (xm_we, xm_wdata)
 //   med_*         media SRAM port (one request in flight): med_req (one clk)
@@ -943,7 +944,7 @@ wd2797 #(.RSDOS(COCO)) fdc (
     .dsk_rdata(med_rdata), .dsk_ack(med_ack && mp_own == 2'd0),
     .dsk_present(mp_dp & {4{cart_dos}}), .dsk_wp(mp_wp), .dsk_size(mp_size[87:0]),
     .dsk_ins(dsk_ins), .dsk_bad(dsk_bad), .dsk_geom(dsk_geom), .regs(fdc_regs),
-    .fast(fast_media && turbo != 3'd0), .busy(fdc_busy));
+    .fast(fast_media), .busy(fdc_busy));
 
 // ---------------------------------------------------------------------------
 // PIAs
