@@ -37,3 +37,7 @@
 - Never ship ROMs/disk images (TEST.DSK is ours: shipped, user 15 Nov).
 - fb cores read ROMs/settings from machines/dragon|coco (fw/media.h ROM_DIR).
 - Only kill PIDs we started (suite PGID 13660).
+- tools/next IS in the board gates' fingerprint (tools/helper/mkcards.py names
+  tools/next/mkcas.py, so all of tools/next is hashed): don't edit tools/next
+  while the suite runs ("inputs changed: not cached"; the PASS is still valid,
+  the gates do not run package.sh/release.sh).
