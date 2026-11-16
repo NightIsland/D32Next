@@ -28,7 +28,8 @@ use it: [GUIDE.md](GUIDE.md).
   enhanced BASIC or another ROM revision, kept in a plain-text settings
   file.
 * **CPU turbo** 2x to 16x (CPU only; the picture, timers, disk and tape
-  keep real time), plus **fast disk** for turbo.
+  keep real time), plus **fast disk** (no waiting for the disk to
+  turn; at any speed, 1x included; off by default).
 * **i-MMU-nity memory expansion** (512K or 2 MB) for NitrOS-9 Level 2.
 * **CPU debug monitor (F9):** registers, memory, disassembler, 8
   breakpoints, step, step over, run to address or frame, I/O view, and
@@ -53,7 +54,7 @@ you switch between the Dragon 32 and 64. A PAL CoCo is a build option.
 
 ## Accuracy
 
-At normal speed (turbo 1x), D32Next is bus-cycle-exact against XRoar
+At normal speed (turbo 1x, fast disk off), D32Next is bus-cycle-exact against XRoar
 1.12.1 in simulation: on every cycle the CPU's address, data and
 read/write lines are the same as XRoar's, and every video frame is
 identical. The SAM, VDG and PIA chips were each run in lockstep with
@@ -66,8 +67,8 @@ OS-9 Level One V1.2 and NitrOS-9 Level 1 and Level 2 (with the MMU). Board
 level tests drive the complete design (menu, SD card, disk write-back) and
 compare the resulting disk and tape files with XRoar's. The full test suite
 passed on 16 November 2026 (48 of 49 tests; the one failure is in an
-experimental turbo build option that release builds do not use). Turbo is, by design, not
-cycle-exact.
+experimental turbo build option that release builds do not use). Turbo and
+fast disk are, by design, not cycle-exact; with both off, 1x is.
 
 Where XRoar simplifies the real hardware, D32Next follows XRoar unless
 there is hardware evidence otherwise.

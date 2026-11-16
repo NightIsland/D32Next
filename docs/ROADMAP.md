@@ -120,7 +120,7 @@ Post-v1.0 extras, in order (user, 7 Nov, after M12; docs/investigations/hotspot-
    **done (m103, 14 Nov)**. Menu row "Fast disk" (saved as fastdisk=,
    helper TURBO bit 3); with turbo on, a read/write sector command's first
    search restarts the disk rotation 2 bytes before the sector's IDAM
-   (wd2797 "fast media"); 1x unchanged. DragonDOS DIR + COPY 32 sectors +
+   (wd2797 "fast media"); 1x unchanged (since fd1x, 16 Nov: at 1x too). DragonDOS DIR + COPY 32 sectors +
    DIR at 16x: 3.14x faster than without (16x alone: 1.00x, the FDC runs at
    1x). Gate: sim/system `fastdisk` (also in `turbo`); OS-9 with the option
    on: sim/system `os9fast` (pin, 14 Nov).

@@ -54,7 +54,7 @@
 # The long forms (no -short) run in the full tier, before a hardware build,
 # package or release, or about weekly.
 # Area (what the change touches)   per-branch gates (dir:target; + smoke)
-# FDC, media arbiter, dsk_*        system:dos-short d64-short os9fast,
+# FDC, media arbiter, dsk_*        system:dos-short d64-short os9fast fastdisk,
 #                                  board:os9-short
 #                                  (smoke: system fmt/os9/media-short, board
 #                                  fmt-short); CoCo RS-DOS: system:coco-short
@@ -71,7 +71,7 @@
 #                                  board:dbg
 # timing, ce, multicycle           board:all-short ce-mutant synth depth
 # CPU turbo (M10.2), ROM cache     system:turbo-short turbo-d1-short cputest cmp
-#                                  m2 dbgbp (fast disk M10.3: os9fast), board:turbo all-short ce-mutant depth
+#                                  m2 dbgbp (fast disk M10.3: os9fast fastdisk), board:turbo all-short ce-mutant depth
 #                                  (turbo-d1 too if DEAD1 timing changed)
 # MMU (M9.2 i-MMU-nity), xm_* writes system:mmu mmuoff-short os9l2-short cmp m2
 #                                  d64-short turbo-short turbo-d1-short cputest,

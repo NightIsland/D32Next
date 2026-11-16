@@ -486,8 +486,16 @@ it changes at once, without a reset.
 ### Fast disk
 
 **Fast disk** removes the wait for the disk to turn to the right sector,
-so disk work is much quicker in turbo. It works only while Turbo is above
-1x; at 1x the disk always runs at real speed.
+so loading and saving from disk are much quicker (about three times for a
+long file). It works at every Turbo setting, 1x included, and is off by
+default.
+
+* The data is the same; only the waiting is gone. The disk still sends
+  its index pulses, so DOS commands and OS-9 work as usual.
+* While Fast disk is on, disk timing is not that of a real drive, so the
+  machine is no longer exactly accurate at 1x. Software that times the
+  disk itself (some copy-protected loaders) may need it off.
+* With Fast disk off, 1x is exactly as accurate as a real machine.
 
 ### MMU (i-MMU-nity)
 
