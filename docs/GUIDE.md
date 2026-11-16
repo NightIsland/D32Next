@@ -486,9 +486,9 @@ it changes at once, without a reset.
 ### Fast disk
 
 **Fast disk** removes the wait for the disk to turn to the right sector,
-so loading and saving from disk are much quicker (about three times for a
-long file). It works at every Turbo setting, 1x included, and is off by
-default.
+so disk work is much quicker: copying a long DragonDOS file takes under
+half as long at 1x. It works at every Turbo setting, 1x included, and is
+off by default.
 
 * The data is the same; only the waiting is gone. The disk still sends
   its index pulses, so DOS commands and OS-9 work as usual.
