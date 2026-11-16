@@ -122,6 +122,10 @@ type NEW|
 sleep 300
 type CLS|
 sleep 300
+# CLOAD pinned to a machine tick (16 Nov): the sleeps are board time, so a
+# firmware change moved the CLOAD's frame phase and an IRQ fell in the gap
+# between the namefile and the data block (1600 ticks late vs XRoar)
+tick 191564448
 type CLOAD"A"|
 sleep 6000
 type RUN|
