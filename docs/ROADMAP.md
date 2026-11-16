@@ -324,6 +324,7 @@ levels). FP acceleration by PC (option f) goes to the later pile.
   heavy lifting (TCP, TLS, HTTP) behind a simple byte or block protocol.
   Shares the UART plumbing with M14 and M8.
   Write-up: docs/investigations/m15-network.md (Becker port + helper DriveWire server, then ESP channels; ~45-75 h).
+  Discuss with the user before starting (16 Nov: questions on what DriveWire can support).
 
 * **M16 Dragon Beta / Dragon 128** (user, 1 Nov; first look by the Architect).
   - Hardware (MAME dgn_beta driver notes; World of Dragon forum, Phill's
@@ -370,6 +371,11 @@ levels). FP acceleration by PC (option f) goes to the later pile.
   timing at 1x, turbo/fast disk. A 1 MB MMU option or image-sized slots
   were considered and declined (partial answers, no XRoar reference).
   Write-up: docs/investigations/m17-nextdos.md (streaming ~45-60 h first; NextDOS ~130-190 h, own decision).
+  **Decision (user, 16 Nov):** NextDOS is dropped (no benefit we need and
+  don't have). When the time comes, implement the streaming track/cylinder
+  buffer as in the write-up (FDC timing stays exact). DriveWire (M15/M18) to
+  be discussed later; the user has questions about what it can support.
+  Timing-based copy protection is moot: VDK/JVC images hold only sector data.
 * **M18 Hard disks** (user, 15 Nov). CoCo 3 OS-9 had hard-disk drivers
   (one is mentioned in Super Extended Basic Unravelled II; it turned out to
   be Jeff Vavasour's emulator-only virtual hard drive). Are hard disks viable
@@ -377,6 +383,12 @@ levels). FP acceleration by PC (option f) goes to the later pile.
   a NextDOS option? Needs SD-streamed images (M17) for anything larger than
   SRAM.
   Write-up: docs/investigations/m18-harddisk.md (DriveWire hard disks with M15, +6-10 h; Glenside IDE on demand ~35-45 h).
+
+* **Fast disk at 1x** (user, 16 Nov: worth having because it works).
+  Today Fast disk applies only while Turbo is above 1x; allow it at 1x too
+  (no rotational wait; still ~2 byte times before the first byte, index
+  pulses kept). Off by default; not cycle-exact while on. A few hours with
+  tests; update GUIDE section 11.
 
 ## Later pile
 
