@@ -47,6 +47,13 @@
   a release build).  Bisect: 8ce77c2 tree in sim/board/out/bis/8ce77c2 (git
   archive + pinned turbo.script), make turbo-d1 there; candidates be0a0ee,
   561da19 (posted writes), f49932c (M10.3).
+- 2cc9456: rec + turbo pins committed (rec exact-phase run PASS too; phase
+  isn't linear in the pin, both pins pass).  Bisect: 8ce77c2 + pinned
+  turbo.script turbo-d1 = T 19 as well, so DEAD1's slower 1x is OLD (14 Nov
+  PASS was phase luck), not a regression; DEAD1 is not a release build.
+  Left FAILing (pinning it to pass would hide it): user decides.
+- Next after the suite: GATES='sim/board:rec sim/board:turbo' sh tools/gates.sh
+  (records the pinned scripts), rm -rf sim/board/out/bis.
 - Earlier (board lane done; uncommitted pins in rec.script
   `tick 191506640` and turbo.script `tick 180000000`; `make J=1 rec turbo-d1
   turbo` in sim/board, logs sim/board/out/exp-*.log).
