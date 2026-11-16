@@ -35,10 +35,11 @@
 #            speed-up (fast/plain) >= FMIN (default 2); at 1x (fd1x, 16 Nov)
 #            the same: 1x --fastdisk's screen and disk image = plain 1x's,
 #            its window >= FMIN times shorter (plain 1x = XRoar: dos, dos-short)
-#   frsdos   fast media on the CoCo (cocous, RS-DOS 1.1): DIR, LOADM of a
-#            33-sector file (8K to $4000) at 1x with and without --fastdisk:
-#            the file in RAM and the screen equal, the window >= FMIN times
-#            shorter
+#   frsdos   fast media on the CoCo (cocous, RS-DOS 1.1) at 1x with and
+#            without --fastdisk: LOADM of a 33-sector file (8K to $4000), DIR,
+#            then the window: DSKI$ of the 36 sectors of tracks 0-1 (LOADM
+#            itself is CPU-bound); the file in RAM and the screen equal, the
+#            window >= FMIN times shorter
 #   fos9     M10.3 fast media under OS-9 (Dragon 64, the user's OS9-1.DSK, OS-9
 #            Level One V1.2; ${OS9D:-$D32_REF/os9}): BOOT, the date, COPY STARTUP X
 #            at XRoar's key frames (sim/board os9's), at 1x and at 16x with
@@ -211,10 +212,10 @@ d = bytearray(b"\xff" * 161280); f = bytes([0, 0x20, 0, 0x40, 0]) + bytes(range(
 d[:len(f)] = f; d[307 * 256:307 * 256 + 4] = bytes([1, 2, 3, 0xc6])   # granules 0-3 (track 0-1), FAT at 17/2
 d[308 * 256:308 * 256 + 16] = b"BIG     BIN" + bytes([2, 0, 0, 0, 10])   # directory at 17/3
 open(sys.argv[1], "wb").write(d)' $O/rs.dsk
-       k=$(keys '10 POKE1535,1:DIR:LOADM"BIG":POKE1535,2|' 170)
+       k=$(keys '10 CLEAR300:LOADM"BIG":DIR:POKE1535,1:FORT=0TO1:FORS=1TO18:DSKI$0,T,S,A$,B$:NEXTS,T:POKE1535,2|' 170)
        TB=$B/cocous/Vdragon_core
        for v in 1 1f; do f=; [ $v = 1f ] && f=--fastdisk
-         tb rs.$v --machine cocous --rom $B/coco.rom --dos $ROOT/roms/disk11.rom --disk $O/rs.dsk --keys "$k" $K2 --frames 1500 \
+         tb rs.$v --machine cocous --rom $B/coco.rom --dos $ROOT/roms/disk11.rom --disk $O/rs.dsk --keys "$k" $K2 --frames 2000 \
            --mark 5ff --no-bus --no-frames --dump $O/rs.$v.ram $f || { TB=$B/${D1:+d1/}Vdragon_core; return 1; }; done
        TB=$B/${D1:+d1/}Vdragon_core
        for v in 1 1f; do
@@ -227,7 +228,7 @@ open(sys.argv[1], "wb").write(d)' $O/rs.dsk
        r=$(python3 -c "import sys; a = [int(x) for x in sys.argv[1:]]; x = (a[3] - a[0]) / (a[9] - a[6]); print('1x fast %.2f' % x); sys.exit(x < $FMIN)" "$@") ||
          { echo "frsdos: $r"; return 1; }
        echo "frsdos $r" >> $O/speed.txt
-       ok frsdos "1x fast: the file in RAM and the screen = plain 1x; window vs 1x: $r" ;;
+       ok frsdos "1x fast: the file in RAM and the screen = plain 1x; DSKI$ window vs 1x: $r" ;;
 fos9)  grep -q "^PASS fos9 " $S && return 0
        cp ${OS9D:-$D32_REF/os9}/OS9-1.DSK $O/o9.dsk && chmod 644 $O/o9.dsk || return 1
        k='130:BOOT\n;1089:86/10/31 12:00:00\n;1224:COPY STARTUP X\n'
