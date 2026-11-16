@@ -16,8 +16,8 @@
   KS3: all 28 accel_io wired; NextPi 115200 default, 2 Mbit via pisend;
   user's KS3 is accelerated (Pi fitted; coordinator 16 Nov 23:16).
 
-## In progress
-- writing docs/investigations/pi-storage-network.md
+- plan written (379 lines, incl. MPI section 6a per user 23:22), ROADMAP
+  pointers under M15 and M18.
 
-## Next
-- ROADMAP pointer, commit, SubagentHandback
+## In progress
+- final commit, SubagentHandback

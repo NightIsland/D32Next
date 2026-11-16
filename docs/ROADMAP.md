@@ -328,6 +328,7 @@ levels). FP acceleration by PC (option f) goes to the later pile.
   Shares the UART plumbing with M14 and M8.
   Write-up: docs/investigations/m15-network.md (Becker port + helper DriveWire server, then ESP channels; ~45-75 h).
   Discuss with the user before starting (16 Nov: questions on what DriveWire can support).
+  Plan: docs/investigations/pi-storage-network.md (16 Nov, Pi-hosted hard disks + network: DriveWire over a Becker port bridged to the Pi's UART, staged P0-P11; ESP kept as non-Pi fallback).
 
 * **M16 Dragon Beta / Dragon 128** (user, 1 Nov; first look by the Architect).
   - Hardware (MAME dgn_beta driver notes; World of Dragon forum, Phill's
@@ -386,6 +387,7 @@ levels). FP acceleration by PC (option f) goes to the later pile.
   a NextDOS option? Needs SD-streamed images (M17) for anything larger than
   SRAM.
   Write-up: docs/investigations/m18-harddisk.md (DriveWire hard disks with M15, +6-10 h; Glenside IDE on demand ~35-45 h).
+  Plan: docs/investigations/pi-storage-network.md (16 Nov, Pi-hosted hard disks + network; original OS-9 answer; BASIC access; MPI as stage P1m before IDE; corrects m18 on `ide-dragon` and on IDE needing M17).
 
 * **Fast disk at 1x** (user, 16 Nov: worth having because it works).
   Today Fast disk applies only while Turbo is above 1x; allow it at 1x too
