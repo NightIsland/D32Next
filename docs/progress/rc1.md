@@ -33,6 +33,13 @@
   `type CLOAD"A"|`; run 1 N1 = 190937552 + 2*284544 = 191506640, measure
   motor-on T1 (m_tick), then N2 = N1 + ((124864 - T1) mod 284544).
   Run alone: `cd sim/board && make rec` (only after the suite is DONE).
+- **board turbo-d1 FAIL** (last PASS 8ce77c2 14 Nov; since then M10.2c,
+  M10.3, M10 timing RTL and tidy fw): turbo.script's final 1x RUN printed
+  "T 19", want "T 18" (board turbo, same script: T 18).  The 1x loop is ~55-56
+  frames, right at INT((TIMER+1)/3)'s 55|56 boundary, and RUN is typed at a
+  board-clock time after the 16x part (which differs per build), so the frame
+  phase decides.  Check: `tick N` before the 1x `type RUN|` in both builds; same
+  T in both = harness (pin it), different = a DEAD1 1x bug (bisect).
 
 ## Next
 - Suite green: `git tag green-2026-11-<dd> 93518ae`; RELEASE-NOTES "The full
