@@ -28,7 +28,8 @@ rm -f "$out/D32Next-$ver-src.zip"
 git -C "$root" archive --format=zip --prefix="core-$h/" -o "$out/D32Next-$ver-src.zip" HEAD -- . \
     ':(exclude)sim/golden/d32_boot/bus.txt.gz' ':(exclude)sim/golden/d32_boot/events.txt.gz' \
     ':(exclude)sim/golden/d32_boot/frames.bin.gz' ':(exclude)sim/golden/d32_boot/last_frame.ppm' \
-    ':(exclude)docs/archive/chat-*' ':(exclude)docs/archive/emails.md' ':(exclude)docs/archive/agent-reports.md'
+    ':(exclude)docs/archive/chat-*' ':(exclude)docs/archive/emails.md' ':(exclude)docs/archive/agent-reports.md' \
+    ':(exclude)docs/archive/STATE' ':(exclude)docs/archive/HOWTO.md'
 echo "source: $out/D32Next-$ver-src.zip (core-$h/)"
 [ "$bld" = none ] && exit 0
 
