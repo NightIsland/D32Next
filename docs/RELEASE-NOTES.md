@@ -1,6 +1,6 @@
 # D32Next release notes
 
-**Version:** 1.0 (draft)
+**Version:** 1.0 RC1
 **Date:** TBD
 
 D32Next is a Dragon 32, Dragon 64 and Tandy CoCo 2 core for the ZX
@@ -24,8 +24,9 @@ use it: [GUIDE.md](GUIDE.md).
 * **DragonDOS** (WD2797) on the Dragon and **RS-DOS** (WD2793) on the CoCo,
   including disk formatting. Disk formats: VDK, raw/JVC `.DSK` images of
   up to 720 KiB (40 or 80 tracks, 1 or 2 sides; CoCo also 35 tracks).
-* **Choose your own ROMs** from the menu's ROM page, for example Steve
-  Woolham's Enhanced Dragon BASIC, kept in a plain-text settings file.
+* **Choose your own ROMs** from the menu's ROM page, for example an
+  enhanced BASIC or another ROM revision, kept in a plain-text settings
+  file.
 * **CPU turbo** 2x to 16x (CPU only; the picture, timers, disk and tape
   keep real time), plus **fast disk** for turbo.
 * **i-MMU-nity memory expansion** (512K or 2 MB) for NitrOS-9 Level 2.
@@ -112,6 +113,16 @@ there is hardware evidence otherwise.
 * Debug monitor: no line assembler, watchpoints or trace yet; a stop in the
   first moments after a cold reset causes one extra picture roll.
 * The PS/2 keyboard's lights are not set.
+
+## Source
+
+The source code is in `D32Next-<version>-src.zip`, with the Vivado build
+steps in its `README.md`. It leaves out the test suite's cold-boot reference
+from XRoar (`sim/golden/d32_boot`: bus trace, events, frames and screen),
+because that holds ROM bytes; the README's "Getting started" makes it again
+from your own `d32.rom` (`tools/xroar-ref/run.sh --frames 70 --gzip --out
+sim/golden/d32_boot`). The other tests make their XRoar references as they
+run, from the ROMs in `roms/`.
 
 ## Credits
 

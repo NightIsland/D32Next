@@ -72,19 +72,52 @@ Most other `sim/system` targets generate their XRoar reference on the fly via
 `tools/xroar-ref/run.sh`. Long runs write large frame dumps; keep a few GB
 free.
 
+## Building the bitstreams (Vivado) and the release package
+
+Vivado 2023.1 or later (the free Standard edition covers the KS3's
+xc7a35t), GUI or batch. The helper firmware image is committed
+(fw/helper_fw.hex), so no RISC-V toolchain is needed. Each build takes the
+variant from Tcl variables set in the Tcl console (they stay set for the
+session; `set D32_FB ""` undoes one) and writes `build/<dir>/ks3_top.bit`
+plus reports inside the source tree.
+
+1. Unpack the source zip (`D32Next-<version>-src.zip`, folder
+   `core-<hash>/`). Start Vivado with no project open.
+2. **Dragon:** Tools > Run Tcl Script... > `core-<hash>/tools/vivado/build.tcl`.
+   Output `build/ks3/`.
+3. **CoCo:** in the Tcl console `set D32_MACHINE coco`, then Run Tcl Script
+   again. Output `build/coco/`.
+4. **Fallback HDMI (fb):** `set D32_FB 1` (D32_MACHINE still coco) and run:
+   `build/coco-fb/`; then `set D32_MACHINE dragon` and run: `build/ks3-fb/`.
+   Finish with `set D32_FB ""`.
+5. Each run ends with `D32Next: bitstream ... WNS=... WHS=...` in the Tcl
+   console (and `build/<dir>/progress.log`). Both must be >= 0; otherwise it
+   prints `WARNING timing not met` (see `build/<dir>/timing.rpt`) and that
+   bitstream must not be shipped.
+6. Never set `D32_ROM`/`D32_DOS` for a release: a standalone build bakes
+   the ROM into the bitstream.
+7. Copy the four `build/<dir>/ks3_top.bit` files (same folder names) into
+   `build/` of the git checkout and run
+   `sh tools/next/release.sh <version> build out`: `out/D32Next-<version>-KS3.zip`
+   (no ROMs, `core.cfg` without `resource=` lines, `core3.bit` + `core.bit`
+   per core) and `out/D32Next-<version>-src.zip`.
+
+Batch equivalent: `D32_MACHINE=coco D32_FB=1 vivado -mode batch -source
+tools/vivado/build.tcl`.
+
 ## Using other ROMs (enhanced BASIC, other revisions)
 
 On the board the helper loads the machine ROMs from the internal SD card:
 `0:/machines/dragon/` (Dragon) or `0:/machines/coco/` (CoCo). Copy any ROM
 files there (Dragon BASIC 16 KiB, Dragon 64 IC17 + IC18 16 KiB each, DOS
-8 KiB; CoCo Color / Extended BASIC and DOS 8 KiB each), e.g. Steve
-Woolham's Enhanced Dragon 32/64 BASIC. Then press F11, select **ROMs** and
+8 KiB; CoCo Color / Extended BASIC and DOS 8 KiB each), e.g. an enhanced
+or patched BASIC or another ROM revision. Then press F11, select **ROMs** and
 press Enter: the ROM page shows one line per ROM with the file in use.
 Enter on a line lists `default` (the standard file name) and every file of
 the right size; Enter on one saves the choice and restarts the machine with
 it (choosing the Dragon BASIC line makes it a Dragon 32, the D64 line a
 Dragon 64). A Dragon 64 pair is found by name: the IC18 file is the IC17
-file's name with its last `1` changed to `2` (`ED64_1.ROM` + `ED64_2.ROM`).
+file's name with its last `1` changed to `2` (`BAS64_1.ROM` + `BAS64_2.ROM`).
 Back returns to the main menu. The choices are kept in
 `d32next.cfg` (`rom=`, `d64rom1=`, `d64rom2=`, `ext=`, `dos=`), which can
 also be edited by hand. A ROM whose CRC is unknown is used with a warning

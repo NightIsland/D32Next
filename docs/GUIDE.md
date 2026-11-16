@@ -25,7 +25,7 @@ Contents
 7. Disks
 8. Tapes
 9. Cartridges
-10. Choosing ROMs, including Enhanced ROMs
+10. Choosing ROMs, including other ROMs
 11. Machine, turbo, fast disk, MMU and artefact colours
 12. Video and sound
 13. Joysticks
@@ -57,7 +57,8 @@ Each folder contains:
 
 Your package may also have a fallback version of a core in a folder such
 as `machines/cocofb/`. Use it only if your screen will not show the normal
-version over HDMI (section 12).
+version over HDMI (section 12). It uses the same ROM files and settings as the
+normal version, in `machines/dragon/` or `machines/coco/`.
 
 **Not included:** no ROMs and no disk images. The Dragon and CoCo BASIC
 ROMs and the disk operating systems (DragonDOS, RS-DOS) are still under
@@ -394,7 +395,7 @@ cartridge slot, as on a real machine with a disk interface plugged in.
 
 Only plain ROM cartridges are supported.
 
-## 10. Choosing ROMs, including Enhanced ROMs
+## 10. Choosing ROMs, including other ROMs
 
 ### The ROM page
 
@@ -425,7 +426,7 @@ one on the **Dragon 64** line makes it a Dragon 64.
 **Dragon 64 pairs.** A Dragon 64 needs two ROMs. You choose the IC17 file;
 the core finds the IC18 file by name: the IC17 name with its last `1`
 changed to `2`. For example `d64_1.rom` goes with `d64_2.rom`, and
-`ED64_1.ROM` with `ED64_2.ROM`. If there is no such file, the machine
+`BAS64_1.ROM` with `BAS64_2.ROM`. If there is no such file, the machine
 stays a Dragon 32 and the menu says so. You can name a different pair by
 hand in `d32next.cfg` (`d64rom1=` and `d64rom2=`, section 14).
 
@@ -436,11 +437,11 @@ Choose `default` to go back to the standard ROMs. (The Next firmware's
 early ROM loading, if `core.cfg` has the `resource=` lines, only applies to
 the standard names.)
 
-### Enhanced ROMs
+### Other ROMs
 
-Steve Woolham's Enhanced Dragon 32/64 BASIC ROMs work with D32Next as
-your own files. They are not part of D32Next and are not included in the
-package; get them from their author. Then:
+Other BASIC or DOS ROMs, such as an enhanced or patched Dragon 32/64 BASIC
+or another ROM revision, work with D32Next as your own files. They are not
+part of D32Next and are not included in the package. To use one:
 
 1. Copy the ROM files into `machines/dragon/` on the Internal card. For
    the Dragon 64 version, make sure the two files are named as a pair
@@ -700,7 +701,7 @@ ROM page.
 | `..., firmware's kept` (after one of the above)        | the core is using the copy the Next firmware loaded instead         | fix the file when convenient                                                      |
 | `..., no DOS`                                          | the DOS ROM could not be loaded; the machine runs without one       | as above                                                                          |
 | `<file>: missing, D32`                                 | a Dragon 64 ROM is missing, so the machine stays a Dragon 32        | add both Dragon 64 ROM files                                                      |
-| `<file>: unknown CRC 1234ABCD`                         | the ROM is not one the core knows; it is used anyway                | nothing, if it is the ROM you meant (for example an Enhanced ROM)                 |
+| `<file>: unknown CRC 1234ABCD`                         | the ROM is not one the core knows; it is used anyway                | nothing, if it is the ROM you meant (for example another BASIC)                   |
 
 ### Messages about media
 

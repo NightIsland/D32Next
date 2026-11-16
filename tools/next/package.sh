@@ -9,7 +9,8 @@
 #              the Dragon 64 pair d64_1.rom + d64_2.rom (16 KiB each, M6:
 #              copied if both are there)
 #              (ROMs are never in git; a standalone bitstream already holds
-#              them, the files are copied anyway)
+#              them, the files are copied anyway); ROMDIR "none" = the public
+#              package: no ROMs are checked or copied and RESOURCES=0
 #   OUTDIR     created: OUTDIR/machines/DIR/{core.bit, core3.bit, core.cfg,
 #              README.txt, d32.rom, ddos10.rom, carts/, disks/, tapes/}
 #   DIR, NAME  optional: core directory (default dragon) and menu name
@@ -33,8 +34,9 @@
 #
 # Copy OUTDIR/machines onto the root of the Next SD card.
 set -e
-[ $# -ge 3 ] && [ $# -le 5 ] || { sed -n '2,29p' "$0"; exit 2; }
+[ $# -ge 3 ] && [ $# -le 5 ] || { sed -n '2,30p' "$0"; exit 2; }
 bit=$1; roms=$2; out=$3
+pub=; [ "$roms" = none ] && pub=1
 here=$(cd "$(dirname "$0")" && pwd)
 root=$here/../..
 size() { wc -c < "$1" | tr -d ' '; }
@@ -42,7 +44,7 @@ crc() { python3 -c 'import sys, zlib; print("%08X" % zlib.crc32(open(sys.argv[1]
 if [ "${MACHINE:-dragon}" = coco ]; then           # M7: the CoCo bitstream
     dir=${4:-coco}; name=${5:-Tandy CoCo 1/2}; d=$out/machines/$dir
     [ -f "$bit" ] || { echo "no bitstream: $bit" >&2; exit 1; }
-    for r in extbas11.rom:A82A6254 bas13.rom:D8F4D15E disk11.rom:0B9C5415; do
+    [ -n "$pub" ] || for r in extbas11.rom:A82A6254 bas13.rom:D8F4D15E disk11.rom:0B9C5415; do
         f=$roms/${r%%:*}
         [ -f "$f" ] || { echo "missing $f" >&2; exit 1; }
         [ "$(size "$f")" = 8192 ] && [ "$(crc "$f")" = "${r##*:}" ] || { echo "$f: want 8192 bytes, CRC-32 ${r##*:}" >&2; exit 1; }
@@ -55,17 +57,17 @@ if [ "${MACHINE:-dragon}" = coco ]; then           # M7: the CoCo bitstream
     python3 "$root/tools/cart/mkcart.py" auto "$d/carts/TESTAUTO.ROM"
     python3 "$root/tools/cart/mkcart.py" exec "$d/carts/TESTEXEC.ROM"
     python3 "$root/tools/tape/mkcas.py" mc "$d/tapes/TESTMC.CAS"
-    install -m 644 "$roms/extbas11.rom" "$roms/bas13.rom" "$roms/disk11.rom" "$d/"
+    [ -n "$pub" ] || install -m 644 "$roms/extbas11.rom" "$roms/bas13.rom" "$roms/disk11.rom" "$d/"
     cat > "$d/README.txt" <<EOF
 D32Next - Tandy CoCo 1/2 core for the ZX Spectrum Next (KS3), GPLv3
 Built $(date -u +%Y-%m-%d) from $(cd "$here/../.." && git describe --always --dirty 2>/dev/null || echo unknown)
 Bitstream: $(basename "$bit"), $(size "$bit") bytes
 
 A 64K CoCo 2 (XRoar's "cocous": NTSC, 720x480p60 on HDMI; or a PAL build).
-ROMs, loaded by the core from this folder: extbas11.rom (Extended Colour
+ROMs, loaded by the core from machines/coco/ (also the fb build): extbas11.rom (Extended Colour
 BASIC 1.1), bas13.rom (Colour BASIC 1.3), disk11.rom (RS-DOS / Disk Extended
 Colour BASIC 1.1); others may be named in d32next.cfg (ext=, rom=, dos=), the
-DOS also in the media menu's "ROMs" row.
+DOS also in the media menu's "ROMs" row.$([ -n "$pub" ] && printf '\nNo ROMs are included: copy your own into machines/coco/ (GUIDE.md section 2).')
 Media menu: F11 or NMI+M, as on the Dragon core.  "New disk" makes a blank
 .DSK (35/40/80 tracks); DSKINI0 formats it.  "Artefacts" switches the PMODE 4
 artefact colours (off, blue/red, red/blue).
@@ -84,7 +86,7 @@ opt=
 [ -f "$roms/ddos12a.rom" ] && opt=ddos12a.rom:8192:D4041F0A
 # Dragon 64 (M6): XRoar's crclist d64_1 / d64_2 (60A4634C is the one tested)
 [ -f "$roms/d64_1.rom" ] && [ -f "$roms/d64_2.rom" ] && opt="$opt d64_1.rom:16384:84F68BF9/60A4634C/EE33AE92 d64_2.rom:16384:17893A42/1660AE35"
-for r in d32.rom:16384:E3879310 ddos10.rom:8192:B44536F6 $opt; do
+[ -n "$pub" ] || for r in d32.rom:16384:E3879310 ddos10.rom:8192:B44536F6 $opt; do
     n=${r%%:*}; c=${r##*:}; l=${r#*:}; l=${l%:*}; f=$roms/$n
     [ -f "$f" ] || { echo "missing $f" >&2; exit 1; }
     [ "$(size "$f")" = "$l" ] || { echo "$f: $(size "$f") bytes, want $l" >&2; exit 1; }
@@ -95,34 +97,37 @@ mkdir -p "$d/carts" "$d/disks" "$d/tapes"
 cp "$bit" "$d/core.bit"
 cp "$bit" "$d/core3.bit"            # System/Next 26.11 firmware: issue 5 (KS3) loads core3.bit
 cp "$root/fw/d32mon.bin" "$d/"       # M11: the CPU debug monitor overlay (F9; fw/Makefile)
-sed "s|^name=.*|name=$name|" "$here/core.cfg" | { [ "${RESOURCES:-1}" = 0 ] && grep -v '^resource=' || cat; } > "$d/core.cfg"
+res=${RESOURCES:-1}; [ -n "$pub" ] && res=0
+sed "s|^name=.*|name=$name|" "$here/core.cfg" | { [ "$res" = 0 ] && grep -v '^resource=' || cat; } > "$d/core.cfg"
 grep -q "^name=$name\$" "$d/core.cfg" || { echo "core.cfg: name line missing" >&2; exit 1; }
 if [ -n "$NXI_IMAGE" ]; then python3 "$here/mknxi.py" "$NXI_IMAGE" "$d/core.nxi"; else python3 "$here/mknxi.py" --title dragon "$d/core.nxi"; fi
 python3 "$root/tools/cart/mkcart.py" auto "$d/carts/TESTAUTO.ROM"
 python3 "$root/tools/cart/mkcart.py" exec "$d/carts/TESTEXEC.ROM"
 python3 "$root/tools/dos/mkdisk.py" "$d/disks/TEST.DSK" --test
 python3 "$root/tools/next/mkcas.py" "$d/tapes/TEST.CAS"
-install -m 644 "$roms/d32.rom" "$roms/ddos10.rom" $(for r in $opt; do echo "$roms/${r%%:*}"; done) "$d/"
+[ -n "$pub" ] || install -m 644 "$roms/d32.rom" "$roms/ddos10.rom" $(for r in $opt; do echo "$roms/${r%%:*}"; done) "$d/"
 cat > "$d/README.txt" <<EOF
 D32Next - Dragon 32 core for the ZX Spectrum Next (KS3), GPLv3
 Built $(date -u +%Y-%m-%d) from $(cd "$here/../.." && git describe --always --dirty 2>/dev/null || echo unknown)
 Bitstream: $(basename "$bit"), $(size "$bit") bytes
 
 Files: core3.bit (System/Next 26.11 firmware on KS3), core.bit (same, for older firmware),
-core.cfg, d32.rom (Dragon 32 BASIC, CRC-32 E3879310), ddos10.rom
+core.cfg, $([ -n "$pub" ] && echo "core.nxi, d32mon.bin.  No ROMs are included: copy your own into
+machines/dragon/ (GUIDE.md section 2): ")d32.rom (Dragon 32 BASIC, CRC-32 E3879310), ddos10.rom
 (DragonDOS 1.0, CRC-32 B44536F6)$(case "$opt" in *ddos12a*) echo ", ddos12a.rom (DragonDOS 1.2a, D4041F0A)";; esac)$(case "$opt" in *d64_1*) echo ", d64_1.rom + d64_2.rom (Dragon 64 BASIC)";; esac).
-core.cfg $( [ "${RESOURCES:-1}" = 0 ] && echo "has no resource= lines" || echo "has the resource= lines").
+core.cfg $( [ "$res" = 0 ] && echo "has no resource= lines" || echo "has the resource= lines").
 
-ROMs: the core loads its BASIC and DOS ROM from this folder itself: d32.rom
+ROMs: the core loads its BASIC and DOS ROM from machines/dragon/ itself (also
+the fb build; d32next.cfg is there too): d32.rom
 and the DOS chosen in the media menu's "ROMs" row (none, or any 8 KiB file
-here), saved in d32next.cfg as rom=... and dos=... (default d32.rom and
+there), saved in d32next.cfg as rom=... and dos=... (default d32.rom and
 ddos10.rom; dos=none: no DOS).  Changing the DOS restarts the Dragon (cold
 reset, memory cleared).  Known ROMs are checked by CRC-32; another file is
 used with a warning on the menu.  If the BASIC ROM is missing, the menu opens
 and names the file.
 Dragon 64: the menu's "Machine" row switches between Dragon 32 and Dragon 64
 (saved as machine=d32 / machine=d64; cold reset).  The Dragon 64 needs
-d64_1.rom (IC17, 32K-mode BASIC) and d64_2.rom (IC18, 64K-mode BASIC) here;
+d64_1.rom (IC17, 32K-mode BASIC) and d64_2.rom (IC18, 64K-mode BASIC) there;
 without them it stays a Dragon 32 and the menu says so.  EXEC (no address)
 starts the Dragon 64's 64K mode.
 core.cfg's two resource= lines are optional.  With them the Next firmware
