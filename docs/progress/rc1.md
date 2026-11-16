@@ -40,7 +40,14 @@
   board-clock time after the 16x part (which differs per build), so the frame
   phase decides.  Check: `tick N` before the 1x `type RUN|` in both builds; same
   T in both = harness (pin it), different = a DEAD1 1x bug (bisect).
-- Experiments running (board lane done; uncommitted pins in rec.script
+- Results: rec PASS with `tick 191506640` (motor-on phase 67056, not XRoar's
+  124864); now trying the exact phase `tick 191564448` (out/exp-rec2.log).
+  turbo pinned `tick 180000000`: turbo T 18, turbo-d1 T 19 at the SAME machine
+  tick = not harness: the DEAD1 build is slower at 1x after 16x (DEAD1 is not
+  a release build).  Bisect: 8ce77c2 tree in sim/board/out/bis/8ce77c2 (git
+  archive + pinned turbo.script), make turbo-d1 there; candidates be0a0ee,
+  561da19 (posted writes), f49932c (M10.3).
+- Earlier (board lane done; uncommitted pins in rec.script
   `tick 191506640` and turbo.script `tick 180000000`; `make J=1 rec turbo-d1
   turbo` in sim/board, logs sim/board/out/exp-*.log).
 
