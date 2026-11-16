@@ -40,6 +40,9 @@
   board-clock time after the 16x part (which differs per build), so the frame
   phase decides.  Check: `tick N` before the 1x `type RUN|` in both builds; same
   T in both = harness (pin it), different = a DEAD1 1x bug (bisect).
+- Experiments running (board lane done; uncommitted pins in rec.script
+  `tick 191506640` and turbo.script `tick 180000000`; `make J=1 rec turbo-d1
+  turbo` in sim/board, logs sim/board/out/exp-*.log).
 
 ## Next
 - Suite green: `git tag green-2026-11-<dd> 93518ae`; RELEASE-NOTES "The full
