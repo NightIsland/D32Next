@@ -65,7 +65,8 @@ formatting, tape loading and recording, the Dragon 64, the CoCo, and
 OS-9 Level One V1.2 and NitrOS-9 Level 1 and Level 2 (with the MMU). Board
 level tests drive the complete design (menu, SD card, disk write-back) and
 compare the resulting disk and tape files with XRoar's. The full test suite
-passed on 14 November 2026 (48 tests). Turbo is, by design, not
+passed on 16 November 2026 (48 of 49 tests; the one failure is in an
+experimental turbo build option that release builds do not use). Turbo is, by design, not
 cycle-exact.
 
 Where XRoar simplifies the real hardware, D32Next follows XRoar unless

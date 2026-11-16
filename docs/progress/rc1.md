@@ -65,7 +65,9 @@
   the user's bitstreams in build/).
 
 ## Gates passed
-- see sim/gates/full.txt
+- Full suite (16 Nov, 69332 s): 47 PASS, 2 FAIL (board rec: fixed by the pin,
+  re-gated PASS with turbo in sim/gates/gates.txt; board turbo-d1: known
+  failure, user 16 Nov: ship RC1 with it).  RELEASE-NOTES: 48 of 49.
 
 ## Pitfalls
 - Never ship ROMs/disk images (TEST.DSK is ours: shipped, user 15 Nov).
