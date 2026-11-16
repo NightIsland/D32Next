@@ -23,6 +23,16 @@
 
 ## In progress
 - Full suite (sim/gates/full.txt, full.log).
+- **board rec FAIL** (16 Nov, 93518ae tree; last PASS bb9ccd3 15 Nov): CLOAD
+  of REC.CAS: the second motor-on (after the namefile) is 1600 ticks later
+  than XRoar's (gap 43024 vs 41424) = an IRQ in the gap: the CLOAD's frame
+  phase differs (board motor-on 8528 ticks after FS, XRoar 124864; board
+  m_tick = tapelog tick - 649963, from the boot motor pulse 650987 vs XRoar
+  1024).  Harness, like fmt (8 Nov): rec.script's CLOAD is sleep-timed and
+  tidy's fw changes moved it.  Fix after the suite: `tick N` before
+  `type CLOAD"A"|`; run 1 N1 = 190937552 + 2*284544 = 191506640, measure
+  motor-on T1 (m_tick), then N2 = N1 + ((124864 - T1) mod 284544).
+  Run alone: `cd sim/board && make rec` (only after the suite is DONE).
 
 ## Next
 - Suite green: `git tag green-2026-11-<dd> 93518ae`; RELEASE-NOTES "The full
