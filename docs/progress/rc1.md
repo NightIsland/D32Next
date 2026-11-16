@@ -64,6 +64,11 @@
   `sh tools/next/release.sh 1.0-RC1 none out` (source zip; the KS3 zip needs
   the user's bitstreams in build/).
 
+## Status 16 Nov 20:15: DONE
+- Tag green-2026-11-16 on cf45fe6.  out/D32Next-1.0-RC1-src.zip (core-cf45fe6/,
+  289 files; no *.rom/disk/trace files, no ROM byte runs).  KS3 SD zip: after
+  the user's Vivado builds, `sh tools/next/release.sh 1.0-RC1 build out`.
+
 ## Gates passed
 - Full suite (16 Nov, 69332 s): 47 PASS, 2 FAIL (board rec: fixed by the pin,
   re-gated PASS with turbo in sim/gates/gates.txt; board turbo-d1: known
