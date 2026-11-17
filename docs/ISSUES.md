@@ -1352,3 +1352,50 @@ Progress note: docs/progress/os9.md (disks, scenarios, results).
    emulation, only adds HAZARD tags, which can only mask more).
 5. **sim/board rom64**: d64_1.rom on master is now 84F68BF9, so rom64.script
    expects that CRC (and the ROM CRC e6f290da).
+
+## 2026-11-17 — Stewart Orchard's tmgtest v1.3 vs XRoar (branch tmgtest, from master 9edd1a3)
+
+Spec: ROADMAP "Validation extras".  Progress note: docs/progress/tmgtest.md.
+
+1. **Setup.** The program (PAL Dragon video timing tests, S. Orchard 2014;
+   $D32_REF/tmgtest/tmgtest_v1_3, never committed) is Orchard's own .bin
+   (asm6809 2.3.1 build; asm6809 itself is not reachable from here, so the
+   .asm is not rebuilt or committed).  `tools/cart/mkcart.py bin` wraps it in
+   a plain cartridge that copies it to $4000 (EXEC 49152), the cheapest
+   restart-safe load (no tape, no DOS).  sim/system `make tmgtest`: Dragon 32
+   and Dragon 64, a key script walks every menu (digit, then a space per
+   page, 10 frames each): 61 pages, 910 frames per machine, bus + frames vs
+   XRoar (~17 min).  `tmgtest-short`: D32, menus 1, 2, 4 (17 pages).  Skips
+   with a message if the .bin is missing; gates.sh hashes the .bin (or its
+   absence) into the fingerprint.
+2. **Result: identical to XRoar** on both machines (16 199 799 bus cycles and
+   910 frames each; only HAZARD-masked bytes of the page redraws differ, as
+   everywhere).  No RTL change.  Pages viewed (cropped around the pattern):
+   every highlighted area covers the test pattern exactly, except where the
+   test itself says otherwise: 8.6 and 9.1-9.6 print "IRQ SUPPRESSED - NO
+   ALIGNMENT" and show no highlight; menu 4 (D32 HSYNC count) does not align
+   on the 64 and menu 5 (D64 HSYNC count, its 2 x 25 padding lines without
+   HS) not on the 32 except 11.6 (both gaps).  So XRoar's PAL padding, D64
+   HS inhibit, PIA IRQ and SAM/VDG timing all hold in the core.
+3. **Testbench fix (sim/system/tb.cpp).** The first run diverged at frame 403:
+   a scripted key release at an FS rise fell on the very tick of an $FF00 read
+   (the tests sync to FS).  XRoar runs that tick's events before the read; the
+   core sees key changes 5 clks late (dragon_core.v keyboard comment: "only a
+   scripted key change at the very tick of a read could show").  On hardware
+   keys are asynchronous, so this is stimulus only: tb.cpp now applies a
+   frame's scripted keys 6 ticks before its FS rise (VDG pos 906 of scanline
+   261, not paused; otherwise at the rise as before) and still logs KEYS at
+   the rise.  A read ending 1-5 ticks before a rise would now see the new
+   keys early; at R=0 cycle ends fall on the rise or 16 ticks before it, and
+   the sim/system gates that script keys were re-run (below).
+4. **KS3 board model** (sim/board, one-off, not a gate): page 8.1 (19-phase
+   IRQ, phase 1, (A)) typed over PS/2 (`--dos tmg.rom --type 66 'EXEC
+   49152|~3'`, 200 frames).  The DOS_LOAD build (HDMI 576p; the plain build
+   loads no cartridge): RESULT PASS, the output frames equal the core's, and
+   the core's last 25 frames equal XRoar's frame of that page; the pattern
+   aligns on the HDMI image.  The FB build (`--fb --halfs 17582 18519`): every
+   output frame one whole machine frame in order, the core's frames equal
+   XRoar's; its repeat/drop count (13/14 while BASIC's screen is static
+   during the typing) fails the nominal-ratio check, which identifies frames
+   by content and so needs distinct frames (`make fb` uses --nmi, fbrate
+   --want any): not a frame-buffer fault.

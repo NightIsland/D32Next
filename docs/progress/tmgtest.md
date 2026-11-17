@@ -27,9 +27,8 @@
   the 32).  Docs: TESTPLAN 12a, ROADMAP, RELEASE-NOTES done.
 
 ## In progress / next
-- Board model: HDMI build, page 3.1 (out/tmg, `--type 66 'EXEC 49152|~3'`,
-  200 frames, --dos tmg.rom); then FB build if cheap; compare the last core
-  frame with an XRoar frame of the same page.
+- Board model DONE (ISSUES item 4): DOS_LOAD HDMI build PASS, FB build
+  frames OK (repeat/drop count artefact).
 - ISSUES entry; rebase; final gates: GATES='sim/system:tmgtest-short
   sim/system:ghost sim/system:cart sim/system:d64-short sim/system:rate
   sim/system:warm' + smoke (tb.cpp changed: every sim/system gate re-runs).
