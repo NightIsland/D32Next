@@ -807,12 +807,15 @@ int main(int argc, char **argv) {
 				// M11, known limitation (BOARD.md "CPU debug monitor"): a debug stop before the
 				// first frame since a cold reset runs the board's stream from its stale position,
 				// so the output relocks once more when the core's first frame comes
-				static int dh_p = 0;
+				// (relock or not, depending on where the stale position meets the core's
+				// first frame: the frames just after that resume are not compared either)
+				static int dh_p = 0, dh_early = 0;
 				int dh = R->ks3_board__DOT__core__DOT__dbg_hold;
 				if (dh && !dh_p && !R->ks3_board__DOT__fs_seen && load_done_seen) {
-					relock_ok++; skip_frames = 3; dbg_early++;
+					relock_ok++; skip_frames = 3; dbg_early++; dh_early = 1;
 					printf("video: debug stop before the first frame since a cold reset: one more relock allowed\n");
 				}
+				if (!dh && dh_p && dh_early) { skip_frames = 3; dh_early = 0; }
 				dh_p = dh;
 				// skip the frames of a later cold reset and 3 after it: a power cycle ("restart")
 				// holds the core until the helper has read the card (M6 #10), not 1023 clks
