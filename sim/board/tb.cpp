@@ -340,6 +340,7 @@ int main(int argc, char **argv) {
 	// by a stop is joined with its rest after the resume, as the FB writer does
 	std::vector<std::vector<uint8_t>> mfr(8, std::vector<uint8_t>(912 * 312, 0));
 	long m_frame = -1, stop_out = -1000, fb_frz = 0, fb_frzshow = 0, fb_stopfr = 0; int m_line = -1, m_x = -1;
+	long fb_joined = 0; int fb_resumed = 0, fb_lp = -1;   // the frame a stop interrupted, checked in SRAM when complete
 	std::vector<uint8_t> line(912);
 	long frames_seen = 0;
 	// output capture
@@ -434,6 +435,8 @@ int main(int argc, char **argv) {
 				if (got < fb_last) FAIL("output frame %ld shows input frame %ld after %ld", out_frame, got, fb_last);
 				else if (got == fb_last) { if (stopr) fb_frz++; else fb_rep++; }
 				else if (fb_last >= 0) fb_drop += got - fb_last - 1;
+				if (got == fb_last || (fb_last >= 0 && got > fb_last + 1))
+					printf("fb: output frame %ld shows machine frame %ld after %ld%s\n", out_frame, got, fb_last, stopr ? " (core stopped)" : "");
 				fb_last = got;
 				if (out_frame == stop_out && (R->ks3_board__DOT__hlp__DOT__osd_m & 2)) fb_frzshow++;
 			} else if (stopr) {                    // while stopped: the replacement stream (OSD), written
@@ -665,7 +668,23 @@ int main(int argc, char **argv) {
 						}
 					}
 				}
-				if (R->ks3_board__DOT__c_stop) stop_out = out_frame;
+				if (R->ks3_board__DOT__c_stop) { stop_out = out_frame; if (fb && m_frame >= 0) fb_resumed = 1; }
+				// frame buffer: the first buffer completed after a stop (W -> L) holds the interrupted
+				// machine frame joined with its rest: compare it in SRAM with mfr (whatever the output shows)
+				if (fb && R->ks3_board__DOT__fb_l != fb_lp) {
+					fb_lp = R->ks3_board__DOT__fb_l;
+					if (fb_resumed && !R->ks3_board__DOT__c_stop) {
+						long bad = 0;
+						for (int y = 0; y < (ntsc ? 240 : 288); y++)
+							for (int x = 0; x < 720; x += 2) {
+								int v = sram[0x060000 + (fb_lp << 16) + (y << 7) + x / 8] >> (4 * (x / 2 % 4)) & 15;
+								if (v != exp_idx(&mfr[(m_frame - 1) & 7][(VST + y) * 912], 150 + x)) bad++;
+							}
+						if (bad) FAIL("frame buffer: machine frame %ld (resumed after a stop): %ld dots differ in SRAM", m_frame - 1, bad);
+						else printf("fb: machine frame %ld, interrupted by a stop, is whole in the frame buffer\n", m_frame - 1);
+						fb_joined++; fb_resumed = 0;
+					}
+				}
 				// the core ticks: ce, not paused, not held by its debug unit (M11)
 				bool cticks = R->ks3_board__DOT__ce && !R->ks3_board__DOT__c_pause && !R->ks3_board__DOT__core__DOT__dbg_hold;
 				if (R->ks3_board__DOT__core_reset) m_tick = 0; else if (cticks) m_tick++;
@@ -1335,7 +1354,10 @@ done:
 		printf("frame buffer: core stopped: %ld frames of the OSD stream, %ld repeats of the frozen frame (%ld shown by OSD [1])\n",
 		       fb_stopfr, fb_frz, fb_frzshow);
 	if ((want == "rep" && !fb_rep) || (want == "drop" && !fb_drop)) FAIL("frame buffer: no %s seen", want.c_str());
-	if (fb && want.empty() && (fb_rep || fb_drop)) FAIL("frame buffer: unexpected repeat/drop at the nominal clock ratio");
+	// (after a stop the output's phase against the machine is arbitrary, so the nominal ratio can sit
+	// at the coincidence where repeat/drop pairs come: allowed then; the joined frame is checked in SRAM)
+	if (fb && want.empty() && (fb_rep || fb_drop) && !fb_joined) FAIL("frame buffer: unexpected repeat/drop at the nominal clock ratio");
+	if (fb && fb_resumed && m_frame > 0) FAIL("frame buffer: no frame completed after the last stop");
 	if (nmi_start) {
 		printf("diag: %ld frames equal the template render, %ld tone edges at 500/1000 Hz\n", diag_checked, tone_edges);
 		if (!diag_checked) FAIL("no diagnostics frame checked");
