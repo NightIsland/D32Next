@@ -324,6 +324,77 @@ and the hardware halves need the KS3 with its Pi.
 Per CLAUDE.md, every stage branch runs its targeted short gates + smoke
 after a rebase onto master; the new `becker` sim joins the system area.
 
+### As built: P3 and P4 in XRoar (17 Nov, branch os9dw)
+
+Everything in `tools/os9dw/` (GPLv3; no NitrOS-9 or Microware code
+committed, images generated locally). Proved in XRoar 1.12.1 only; the sim
+halves wait for the core's Becker port (P1, built in parallel).
+
+- **Server.** pyDriveWire 0.6 doesn't run here (Python 2 only, no python2
+  on the host). `dwserver.py` is our own small DriveWire 4 server, written
+  from the DriveWire specification: disk ops (READEX/REREADEX, WRITE/REWRIT
+  with checksums, GETSTAT/SETSTAT), DWINIT (answers 4, as DW4), a fixed
+  OP_TIME, virtual serial (SERREAD "nothing", SERWRITE, FASTWRITE,
+  SERWRITEM to `n<port>.txt`, SERINIT/TERM, SERSETSTAT incl. SS.ComSt),
+  named-object mount "not found"; `--mute` = an enabled Becker port with
+  nothing answering. TCP for XRoar's `-cart-becker` port; on the Pi it
+  would need a serial front end (or pyDriveWire, P0).
+- **XRoar runs real time.** XRoar's Becker port is wall-clock: at
+  `-no-ratelimit` (~1500x) one server round trip costs 0.1-0.3 emulated
+  seconds, against dwread's ~0.4 s timeout. `run.sh` therefore runs XRoar
+  rate-limited; a scenario takes 1.5-2 min. Disk contents are compared, not
+  traces.
+- **dwgen.sh** (the os9gen-style script): assembles `rbdw`, `dwio`
+  (`BECKER`, `BECKBASE` $FF49 / $FF41), `X0`-`X3`, `scdwv`, `N`, `N1`-`N4`
+  from the user's NitrOS-9 checkout (Level 1, or Level 2 for the immunity
+  build) and appends them to the disk's OS9Boot, replacing earlier copies.
+  It writes the RBF structures itself: ToolShed's `os9 gen` allocates
+  first-fit and fragmented OS9Boot on the nearly full V1.2 disk ("boot is
+  fragmented", disk changed anyway); the original kernels need it in one
+  piece. The kernel track is untouched.
+- **`os9l1.patch`** (Level One only; NitrOS-9 takes the old paths):
+  1. *Direct page* (found in XRoar, not by the source review): the original
+     kernels clear their globals from D.FMBM ($20) up only, so
+     `D.DWSubAddr` ($0C-$0D) holds what DragonDOS left (non-zero) and rbdw
+     skipped linking dwio and jumped into garbage (DIR /X0 hung without a
+     single Becker access). rbdw and scdwv now F$Link dwio and set it up
+     unless `D.DWSubAddr` already holds dwio's entry point. Otherwise no
+     clash: no system module of the original boot files or kernels (V1.2,
+     V2.0, Tandy V1.00-V2.01) addresses $0B-$0F (static scan of the
+     disassembly; the hits were data tables), and the runs pass.
+  2. *F$VIRQ*: which clocks have it (disassembly): Dragon V1.2 and V2.0
+     and Tandy V1.00/V1.01 no (their tick routine updates the time and jumps
+     through `D.Clock`); Tandy V2.00/V2.01 yes (its clock polls a VIRQ table
+     at D.CLTb, like NitrOS-9's). On E$UnkSvc dwio now calls F$Time +
+     F$STime once (starting the clock without losing the user's time; the
+     NitrOS-9 default time if none was set) and retries; if F$VIRQ is still
+     unknown it hooks `D.Clock`: every tick it counts dwio's poll interval
+     (the VIRQ packet's count/reset, so the poll-rate logic is unchanged),
+     calls the poll routine and jumps on to the kernel's tick routine.
+     *Correction to section 4:* "poll from the existing 50 Hz IRQ through
+     F$IRQ" doesn't work on these kernels: their VSYNC tick never reaches
+     the IRQ polling table (KBVDIO/CCIO and the clock handle it and go to
+     D.AltIRQ / D.Clock); the F$IRQ entry is still installed, harmlessly.
+- **NitrOS-9 recipes** (`nitros9.sh`): `coco1` = upstream recipe
+  `coco/dw` (dw.bl: boot_dw, DD on DriveWire drive 0, clock2_dw) with
+  `BECKER=1`, plus `X0`, rb1773 + `D0`, scdwv + `N`-`N4`: the CoCo boots
+  from a floppy holding only the kernel track (Disk BASIC `DOS`), the rest
+  over DriveWire. `dragon-l2` = our L2 build (tools/os9l2/build.sh) +
+  `dwgen.sh dragon-l2`. Dragon 64 Level 1: the current tree has no recipe;
+  ours (the CoCo recipe's shape with the d64 modules, kernel track on track
+  34 loaded by stage0_d64 since $1019 bytes don't fit the boot area) built
+  but hung after "NITROS9 BOOT", so it was dropped: `dwgen.sh dragon` on an
+  existing D64 NitrOS-9 Level 1 disk (the user's V3.2.5 NITR09.DSK) instead.
+- **Gate** `tools/os9dw` (`short` per branch, `all` in the full tier; area
+  table in tools/gates.sh): `test.sh` boots each system from its floppy,
+  types `DIR /X0`, `COPY /D0/DWT /X0/S1`, `COPY /X0/S1 /D0/S2`,
+  `COPY /D0/DWT /N1`, `DIR /X0`, and checks S1 and S2 against DWT, DWT on
+  channel 1 at the server, and that dwio's poller ran; `-ns` scenarios use
+  a server that never answers: `DIR /X0` fails, the next floppy COPY must
+  complete. Missing ROMs, OS-9 disks or NitrOS-9 checkout: SKIP.
+
+RESULTS_TABLE
+
 ## 9. Risks
 
 | risk | handling |

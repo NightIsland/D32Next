@@ -336,6 +336,13 @@ levels). FP acceleration by PC (option f) goes to the later pile.
   Write-up: docs/investigations/m15-network.md (Becker port + helper DriveWire server, then ESP channels; ~45-75 h).
   Discuss with the user before starting (16 Nov: questions on what DriveWire can support).
   Plan: docs/investigations/pi-storage-network.md (16 Nov, Pi-hosted hard disks + network: DriveWire over a Becker port bridged to the Pi's UART, staged P0-P11; ESP kept as non-Pi fallback).
+  **P3 + P4 in XRoar (os9dw, 17 Nov):** tools/os9dw: own DriveWire server
+  (pyDriveWire is Python 2 only), `dwgen.sh` adds rbdw/dwio/X0-X3/scdwv/N1-N4
+  to the user's own OS9Boot (Dragon OS-9 V1.2/V2.0, Tandy OS-9 L1
+  V1.00-V2.01, NitrOS-9 L1 D64) with a Level One patch (D.Clock poll hook,
+  uncleared D.DWSubAddr), NitrOS-9 recipes (CoCo 1 booted over DriveWire,
+  Dragon L2 + MMU); gate tools/os9dw:short/all. Sim halves wait for P1
+  (the core's Becker port). Plan doc "As built".
 
 * **M16 Dragon Beta / Dragon 128** (user, 1 Nov; first look by the Architect).
   - Hardware (MAME dgn_beta driver notes; World of Dragon forum, Phill's

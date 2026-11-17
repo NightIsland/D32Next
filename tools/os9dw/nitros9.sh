@@ -5,9 +5,10 @@
 # commit them.
 #   sh tools/os9dw/nitros9.sh OUTDIR [coco1] [dragon-l2]
 #   coco1      NitrOS-9 Level 1 for a 64K CoCo 1/2 booted over DriveWire: the
-#              recipe coco/dw (bootlist dw.bl: boot_dw, rbdw, dwio, /DD = /X0,
-#              x1-x3, clock2_dw) built with BECKER=1 (Becker port $FF41),
-#              plus rb1773 + /D0 and scdwv + /N, /N1-/N4.
+#              recipe coco/dw (bootlist dw.bl: boot_dw, rbdw, dwio, /DD =
+#              DriveWire drive 0, x1-x3, clock2_dw) built with BECKER=1
+#              (Becker port $FF41), plus /X0, rb1773 + /D0 and scdwv + /N,
+#              /N1-/N4.
 #              OUTDIR/coco1-x0.dsk is the DriveWire disk (drive 0: OS9Boot,
 #              CMDS, startup); OUTDIR/coco1-boot.dsk a 35-track floppy that
 #              holds only the kernel track, for Disk BASIC's DOS command (or
@@ -44,7 +45,7 @@ STARTUP = $(NITROS9DIR)/level1/$(PORT)/startup.dw
 OS9FORMAT_CMD = os9 format -t1024 -ss -dd
 KERNEL_TRACK = rel krn krnp2 init boot_dw
 AFLAGS_EXTRA = -DBECKER=1
-RBF = rbf rbdw dwio ddx0 x1 x2 x3 rb1773 d0_35s
+RBF = rbf rbdw dwio ddx0 x0 x1 x2 x3 rb1773 d0_35s
 CLOCK = clock_60hz clock2_dw
 BOOTMODS_EXTRA = scdwv n n1 n2 n3 n4
 CMDS_EXTRA += dw inetd telnet httpd
