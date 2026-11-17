@@ -118,7 +118,14 @@ table: the 80-column OSD, the FB frozen frame and the `e` editor screen.
   the help and editor pages are compared with sim/golden/mon), `peek` reads
   the core's RAM, and frame-buffer builds check the stop model (machine
   frames `mfr` without the stopped stretches; `frozen`).
-* Cost (yosys): see the progress note / ROADMAP M11 line.
+* Cost (yosys, total design vs master a596b02): Dragon +39 LUT, +13 FF;
+  CoCo -41 LUT (ABC noise), +13 FF; Dragon fb +30 LUT, +25 FF; CoCo fb -14
+  LUT, +27 FF; 0 BRAM (plan: ~50 LUT). Where it sits: the 80-column mux is
+  between the helper's OSD RAM output and the font RAMB18 address (clk_sys,
+  single cycle, ~2 levels: far from the clk_sys limit); the FB parts are
+  clk_sys writer-side registers (FIFO data / buffer select, rotation enable)
+  and the reader's buffer choice at a frame start. Nothing in clk_pix, the
+  HDMI encoder or the core's multicycle cone.
 
 Request (user, 31 Oct): Phoebus Dokos wants CPU debugging in every core. The
 user wants a full machine-code monitor, not GDB: registers and memory view/edit,

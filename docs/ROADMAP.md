@@ -177,6 +177,10 @@ Post-v1.0 extras, in order (user, 7 Nov, after M12; docs/investigations/hotspot-
 5. **M11** phase 2: **built 17 Nov (branch m11p2: line assembler,
    watchpoints, trace ring, symbols, I/O decode; yosys Dragon +299 LUT,
    +232 FF, +0.5 BRAM; 80-column OSD and FB frozen frame left for a 2b)**;
+   phase 2b **built 17 Nov (branch m11p2b: 80-column OSD, not in -fb builds;
+   FB frozen frame with seamless resume; `e` memory editor; yosys vs master:
+   Dragon +39 LUT +13 FF, CoCo -41 / +13 (ABC noise), Dragon fb +30 / +25,
+   CoCo fb -14 / +27, 0 BRAM)**;
    phase 3 (Pi) after M8; **M8** Pi Zero back end; **M13** KS2 basic Dragon 64
    build, if wanted; investigations **M14** serial, **M15** network, **M16**
    Dragon Beta, **M17** NextDOS, **M18** hard disks (below). Research
