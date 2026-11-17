@@ -227,7 +227,11 @@ assign bus_p3_mtr_n_o = 1'b1; assign bus_p3_drd_n_o = 1'b1; assign bus_p3_dwr_n_
 assign i2c_scl_io = 1'bz;   assign i2c_sda_io = 1'bz;
 assign esp_gpio0_io = 1'bz; assign esp_gpio2_io = 1'bz;
 assign esp_tx_o = 1'b1;     assign esp_cts_n_o = 1'b1;
-assign accel_io = 28'hzzzzzzz;
+// Pi header (P2): the Pi UART while the Becker port is on (ks3_board "Pi
+// UART"): GPIO 14 TXD0 in, 15 RXD0 out, 16 CTS0 out (our RTS), 17 RTS0 in
+// (our CTS); every other pin, and all of them while it is off, released.
+wire pi_txd, pi_rts_n, pi_on;
+assign accel_io = {10'hzzz, pi_on ? pi_rts_n : 1'bz, pi_on ? pi_txd : 1'bz, 14'hzzzz};
 assign adc_control_o = 1'bz;
 assign extras_o = 1'bz;     assign extras_2_io = 1'bz;  assign extras_3_io = 1'bz;
 
@@ -412,7 +416,8 @@ ks3_board #(
     .hd_audio_l(hd_audio_l), .hd_audio_r(hd_audio_r), .hd_audio_en(hd_audio_en),
     .vga_r(vga_r), .vga_g(vga_g), .vga_b(vga_b), .vga_hs_n(vga_hs_n), .vga_vs_n(vga_vs_n),
     .vid_locked(), .clk_d64(clk_d64), .vid_hold(vid_hold),
-    .xadc_en(xadc_en), .xadc_addr(xadc_addr), .xadc_do(xadc_do), .xadc_rdy(xadc_rdy));
+    .xadc_en(xadc_en), .xadc_addr(xadc_addr), .xadc_do(xadc_do), .xadc_rdy(xadc_rdy),
+    .pi_rxd(accel_io[14]), .pi_cts_n(accel_io[17]), .pi_txd(pi_txd), .pi_rts_n(pi_rts_n), .pi_on(pi_on));
 
 // XADC (hwfix, KS3 first hardware: temperature and supply check on the
 // menu and the monitor's io page): no attributes = default mode (UG480: the

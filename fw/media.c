@@ -93,15 +93,15 @@ static uint32_t core_stop(void)
 // ---- settings file ----------------------------------------------------------
 
 // keys after machine=: file names (0-4), then one digit 0..max (5-8)
-static const char *key[9] = { "rom", "dos", "ext", "d64rom1", "d64rom2", "artefact", "turbo", "fastdisk", "mmu" };
-static char *const set[9] = { rom_name, dos_name, ext_name, d64_name[0], d64_name[1],
-                              (char *)&art_mode, (char *)&turbo, (char *)&fastdisk, (char *)&mmu };
+static const char *key[10] = { "rom", "dos", "ext", "d64rom1", "d64rom2", "artefact", "turbo", "fastdisk", "mmu", "becker" };
+static char *const set[10] = { rom_name, dos_name, ext_name, d64_name[0], d64_name[1],
+                               (char *)&art_mode, (char *)&turbo, (char *)&fastdisk, (char *)&mmu, (char *)&becker };
 
 void media_save(void)
 {
     char *t = (char *)buf, *p = t;           // (the transfer buffer is free here)
     p = cpy(cpy(cpy(p, "machine="), coco ? "coco" : machine64 ? "d64" : "d32"), "\n");
-    for (int k = 0; k < 9; k++) {
+    for (int k = 0; k < 10; k++) {
         if (coco ? k == 3 || k == 4 : k == 2 || k == 5) continue;   // CoCo: no d64rom1/2; Dragon: no ext, artefact
         p = cpy(cpy(p, key[k]), "=");
         if (k > 4) *p++ = '0' + *set[k]; else p = cpy(p, set[k]);
@@ -134,7 +134,7 @@ void media_init(int pass)                      // 0: machine=, rom=, dos= (the R
         if (!v) continue;
         *v++ = 0;
         if (!pass && !strcmp(l, "machine")) machine64 = !coco && !strncmp(v, "d64", 3);
-        for (int k = 0; k < 9 && !pass; k++)
+        for (int k = 0; k < 10 && !pass; k++)
             if (!strcmp(l, key[k])) {
                 char *d = set[k];
                 int i = 0;
@@ -157,6 +157,7 @@ void media_init(int pass)                      // 0: machine=, rom=, dos= (the R
         else HW_MMU = mmu;
         if (coco) HW_VIDEO = art_mode;
         HW_TURBO = turbo | fastdisk << 3;
+        HW_BECKER = becker | BK_RATE;
         media_roms(0);
     }
 }
@@ -509,7 +510,7 @@ int media_mount(int s, const char *path, const char *name, int save)
 #define PG_ROM2 0x03C000u                      // page 15 (ROM2_PAGE): Dragon 64 IC18
 char rom_name[ROMN] = "d32.rom", dos_name[ROMN] = "ddos10.rom", ext_name[ROMN] = "extbas11.rom", d64_name[2][ROMN] = { "d64_1.rom", "d64_2.rom" };
 char rom_msg[48], rom_dir[24], rom_cards[40];
-uint8_t rom_err, machine64, coco, art_mode, turbo, mmu, fastdisk, home, other;
+uint8_t rom_err, machine64, coco, art_mode, turbo, mmu, fastdisk, home, other, becker;
 
 int rom_known(uint32_t crc, int kind)
 {

@@ -155,7 +155,7 @@ $(FWB)_00.hex: $(FW) $(ROOT)/fw/Makefile
 	  for (b = 0; b < nb; b++) { f = sprintf("%s_%02d.hex", p, b); \
 	    for (i = 0; i < 1024; i++) print ((b * 1024 + i) in w ? w[b * 1024 + i] : "00000000") > f; close(f) } }' $(FW)
 
-TBDEPS := tb.cpp sdcard.h $(FWB)_00.hex public.vlt $(RTL) $(ROOT)/rtl/lint.vlt $(B)/ram_init.hex $(B)/ce_check.h $(B)/diag_ref.h
+TBDEPS := tb.cpp sdcard.h $(ROOT)/tools/dw/dwserver.h $(FWB)_00.hex public.vlt $(RTL) $(ROOT)/rtl/lint.vlt $(B)/ram_init.hex $(B)/ce_check.h $(B)/diag_ref.h
 # $(call vbuild,dir,extra -G flags[,VNCE flags])
 vbuild = mkdir -p $(1)/obj && verilator --cc --exe --build -j 2 $(or $(3),$(VFLAGS)) --top-module ks3_board \
 	  -GRAM_INIT='"$(abspath $(B)/ram_init.hex)"' -GFW_HEX='"$(abspath $(FWB))"' $(2) -Mdir $(1)/obj $(RTL) $(abspath tb.cpp) -o ../Vks3_board

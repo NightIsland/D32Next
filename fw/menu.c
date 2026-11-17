@@ -39,6 +39,9 @@
 // toggles fast media (no rotational latency for the FDC, at any turbo;
 // HW_TURBO bit 3, saved as fastdisk=).  Power cycle (15 Nov): the last row
 // reloads the ROMs with a cold reset (RAM cleared), changing nothing.
+// P1 (17 Nov): the row before it, "Becker", toggles the Becker port off / Pi
+// (DriveWire on the DOS cartridge, to the Pi's UART; HW_BECKER, saved as
+// becker=; at once, no reset).
 #include "menu.h"
 #include "media.h"
 #include "blockdev.h"
@@ -69,11 +72,12 @@ static uint8_t mounted[BOARD_VOLUMES];
 static const char *status = "";
 static int slot = -1;                        // browsing for this slot; -1: main screen
 static int msel;                             // main screen row
-#define MROWS (M_SLOTS + 9 + coco)
+#define MROWS (M_SLOTS + 10 + coco)
 #define R_TURBO (M_SLOTS + 5 + coco)
 #define R_MMU  (M_SLOTS + 6 + coco)
 #define R_FAST (M_SLOTS + 7 + coco)
-#define R_PWR  (M_SLOTS + 8 + coco)          // last row
+#define R_BECK (M_SLOTS + 8 + coco)
+#define R_PWR  (M_SLOTS + 9 + coco)          // last row
 #define R_ROMS (M_SLOTS + 3)
 #define R_MACH (M_SLOTS + 4)
 #define R_ART  (M_SLOTS + 5)                 // CoCo only
@@ -226,7 +230,7 @@ static void main_draw(void)
         uint8_t a = r == msel ? A_CUR : A_BG;
         char b[2 * ROMN + 4];
         const char *v = "";
-        osd_text(1, 3 + r, 11, r == R_TURBO ? "Turbo" : r == R_MMU ? "MMU" : r == R_FAST ? "Fast disk" : r == R_PWR ? "Power cycle" : mlabel[r], a);
+        osd_text(1, 3 + r, 11, r == R_TURBO ? "Turbo" : r == R_MMU ? "MMU" : r == R_FAST ? "Fast disk" : r == R_BECK ? "Becker" : r == R_PWR ? "Power cycle" : mlabel[r], a);
         if (ROW_SLOT(r) >= 0) v = mslot[ROW_SLOT(r)].path[0] ? mslot[ROW_SLOT(r)].name : "-";
         else if (r == R_MACH)
             v = coco ? (HW_ROM & ROM_COCOPAL ? "Tandy CoCo 2, 64K (PAL)" : "Tandy CoCo 2, 64K (NTSC)") :
@@ -234,6 +238,7 @@ static void main_draw(void)
         else if (r == R_TURBO) v = turbo_txt[turbo];
         else if (r == R_MMU) v = mmu_txt[mmu];
         else if (r == R_FAST) v = fastdisk ? "on" : "off";
+        else if (r == R_BECK) v = becker ? "Pi" : "off";
         else if (r == R_ART) v = art_txt[art_mode];
         else if (r == R_ROMS)
             v = HW_ROM & ROM_SA ? "built in (standalone)" : strcat(strcat(strcpy(b, basename_(HW_ROM & ROM_D64 ? d64_name[0] : rom_name)), " + "), basename_(dos_name));
@@ -365,6 +370,11 @@ static void main_key(int k)
         }
         if (msel == R_FAST) {                // fast media (M10.3; saved)
             HW_TURBO = turbo | (fastdisk ^= 1) << 3;
+            media_save();
+            break;
+        }
+        if (msel == R_BECK) {                // Becker port off / Pi (P1; saved)
+            HW_BECKER = (becker ^= 1) | BK_RATE;
             media_save();
             break;
         }

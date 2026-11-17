@@ -12,6 +12,16 @@
 //      [--machine dragon32|dragon64 [--altbas FILE]|coco|cocous|coco2b|coco2bus]
 //      [--dbg SCRIPT [--dbg-log FILE] [--dbg-seed N] [--dbg-hold N]]
 //      [--turbo N[@T][,N@T...] [--iocheck]] [--mark ADDR] [--dump FILE]
+//      [--becker X0[,X1..] [--becker-out FILE] [--becker-log FILE] [--becker-init N] [--becker-lat N]]
+//
+// --becker (D32Next P1): dragon_core becker = 1 (needs --dos) and the
+// tools/dw/dwserver.h DriveWire server on the bk_* port, serving the images
+// (drives 0..3; never changed on disk: --becker-out writes drive 0 after the
+// run).  The Dragon's bytes are taken as soon as they are valid; a reply
+// starts --becker-lat clks (default 100) after the byte that completed its
+// command, then one byte per clk while bk_rx_ready.  --becker-log: the
+// server's command log (the same as tools/dw/dwsrv's for an XRoar run);
+// --becker-init: its OP_DWINIT reply (default 4).
 //
 // --turbo (D32Next M10.2): dragon_core turbo = N (0 = 1x, 1..4 = 2/4/8/16x)
 // from tick T (default 0) on; the run then has the board's clock cadence,
@@ -131,6 +141,7 @@
 #include "Vdragon_core___024root.h"
 #include "verilated.h"
 #include "../../fw/caswr.h"
+#include "../../tools/dw/dwserver.h"
 #include <functional>
 #include <chrono>
 #include <cstdint>
@@ -297,6 +308,10 @@ int main(int argc, char **argv) {
 	bool tape_size = false, tape_cue = false;
 	unsigned tape_fill = 0, tape_seed = 1;
 	std::vector<uint64_t> warm;
+	const char *becker = nullptr, *becker_out = nullptr;
+	DwServer dw;
+	unsigned bk_lat = 100;
+	uint64_t bk_due = 0;
 	const char *v;
 	unsigned frames = 70;
 	unsigned hold = (v = getenv("XREF_KEY_HOLD")) && *v ? atoi(v) : 3;
@@ -365,6 +380,11 @@ int main(int argc, char **argv) {
 		else if (a == "--iocheck") iocheck = true;
 		else if (a == "--dump") dump_fn = next();
 		else if (a == "--mark") mark = strtol(next(), nullptr, 16);
+		else if (a == "--becker") becker = next();
+		else if (a == "--becker-out") becker_out = next();
+		else if (a == "--becker-log") { if (!(dw.log = fopen(next(), "w"))) die("can't write ", argv[i]); }
+		else if (a == "--becker-init") dw.init = strtoul(next(), nullptr, 0);
+		else if (a == "--becker-lat") bk_lat = atoi(next());
 		else if (a[0] == '+') ;   // verilator plusargs
 		else die("unknown option ", argv[i]);
 	}
@@ -468,6 +488,13 @@ int main(int argc, char **argv) {
 	top->d64 = d64;
 	top->mmu = mmu;
 	top->fast_media = fastdisk;
+	top->becker = becker != nullptr;
+	if (becker && !dos) die("--becker needs --dos");
+	for (unsigned d = 0; becker && *becker; d++) {
+		std::string fn(becker, strcspn(becker, ","));
+		if (d > 3 || !dw.load(d, fn.c_str())) die("--becker: can't read ", fn.c_str());
+		becker += fn.size() + (becker[fn.size()] == ',');
+	}
 	top->pause = 0;
 	top->med_ack = 0;
 	top->med_rdata = 0;
@@ -760,6 +787,17 @@ int main(int argc, char **argv) {
 	std::vector<uint8_t> line(912);
 	int lpos = -1;
 	auto t0 = std::chrono::steady_clock::now();
+	auto bk = [&]() {                         // --becker: the DriveWire server on bk_* (before the posedge)
+		if (!top->becker) return;
+		top->bk_tx_ready = top->bk_tx_valid;
+		if (top->bk_tx_valid) {
+			bool idle = dw.out.empty();
+			dw.rx(top->bk_tx_data);
+			if (idle && !dw.out.empty()) bk_due = clk_n + bk_lat;
+		}
+		top->bk_rx_valid = !dw.out.empty() && clk_n >= bk_due && top->bk_rx_ready;
+		if (top->bk_rx_valid) { top->bk_rx_data = dw.out.front(); dw.out.pop_front(); }
+	};
 
 	for (;;) {
 		// --dbg: a stop before tick t (the machine holds; t does not advance)
@@ -950,7 +988,7 @@ int main(int argc, char **argv) {
 			if (++ioq_h > 4096) { ioq.erase(ioq.begin(), ioq.begin() + ioq_h); ioq_h = 0; }
 			io_n++;
 		}
-		media_ack(); xm_ack();
+		media_ack(); xm_ack(); bk();
 		top->clk = 1;
 		top->eval();
 		media_req(); xm_req();
@@ -961,7 +999,7 @@ int main(int argc, char **argv) {
 			top->clk = 0; top->eval();
 			if (top->rootp->dragon_core__DOT__tb_io) die("--turbo: a device access in a clk without ce");
 			if (top->cyc_end) cyc_done(t - 1);
-			media_ack(); xm_ack();
+			media_ack(); xm_ack(); bk();
 			top->clk = 1; top->eval();
 			media_req(); xm_req();
 			clk_n++;
@@ -1064,6 +1102,11 @@ int main(int argc, char **argv) {
 	printf("tb: %llu ROM port reads, latency <= %d clks from cycle start\n", (unsigned long long)xm_n,
 	       (int)top->rootp->dragon_core__DOT__xm_lmax);
 	if (top->rootp->dragon_core__DOT__xm_late) { fprintf(stderr, "tb: %u ROM port reads late\n", top->rootp->dragon_core__DOT__xm_late); return 1; }
+	if (top->becker) {
+		printf("tb: becker: %lu DriveWire commands, %lu sector reads, %lu writes\n", dw.ncmd, dw.nread, dw.nwrite);
+		if (dw.log) fprintf(dw.log, "# %lu commands, %lu sector reads, %lu writes\n", dw.ncmd, dw.nread, dw.nwrite), fclose(dw.log);
+		if (becker_out && !dw.save(0, becker_out)) die("can't write ", becker_out);
+	}
 	if (npause) printf("tb: %zu pauses, %llu clks paused\n", pauses.size(), (unsigned long long)paused_clks);
 	if (dlog) {
 		fprintf(dlog, "%llu END c=%s\n", (unsigned long long)t, dtag.c_str());

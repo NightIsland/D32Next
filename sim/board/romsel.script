@@ -145,11 +145,13 @@ crc e3879310 6db4b13a
 ps2 76 f0 76
 wait menu closed
 sleep 2500
-# Power cycle (15 Nov): the menu reopens on the ROMs row; Down x5: the last
-# row; Enter: the same ROMs reloaded, cold reset (bus.4 = the golden boot)
+# Power cycle (15 Nov): the menu reopens on the ROMs row; Down x6: the last
+# row (P1: after Becker); Enter: the same ROMs reloaded, cold reset (bus.4 =
+# the golden boot)
 ps2 78 f0 78
 wait osd ready
-osd 18  Power cycle
+osd 18  Becker     off
+osd 19  Power cycle
 ps2 e0 72 e0 f0 72
 wait osd ready
 ps2 e0 72 e0 f0 72
@@ -160,7 +162,9 @@ ps2 e0 72 e0 f0 72
 wait osd ready
 ps2 e0 72 e0 f0 72
 wait osd ready
-attr 18 1 58
+ps2 e0 72 e0 f0 72
+wait osd ready
+attr 19 1 58
 ps2 5a f0 5a
 wait rom: 0:/machines/dragon/d32.rom e3879310
 wait rom: loaded, reset

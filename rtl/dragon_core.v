@@ -127,6 +127,22 @@
 //                 while on, 1x is not cycle-exact (0: the machine above).
 //   mmu           M9.2 i-MMU-nity: 0 none, 1 512K, 2 2 MB of board RAM, taken
 //                 at reset (see "MMU"); its RAM through xm_* (xm_we, xm_wdata)
+//   becker        P1 Becker port on the DOS cartridge (XRoar dragondos.c /
+//                 rsdos.c with becker_port, becker.c), needs cart_dos: DragonDOS
+//                 $FF49 status / $FF4A data (decoded with A3 = 1: also $FF4D/E,
+//                 $FF59/A, $FF5D/E), RS-DOS $FF41/$FF42 (A3 = 0); the latch
+//                 then takes only writes with A1..0 = 0.  Status reads $02
+//                 while a received byte is waiting, else $00; a data read
+//                 takes it (none: $00); a data write queues a byte to send
+//                 (dropped when the 1023-byte queue is full).  0 = the machine
+//                 above exactly (both queues held empty).  Any time.
+//   bk_tx_*       bytes the Dragon sent: bk_tx_data valid with bk_tx_valid,
+//                 taken in a clk with bk_tx_ready
+//   bk_rx_*       bytes for the Dragon: one taken in each clk with bk_rx_valid
+//                 (dropped when the queue is full); bk_rx_ready = >= 16 bytes
+//                 free (flow control, e.g. the UART's RTS).  Both run on every
+//                 clk (not ce, not reset by pause); the queues are emptied by
+//                 reset and while becker = 0.  See "Becker port".
 //   med_*         media SRAM port (one request in flight): med_req (one clk)
 //                 with med_we, med_addr (SRAM byte address = medium base +
 //                 offset, 22 bits) and med_wdata; med_ack (one clk, any
@@ -347,6 +363,13 @@ module dragon_core #(
     input  wire [2:0]  turbo,
     input  wire        fast_media,
     input  wire [1:0]  mmu,
+    input  wire        becker,
+    output wire [7:0]  bk_tx_data,
+    output wire        bk_tx_valid,
+    input  wire        bk_tx_ready,
+    input  wire [7:0]  bk_rx_data,
+    input  wire        bk_rx_valid,
+    output wire        bk_rx_ready,
     output reg         med_req = 1'b0,
     output reg         med_we = 1'b0,
     output reg  [21:0] med_addr = 22'd0,
@@ -965,9 +988,54 @@ wd2797 #(.RSDOS(COCO)) fdc (
     .dout(dos_dout), .dout_en(dos_den), .nmi(dos_nmi), .drq(dos_drq), .halt(dos_halt),
     .dsk_req(fdc_req), .dsk_we(fdc_we), .dsk_drv(fdc_drv), .dsk_addr(fdc_addr), .dsk_wdata(fdc_wdata),
     .dsk_rdata(med_rdata), .dsk_ack(med_ack && mp_own == 2'd0),
-    .dsk_present(mp_dp & {4{cart_dos}}), .dsk_wp(mp_wp), .dsk_size(mp_size[87:0]),
+    .becker(becker), .dsk_present(mp_dp & {4{cart_dos}}), .dsk_wp(mp_wp), .dsk_size(mp_size[87:0]),
     .dsk_ins(dsk_ins), .dsk_bad(dsk_bad), .dsk_geom(dsk_geom), .regs(fdc_regs),
     .fast(fast_media), .busy(fdc_busy));
+
+// Becker port (P1; XRoar becker.c on the DOS cartridge, see "becker" in the
+// header): two 1 KiB byte queues in one 2048 x 8 true dual-port RAM (one
+// RAMB18).  Port A (machine side): a CPU data write at its cycle end, else
+// the read of the receive queue's head into bk_qa; port B (outside): a
+// received byte, else the read of the send queue's head into bk_qb.
+// bk_rok/bk_tok: the head register holds the byte at the read pointer (set
+// one clk after an undisturbed read, so a byte written in clk n is seen from
+// n+2; CPU accesses are >= 2 clks apart).  XRoar reads the socket on every
+// status read (wall-clock arrival), so only the byte streams compare.
+reg  [7:0]  bk_mem [0:2047];
+reg  [9:0]  bk_twp = 10'd0, bk_trp = 10'd0, bk_rwp = 10'd0, bk_rrp = 10'd0;
+reg  [7:0]  bk_qa = 8'd0, bk_qb = 8'd0;
+reg         bk_rok = 1'b0, bk_tok = 1'b0;
+wire        bk_sel = becker && cart_dos && s_cyc == 3'd6 && a_cyc[3] == (COCO == 0);
+wire        bk_st  = bk_sel && a_cyc[1:0] == 2'd1;
+wire        bk_dt  = bk_sel && a_cyc[1:0] == 2'd2;
+wire        bk_tw  = e_fall && bk_dt && !rnw_cyc && bk_twp + 10'd1 != bk_trp;
+wire        bk_rr  = e_fall && bk_dt && rnw_cyc && bk_rok;
+wire        bk_rw  = bk_rx_valid && becker && bk_rwp + 10'd1 != bk_rrp;
+wire        bk_tr  = bk_tx_ready && bk_tok;
+wire [10:0] bk_aa  = bk_tw ? {1'b0, bk_twp} : {1'b1, bk_rrp};
+wire [10:0] bk_ab  = bk_rw ? {1'b1, bk_rwp} : {1'b0, bk_trp};
+wire [9:0]  bk_free = bk_rrp - bk_rwp - 10'd1;
+assign bk_tx_data  = bk_qb;
+assign bk_tx_valid = bk_tok;
+assign bk_rx_ready = becker && bk_free >= 10'd16;
+always @(posedge clk)
+    if (bk_tw) bk_mem[bk_aa] <= dout_cyc;
+    else bk_qa <= bk_mem[bk_aa];
+always @(posedge clk)
+    if (bk_rw) bk_mem[bk_ab] <= bk_rx_data;
+    else bk_qb <= bk_mem[bk_ab];
+always @(posedge clk)
+    if (reset || !becker) begin
+        bk_twp <= 10'd0; bk_trp <= 10'd0; bk_rwp <= 10'd0; bk_rrp <= 10'd0;
+        bk_rok <= 1'b0; bk_tok <= 1'b0;
+    end else begin
+        if (bk_tw) bk_twp <= bk_twp + 10'd1;
+        if (bk_tr) bk_trp <= bk_trp + 10'd1;
+        if (bk_rw) bk_rwp <= bk_rwp + 10'd1;
+        if (bk_rr) bk_rrp <= bk_rrp + 10'd1;
+        bk_rok <= !bk_tw && !bk_rr && bk_rwp != bk_rrp;
+        bk_tok <= !bk_rw && !bk_tr && bk_twp != bk_trp;
+    end
 
 // ---------------------------------------------------------------------------
 // PIAs
@@ -1383,7 +1451,8 @@ always @* begin
     3'd3:    rd = cart_present ? cart_q : dbus;
     3'd4:    rd = io_a2 ? acia_q : p0_dout;
     3'd5:    rd = io_a2 ? dbus : p1_dout;   // D64: nothing at $FF24-$FF27 etc.
-    3'd6:    rd = cart_dos && dos_den ? dos_dout : dbus;   // P2: DragonDOS FDC
+    3'd6:    rd = bk_st ? {6'd0, bk_rok, 1'b0} : bk_dt ? (bk_rok ? bk_qa : 8'd0) :   // P2: Becker port,
+                  cart_dos && dos_den ? dos_dout : dbus;                         // DragonDOS FDC
     default: rd = dbus;                   // P2 (S6) / no device
     endcase
     if (mmu_x) rd = xm_q;                 // MMU: the board's RAM

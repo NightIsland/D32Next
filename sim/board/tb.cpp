@@ -52,6 +52,15 @@
 //            frames expected through XRoar's 2-bit artefact renderer when the
 //            helper's VIDEO register enables it (group colour of ticks 0 and
 //            2 of each 4-tick group from tick 254, BLACK/WHITE only)
+//   becker : (P2; --becker X0[,X1..]) the Pi UART: tools/dw/dwserver.h behind a
+//            UART model on pi_rxd/pi_txd (8N1 at --becker-baud, default
+//            923077 = a Pi PL011 at 48 MHz set to 921600; the server's bytes
+//            start only while pi_rts_n is low, one after another, the first
+//            --becker-lat clks after the command; pi_cts_n low = the Pi lets
+//            the board send).  Every byte from the board must have a start
+//            and a stop bit at the model's sampling points (its middles);
+//            --becker-out writes drive 0 after the run, --becker-log the
+//            server's command log.  The core's rate (HW BECKER) must match.
 // Outputs: frames.bin (core pixel stream, tracediff format), hdmi_fNNN.ppm;
 // --bus P: the core's bus cycles (tick A R|W D, ticks from the reset as
 // tools/xroar-ref), one file per cold reset: P.0.txt from the first start,
@@ -72,6 +81,7 @@
 #endif
 #include "diag_ref.h"
 #include "sdcard.h"
+#include "../../tools/dw/dwserver.h"
 
 static Vks3_board *top;
 static std::vector<uint16_t> sram(1 << 21, 0xa5a5);
@@ -190,6 +200,14 @@ int main(int argc, char **argv) {
 	bool no_ce = false, fwrom = true;
 	int coco = 0;
 	std::string type_str; long type_frame = 66;
+	DwServer dw;                                  // --becker (P2)
+	const char *becker = nullptr, *becker_out = nullptr;
+	double bk_baud = 48e6 / 16 / 3.25;            // the PL011's 921600
+	uint64_t bk_lat = 2000, bk_due = 0, bk_rt0 = 0, bk_tt0 = 0;
+	int bk_ri = -1, bk_ti = -1;                   // bit being sampled / sent (-1: idle)
+	unsigned bk_rb = 0, bk_tb = 0;
+	long bk_bytes = 0;
+	bool bk_on = false;
 	for (int i = 1; i < argc; i++) {
 		std::string a = argv[i];
 		if (a == "--rom") romfn = argv[++i];
@@ -221,6 +239,11 @@ int main(int argc, char **argv) {
 		else if (a == "--no-ce") no_ce = true;           // skip the ce check (speed: long runs)
 		else if (a == "--bus") bus_fn = argv[++i];
 		else if (a == "--no-fwrom") fwrom = false;       // no resource= ROMs in pages 12/13
+		else if (a == "--becker") becker = argv[++i];
+		else if (a == "--becker-out") becker_out = argv[++i];
+		else if (a == "--becker-log") dw.log = fopen(argv[++i], "w");
+		else if (a == "--becker-baud") bk_baud = atof(argv[++i]);
+		else if (a == "--becker-lat") bk_lat = atol(argv[++i]);
 		else if (a == "--coco") coco = 1;                // M7: COCO = 1 build (NTSC)
 		else if (a == "--cocopal") coco = 2;             // ... COCO_PAL = 1
 	}
@@ -229,6 +252,12 @@ int main(int argc, char **argv) {
 	const int HTOT = ntsc ? 858 : 864, ACT = ntsc ? 480 : 576, HSW = ntsc ? 62 : 64, VSL = ntsc ? 6 : 5;
 	const int VST = coco ? 14 : 15, OSDY = ntsc ? 24 : 48, FLINES = ntsc ? 262 : 312;
 	if (!romfn) { fprintf(stderr, "--rom required\n"); return 2; }
+	for (unsigned d = 0; becker && *becker; d++) {
+		std::string fn(becker, strcspn(becker, ","));
+		if (d > 3 || !dw.load(d, fn.c_str())) { fprintf(stderr, "--becker: can't read %s\n", fn.c_str()); return 2; }
+		becker += fn.size() + (becker[fn.size()] == ',');
+		bk_on = true;
+	}
 	std::vector<uint8_t> rom = readfile(romfn);
 	rom.resize(16384, 0xff);
 	if (!standalone && fwrom) fw_load(12, rom);    // resource=d32.rom,12 (standalone: BRAM)
@@ -303,6 +332,7 @@ int main(int argc, char **argv) {
 	top->locked = 0;
 	top->ps2_clk = 1; top->ps2_dat = 1;
 	top->btn_reset_n = 1; top->btn_mf_n = nmi_start ? 0 : 1; top->btn_drive_n = 1; top->ear = 1;
+	top->pi_rxd = 1; top->pi_cts_n = 0;            // the Pi's TXD idle, RTS asserted
 	top->mem_keys = 0; top->mem_ext = 0; top->joy_l = 0; top->joy_r = 0;
 	top->clk_sys = 0; top->clk_pix = 0;
 	top->eval();
@@ -756,6 +786,30 @@ int main(int argc, char **argv) {
 				}
 				sys_clks++;
 				if (sys_clks == 40) top->locked = 1;
+				if (bk_on) {                              // --becker: the Pi's UART and the DriveWire server
+					double bc = (R->ks3_board__DOT__clk_d64 ? 28437500. : coco == 2 ? 28472222. : coco ? 28636364. : 28637566.) / bk_baud;
+					if (bk_ri < 0) {
+						if (top->pi_on && !top->pi_txd) { bk_ri = 0; bk_rb = 0; bk_rt0 = sys_clks; }
+					} else if (sys_clks >= bk_rt0 + (uint64_t)((bk_ri + 0.5) * bc)) {
+						bk_rb |= (unsigned)top->pi_txd << bk_ri;
+						if (bk_ri == 0 && top->pi_txd) FAIL("becker: a start bit ends early at clk %llu", (unsigned long long)sys_clks);
+						if (++bk_ri == 10) {
+							if (!(bk_rb >> 9 & 1)) FAIL("becker: no stop bit at clk %llu", (unsigned long long)sys_clks);
+							bool idle = dw.out.empty();
+							dw.rx(bk_rb >> 1 & 0xff);
+							if (idle && !dw.out.empty()) bk_due = sys_clks + bk_lat;
+							bk_ri = -1; bk_bytes++;
+						}
+					}
+					if (bk_ti < 0 && !dw.out.empty() && sys_clks >= bk_due && !top->pi_rts_n) {
+						bk_tb = 0x200 | dw.out.front() << 1; dw.out.pop_front(); bk_ti = 0; bk_tt0 = sys_clks;
+					}
+					if (bk_ti >= 0) {
+						bk_ti = (int)((sys_clks - bk_tt0) / bc);
+						top->pi_rxd = bk_ti < 10 ? bk_tb >> bk_ti & 1 : 1;
+						if (bk_ti >= 10) bk_ti = -1;
+					}
+				}
 				// media port request (one clk)
 				if (media_n && load_done_seen && !m_busy && m_done < media_n && sys_clks >= m_next) {
 					m_rng = m_rng * 6364136223846793005ull + 1442695040888963407ull;
@@ -1431,6 +1485,11 @@ done:
 			for (h = p; h < nw && hm(h) == 0x4b435453; h++) ;
 			printf("helper: stack high-water %zu of %zu bytes\n", (nw - h) * 4, (nw - p) * 4);
 		}
+	}
+	if (bk_on) {
+		printf("becker: %ld bytes from the board, %lu DriveWire commands, %lu sector reads, %lu writes\n", bk_bytes, dw.ncmd, dw.nread, dw.nwrite);
+		if (dw.log) fprintf(dw.log, "# %lu commands, %lu sector reads, %lu writes\n", dw.ncmd, dw.nread, dw.nwrite), fclose(dw.log);
+		if (becker_out && !dw.save(0, becker_out)) FAIL("can't write %s", becker_out);
 	}
 	printf(fails ? "RESULT: FAIL (%d)\n" : "RESULT: PASS\n", fails);
 	delete top;

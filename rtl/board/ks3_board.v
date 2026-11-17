@@ -151,7 +151,15 @@ module ks3_board #(
     output wire        xadc_en,
     output wire [6:0]  xadc_addr,
     input  wire [15:0] xadc_do,
-    input  wire        xadc_rdy
+    input  wire        xadc_rdy,
+    // Pi UART (P2, "Pi UART" below): Pi GPIO 14 TXD0 -> pi_rxd, pi_txd -> GPIO 15
+    // RXD0, pi_rts_n -> GPIO 16 CTS0, GPIO 17 RTS0 -> pi_cts_n; drive pi_txd and
+    // pi_rts_n only while pi_on (else the pins stay the Pi's)
+    input  wire        pi_rxd,
+    input  wire        pi_cts_n,
+    output reg         pi_txd = 1'b1,
+    output wire        pi_rts_n,
+    output wire        pi_on
 );
 
 // ===========================================================================
@@ -817,6 +825,76 @@ wire        h_pause;                          // helper pause request (menu | PA
 wire [1:0]  h_vid_art;                        // helper VIDEO [1:0] (M7): artefacts 0 off, 1 KBRW, 2 KRBW
 wire [3:0]  h_turbo;                          // helper TURBO (M10.2): dragon_core turbo, [3] fast_media (M10.3)
 wire [1:0]  h_mmu;                            // helper MMU (M9.2), taken by the core at its cold reset
+wire [3:0]  h_becker;                         // helper BECKER (P1/P2): [0] on, [3:1] UART rate
+wire [7:0]  bk_tx_data;
+wire        bk_tx_valid, bk_rx_ready;
+reg  [7:0]  bk_rx_data = 8'd0;
+reg         bk_rx_valid = 1'b0;
+
+// Pi UART (P2): the core's Becker byte queues to the Pi's PL011 on GPIO
+// 14/15, 8N1, at HW BECKER [3:1] (115200 .. 2000000 baud), with flow control
+// both ways: pi_rts_n is high (stop) while the core's receive queue has
+// < 16 bytes free (the PL011 finishes the byte it is sending, and the queue
+// takes it), and a low pi_cts_n (the Pi's RTS; the Pi pulls GPIO 17 down
+// when it doesn't drive it) lets a byte start.  Bit timing: a 24-bit
+// fractional accumulator per direction, u_inc = rate / clk_sys * 2^24 (the
+// clock of the running chain, clk_d64; error <= 1 clk_sys, 35 ns, plus the
+// table's rounding, < 1 ppm); the receiver samples each bit at its middle
+// (counted from the falling start edge), drops a byte with a bad start or
+// stop bit.  Idle (Becker off): pins released, both sides idle.
+localparam [31:0] F_A = COCO == 0 ? 32'd28637566 : COCO_PAL != 0 ? 32'd28472222 : 32'd28636364;   // clk_sys: D32 / CoCo
+localparam [31:0] F_B = 32'd28437500;                                                             // Dragon 64
+function [23:0] uinc(input [31:0] r, input [31:0] f);   // constant arguments only (folded)
+    /* verilator lint_off UNUSEDSIGNAL */
+    reg [55:0] q;
+    /* verilator lint_on UNUSEDSIGNAL */
+    begin q = ({24'd0, r} << 24) / {24'd0, f}; uinc = q[23:0]; end
+endfunction
+reg  [23:0] u_inc;
+always @* case ({clk_d64, h_becker[3:1]})
+    4'h0: u_inc = uinc(115200, F_A);  4'h8: u_inc = uinc(115200, F_B);
+    4'h1: u_inc = uinc(230400, F_A);  4'h9: u_inc = uinc(230400, F_B);
+    4'h2: u_inc = uinc(460800, F_A);  4'ha: u_inc = uinc(460800, F_B);
+    4'h3: u_inc = uinc(921600, F_A);  4'hb: u_inc = uinc(921600, F_B);
+    4'h4: u_inc = uinc(1000000, F_A); 4'hc: u_inc = uinc(1000000, F_B);
+    4'h5: u_inc = uinc(1500000, F_A); 4'hd: u_inc = uinc(1500000, F_B);
+    4'h6, 4'h7: u_inc = uinc(2000000, F_A);
+    default: u_inc = uinc(2000000, F_B);
+endcase
+assign pi_on = h_becker[0];
+assign pi_rts_n = !(pi_on && bk_rx_ready);
+reg  [1:0]  u_rx = 2'b11, u_cts = 2'b11;      // synchronisers
+reg  [24:0] u_ta = 25'd0, u_ra = 25'd0;       // bit phase accumulators (+ carry)
+reg  [3:0]  u_tn = 4'd0, u_rn = 4'd0;         // bits left to send / to receive
+reg  [8:0]  u_ts = 9'h1ff;                    // send shift register {stop, data}
+always @(posedge clk_sys) begin
+    u_rx <= {u_rx[0], pi_rxd}; u_cts <= {u_cts[0], pi_cts_n};
+    bk_rx_valid <= 1'b0;
+    if (!pi_on) begin
+        u_tn <= 4'd0; u_rn <= 4'd0; pi_txd <= 1'b1;
+    end else begin
+        if (u_tn == 4'd0) begin
+            if (bk_tx_valid && !u_cts[1]) begin   // taken by the core in this clk (bk_tx_ready)
+                pi_txd <= 1'b0; u_ts <= {1'b1, bk_tx_data}; u_tn <= 4'd10; u_ta <= 25'd0;
+            end
+        end else begin
+            u_ta <= {1'b0, u_ta[23:0]} + {1'b0, u_inc};
+            if (u_ta[24]) begin
+                pi_txd <= u_ts[0]; u_ts <= {1'b1, u_ts[8:1]}; u_tn <= u_tn - 4'd1;
+            end
+        end
+        if (u_rn == 4'd0) begin
+            if (!u_rx[1]) begin u_rn <= 4'd10; u_ra <= 25'h0800000; end   // start edge: half a bit to its middle
+        end else begin
+            u_ra <= {1'b0, u_ra[23:0]} + {1'b0, u_inc};
+            if (u_ra[24]) begin
+                u_rn <= u_rn == 4'd10 && u_rx[1] ? 4'd0 : u_rn - 4'd1;   // a glitch, not a start bit
+                if (u_rn != 4'd10 && u_rn != 4'd1) bk_rx_data <= {u_rx[1], bk_rx_data[7:1]};
+                bk_rx_valid <= u_rn == 4'd1 && u_rx[1];                      // stop bit: the byte
+            end
+        end
+    end
+end
 wire        h_mr_req, h_mr_we, h_mr_ack;      // helper -> dragon_core media register port
 wire [9:0]  h_mr_addr;
 wire [31:0] h_mr_wdata, h_mr_rdata;
@@ -841,6 +919,8 @@ dragon_core #(.RAM_INIT(RAM_INIT), .RAM_CLEAR(1), .D64(STANDALONE == 0 && COCO =
     .cart_present(cart_on | dos_on), .cart_autorun(CART_AUTORUN != 0 && !dos_on),
     // media: SRAM port through the arbiter, register port from the helper
     .cart_dos(dos_on), .d64(m64), .pause(c_pause), .turbo(h_turbo[2:0]), .fast_media(h_turbo[3]), .mmu(h_mmu),
+    .becker(h_becker[0]), .bk_tx_data(bk_tx_data), .bk_tx_valid(bk_tx_valid), .bk_tx_ready(pi_on && u_tn == 4'd0 && !u_cts[1]),
+    .bk_rx_data(bk_rx_data), .bk_rx_valid(bk_rx_valid), .bk_rx_ready(bk_rx_ready),
     .med_req(c_dsk_req), .med_we(c_dsk_we), .med_addr(c_dsk_addr), .med_wdata(c_dsk_wdata),
     .med_rdata(dsk_rdata), .med_ack(dsk_ack),
     .mr_req(h_mr_req), .mr_we(h_mr_we), .mr_addr(h_mr_addr), .mr_wdata(h_mr_wdata),
@@ -1095,7 +1175,7 @@ helper #(.MEM_KB(HELPER_KB), .FW_HEX(FW_HEX), .VID_ART(COCO != 0 && COCO_PAL == 
     .mr_ack(h_mr_ack), .mr_rdata(h_mr_rdata),
     .cart_base(h_cart_base), .cart_go(h_cart_go), .cart_rom(h_cart_rom), .loading(loading),
     .rom_st({COCO_PAL != 0, COCO != 0, m64, no_dos, DOS_GO != 0, STANDALONE != 0, hold}), .rom_crc(~rom_crc), .cart_crc(~cart_crc),
-    .vid_art(h_vid_art), .turbo(h_turbo), .mmu(h_mmu), .osd_m(osd_m),
+    .vid_art(h_vid_art), .turbo(h_turbo), .mmu(h_mmu), .becker(h_becker), .osd_m(osd_m),
     .rom_go(h_rom_go), .rom_nodos(h_rom_nodos), .rom_rel(h_rom_rel), .rom_d64(h_rom_d64),
     .reboot_rq(key_reboot | btn_reboot), .reboot(h_reboot), .trap(h_trap),
     .xadc_en(xadc_en), .xadc_addr(xadc_addr), .xadc_do(xadc_do), .xadc_rdy(xadc_rdy));

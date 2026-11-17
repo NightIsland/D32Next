@@ -89,6 +89,11 @@
 //                registers are re-read in a loop (DRP at clk_sys, ks3_top
 //                XADC in its default sequencer mode); UG480: T = code *
 //                503.975 / 4096 - 273.15 C, V = code * 3 / 4096 V
+//   0x50 BECKER  (P1/P2) [0] Becker port on the DOS cartridge (dragon_core
+//                becker), joined to the Pi UART (ks3_board "Pi UART");
+//                [3:1] UART rate 0..6 = 115200, 230400, 460800, 921600,
+//                1000000, 1500000, 2000000 baud (7: 2000000).  Power-on
+//                $6: off, 921600.  Any time.
 // Unmapped addresses read 0 and ignore writes.
 `default_nettype none
 
@@ -152,6 +157,7 @@ module helper #(
     output reg  [3:0]  turbo = 4'd0,    // TURBO register (M10.2; [3] fast media, M10.3)
     output reg  [1:0]  mmu = 2'd0,      // MMU register (M9.2)
     output reg  [9:0]  osd_m = 10'd0,   // OSD register: {bg, fg, frozen, 80 columns}
+    output reg  [3:0]  becker = 4'h6,   // BECKER register (P1/P2)
     output reg         xadc_en = 1'b0,  // XADC DRP read (DEN; ks3_top), address xadc_addr
     output wire [6:0]  xadc_addr,
     input  wire [15:0] xadc_do,
@@ -375,6 +381,7 @@ always @(posedge clk) begin
                end
         6'h12: io_q <= {x_i, x_t};
         6'h13: io_q <= {x_ok, 15'd0, x_x};
+        6'h14: begin io_q <= {28'd0, becker}; if (wr) becker <= mem_wdata[3:0]; end
         default: ;
         endcase
     end

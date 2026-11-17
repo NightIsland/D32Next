@@ -147,6 +147,7 @@ module wd2797 #(
     output reg  [7:0]  dsk_wdata = 8'd0,
     input  wire [7:0]  dsk_rdata,
     input  wire        dsk_ack,
+    input  wire        becker,         // P1 Becker port fitted: the latch takes A1..0 = 0 only (dragon_core)
     input  wire [3:0]  dsk_present,
     input  wire [3:0]  dsk_wp,
     input  wire [87:0] dsk_size,       // {drive 3, 2, 1, 0} x 22 bits
@@ -685,7 +686,7 @@ always @* begin
             2'd3: n_dr = din;
             endcase
             if (a_dr) begin n_st[1] = 1'b0; n_drq = 1'b0; end   // RESET_DRQ
-        end else if (!rnw && (RSDOS != 0 || a[3])) begin  // latch
+        end else if (!rnw && (RSDOS != 0 || a[3]) && !(becker && a[1:0] != 2'd0)) begin  // latch
             a_latch = 1'b1;
             if (RSDOS == 0) begin
                 n_sel = din[1:0]; n_dden = !din[3]; n_nmi_en = din[5];   // set_drive: next clk

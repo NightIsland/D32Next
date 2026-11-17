@@ -75,7 +75,7 @@ $(B)/ram_init.hex: $(GOLDEN)/ram_init.bin
 	mkdir -p $(B)
 	od -An -v -tx1 -w1 $< | tr -d ' ' > $@
 
-$(B)/Vdragon_core: tb.cpp $(ROOT)/fw/caswr.c $(ROOT)/fw/caswr.h $(RTL) $(ROOT)/rtl/lint.vlt $(B)/ram_init.hex
+$(B)/Vdragon_core: tb.cpp $(ROOT)/fw/caswr.c $(ROOT)/fw/caswr.h $(ROOT)/tools/dw/dwserver.h $(RTL) $(ROOT)/rtl/lint.vlt $(B)/ram_init.hex
 	verilator --cc --exe --build -j 2 $(VFLAGS) --top-module dragon_core \
 	  -GRAM_INIT='"$(abspath $(B)/ram_init.hex)"' -Mdir $(B)/obj $(RTL) $(abspath tb.cpp) $(ROOT)/fw/caswr.c -o ../Vdragon_core
 build: $(B)/Vdragon_core
@@ -639,7 +639,7 @@ COKEYS := 140:ABCDEFGHIJKLMNOPQRSTUVWXYZ 0123456789 !"\#$$%&()*+,-./:\;<=>?@\n;4
 COGHOST := 150-156:0x11,0x12,0x09;162-168:0x37,0x2f,0x30;174-180:0,1,9,11,19,20,28,29,37,38,46,42,50,55;186-192:0x32,0x31,0x2a
 $(COROM): $(ROOT)/roms/extbas11.rom $(ROOT)/roms/bas13.rom
 	mkdir -p $(B) && cat $^ > $@
-$(B)/%/Vdragon_core: tb.cpp $(ROOT)/fw/caswr.c $(ROOT)/fw/caswr.h $(RTL) $(ROOT)/rtl/lint.vlt $(B)/ram_init.hex
+$(B)/%/Vdragon_core: tb.cpp $(ROOT)/fw/caswr.c $(ROOT)/fw/caswr.h $(ROOT)/tools/dw/dwserver.h $(RTL) $(ROOT)/rtl/lint.vlt $(B)/ram_init.hex
 	mkdir -p $(B)/$*
 	verilator --cc --exe --build -j 2 $(VFLAGS) --top-module dragon_core -GCOCO=1 \
 	  $(if $(filter coco coco2b,$*),-GCOCO_PAL=1) $(if $(filter coco2b coco2bus,$*),-GVDG_T1=1) \
@@ -846,7 +846,7 @@ fastdisk: $(B)/Vdragon_core $(B)/cocous/Vdragon_core $(COROM)
 # M10.2b: the same scenarios on dragon_core DEAD1 = 1 (dead cycles in 1 clk)
 TURBOS_D1 ?= cpu m2 dbg firq for fp print sort
 .PHONY: turbo-d1
-$(B)/d1/Vdragon_core: tb.cpp $(ROOT)/fw/caswr.c $(ROOT)/fw/caswr.h $(RTL) $(ROOT)/rtl/lint.vlt $(B)/ram_init.hex
+$(B)/d1/Vdragon_core: tb.cpp $(ROOT)/fw/caswr.c $(ROOT)/fw/caswr.h $(ROOT)/tools/dw/dwserver.h $(RTL) $(ROOT)/rtl/lint.vlt $(B)/ram_init.hex
 	mkdir -p $(B)/d1
 	verilator --cc --exe --build -j 2 $(VFLAGS) --top-module dragon_core -GDEAD1=1 \
 	  -GRAM_INIT='"$(abspath $(B)/ram_init.hex)"' -Mdir $(B)/d1/obj $(RTL) $(abspath tb.cpp) $(ROOT)/fw/caswr.c -o ../Vdragon_core
