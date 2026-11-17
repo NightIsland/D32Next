@@ -422,69 +422,6 @@ grows, and the whole file is saved with the new size.
 If the DOS ROM is set to `none`, a disk can still be put in a drive ("Disk
 set (no DragonDOS)"), but the machine cannot use it.
 
-### OS-9 and NitrOS-9 with DriveWire
-
-With the Becker port on and a DriveWire server running (the Pi, see the
-DriveWire section), OS-9 sees the server's disk images as hard disks
-`/X0` to `/X3` (any size the server allows), and virtual serial lines `/N`
-and `/N1` to `/N4`. You get them by adding the DriveWire modules to the
-boot file of your own OS-9 boot disk, or by building NitrOS-9 with them.
-So far this is tested in XRoar 1.12.1 (its Becker port, our test server);
-on the core it works once the core's Becker port is in.
-
-| system | how |
-|---|---|
-| Dragon 64 OS-9 Level One V1.2 (Dragon Data), V2.0 (Eurohard) | `dwgen.sh dragon` on your boot disk |
-| Tandy OS-9 Level One V1.00, V1.01, V2.00, V2.01 (64K CoCo 1/2) | `dwgen.sh coco` on your system disk |
-| NitrOS-9 Level 1 for the Dragon 64 | `dwgen.sh dragon` on your boot disk |
-| NitrOS-9 Level 2 for the Dragon 64 with the MMU (512K or 2 MB) | `nitros9.sh OUT dragon-l2` |
-| NitrOS-9 Level 1 for the CoCo 1/2, booted from the server | `nitros9.sh OUT coco1` |
-
-The Dragons use the Becker port at $FF49 (DragonDOS cartridge), the CoCo
-at $FF41 (RS-DOS cartridge), as XRoar does.
-
-**Adding DriveWire to your own OS-9 disk.** On a Linux or macOS computer
-you need Python 3, lwtools (`lwasm`) and a NitrOS-9 source checkout
-(`git clone https://github.com/nitros9project/nitros9`); the D32Next
-source tree has the script. Work on a copy of the disk image:
-
-    export NITROS9DIR=$HOME/nitros9
-    sh tools/os9dw/dwgen.sh dragon MYOS9.VDK      # Dragon 64
-    sh tools/os9dw/dwgen.sh coco OS9SYS.DSK       # CoCo
-
-The script assembles `rbdw`, `dwio`, the descriptors `X0`-`X3`, `scdwv`
-and `N`, `N1`-`N4` from the NitrOS-9 source, and appends them to the
-disk's `OS9Boot`; it prints the old and new sizes. Run it again after a
-NitrOS-9 update: it replaces its own modules. Nothing else on the disk
-changes. The boot file grows by about 2.6 KB (11 sectors) and must stay
-in one piece, so the disk needs one free run of sectors as large as the
-new boot file (the old boot file's own sectors count as free); if there
-is none, the script says so and leaves the disk alone: copy a few files
-next to the free space off the disk, delete them, run the script, and
-copy them back (Tandy V2.01's system disk needs this: the `SYS` files and
-`startup`). For the original Dragon and Tandy systems the script patches
-`dwio` so that it works without the newer clock's virtual interrupts, and
-so that `rbdw` and `scdwv` don't trust a low-memory pointer the original
-systems leave uninitialised. NitrOS-9 is unaffected by the patch.
-
-**Building NitrOS-9 with DriveWire.** With lwtools, ToolShed (`os9`) and
-the checkout: `sh tools/os9dw/nitros9.sh OUT coco1 dragon-l2`.
-`OUT/dragon-l2.dsk` boots with `BOOT` like the plain Level 2 disk.
-For the CoCo, `OUT/coco1-x0.dsk` is the system disk: give it to the
-server as drive 0, put `OUT/coco1-boot.dsk` (only the kernel track) in
-drive 1 of the menu and type `DOS`; the rest of the system loads from
-the server, with the time taken from it.
-
-**Using it.** `DIR /X0`, `COPY /D0/FILE /X0/FILE` and so on, as with a
-floppy. A new hard disk image needs an OS-9 file system: make one on the
-computer with ToolShed, e.g. `os9 format -t256 -ss -dd HD.DSK` (1.1 MB;
-`-t1024` for 4.5 MB), or with the server's own command, then give it to
-the server. On the original systems the time shown is what you typed at
-start-up (NitrOS-9 takes it from the server).
-
-If the server doesn't answer, `/X0` gives error 244 (read error) after a
-second or two and everything else carries on; nothing hangs.
-
 ## 8. Tapes
 
 ### Playing a tape
@@ -1010,8 +947,8 @@ the Pi's serial port (921600 baud).
 default; the machine is exactly as without it) or **Pi**. It takes effect at
 once and is saved as `becker=` in the settings file.
 
-**Software.** NitrOS-9 has DriveWire drivers for the Becker port; the Pi
-needs a DriveWire server. Ready-made recipes for both are still to come.
+**Software.** NitrOS-9 has DriveWire drivers for the Becker port (below);
+the Pi needs a DriveWire server, which is still to come.
 
 **Checking your Pi (please help).** We need a few facts about the Pi in
 your Next before the Pi side can be finished: its model, its system
@@ -1036,3 +973,67 @@ reads; it changes nothing and needs no network.
 
 The report also says how to free the Pi's serial port for DriveWire; you
 do not need to do that yet.
+
+### OS-9 and NitrOS-9 with DriveWire
+
+With the Becker port on and a DriveWire server running (the Pi, see
+above), OS-9 sees the server's disk images as hard disks
+`/X0` to `/X3` (any size the server allows), and virtual serial lines `/N`
+and `/N1` to `/N4`. You get them by adding the DriveWire modules to the
+boot file of your own OS-9 boot disk, or by building NitrOS-9 with them.
+So far this is tested in XRoar 1.12.1 (its Becker port, our test server)
+and, for NitrOS-9 Level 1 booted over DriveWire (Dragon 64 and CoCo), on
+the core in simulation.
+
+| system | how |
+|---|---|
+| Dragon 64 OS-9 Level One V1.2 (Dragon Data), V2.0 (Eurohard) | `dwgen.sh dragon` on your boot disk |
+| Tandy OS-9 Level One V1.00, V1.01, V2.00, V2.01 (64K CoCo 1/2) | `dwgen.sh coco` on your system disk |
+| NitrOS-9 Level 1 for the Dragon 64 | `dwgen.sh dragon` on your boot disk |
+| NitrOS-9 Level 2 for the Dragon 64 with the MMU (512K or 2 MB) | `nitros9.sh OUT dragon-l2` |
+| NitrOS-9 Level 1 for the CoCo 1/2, booted from the server | `nitros9.sh OUT coco1` |
+
+The Dragons use the Becker port at $FF49 (DragonDOS cartridge), the CoCo
+at $FF41 (RS-DOS cartridge), as XRoar does.
+
+**Adding DriveWire to your own OS-9 disk.** On a Linux or macOS computer
+you need Python 3, lwtools (`lwasm`) and a NitrOS-9 source checkout
+(`git clone https://github.com/nitros9project/nitros9`); the D32Next
+source tree has the script. Work on a copy of the disk image:
+
+    export NITROS9DIR=$HOME/nitros9
+    sh tools/os9dw/dwgen.sh dragon MYOS9.VDK      # Dragon 64
+    sh tools/os9dw/dwgen.sh coco OS9SYS.DSK       # CoCo
+
+The script assembles `rbdw`, `dwio`, the descriptors `X0`-`X3`, `scdwv`
+and `N`, `N1`-`N4` from the NitrOS-9 source, and appends them to the
+disk's `OS9Boot`; it prints the old and new sizes. Run it again after a
+NitrOS-9 update: it replaces its own modules. Nothing else on the disk
+changes. The boot file grows by about 2.6 KB (11 sectors) and must stay
+in one piece, so the disk needs one free run of sectors as large as the
+new boot file (the old boot file's own sectors count as free); if there
+is none, the script says so and leaves the disk alone: copy a few files
+next to the free space off the disk, delete them, run the script, and
+copy them back (Tandy V2.01's system disk needs this: the `SYS` files and
+`startup`). For the original Dragon and Tandy systems the script patches
+`dwio` so that it works without the newer clock's virtual interrupts, and
+so that `rbdw` and `scdwv` don't trust a low-memory pointer the original
+systems leave uninitialised. NitrOS-9 is unaffected by the patch.
+
+**Building NitrOS-9 with DriveWire.** With lwtools, ToolShed (`os9`) and
+the checkout: `sh tools/os9dw/nitros9.sh OUT coco1 dragon-l2`.
+`OUT/dragon-l2.dsk` boots with `BOOT` like the plain Level 2 disk.
+For the CoCo, `OUT/coco1-x0.dsk` is the system disk: give it to the
+server as drive 0, put `OUT/coco1-boot.dsk` (only the kernel track) in
+drive 1 of the menu and type `DOS`; the rest of the system loads from
+the server, with the time taken from it.
+
+**Using it.** `DIR /X0`, `COPY /D0/FILE /X0/FILE` and so on, as with a
+floppy. A new hard disk image needs an OS-9 file system: make one on the
+computer with ToolShed, e.g. `os9 format -t256 -ss -dd HD.DSK` (1.1 MB;
+`-t1024` for 4.5 MB), or with the server's own command, then give it to
+the server. On the original systems the time shown is what you typed at
+start-up (NitrOS-9 takes it from the server).
+
+If the server doesn't answer, `/X0` gives error 244 (read error) after a
+second or two and everything else carries on; nothing hangs.

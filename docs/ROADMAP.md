@@ -345,7 +345,7 @@ levels). FP acceleration by PC (option f) goes to the later pile.
   uncleared D.DWSubAddr), NitrOS-9 recipes (CoCo 1 booted over DriveWire,
   Dragon L2 + MMU); gate tools/os9dw:short/all. Sim halves wait for P1
   (the core's Becker port). Plan doc "As built".
-  17 Nov (branch becker): P1 Becker port (DragonDOS $FF49/$FF4A, RS-DOS $FF41/$FF42, menu row "Becker: off / Pi"), P2 Pi UART on GPIO 14-17 (115200-2M, 921600 used), P0 Pi check script (tools/pi/pi-check.sh, NextPi and AlpineNext) built; NitrOS-9 L1 boots over DriveWire in sim (system + board). Next: P0 report from the user, P1m MPI, P3 recipes, our Pi server d32wire (AlpineNext has no Python 2).
+  17 Nov (branch becker): P1 Becker port (DragonDOS $FF49/$FF4A, RS-DOS $FF41/$FF42, menu row "Becker: off / Pi"), P2 Pi UART on GPIO 14-17 (115200-2M, 921600 used), P0 Pi check script (tools/pi/pi-check.sh, NextPi and AlpineNext) built; NitrOS-9 L1 boots over DriveWire in sim (system + board). Next: P0 report from the user, sim front end for the tools/os9dw scenarios on the core (sim halves of P3/P4), P1m MPI, the Pi server from Boisy Pitre's C server (AlpineNext/musl; no Python 2 there).
 
 * **M16 Dragon Beta / Dragon 128** (user, 1 Nov; first look by the Architect).
   - Hardware (MAME dgn_beta driver notes; World of Dragon forum, Phill's
