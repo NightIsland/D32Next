@@ -1,0 +1,133 @@
+--- a/level1/modules/dwio.asm	2026-11-17 20:57:47.817524336 +0000
++++ b/level1/modules/dwio.asm	2026-11-17 20:59:36.190520089 +0000
+@@ -201,10 +201,14 @@
+                     bcc       IRQok               ; no error, continue
+                     cmpb      #E$UnkSvc
+                     bne       InitEx
++                    ifgt      Level-1
+ ; if we get an E$UnkSvc error, then clock has not been initialized, so do it here
+                     leax      DefTime,pcr
+                     os9       F$STime
+                     bra       tryagain            ; note: this has the slim potential of looping forever
++                    else
++                    bra       D32Unk              D32Next: original Level One kernels
++                    endc
+ IRQok
+                     ifgt      Level-1
+                     ldx       <D.DWStat
+@@ -220,6 +224,53 @@
+ InitEx
+                     puls      cc,x,y,pc
+ 
++                    ifeq      Level-1
++* D32Next (tools/os9dw, GPLv3): F$VIRQ is unknown.  Once: start the clock
++* with the current time (an original clock module installs itself on the
++* first F$STime; F$Time keeps the user's time) and try F$VIRQ again (Tandy
++* OS-9 V2.0x has it).  Still unknown (Dragon OS-9 V1.2/V2.0, Tandy V1.0x):
++* count our poll ticks in the kernel's tick routine D.Clock, which their
++* clock module calls every tick, instead of a VIRQ.
++DW.OldClk           equ       DW.VIRQNOP+1        the kernel's D.Clock
++DW.D32Try           equ       DW.VIRQNOP+3        F$STime retry done
++D32Unk              ldx       >D.DWStat
++                    tst       DW.D32Try,x
++                    bne       DWClkIns
++                    inc       DW.D32Try,x
++                    leas      -6,s
++                    leax      ,s
++                    os9       F$Time
++                    tst       1,s                 month 0: the time was never set
++                    bne       stime@
++                    leax      DefTime,pcr
++stime@              os9       F$STime
++                    leas      6,s
++                    bra       tryagain
++DWClkIns            orcc      #IntMasks           (InitEx restores CC)
++                    ldd       >D.Clock
++                    std       DW.OldClk,x
++                    leay      DW.VIRQPkt,x
++                    ldd       Vi.Rst,y
++                    std       Vi.Cnt,y
++                    leay      DWClock,pcr
++                    sty       >D.Clock
++                    bra       IRQok
++* the D.Clock hook: IRQ context, every tick; registers are free
++DWClock             clra
++                    tfr       a,dp
++                    ldx       >D.DWStat
++                    leau      DW.VIRQPkt,x
++                    ldd       Vi.Cnt,u
++                    subd      #1
++                    std       Vi.Cnt,u
++                    bne       chain@
++                    ldd       Vi.Rst,u
++                    std       Vi.Cnt,u
++                    lbsr      IRQSvc
++                    ldx       >D.DWStat
++chain@              jmp       [DW.OldClk,x]
++                    endc
++
+ 
+ ; ***********************************************************************
+ ; Interrupt handler  - Much help from Darren Atkinson
+--- a/level1/modules/rbdw.asm	2026-11-17 21:04:26.529824818 +0000
++++ b/level1/modules/rbdw.asm	2026-11-17 21:04:45.522116896 +0000
+@@ -129,15 +129,20 @@
+ * Check if subroutine module has already been linked
+                     ifgt      LEVEL-1
+                     ldu       <D.DWSubAddr
+-                    else
+-                    ldu       >D.DWSubAddr
+-                    endc
+                     bne       InitEx
++                    endc
+ * Link to subroutine module
+                     clra
+                     leax      dwiosub,pcr
+                     os9       F$Link
+                     bcs       InitEx
++                    ifeq      LEVEL-1
++* D32Next (tools/os9dw, GPLv3): the original Level One kernels don't clear
++* the direct page below D.FMBM, so D.DWSubAddr holds what BASIC and the DOS
++* left there: dwio is set up already only if it holds dwio's entry point.
++                    cmpy      >D.DWSubAddr
++                    beq       InitEx
++                    endc
+                     tfr       y,u
+                     ifgt      LEVEL-1
+                     stu       <D.DWSubAddr
+--- a/level1/modules/scdwv.asm	2026-11-17 21:04:26.538153674 +0000
++++ b/level1/modules/scdwv.asm	2026-11-17 21:04:45.523153688 +0000
+@@ -150,10 +150,8 @@
+ ; has the link already been done?
+                     ifgt      Level-1
+                     ldx       <D.DWSubAddr
+-                    else
+-                    ldx       >D.DWSubAddr
+-                    endc
+                     bne       already             ; if so, do not bother
++                    endc
+ 
+                     pshs      u                   ; preserve u since os9 link is coming up
+ 
+@@ -172,6 +170,12 @@
+                     stx       <D.Proc
+                     endc
+                     bcs       InitEx2
++                    ifeq      Level-1
++* D32Next: as in rbdw (original Level One kernels leave D.DWSubAddr as BASIC
++* and the DOS left it): set up only if it doesn't hold dwio's entry point
++                    cmpy      >D.DWSubAddr
++                    beq       D32Lnkd
++                    endc
+                     ifgt      Level-1
+                     sty       <D.DWSubAddr
+                     else
+@@ -179,7 +183,7 @@
+                     endc
+                     jsr       ,y                  ; call DW init routine
+ 
+-                    puls      u                   ; restore u
++D32Lnkd             puls      u                   ; restore u
+ 
+ already
+ ; tell DW we have a new port opening (port mode already on stack)
