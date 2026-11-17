@@ -6,7 +6,7 @@
 #        [--ppm]
 #   --machine   dragon64 (default; DragonDOS 1.0, Becker $FF49) | cocous
 #               (NTSC CoCo 1/2, 64K, Disk BASIC 1.1, Becker $FF41)
-#   --disk      floppy for drive 0, copied to DIR/disk.dsk (XRoar writes it
+#   --disk      floppy for drive 0, copied to DIR/disk.<ext> (XRoar writes it
 #               back there on exit); --x0 likewise to DIR/x0.dsk, served as
 #               DriveWire drive 0
 #   --server    dw: our server; mute: accepts and never answers (an enabled
@@ -14,6 +14,7 @@
 #               XRoar's port stays unconnected (reads return the bus)
 #   --keys      XREF_KEYS (tools/xroar-ref/README.md), typed at emulated frames
 #   --ppm       DIR/screen.ppm: the last frame
+#   --fast      no rate limit (only for runs without DriveWire traffic)
 # XRoar runs rate-limited (real time): its Becker port is wall-clock, and
 # at full speed one server round trip costs ~0.1-0.3 emulated seconds, close
 # to dwread's 0.4 s timeout.  Real time keeps DriveWire latency at a few
@@ -24,7 +25,7 @@ set -eu
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
 REF=${D32_REF:-$REPO/../ref}
 XROAR=${XROAR:-$REF/xroar-build/src/xroar}
-MACHINE=dragon64 MMU= SERVER=dw FRAMES=1000 KEYS= PPM= OUT= DISK= X0=
+FAST= MACHINE=dragon64 MMU= SERVER=dw FRAMES=1000 KEYS= PPM= OUT= DISK= X0=
 while [ $# -gt 0 ]; do
 	case $1 in
 	--out) OUT=$2; shift ;;
@@ -36,14 +37,15 @@ while [ $# -gt 0 ]; do
 	--frames) FRAMES=$2; shift ;;
 	--keys) KEYS=$2; shift ;;
 	--ppm) PPM=1 ;;
-	*) sed -n '2,22p' "$0"; exit 2 ;;
+	--fast) FAST=-no-ratelimit ;;
+	*) sed -n '2,23p' "$0"; exit 2 ;;
 	esac
 	shift
 done
-[ -n "$OUT" ] && [ -f "$DISK" ] || { sed -n '2,22p' "$0"; exit 2; }
+[ -n "$OUT" ] && [ -f "$DISK" ] || { sed -n '2,23p' "$0"; exit 2; }
 mkdir -p "$OUT"; OUT=$(cd "$OUT" && pwd)
-rm -f "$OUT"/screen.ppm "$OUT"/n*.txt "$OUT"/*.log "$OUT"/port "$OUT"/frames.bin
-cp "$DISK" "$OUT/disk.dsk"; chmod 644 "$OUT/disk.dsk"
+rm -f "$OUT"/screen.ppm "$OUT"/n*.txt "$OUT"/*.log "$OUT"/port "$OUT"/frames.bin "$OUT"/disk.*
+FD=$OUT/disk.$(echo "${DISK##*.}" | tr A-Z a-z); cp "$DISK" "$FD"; chmod 644 "$FD"
 [ -z "$X0" ] || { [ "$X0" -ef "$OUT/x0.dsk" ] || cp "$X0" "$OUT/x0.dsk"; chmod 644 "$OUT/x0.dsk"; }
 T=$(mktemp -d); SP=
 trap '[ -z "$SP" ] || kill $SP 2> /dev/null; rm -rf "$T"' EXIT
@@ -75,9 +77,9 @@ if [ -n "$PPM" ]; then
 	mkfifo "$T/frames.bin"; tail -c $((912 * L)) < "$T/frames.bin" > "$OUT/frames.bin" & FP=$!
 	export XREF_FRAMES="$T/frames.bin"
 fi
-XREF_STOP_FRAMES=$FRAMES XREF_KEYS=$KEYS "$XROAR" -ui null -ao null -q -machine "$MACHINE" \
+XREF_STOP_FRAMES=$FRAMES XREF_KEYS=$KEYS "$XROAR" -ui null -ao null $FAST -q -machine "$MACHINE" \
 	-rompath "$T" -no-machine-cart "$@" -cart-becker -no-cart-autorun -becker-port "$P" \
-	-load-fd0 "$OUT/disk.dsk" > "$OUT/xroar.log" 2>&1
+	-load-fd0 "$FD" > "$OUT/xroar.log" 2>&1
 if [ -n "$PPM" ]; then
 	wait $FP
 	python3 -I "$REPO/tools/xroar-ref/frame2ppm.py" "$OUT/frames.bin" "$OUT/screen" --last --crop --ydouble --lines $L > /dev/null

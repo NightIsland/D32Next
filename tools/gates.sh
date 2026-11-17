@@ -32,8 +32,9 @@
 # path adds all of tools/<x>/ (scripts call their siblings).  Outside the
 # repo: the XRoar binary run.sh uses (${XROAR:-$D32_REF/xroar-build/src/xroar},
 # XMMU, XDBG; it carries tools/xroar-ref/*.patch, also hashed) for sim/system
-# and sim/board; XRoar's source tree ($D32_REF/xroar-1.12.1) for the unit sims
-# that compile it; every disk in ${OS9D:-$D32_REF/os9} if OS9D is read; for
+# sim/board and tools/os9dw; XRoar's source tree ($D32_REF/xroar-1.12.1) for the unit sims
+# that compile it; every disk in ${OS9D:-$D32_REF/os9} if OS9D is read (and
+# ${OS9T:-$D32_REF/os9-tandy} if OS9T is); for
 # tools/os9l2: $D32_REF/tools/bin/* and the NitrOS-9 checkout's HEAD + diff.
 # Over-inclusion only costs a re-run.  The cache lines
 # "<dir> <target> <fingerprint> PASS <secs> <date> <commit>" go to
@@ -78,6 +79,9 @@
 #                                  d64-short turbo-short turbo-d1-short cputest,
 #                                  board:mmu-short all-short ce-mutant synth depth
 #                                  (os9l2: lwtools + ToolShed)
+# OS-9/NitrOS-9 DriveWire (tools/os9dw: tools/os9dw:short; the long form
+#   scripts, dwio patch, recipes)  tools/os9dw:all runs in the full tier
+#                                  (XRoar only: no RTL)
 # The CoCo bitstream's synth/depth/lint: board:synth-coco depth-coco lint-coco.
 export D32_REF=${D32_REF:-/home/claude/ref}
 R=$(cd "$(dirname "$0")/.." && pwd)
@@ -91,7 +95,7 @@ case $T in
 smoke) A="sim/system:cmp sim/system:m2 sim/system:dbgbp sim/system:fmt-short sim/system:os9-short sim/system:media-short sim/system:turbo-short $U"
        B="sim/board:lint sim/board:lint-coco sim/board:synth sim/board:depth sim/board:fmt-short sim/system:coco-short" ;;
 full)  A=$(for t in cmp m2 cart warm ghost cputest dbgbp dbgstep dbgedit dbgbrk dbgmut dbgwp dbghist tape dos media rec cue rate d64 coco fmt os9 turbo turbo-d1 os9fast mmu mmuoff os9l2; do printf 'sim/system:%s ' $t; done)
-       B="$(for t in lint lint-coco all cocoall roms e2e rec ce-mutant dbg dbgfb turbo turbo-d1 synth synth-coco depth depth-coco os9 fmt mmu; do printf 'sim/board:%s ' $t; done)$U" ;;
+       B="$(for t in lint lint-coco all cocoall roms e2e rec ce-mutant dbg dbgfb turbo turbo-d1 synth synth-coco depth depth-coco os9 fmt mmu; do printf 'sim/board:%s ' $t; done)$U tools/os9dw:all" ;;
 gates) [ -n "$GATES" ] || { sed -n '2,10p' "$0"; exit 2; }
        A=; B=; for g in $GATES; do case $g in sim/system:*) A="$A $g" ;; *) B="$B $g" ;; esac; done ;;
 *)     sed -n '2,10p' "$0"; exit 2 ;;
@@ -123,10 +127,11 @@ fp() { (cd "$R" || exit 1; L=$G/fp_$(basename "$d")_$t; : > $L.all
         printenv $n > /dev/null && echo "env $n=$(printenv $n)"; done | sort -u
     xargs -d '\n' sha256sum < $L.all
     case $d in
-    sim/system|sim/board) for x in "${XROAR:-$D32_REF/xroar-build/src/xroar}" "${XMMU:-}" "${XDBG:-}"; do [ -n "$x" ] && sha256sum "$x"; done ;;
+    sim/system|sim/board|tools/os9dw) for x in "${XROAR:-$D32_REF/xroar-build/src/xroar}" "${XMMU:-}" "${XDBG:-}"; do [ -n "$x" ] && sha256sum "$x"; done ;;
     *) grep -q XROAR "$d/Makefile" && find "$D32_REF/xroar-1.12.1" -name '*.[ch]' -type f | sort | xargs -d '\n' sha256sum ;;
     esac
     grep -ql OS9D $(cat $L.all) && sha256sum "${OS9D:-$D32_REF/os9}"/*
+    grep -ql OS9T $(cat $L.all) && find "${OS9T:-$D32_REF/os9-tandy}" -type f | sort | xargs -d '\n' sha256sum
     if grep -q '^tools/os9l2/' $L.all; then N=${NITROS9DIR:-$D32_REF/nitros9-src/nitros9}
         sha256sum "$D32_REF"/tools/bin/*; git -C "$N" rev-parse HEAD; git -C "$N" diff | sha256sum; fi
     rm -f $L.new $L.todo $L.all) 2>&1 | sha256sum | cut -c1-64; }
