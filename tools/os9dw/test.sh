@@ -39,7 +39,7 @@ python3 -I -c 'import sys; sys.stdout.write("".join("D32Next DriveWire test line
 fail=0
 for N; do
 	L=$O/$N.log
-	if grep -qE '^(PASS|SKIP)' "$L" 2> /dev/null; then cat "$L"; continue; fi
+	if [ -n "${KEEP:-}" ] && grep -qE '^(PASS|SKIP)' "$L" 2> /dev/null; then cat "$L"; continue; fi
 	R=$O/$N; rm -rf "$R"; mkdir -p "$R"
 	M=dragon64 MMU= SET=dragon F=0 X0= DATE= SRV=dw MOVE=
 	DOSK='130:BOOT\n' TD='86/10/31 12:00:00'
