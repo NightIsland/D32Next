@@ -390,7 +390,7 @@ levels). FP acceleration by PC (option f) goes to the later pile.
   Plan: docs/investigations/pi-storage-network.md (16 Nov, Pi-hosted hard disks + network; original OS-9 answer; BASIC access; MPI as stage P1m before IDE; corrects m18 on `ide-dragon` and on IDE needing M17).
 
 * **Fast disk at 1x** (user, 16 Nov: worth having because it works).
-  **Done (fd1x, 16 Nov).** dragon_core passes fast_media to the WD2797 at
+  **Done (fd1x, 16 Nov; efa1985..d6ca659).** dragon_core passes fast_media to the WD2797 at
   any turbo (was turbo > 1x only): no rotational wait, ~2 byte times before
   the first byte, index pulses kept. Off by default; not cycle-exact while
   on; off, 1x stays bus-cycle-exact (gates unchanged). Gate: sim/system
