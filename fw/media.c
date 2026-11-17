@@ -138,7 +138,7 @@ void media_init(int pass)                      // 0: machine=, rom=, dos= (the R
             if (!strcmp(l, key[k])) {
                 char *d = set[k];
                 int i = 0;
-                if (k > 4) { if (*v >= '0' && *v <= "2412"[k - 5]) *d = *v - '0'; continue; }   // a digit 0..max
+                if (k > 4) { if (*v >= '0' && *v <= "24121"[k - 5]) *d = *v - '0'; continue; }   // a digit 0..max
                 for (; i < ROMN - 1 && v[i] > ' '; i++) d[i] = v[i];
                 d[i] = 0;
             }

@@ -540,12 +540,18 @@ GUIDE "DriveWire".
 **Pi server (update, 17 Nov).** New KS3s are likely to run AlpineNext
 (Alpine Linux for the Next's Pi Zero / Zero W, v0.5.8 of 9 Nov 2026, M. Ware
 and P. Dokos; "adds SPI mode"), which has no Python 2, so pyDriveWire may
-not run on the Pi at all. Our own small C server (`d32wire`, musl-friendly,
-a static build) is then the likely Pi-side choice (not written yet; the
-testbench server `tools/dw/dwserver.h` is a starting point). References:
+not run on the Pi at all. A small C server is then the Pi-side choice:
+**planned base: Boisy Pitre's C DriveWire server** (his DriveWire
+repository's `c/`; he granted us use of his DriveWire code, see
+docs/investigations/drivewire-permission.md on master), adapted for
+AlpineNext/musl as a static build, instead of writing `d32wire` from
+scratch. Not started (a later stage). Other references:
 VCC Plus (B. Holman, GPL-3.0-or-later,
 https://vccplus-git.brianholman.com/VCCPlus/VCCPlusOSS: `src/devices/
 DriveWireDevice.cpp`, an emulated DriveWire/Becker device; usable as code
 with credit); B. Pitre's DriveWire repository
 (https://github.com/DrPitre/DriveWire: the DriveWire 4 specification and a
-C server; no licence file, so a reference only, no code from it).
+C server; no licence file, but usable with credit by the author's
+permission, 17 Nov). The testbench server `tools/dw/dwserver.h` (C++, in the
+sim's process, deterministic) stays the sim's; the other branch's
+`tools/os9dw/dwserver.py` is the host server for XRoar runs.

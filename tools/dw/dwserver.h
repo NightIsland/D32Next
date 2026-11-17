@@ -4,7 +4,7 @@
 // the same bytes.  Byte in: rx(b); bytes out: the `out` queue.
 //
 // Implemented from the DriveWire 4.0.0 specification (B. Pitre's DriveWire
-// repo, read as a reference only) and NitrOS-9 defs/drivewire.d:
+// repository) and NitrOS-9 defs/drivewire.d:
 //   $00 NOP, $FE/$FF/$F8 RESET1-3, 'I' INIT, 'T' TERM (one byte), 'G' GETSTAT, 'S'
 //   SETSTAT (no reply); 'Z' DWINIT (reply: `init`, default 4 = DriveWire 4,
 //   which makes NitrOS-9's dwio install its serial-poll VIRQ); '#' TIME (a
