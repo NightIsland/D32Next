@@ -413,7 +413,7 @@ static void page_io(void)
         p = st_(st_(p, (const char *const[]){ "HS ", " FS ", "  FIRQ ", " CART " }[i]), cr & 1 ? (cr & 0x80 ? "ON!" : "on") : cr & 0x80 ? "off!" : "off");
     }
     row(12, b, A_N);
-    row(13, "     (! = flag set; HS/FS: PIA0, FIRQ: PIA1)", A_N);
+    row(13, "     (! = flag set; FIRQ, CART: PIA1)", A_N);
     unsigned mux = ((pw[1] >> 16 & 0x38) == 0x38) << 1 | ((pw[0] >> 16 & 0x38) == 0x38), dac = (pw[2] >> 8 & pw[2] & 255) >> 2;
     p = st_(st_(b, "Sound "), (const char *const[]){ "DAC", "tape", "cart", "none" }[mux]);
     p = st_(p, (pw[3] >> 16 & 0x38) == 0x38 ? " on " : " off");
