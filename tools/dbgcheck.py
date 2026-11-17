@@ -3,6 +3,7 @@
 
 usage: dbgcheck.py exact XROAR_DBG RTL_DBG
        dbgcheck.py walk  XROAR_DBG RTL_DBG
+       dbgcheck.py hist  XROAR_DBG RTL_DBG XROAR_BUS
 
 exact: XRoar logged the hooks at the breakpoint PCs (XREF_DBG_PC) and the
        edits (XREF_DBG_EDIT); the RTL's stops (DBG lines, tags dropped) and
@@ -15,6 +16,15 @@ walk:  XRoar logged every hook in a tick window (XREF_DBG_TICKS).  Each RTL
        and the stop >= T + one frame); its tick and registers must equal that
        hook's.  The END line's pending command must have no match before the
        end.  (dbgstep, dbgbrk)
+       In exact mode the WP lines (watchpoint hits, M11 phase 2) are compared
+       too.  (dbgwp)
+hist:  XRoar logged every hook in a tick window; each RTL stop must be the
+       hook at its tick, and each HIST block (the trace ring at a stop, oldest
+       first; the newest entry is the stop's own boundary) must be the hooks
+       before it: PC, the CPU cycles since the previous hook (bus trace
+       cycles ending in (previous hook, hook], 8191 = more) and the last
+       vector fetched in them (a read of $FFF2-$FFFE, even: address [3:1]).
+       (dbghist)
 """
 import sys
 
@@ -25,7 +35,7 @@ def parse(fn):
     out = []
     for l in open(fn):
         w = l.split()
-        if len(w) >= 2 and w[1] in ('DBG', 'EDIT', 'END'):
+        if len(w) >= 2 and w[1] in ('DBG', 'EDIT', 'END', 'WP', 'HIST'):
             tags = dict(x.split('=', 1) for x in w if x[:2] in ('r=', 'c='))
             out.append((int(w[0]), w[1], ' '.join(x for x in w[1:] if x[:2] not in ('r=', 'c=')), tags))
     return out
@@ -35,6 +45,43 @@ def main():
     mode, xf, rf = sys.argv[1:4]
     x = [e for e in parse(xf) if e[1] != 'END']
     r = parse(rf)
+    if mode == 'hist':
+        import bisect
+        bt, bv = [], []
+        for l in open(sys.argv[4]):
+            w = l.split()
+            a = int(w[1], 16)
+            bt.append(int(w[0]))
+            bv.append((a >> 1 & 7) if w[2] == 'R' and a >> 4 == 0xfff and a & 0xf >= 2 and not a & 1 else 0)
+        hooks = [(t, s) for t, k, s, _ in x if k == 'DBG']
+        ht = [t for t, _ in hooks]
+        at = {t: s for t, s in hooks}
+        blocks, nst, ne = {}, 0, 0
+        for t, k, s, _ in r:
+            if k == 'DBG':
+                if at.get(t) != s:
+                    sys.exit(f'dbgcheck: stop at {t}: RTL {s}, XRoar {at.get(t)}')
+                nst += 1
+            elif k == 'HIST':
+                blocks.setdefault(t, []).append(s.split()[1:])
+        for T, es in blocks.items():
+            j = bisect.bisect_left(ht, T)
+            if j >= len(ht) or ht[j] != T:
+                sys.exit(f'dbgcheck: HIST at {T}: no XRoar hook there')
+            for k, (pc, cyc, vec) in enumerate(reversed(es)):
+                if j - k < 1:
+                    break                            # (the window's first hook: no previous one)
+                h, p = j - k, j - k - 1
+                lo, hi = bisect.bisect_right(bt, ht[p]), bisect.bisect_right(bt, ht[h])
+                v = next((bv[i] for i in range(hi - 1, lo - 1, -1) if bv[i]), 0)
+                exp = (hooks[h][1].split()[1], min(hi - lo, 8191), v)
+                if (pc, int(cyc), int(vec)) != exp:
+                    sys.exit(f'dbgcheck: HIST at {T}, entry -{k}: RTL {pc} {cyc} {vec}, XRoar {exp[0]} {exp[1]} {exp[2]}')
+                ne += 1
+        print(f'dbgcheck: {nst} stops as XRoar, {len(blocks)} trace rings: {ne} entries as XRoar\'s hooks')
+        if not ne:
+            sys.exit('dbgcheck: no trace entries compared')
+        return
     if mode == 'exact':
         xs = [(t, s) for t, k, s, _ in x]
         rs = [(t, s) for t, k, s, _ in r if k != 'END']
@@ -47,7 +94,8 @@ def main():
         for t, s in rs:
             if s.startswith('DBG'):
                 pcs[s.split()[1]] = pcs.get(s.split()[1], 0) + 1
-        print(f'dbgcheck: {len(rs)} lines identical; hits ' + ' '.join(f'{p}:{n}' for p, n in sorted(pcs.items())))
+        nwp = sum(1 for t, s in rs if s.startswith('WP'))
+        print(f'dbgcheck: {len(rs)} lines identical ({nwp} watchpoint hits); hits ' + ' '.join(f'{p}:{n}' for p, n in sorted(pcs.items())))
         return
     hooks = [(t, s.split()) for t, k, s, _ in x if k == 'DBG']      # s = DBG pc a b x y u s dp cc
     ticks = [t for t, _ in hooks]
@@ -70,7 +118,7 @@ def main():
         return None
     for t, k, s, tg in r:
         c = tg.get('c', 'go')
-        if k == 'EDIT':
+        if k in ('EDIT', 'WP', 'HIST'):
             continue
         if k == 'END':
             if c != 'go' and find(c, p, t) is not None:

@@ -17,8 +17,8 @@ extern uint8_t *dbg_sram;
 #define SRAMB SRAM
 #endif
 
-enum { D_CTL = 0x80, D_CNT, D_TBP, D_FIN, D_REG, D_BP = 0x90, D_TSTOP = 0xa2, D_CYC = 0xa4, D_TICK,
-       D_RADDR = 0xa8, D_RDATA, D_IO = 0xb0 };
+enum { D_CTL = 0x80, D_CNT, D_TBP, D_FIN, D_REG, D_BP = 0x90, D_WP = 0x98, D_WHIT = 0xa0, D_WPC, D_TSTOP,
+       D_CYC = 0xa4, D_TICK, D_RADDR = 0xa8, D_RDATA, D_IO = 0xb0, D_HIDX = 0xc0, D_HDATA };
 enum { C_BRK = 1, C_GO = 2, C_STEP = 4, C_TBP = 8, C_TBPS = 16, C_FIN = 32, C_TICK = 64, C_CLRCYC = 128 };
 
 struct dbg_map dbg_map;
@@ -58,6 +58,8 @@ static void status(struct dbg_stat *st)
     st->bp = c >> 8 & 7;
     st->tick = dbg_mrd(D_TICK) | (uint64_t)dbg_mrd(D_TICK + 1) << 32;
     st->cyc = dbg_mrd(D_CYC);
+    st->whit = dbg_mrd(D_WHIT);
+    st->wpc = dbg_mrd(D_WPC);
 }
 
 static void get(struct dbg_regs *r)
@@ -136,4 +138,21 @@ static int poke(uint16_t a, uint8_t v)
 
 static void bp(int i, int on, uint16_t a) { dbg_mwr(D_BP + i, (uint32_t)!!on << 16 | a); }
 
-const struct dbg_ops dbg_hw = { present, brk, go, status, get, set, peek, poke, bp, io };
+static void wp(int i, int rw, uint16_t lo, uint16_t hi)
+{
+    dbg_mwr(D_WP + 2 * i + 1, 0);
+    dbg_mwr(D_WP + 2 * i, (uint32_t)hi << 16 | lo);
+    dbg_mwr(D_WP + 2 * i + 1, rw);
+}
+
+static int hist(uint32_t *e, int max)
+{
+    uint32_t h = dbg_mrd(D_HIDX);
+    int n = h & 0x200 ? 512 : (int)(h & 511);
+    if (n > max) n = max;
+    dbg_mwr(D_HIDX, (h - n) & 511);
+    for (int i = 0; i < n; i++) e[i] = dbg_mrd(D_HDATA);
+    return n;
+}
+
+const struct dbg_ops dbg_hw = { present, brk, go, status, get, set, peek, poke, bp, io, wp, hist };

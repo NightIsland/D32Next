@@ -800,15 +800,22 @@ os9: $(B)/Vdragon_core
 #            IRQ/FIRQ/NMI/HALT schedule, then step N; next / finish / until /
 #            step N in BASIC: every stop = the hook its command selects in
 #            XRoar's per-instruction log; dis6809 = XRoar's -trace listing of
-#            the cputest ROMs
+#            the cputest ROMs; the asm6809 round trip over every opcode and
+#            addressing mode (asmtest.c; the canonical lines = lwasm's bytes)
 #   dbgedit  register and RAM edits at breakpoints = XRoar's XREF_DBG_EDIT
 #            (Dragon 32 SAM M=2; Dragon 64 in 64K mode, map type 1)
 #   dbgbrk   break requests at random ticks (BASIC, a SYNC loop); in HCF the
 #            stop is mid-instruction after a frame
-#   dbgmut   mutant: a stop one tick late must fail the resume check
+#   dbgwp    watchpoints (phase 2): every hit {address, data, R/W, PC} and
+#            stop = XRoar's own watchpoint check (0008 XREF_DBG_WP), screen
+#            writes, PIA reads, vectors + dead $FFFF cycles, 4 on the stack
+#   dbghist  the trace ring at IRQ-handler breakpoints, a tick stop and
+#            after steps = XRoar's hooks (PC, cycles, vector)
+#   dbgmut   mutants: a stop one tick late must fail the resume check; dead
+#            $FFFF cycles not watched must fail dbgwp's vector scenario
 # DBGS='...' selects scenarios (see dbg.sh).
 XDBG ?= $(or $(D32_REF),$(ROOT)/../ref)/xroar-build/src/xroar   # 0001-0008 (merged 6 Nov)
-DBGT := dbgbp dbgstep dbgedit dbgbrk dbgmut
+DBGT := dbgbp dbgstep dbgedit dbgbrk dbgmut dbgwp dbghist
 .PHONY: $(DBGT)
 $(B)/Vdragon_core $(B)/cocous/Vdragon_core: $(ROOT)/fw/dbg.h $(ROOT)/fw/dbg_hw.c $(ROOT)/fw/dis6809.c $(ROOT)/fw/dis6809.h
 dbgbp: $(B)/cocous/Vdragon_core $(COROM)

@@ -223,7 +223,8 @@
 //                 DCTL  R    [0] stopped, [1] at a boundary (registers
 //                            writable), [2] `pause` input, [7:4] reason (1
 //                            BRK, 2 BP, 3 STEP, 4 TBP, 5 FINISH, 7 TICK, 8
-//                            mid-instruction), [10:8] breakpoint, [15:12] CPU
+//                            mid-instruction, 6 WP), [10:8] breakpoint or
+//                            watchpoint, [15:12] CPU
 //                            id (0 = 6809), [16] 1 (DEBUG built in), [28:24]
 //                            armed {TICK, FINISH, TBP, STEP, BRK}
 //     0x081       DCOUNT rw  [15:0] step count
@@ -232,6 +233,16 @@
 //     0x084-08A   D, X, Y, U, S, PC, {DP, CC}  rw (written only while stopped
 //                            at a boundary; a CC write re-decides interrupts)
 //     0x090-097   BP0-7 rw   [15:0] address, [16] enable
+//     0x098-09F   WP0-3 rw   0x098 + 2n: [15:0] first, [31:16] last address
+//                            (inclusive); 0x099 + 2n: [0] reads, [1] writes
+//                            (0: off).  Every CPU cycle is checked (dead
+//                            $FFFF cycles too, as XRoar's cpu_cycle); a hit
+//                            stops at the next boundary (reason 6).  The
+//                            first hit since the last stop is latched:
+//     0x0A0       WHIT  r    [15:0] address, [23:16] data, [24] 1 = read,
+//                            [26:25] watchpoint
+//     0x0A1       WPC   r    [15:0] PC of the instruction that made it (the
+//                            last boundary before the hit)
 //     0x0A2/0A3   TSTOP rw   [31:0] / [39:32] tick stop value
 //     0x0A4       CYC   r    CPU cycles (CPU strobes: at 1x the e_falls; in
 //                            turbo every CPU bus cycle, so it counts faster
@@ -253,6 +264,17 @@
 //     0x0B7       r    [7:0] ACIA command, [15:8] control, [16] Dragon 64,
 //                      [17] COCO, [18] cartridge, [19] DOS, [20] D64 ROM 1,
 //                      [21] XROM
+//     0x0C0       HIDX  R    trace ring (512 entries, one RAMB18): [8:0] next
+//                            entry to write, [9] wrapped (all 512 valid)
+//                       W    [8:0] read index
+//     0x0C1       HDATA r    the entry at the read index (then +1): [15:0] PC
+//                            of a boundary (written when the CPU reaches it,
+//                            stopped there or not; once per boundary), [18:16]
+//                            a vector fetched since the previous entry
+//                            (address [3:1]: 1 SWI3 .. 3 FIRQ, 4 IRQ, 5 SWI,
+//                            6 NMI, 7 RESET; 0 none), [31:19] CPU cycles since
+//                            the previous entry (8191 = more).  Cleared by a
+//                            cold reset.
 //   dbg_stop      the debug unit holds the machine (combinational: high in the
 //                 first held ce clk already; ks3_board times its video
 //                 replacement stream on it)
@@ -1423,12 +1445,32 @@ reg  [18:0]  dbg_age = 19'd0;              // ticks since BRK without a boundary
 localparam [18:0] DBG_MID = 19'd284544;    // one PAL frame
 reg  [7:0]   dbg_bpm;
 reg  [2:0]   dbg_bpi;
+// phase 2: watchpoints and the trace ring.  The flops loaded at the CPU
+// strobe cs (dbg_wh*, dbg_wpc, dbg_hc, dbg_hv, dbg_hw) are in ks3_dead1.xdc's
+// set with dbg_cyc: in turbo a strobe can come in a clk without ce.
+reg  [135:0] dbg_wp = 136'd0;              // 4 x {W, R, last, first}
+reg          dbg_wh = 1'b0;                // a hit since the last stop
+reg  [26:0]  dbg_whit = 27'd0;             // {wp, rnw, data, address} of the first one
+reg  [15:0]  dbg_wpc = 16'd0, dbg_ipc = 16'd0;   // its instruction's PC; the last boundary's
+reg  [3:0]   dbg_wpm;
+reg  [1:0]   dbg_wpi;
+reg  [31:0]  dbg_ring [0:511];             // trace ring (one RAMB18)
+reg  [31:0]  dbgx_hq = 32'd0;
+reg  [8:0]   dbg_hwp = 9'd0, dbgx_hri = 9'd0;
+reg          dbg_hwrap = 1'b0, dbg_hw = 1'b0;  // dbg_hw: this boundary's entry is written
+reg  [12:0]  dbg_hc = 13'd0;               // cycles since the last entry (saturating)
+reg  [2:0]   dbg_hv = 3'd0;                // vector fetched since the last entry
 integer      dbg_i, dbg_j;
 always @* begin
     dbg_bpi = 3'd0;
     for (dbg_i = 7; dbg_i >= 0; dbg_i = dbg_i - 1) begin
         dbg_bpm[dbg_i] = dbg_bp[dbg_i*17 + 16] && dbg_bp[dbg_i*17 +: 16] == dbg_pc;
         if (dbg_bpm[dbg_i]) dbg_bpi = dbg_i[2:0];
+    end
+    dbg_wpi = 2'd0;
+    for (dbg_i = 3; dbg_i >= 0; dbg_i = dbg_i - 1) begin
+        dbg_wpm[dbg_i] = (cyc_rnw ? dbg_wp[dbg_i*34 + 32] : dbg_wp[dbg_i*34 + 33]) && cyc_addr >= dbg_wp[dbg_i*34 +: 16] && cyc_addr <= dbg_wp[dbg_i*34 + 16 +: 16];
+        if (dbg_wpm[dbg_i]) dbg_wpi = dbg_i[1:0];
     end
 end
 wire dbg_at  = dbg_bwin && dbg_bnd;        // at a boundary (registers writable when stopped)
@@ -1439,8 +1481,9 @@ wire h_fin   = dbg_b && dbg_fin && dbg_s > dbg_fs;
 wire h_step  = dbg_b && dbg_step && dbg_cnt == 16'd0;
 wire h_tick  = dbg_b && dbg_tick && dbg_tk >= dbg_tstop;
 wire h_brk   = dbg_b && dbg_brk;
+wire h_wp    = dbg_b && dbg_wh;
 wire h_mid   = dbg_bwin && !dbg_skip && dbg_brk && dbg_age == DBG_MID;
-wire dbg_hit = DEBUG != 0 && (h_bp | h_tbp | h_fin | h_step | h_tick | h_brk | h_mid);
+wire dbg_hit = DEBUG != 0 && (h_bp | h_tbp | h_fin | h_step | h_tick | h_brk | h_wp | h_mid);
 assign dbg_hold = dbg_hit | dbg_stopped;
 assign dbg_stop = dbg_hold;
 `ifdef VERILATOR
@@ -1487,6 +1530,12 @@ always @* case (mr_addr[6:0])
     7'h0a:   dbg_q = {16'd0, dbg_regs[95:88], dbg_regs[87:80]};     // {DP, CC}
     7'h10, 7'h11, 7'h12, 7'h13, 7'h14, 7'h15, 7'h16, 7'h17:
              dbg_q = {15'd0, dbg_bp[mr_addr[2:0]*17 +: 17]};
+    7'h18, 7'h1a, 7'h1c, 7'h1e:
+             dbg_q = dbg_wp[mr_addr[2:1]*34 +: 32];
+    7'h19, 7'h1b, 7'h1d, 7'h1f:
+             dbg_q = {30'd0, dbg_wp[mr_addr[2:1]*34 + 32 +: 2]};
+    7'h20:   dbg_q = {5'd0, dbg_whit};
+    7'h21:   dbg_q = {16'd0, dbg_wpc};
     7'h22:   dbg_q = dbg_tstop[31:0];
     7'h23:   dbg_q = {24'd0, dbg_tstop[39:32]};
     7'h24:   dbg_q = dbg_cyc;
@@ -1502,6 +1551,8 @@ always @* case (mr_addr[6:0])
     7'h35:   dbg_q = fdc_regs[31:0];
     7'h36:   dbg_q = {24'd0, fdc_regs[39:32]};
     7'h37:   dbg_q = {10'd0, XROM != 0, rom_hi, cart_dos, cart_present, COCO != 0, m64, acia_ctl, acia_cmd};
+    7'h40:   dbg_q = {22'd0, dbg_hwrap, dbg_hwp};
+    7'h41:   dbg_q = dbgx_hq;
     default: dbg_q = 32'd0;
 endcase
 
@@ -1517,10 +1568,34 @@ always @(posedge clk) begin
     end
     if (dbg_hit && !dbg_stopped && ce) begin
         dbg_stopped <= 1'b1;
-        dbg_why <= h_bp ? 4'd2 : h_tbp ? 4'd4 : h_fin ? 4'd5 : h_step ? 4'd3 : h_tick ? 4'd7 : h_brk ? 4'd1 : 4'd8;
-        dbg_idx <= dbg_bpi;
+        dbg_why <= h_bp ? 4'd2 : h_tbp ? 4'd4 : h_fin ? 4'd5 : h_step ? 4'd3 : h_tick ? 4'd7 : h_brk ? 4'd1 : h_wp ? 4'd6 : 4'd8;
+        dbg_idx <= h_bp ? dbg_bpi : {1'b0, dbg_whit[26:25]};
         {dbg_brk, dbg_step, dbg_tbp, dbg_fin, dbg_tick} <= 5'd0;
+        dbg_wh <= 1'b0;
     end
+    // watchpoints: the first hit since the last stop, at the CPU strobe
+    if (dbg_at && cep) dbg_ipc <= dbg_pc;
+    if (cs && |dbg_wpm && !dbg_wh) begin
+        dbg_wh <= 1'b1;
+        dbg_whit <= {dbg_wpi, cyc_rnw, cyc_data, cyc_addr};
+        dbg_wpc <= dbg_ipc;
+    end
+    // trace ring: an entry when the CPU reaches a boundary (not again for the
+    // boundary a GO skips); cycles and the vector fetch since the last entry
+    if (cs) begin
+        dbg_hw <= 1'b0;
+        if (dbg_hc != 13'h1fff) dbg_hc <= dbg_hc + 13'd1;
+        if (cyc_rnw && cyc_addr[15:4] == 12'hfff && cyc_addr[3:1] != 3'd0 && !cyc_addr[0]) dbg_hv <= cyc_addr[3:1];
+    end
+    if (DEBUG != 0 && dbg_b && !dbg_hw && ce) begin
+        dbg_ring[dbg_hwp] <= {dbg_hc, dbg_hv, dbg_pc};
+        dbg_hwp <= dbg_hwp + 9'd1;
+        if (&dbg_hwp) dbg_hwrap <= 1'b1;
+        dbg_hw <= 1'b1; dbg_hc <= 13'd0; dbg_hv <= 3'd0;
+    end
+    if (dbg_w && mr_addr[6:0] == 7'h40) dbgx_hri <= mr_wdata[8:0];
+    if (mr_req && dbg_mr && mr_addr[6:0] == 7'h41) dbgx_hri <= dbgx_hri + 9'd1;
+    dbgx_hq <= dbg_ring[dbg_w && mr_addr[6:0] == 7'h40 ? mr_wdata[8:0] : mr_req && dbg_mr && mr_addr[6:0] == 7'h41 ? dbgx_hri + 9'd1 : dbgx_hri];
     if (dbg_w && !ce) begin dbgx_p <= 1'b1; dbgx_a <= mr_addr[6:0]; dbgx_d <= mr_wdata; end
     else if (ce) dbgx_p <= 1'b0;
     if (dbg_aw)
@@ -1544,10 +1619,15 @@ always @(posedge clk) begin
         endcase
     for (dbg_j = 0; dbg_j < 8; dbg_j = dbg_j + 1)
         if (dbg_aw && dbg_wa == 7'h10 + dbg_j[6:0]) dbg_bp[dbg_j*17 +: 17] <= dbg_wv[16:0];
+    for (dbg_j = 0; dbg_j < 4; dbg_j = dbg_j + 1) begin
+        if (dbg_aw && dbg_wa == 7'h18 + 2 * dbg_j[6:0]) dbg_wp[dbg_j*34 +: 32] <= dbg_wv;
+        if (dbg_aw && dbg_wa == 7'h19 + 2 * dbg_j[6:0]) dbg_wp[dbg_j*34 + 32 +: 2] <= dbg_wv[1:0];
+    end
     if (dbg_w && mr_addr[6:0] == 7'h28) dbgx_ra <= mr_wdata[15:0];
     if (mr_req && dbg_mr && mr_addr[6:0] == 7'h29 && dbg_stopped) dbgx_ra <= dbgx_ra + 16'd1;   // RDATA read or write
     if (reset) begin
         dbg_stopped <= 1'b0; dbg_skip <= 1'b0; dbg_tk <= {40{1'b1}}; dbg_cyc <= 32'd0;
+        dbg_wh <= 1'b0; dbg_hwp <= 9'd0; dbg_hwrap <= 1'b0;
     end
 end
 

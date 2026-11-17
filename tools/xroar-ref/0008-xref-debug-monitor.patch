@@ -1,6 +1,6 @@
 --- a/src/dragon/dragon.c
 +++ b/src/dragon/dragon.c
-@@ -544,6 +544,85 @@
+@@ -544,6 +544,122 @@
  	}
  }
  
@@ -20,8 +20,17 @@
 +//                          the boundary and re-decides there: an interrupt
 +//                          now enabled is taken), and its hook is not
 +//                          counted, logged or edited again.
++//   XREF_DBG_WP="L-H:r|w|rw[@A-B][,..]"  watchpoints n = 0, 1, .. on CPU
++//                          addresses L..H (hex), through XRoar's own
++//                          watchpoint check (cpu_cycle, every cycle), for the
++//                          cycles that end at A < tick <= B (decimal): the
++//                          first hit since the last hook (the lowest n in its
++//                          cycle) is logged at the next hook as "<tick> WP <n>
++//                          <R|W> <data> <addr> <pc of the last hook>", with
++//                          that hook's DBG line (the RTL stops there)
 +// Inactive unless XREF_DBG is set; chains to the breakpoint hook.
 +struct xref_dbg_edit { unsigned pc, n, cnt; char *spec; };
++struct xref_dbg_wp { unsigned idx, lo, hi, rw; unsigned long long a, b; };
 +static struct {
 +	FILE *log;
 +	unsigned *pc, npc;
@@ -32,7 +41,20 @@
 +	unsigned ned;
 +	bool skip;
 +	unsigned long long skip_tick;
++	struct xref_dbg_wp *wp;
++	unsigned nwp, wpi, wpa, wpd, lastpc;
++	bool wpnew, wph, wprnw;
 +} xref_dbg;
++
++static void xref_dbg_wph(void *sptr, bool RnW, uint32_t A) {
++	struct xref_dbg_wp *w = sptr;
++	if (!xref_dbg.wph && (!xref_dbg.wpnew || w->idx < xref_dbg.wpi)) {
++		xref_dbg.wpnew = 1;
++		xref_dbg.wpi = w->idx;
++		xref_dbg.wprnw = RnW;
++		xref_dbg.wpa = A;
++	}
++}
 +
 +static void xref_dbg_parse(void) {
 +	const char *v = getenv("XREF_DBG"), *p;
@@ -65,6 +87,21 @@
 +		xref_dbg.iv[2 * xref_dbg.niv + 1] = strtoull(end + 1, &end, 0);
 +		xref_dbg.niv++;
 +	}
++	for (p = getenv("XREF_DBG_WP"); p && *p; p = *end == ',' ? end + 1 : end) {
++		struct xref_dbg_wp w = { xref_dbg.nwp, 0, 0, 0, 0, ~0ull };
++		w.lo = strtoul(p, &end, 16);
++		if (*end != '-') { LOG_ERROR("xref: XREF_DBG_WP: expected L-H:MODE at '%s'\n", p); exit(EXIT_FAILURE); }
++		w.hi = strtoul(end + 1, &end, 16);
++		if (*end++ != ':') { LOG_ERROR("xref: XREF_DBG_WP: expected L-H:MODE at '%s'\n", p); exit(EXIT_FAILURE); }
++		for (; *end == 'r' || *end == 'w'; end++) w.rw |= *end == 'r' ? 1 : 2;
++		if (*end == '@') {
++			w.a = strtoull(end + 1, &end, 0);
++			if (*end != '-') { LOG_ERROR("xref: XREF_DBG_WP: expected @A-B\n"); exit(EXIT_FAILURE); }
++			w.b = strtoull(end + 1, &end, 0);
++		}
++		xref_dbg.wp = xrealloc(xref_dbg.wp, (xref_dbg.nwp + 1) * sizeof(*xref_dbg.wp));
++		xref_dbg.wp[xref_dbg.nwp++] = w;
++	}
 +	for (p = getenv("XREF_DBG_EDIT"); p && *p; ) {
 +		struct xref_dbg_edit e = { 0 };
 +		e.pc = strtoul(p, &end, 16);
@@ -86,7 +123,7 @@
  static void xref_init(void) {
  	static bool done = 0;
  	if (done)
-@@ -576,6 +655,7 @@
+@@ -576,6 +692,7 @@
  		xref.enabled = 1;
  	xref_parse_stim();
  	xref_parse_soft_reset();
@@ -94,7 +131,7 @@
  }
  
  static void xref_exit(void) {
-@@ -586,16 +666,21 @@
+@@ -586,16 +703,28 @@
  	if (xref.bus) fclose(xref.bus);
  	if (xref.frames) fclose(xref.frames);
  	if (xref.events) fclose(xref.events);
@@ -113,10 +150,31 @@
  		return;
 +	if (xref_dbg.log)
 +		md->CPU->instruction_hook = DELEGATE_AS1(void, uint32, xref_dbg_hook, md);
++	static bool wp_added = 0;
++	for (unsigned i = 0; !wp_added && i < xref_dbg.nwp; i++)
++		for (int rnw = 0; rnw < 2; rnw++)
++			if (xref_dbg.wp[i].rw & (rnw ? 1 : 2))
++				bp_watchpoint_add(&md->watchpoint_set, rnw, xref_dbg.wp[i].lo, xref_dbg.wp[i].hi,
++				                  DELEGATE_AS2(void, bool, uint32, xref_dbg_wph, &xref_dbg.wp[i]));
++	wp_added = 1;
  	if (!hard) {
  		if (xref.events)
  			fprintf(xref.events, "%llu RESET soft sam=%04x vdgline=%u vdg=%d\n", xref_tick(),
-@@ -684,6 +769,77 @@
+@@ -653,6 +782,13 @@
+ 	unsigned long long t = xref_tick();
+ 	if (xref.bus)
+ 		fprintf(xref.bus, "%llu %04x %c %02x\n", t, A, RnW ? 'R' : 'W', md->CPU->D);
++	if (xref_dbg.wpnew) {  // D32Next 0008: a watchpoint hit in this cycle
++		xref_dbg.wpnew = 0;
++		if (t > xref_dbg.wp[xref_dbg.wpi].a && t <= xref_dbg.wp[xref_dbg.wpi].b) {
++			xref_dbg.wph = 1;
++			xref_dbg.wpd = md->CPU->D;
++		}
++	}
+ 	if (!RnW) {
+ 		if (xref.events && (A & 0xffe0) == 0xffc0)
+ 			fprintf(xref.events, "%llu SAM %04x reg=%04x\n", t, A,
+@@ -684,6 +820,84 @@
  	}
  }
  
@@ -130,6 +188,12 @@
 +	} else {
 +		xref_dbg.skip = 0;
 +		bool log = 0;
++		if (xref_dbg.wph) {
++			fprintf(xref_dbg.log, "%llu WP %u %c %02x %04x %04x\n", t, xref_dbg.wpi, xref_dbg.wprnw ? 'R' : 'W',
++				xref_dbg.wpd, xref_dbg.wpa, xref_dbg.lastpc);
++			xref_dbg.wph = 0;
++			log = 1;
++		}
 +		for (unsigned i = 0; i < xref_dbg.npc; i++)
 +			log |= xref_dbg.pc[i] == pc && t >= xref_dbg.pciv[2 * i] && t < xref_dbg.pciv[2 * i + 1];
 +		while (xref_dbg.ivi < xref_dbg.niv && t >= xref_dbg.iv[2 * xref_dbg.ivi + 1])
@@ -187,6 +251,7 @@
 +			xref_dbg.skip_tick = t;
 +		}
 +	}
++	xref_dbg.lastpc = pc;
 +	if (md->breakpoint_set.nbreakpoints)
 +		bp_instruction_hook(&md->breakpoint_set, pc);
 +}
@@ -194,7 +259,7 @@
  static void xref_irqs(struct dragon *md) {
  	bool irq = md->PIA0->a.irq || md->PIA0->b.irq;
  	bool firq = md->PIA1->a.irq || md->PIA1->b.irq;
-@@ -1865,13 +2021,15 @@
+@@ -1865,13 +2079,15 @@
  	if (md->breakpoint_set.nbreakpoints) {
  		md->CPU->instruction_hook = DELEGATE_AS1(void, uint32, bp_instruction_hook, &md->breakpoint_set);
  	}

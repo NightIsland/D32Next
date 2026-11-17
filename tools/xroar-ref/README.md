@@ -50,6 +50,7 @@ Headless invocation without run.sh:
 | `XREF_DBG_PC="P[@A-B][,...]"` | (0008) log the hooks at PC P (hex), optionally only while A <= tick < B |
 | `XREF_DBG_TICKS="A-B[,...]"` | (0008) log every hook with A <= tick < B (sorted intervals) |
 | `XREF_DBG_EDIT="P:N:E[,E...][;...]"` | (0008) at the N-th hook with PC = P apply the edits E: `A` `B` `D` `X` `Y` `U` `S` `PC` `DP` `CC` with `=`, `&=` or `|=` (hex) and `Maddr=bb bb ..` (RAM from CPU address addr, through the SAM's RAM translation, no bus cycle, no time; must be RAM bank 0). Then label_b runs again, as the RTL re-decides at the boundary where it is stopped (an interrupt the edit enabled is taken there); that second hook is not counted, logged or edited. `run.sh --dbg-pc/--dbg-ticks/--dbg-edit` set these with `XREF_DBG=DIR/dbg.txt`. |
+| `XREF_DBG_WP="L-H:r\|w\|rw[@A-B][,...]"` | (0008, M11 phase 2) watchpoints n = 0, 1, ... on CPU addresses L..H (hex), registered with XRoar's own watchpoint list (checked in `cpu_cycle` for every cycle, dead $FFFF cycles included), for the cycles whose end tick t has A < t <= B: the first hit since the last hook (the lowest n within its cycle) is logged at the next hook, `<tick> WP <n> <R\|W> <data> <addr> <pc of the previous hook>`, followed by that hook's DBG line (where the RTL stops). `run.sh --dbg-wp`. |
 
 `run.sh --dos ROM` adds `-cart d32next-dos -cart-type dragondos -cart-rom ROM
 -no-cart-autorun` (XRoar's DragonDOS cartridge: WD2797, DRQ -> CART, INTRQ -> NMI).

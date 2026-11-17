@@ -45,9 +45,17 @@
 //                               next (over JSR/BSR/LBSR/SWIx: tbp PC+len with
 //                               S >= S, else s 1), finish (S > S), stop at
 //                               tick >= T, N frames from now
-//   @T brk | @T bp N ADDR | @T bc N   one register write in the clk of tick T
-//                               while running (a break request is seen from
-//                               tick T + 1, as XRoar's first hook at tick >= T)
+//   wp N LO HI r|w|rw | wc N    set / clear watchpoint N (phase 2); a stop
+//                               for it logs "<tick> WP <n> <R|W> <data> <addr>
+//                               <pc>" before its DBG line (as 0008's XREF_DBG_WP)
+//   hist                        the trace ring: "<tick> HIST <pc> <cycles>
+//                               <vector>" lines, oldest first
+//   @T brk | @T bp N ADDR | @T bc N | @T wp .. | @T wc N   register writes
+//                               in the clk of tick T while running (a break
+//                               request is seen from tick T + 1, as XRoar's
+//                               first hook at tick >= T; @T wp writes the
+//                               range at T - 1 and the mode at T: the cycles
+//                               ending after T are checked)
 // At the end "<tick> END c=<pending command>" is logged.
 //
 // --machine coco* (D32Next M7): Tandy CoCo 1/2; the model must be built with
@@ -553,7 +561,9 @@ int main(int argc, char **argv) {
 				w.resize(1); w.push_back(e);
 			}
 			if (w[0][0] == '@') {
-				dtimed.push_back({ strtoull(w[0].c_str() + 1, nullptr, 0), { w.at(1), std::vector<std::string>(w.begin() + 2, w.end()) } });
+				uint64_t tt = strtoull(w[0].c_str() + 1, nullptr, 0);
+				if (w.at(1) == "wp") dtimed.push_back({ tt - 1, { "wpr", std::vector<std::string>(w.begin() + 2, w.end()) } });
+				dtimed.push_back({ tt, { w.at(1), std::vector<std::string>(w.begin() + 2, w.end()) } });
 				continue;
 			}
 			for (unsigned k = 0; k < rep; k++) dcmd.push_back({ w[0], std::vector<std::string>(w.begin() + 1, w.end()) });
@@ -588,6 +598,14 @@ int main(int argc, char **argv) {
 			}
 			else if (c.op == "bp") dbg_hw.bp(arg(0, 0), 1, arg(1, 16));
 			else if (c.op == "bc") dbg_hw.bp(arg(0, 0), 0, 0);
+			else if (c.op == "wp") dbg_hw.wp(arg(0, 0), c.a.at(3) == "r" ? 1 : c.a.at(3) == "w" ? 2 : 3, arg(1, 16), arg(2, 16));
+			else if (c.op == "wc") dbg_hw.wp(arg(0, 0), 0, 0, 0);
+			else if (c.op == "hist") {
+				static uint32_t he[512];
+				int hn = dbg_hw.hist(he, 512);
+				for (int k = 0; k < hn; k++)
+					fprintf(dlog, "%llu HIST %04x %u %u\n", (unsigned long long)(t - 1), HIST_PC(he[k]), HIST_CYC(he[k]), HIST_VEC(he[k]));
+			}
 			else if (c.op == "e") {
 				const char *p = c.a.at(0).c_str();
 				while (*p) {
@@ -653,6 +671,9 @@ int main(int argc, char **argv) {
 		if (st.tick != t - 1) { fprintf(stderr, "tb: TICK %llu at tick %llu\n", (unsigned long long)st.tick, (unsigned long long)t); die("--dbg: TICK"); }
 		if (st.why != WHY_MID && !st.at_bnd) die("--dbg: stopped, not at a boundary (late stop: the cycle has started)");
 		if (st.why == WHY_BRK || st.why == WHY_MID) { char b[32]; snprintf(b, sizeof b, "brk:%llu", (unsigned long long)dlast_brk); dtag = b; }
+		if (st.why == WHY_WP)
+			fprintf(dlog, "%llu WP %u %c %02x %04x %04x\n", (unsigned long long)st.tick, st.whit >> 25 & 3, st.whit >> 24 & 1 ? 'R' : 'W',
+			        st.whit >> 16 & 255, st.whit & 0xffff, st.wpc);
 		fprintf(dlog, "%llu DBG %04x %02x %02x %04x %04x %04x %04x %02x %02x r=%d c=%s\n", (unsigned long long)st.tick,
 		        r.pc, r.d >> 8, r.d & 0xff, r.x, r.y, r.u, r.s, r.dp, r.cc, st.why, dtag.c_str());
 		dstops++;
@@ -845,6 +866,11 @@ int main(int argc, char **argv) {
 				if (c.op == "brk") { top->mr_addr = 0x80; top->mr_wdata = 1; dlast_brk = t; }
 				else if (c.op == "bp") { top->mr_addr = 0x90 + strtoul(c.a.at(0).c_str(), nullptr, 0); top->mr_wdata = 1 << 16 | strtoul(c.a.at(1).c_str(), nullptr, 16); }
 				else if (c.op == "bc") { top->mr_addr = 0x90 + strtoul(c.a.at(0).c_str(), nullptr, 0); top->mr_wdata = 0; }
+				else if (c.op == "wpr") { top->mr_addr = 0x98 + 2 * strtoul(c.a.at(0).c_str(), nullptr, 0);
+				                          top->mr_wdata = strtoul(c.a.at(2).c_str(), nullptr, 16) << 16 | strtoul(c.a.at(1).c_str(), nullptr, 16); }
+				else if (c.op == "wp") { top->mr_addr = 0x99 + 2 * strtoul(c.a.at(0).c_str(), nullptr, 0);
+				                         top->mr_wdata = c.a.at(3) == "r" ? 1 : c.a.at(3) == "w" ? 2 : 3; }
+				else if (c.op == "wc") { top->mr_addr = 0x99 + 2 * strtoul(c.a.at(0).c_str(), nullptr, 0); top->mr_wdata = 0; }
 				else die("--dbg: not a timed command: ", c.op.c_str());
 			}
 		}
