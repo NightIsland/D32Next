@@ -752,6 +752,7 @@ int main(int argc, char **argv) {
 
 	uint64_t t = 0, ncyc = 0, nlines = 0;
 	long fs_count = 0;          // FS rises since reset
+	bool keys_pre = false;      // the coming FS rise's keys already applied
 	bool stop_bus = false, stopping = false;
 	int prev_fs = 1, prev_hs = 1, prev_irq = 0, prev_firq = 0, prev_vmode = 0;
 	int prev_motor = 0, prev_tlevel = 1;
@@ -775,36 +776,49 @@ int main(int argc, char **argv) {
 		}
 		// Registered outputs now describe tick t (state after its events).
 		int fs = top->fs_n, hs = top->hs_n;
+		// The scripted keys of a frame change at its FS rise, before a read
+		// ending at that tick (XRoar runs the tick's events first); the core
+		// sees a key change 5 clks late (dragon_core.v keyboard), so they are
+		// applied 6 ticks early when the VDG is counting to the FS rise
+		// (pos 911 of scanline 261, not paused; else at the rise itself).
+		// fs_count: the frame that rise starts (counted below).
+		long kf = -1;           // the frame whose scripted keys change now
+		if (!keys_pre && !fs && top->rootp->dragon_core__DOT__vdg__DOT__pos == 906 &&
+		    top->rootp->dragon_core__DOT__vdg__DOT__scan == 261 && top->rootp->dragon_core__DOT__vdg__DOT__pad == 0 &&
+		    !top->rootp->dragon_core__DOT__vdg__DOT__vq_on)
+			kf = fs_count, keys_pre = true;
 		if (fev && hs != prev_hs) fprintf(fev, "%llu HS %d pad=%d\n", (unsigned long long)t, hs, top->in_padding);
 		if (fs != prev_fs) {
 			if (fev) fprintf(fev, "%llu FS %d frame=%ld\n", (unsigned long long)t, fs, fs ? fs_count : fs_count - 1);
 			if (fs) {
 				fs_count++;
 				if ((long)frames < fs_count) stopping = true;
-				else {
-					bool changed = false;
-					for (auto &k : kev) {
-						if (k.frame != (unsigned)(fs_count - 1)) continue;
-						if (k.code & RAW) { kpress(k.code & 63, k.press); changed = true; continue; }
-						Chord ch = chord(k.code);
-						if (k.press) {
-							if (ch.mod & M_SHIFT) kpress(K_SHIFT, true);
-							if (ch.mod & M_CLEAR) kpress(K_CLEAR, true);
-							kpress(ch.key, true);
-						} else {
-							kpress(ch.key, false);
-							if (ch.mod & M_SHIFT) kpress(K_SHIFT, false);
-							if (ch.mod & M_CLEAR) kpress(K_CLEAR, false);
-						}
-						changed = true;
-					}
-					top->keys = kmatrix();
-					if (changed && fev) {
-						fprintf(fev, "%llu KEYS", (unsigned long long)t);
-						for (int c = 0; c < 8; c++) fprintf(fev, " %02x", kcol[c]);
-						fprintf(fev, "\n");
-					}
+				else if (keys_pre) keys_pre = false;
+				else kf = fs_count - 1;
+			}
+		}
+		if (kf >= 0) {
+			bool changed = false;
+			for (auto &k : kev) {
+				if (k.frame != (unsigned)kf) continue;
+				if (k.code & RAW) { kpress(k.code & 63, k.press); changed = true; continue; }
+				Chord ch = chord(k.code);
+				if (k.press) {
+					if (ch.mod & M_SHIFT) kpress(K_SHIFT, true);
+					if (ch.mod & M_CLEAR) kpress(K_CLEAR, true);
+					kpress(ch.key, true);
+				} else {
+					kpress(ch.key, false);
+					if (ch.mod & M_SHIFT) kpress(K_SHIFT, false);
+					if (ch.mod & M_CLEAR) kpress(K_CLEAR, false);
 				}
+				changed = true;
+			}
+			top->keys = kmatrix();
+			if (changed && fev) {
+				fprintf(fev, "%llu KEYS", (unsigned long long)(t + (kf == fs_count ? 6 : 0)));   // at the FS rise
+				for (int c = 0; c < 8; c++) fprintf(fev, " %02x", kcol[c]);
+				fprintf(fev, "\n");
 			}
 		}
 		prev_fs = fs; prev_hs = hs;

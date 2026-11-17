@@ -35,7 +35,8 @@
 # sim/board and tools/os9dw; XRoar's source tree ($D32_REF/xroar-1.12.1) for the unit sims
 # that compile it; every disk in ${OS9D:-$D32_REF/os9} if OS9D is read (and
 # ${OS9T:-$D32_REF/os9-tandy} if OS9T is); for
-# tools/os9l2: $D32_REF/tools/bin/* and the NitrOS-9 checkout's HEAD + diff.
+# tools/os9l2: $D32_REF/tools/bin/* and the NitrOS-9 checkout's HEAD + diff;
+# for sim/system tmgtest*: the tmgtest .bin (or its absence: the gate skips).
 # Over-inclusion only costs a re-run.  The cache lines
 # "<dir> <target> <fingerprint> PASS <secs> <date> <commit>" go to
 # sim/gates/cache.txt and to the shared $GATECACHE (default

@@ -265,6 +265,27 @@ DIR
 * **Note:** error messages (`?IO ERROR`, `?NE ERROR` ...), how long mounting
   a 720 KiB image takes, photos.
 
+## 12a. Video timing: Stewart Orchard's tmgtest (optional)
+
+Only if you have `tmgtest_v1_3.dsk` (Stewart Orchard's PAL Dragon video
+timing tests, 2014; not shipped). Put it on the card, DragonDOS in the slot,
+Dragon 32 and then Dragon 64: menu, `Drive 1`, choose it, close the menu.
+
+```
+LOAD "TMGTEST.BIN"
+EXEC
+```
+* A menu (1-5). Press a digit, then any key for each next test page; after
+  the last page of a group the menu comes back. `0` returns to BASIC.
+* **Success:** on every page the area drawn in the other colour set (orange
+  instead of green; a square, a vertical stripe or a block of rows) covers
+  the checkerboard / striped test pattern exactly: no green cells inside it,
+  no orange outside it. Groups 4 (Dragon 32) and 5 (Dragon 64) count HSYNC
+  IRQs: the page for the other machine may legitimately not align.
+* The simulator shows all of them aligned and identical to XRoar (sim/system
+  `make tmgtest`). Photograph any page that does not align (page title at the
+  top).
+
 ## 13. Cassette from the SD card
 
 Menu, `Tape`, Enter, choose `tapes/TEST.CAS`; close the menu.

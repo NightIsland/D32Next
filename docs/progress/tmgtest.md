@@ -15,6 +15,12 @@
   the shipped .bin (Orchard's own asm6809 2.3.1 build) is used.
 - Key flow checked on XRoar: EXEC 49152 at 66, menu digit, a space per page.
 
+- First full run (D32 + D64): identical to XRoar up to frame 403, then a
+  key release at the very tick of an $FF00 read (FS rise) was seen late by
+  the core (known 5-clk keyboard latency, dragon_core.v).  Fix in
+  sim/system/tb.cpp only: scripted keys applied 6 ticks before the FS rise
+  (VDG pos 906 of scanline 261), KEYS event still logged at the rise.
+
 ## In progress / next
 - sim/system `tmgtest` target (D32 + D64, all 61 pages) and `tmgtest-short`.
 - board model run (HDMI, FB if cheap); gates.sh rows; docs.
