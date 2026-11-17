@@ -1044,6 +1044,36 @@ membrane, SYMBOL SHIFT gives the red legends (`" : ; , . / ? = + - * < >`
 ...), CAPS + 0 = delete. On `g` the monitor waits until all keys are up, so
 the Dragon never sees the Enter.
 
+## Becker port and Pi UART (P1/P2, 17 Nov; in development)
+
+DriveWire to the accelerator Pi (plan and as-built notes:
+docs/investigations/pi-storage-network.md).
+
+* **Core** (`dragon_core` input `becker`): XRoar's Becker port on the DOS
+  cartridge (DragonDOS $FF49 status / $FF4A data with the A3 = 1 mirrors;
+  RS-DOS $FF41/$FF42, A3 = 0); two 1 KiB byte queues in one RAMB18; the
+  latch then decodes A1..0 = 0 only, as XRoar. Off (the default) = the
+  machine exactly as before.
+* **Helper**: register BECKER (0x48): [0] on, [3:1] UART rate (0..6 =
+  115200, 230400, 460800, 921600, 1M, 1.5M, 2M; power-on 921600 off). Menu
+  row "Becker" off / Pi (`becker=` in d32next.cfg), at once, no reset.
+* **Pi UART** (`ks3_board` "Pi UART"): 8N1 on the Pi header, while on:
+  `accel_io[14]` in (Pi GPIO 14 TXD0), `accel_io[15]` out (GPIO 15 RXD0),
+  `accel_io[16]` out = our RTS (the Pi's CTS0, GPIO 16: high while the
+  receive queue has < 16 bytes free), `accel_io[17]` in = our CTS (the Pi's
+  RTS0, GPIO 17; undriven it reads low = go, the Pi's default pull-down).
+  Off: every Pi pin released (Z), as before. Fractional bit timing (24-bit
+  accumulator per direction, rate / clk_sys of the running machine clock),
+  sampling at bit middles; a byte with a bad start or stop bit is dropped.
+  The Pi's PL011 must use the same rate with CTS/RTS on (`stty crtscts`),
+  or with flow control off if the server never sends faster than the core
+  takes (DriveWire never has more than 263 bytes in flight).
+* **Tests**: `sim/system make becker` (decode = XRoar bus trace; NitrOS-9
+  over DriveWire, Dragon 64 and CoCo, transactions and x0 = XRoar's),
+  `sim/board make becker` (the same D64 boot through the menu setting, the
+  UART at 921600 against a PL011 model at 923077 baud and our DriveWire
+  server, tools/dw/dwserver.h).
+
 ## Build and install
 
 1. **Bitstream** (Vivado 2023.1 or later, free edition; part xc7a35tcsg324-2):

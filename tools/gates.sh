@@ -35,7 +35,7 @@
 # sim/board and tools/os9dw; XRoar's source tree ($D32_REF/xroar-1.12.1) for the unit sims
 # that compile it; every disk in ${OS9D:-$D32_REF/os9} if OS9D is read (and
 # ${OS9T:-$D32_REF/os9-tandy} if OS9T is); for
-# tools/os9l2: $D32_REF/tools/bin/* and the NitrOS-9 checkout's HEAD + diff;
+# tools/os9l2, tools/dw: $D32_REF/tools/bin/* and the NitrOS-9 checkout's HEAD + diff;
 # for sim/system tmgtest*: the tmgtest .bin (or its absence: the gate skips).
 # Over-inclusion only costs a re-run.  The cache lines
 # "<dir> <target> <fingerprint> PASS <secs> <date> <commit>" go to
@@ -85,6 +85,9 @@
 # OS-9/NitrOS-9 DriveWire (tools/os9dw: tools/os9dw:short; the long form
 #   scripts, dwio patch, recipes)  tools/os9dw:all runs in the full tier
 #                                  (XRoar only: no RTL)
+# Becker port, Pi UART (P1/P2)    system:becker dos-short d64-short coco-short
+#                                  cart, board:becker all-short cocoall os9-short
+#                                  (becker: lwtools + ToolShed, NitrOS-9 checkout)
 # The CoCo bitstream's synth/depth/lint: board:synth-coco depth-coco lint-coco.
 export D32_REF=${D32_REF:-/home/claude/ref}
 R=$(cd "$(dirname "$0")/.." && pwd)
@@ -136,7 +139,7 @@ fp() { (cd "$R" || exit 1; L=$G/fp_$(basename "$d")_$t; : > $L.all
     case $t in tmgtest*) sha256sum "${TMGBIN:-$D32_REF/tmgtest/tmgtest_v1_3/tmgtest_v1_3.bin}" 2>&1 ;; esac
     grep -ql OS9D $(cat $L.all) && sha256sum "${OS9D:-$D32_REF/os9}"/*
     grep -ql OS9T $(cat $L.all) && find "${OS9T:-$D32_REF/os9-tandy}" -type f | sort | xargs -d '\n' sha256sum
-    if grep -q '^tools/os9l2/' $L.all; then N=${NITROS9DIR:-$D32_REF/nitros9-src/nitros9}
+    if grep -q '^tools/\(os9l2\|dw\)/' $L.all; then N=${NITROS9DIR:-$D32_REF/nitros9-src/nitros9}
         sha256sum "$D32_REF"/tools/bin/*; git -C "$N" rev-parse HEAD; git -C "$N" diff | sha256sum; fi
     rm -f $L.new $L.todo $L.all) 2>&1 | sha256sum | cut -c1-64; }
 lane() { for g; do d=${g%%:*}; t=${g#*:}; l=$G/$(basename $d)_$t.log; s=$(date +%s)

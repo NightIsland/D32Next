@@ -480,3 +480,72 @@ channels are not tested (our server never sends channel data; P6).
    cage too: not answered yet (default: both, as XRoar).
 5. No deliberate OS-9 work for the Dragon 32 machine; if it works through
    the MMU option, fine.
+
+## As built: P0, P1, P2 (17 Nov, agent becker)
+
+**P1 Becker port** (`rtl/dragon_core.v` "Becker port", input `becker`, ports
+`bk_tx_*`/`bk_rx_*`; `rtl/wd2797.v` input `becker`). Decode exactly as
+XRoar 1.12.1 `dragondos.c`/`rsdos.c` with `becker_port`: DragonDOS A3 = 1
+(A1..0 = 1 status, 2 data: $FF49/$FF4A and the mirrors $FF4D/E, $FF59/A,
+$FF5D/E), RS-DOS A3 = 0 ($FF41/$FF42, $FF45/6, $FF51/2, $FF55/6); with the
+port on, the latch takes only writes with A1..0 = 0 (XRoar). Status reads
+$02 while a byte waits, else $00; a data read with nothing waiting gives
+$00 (`becker.c`). Two 1 KiB queues (1023 bytes usable each) in one 2048 x 8
+true dual-port RAM: one RAMB18. A byte the Dragon sends with its queue full
+is dropped (XRoar drops beyond its 16-byte buffer the same way; never seen:
+the largest DW transfer is 263 bytes). `becker` = 0 holds both queues empty
+and leaves every decode as before, so all existing gates are unchanged.
+Menu: a row "Becker: off / Pi" before "Power cycle" (`fw/menu.c`, helper
+register BECKER 0x48 [0], saved as `becker=`, any time, no reset). Note:
+on the CoCo the menu now reaches row 20, which the "No BASIC ROM" warning
+shares (shown only without a ROM).
+
+**P2 Pi UART** (`rtl/board/ks3_board.v` "Pi UART", `ks3_top.v`): 8N1 between
+the core's queues and the Pi's PL011 on GPIO 14 (Pi TXD, in) / 15 (Pi RXD,
+out), RTS out on GPIO 16 (the Pi's CTS: high while < 16 bytes are free) and
+CTS in on GPIO 17 (the Pi's RTS; undriven it reads low = go, the Pi's
+default pull-down). Pins are driven only while the port is on. Rate:
+BECKER [3:1] = 115200, 230400, 460800, 921600, 1M, 1.5M, 2M; the firmware
+sets 921600 (no menu choice yet). Bit timing from a 24-bit fractional
+accumulator per direction (u_inc = rate / clk_sys x 2^24, per machine
+clock), receiver sampling at bit middles, framing errors dropped. A Pi
+PL011 at 48 MHz set to 921600 really sends 923077 baud (+0.16 %), which the
+board test uses.
+
+**Tests.** `sim/system make becker` (tools/dw/gate.sh, in the area table):
+`dec`/`cdec` = the decode on the Dragon 32 and CoCo, bus trace + frames =
+XRoar's; `d64`/`coco` = NitrOS-9 L1 booted over DriveWire, COPY + CMP +
+DIR, the DriveWire transactions (dwio's serial polls and clock2_dw's TIME
+aside: both clock-driven, so they shift with XRoar's wall-clock replies)
+and the x0 image afterwards equal XRoar's. `sim/board make becker`: the same
+D64 boot through the menu-saved setting, the UART at 921600 and the
+testbench server, COPY written to x0. The server is ours
+(`tools/dw/dwserver.h`, also `tools/dw/dwsrv` on TCP for XRoar): there is
+no Python 2 in this container (pyDriveWire 0.6 is Python 2 only and has no
+licence file in its repository), so pyDriveWire was not run here.
+NitrOS-9 images: `tools/dw/build.sh d64|coco` (a recipe generated over the
+read-only checkout: kernel track rel krn krnp2 init boot_dw on a floppy,
+OS9Boot with rbdw + Becker dwio + ddx0/x1, clock2_dw, on a 2.3 MB x0; Becker
+base $FF49 / $FF41). The other agent's OS-9 DriveWire recipes (P3) may
+replace it.
+
+**P0.** `tools/pi/pi-check.sh` (POSIX sh, busybox ash, read-only): model,
+OS (NextPi/DietPi or AlpineNext: `/etc/alpine-release`), apk/apt, init
+(systemd or OpenRC/inittab), free space, who holds `/dev/serial0`/
+`ttyAMA0`/`ttyS0` (process scan, inittab, systemd units, `console=` in
+cmdline.txt) and how to free it, SPI (`/dev/spidev*`), Python 2/3,
+pyserial, Java, compilers, and pyDriveWire if present. Instructions in
+GUIDE "DriveWire".
+
+**Pi server (update, 17 Nov).** New KS3s are likely to run AlpineNext
+(Alpine Linux for the Next's Pi Zero / Zero W, v0.5.8 of 9 Nov 2026, M. Ware
+and P. Dokos; "adds SPI mode"), which has no Python 2, so pyDriveWire may
+not run on the Pi at all. Our own small C server (`d32wire`, musl-friendly,
+a static build) is then the likely Pi-side choice (not written yet; the
+testbench server `tools/dw/dwserver.h` is a starting point). References:
+VCC Plus (B. Holman, GPL-3.0-or-later,
+https://vccplus-git.brianholman.com/VCCPlus/VCCPlusOSS: `src/devices/
+DriveWireDevice.cpp`, an emulated DriveWire/Becker device; usable as code
+with credit); B. Pitre's DriveWire repository
+(https://github.com/DrPitre/DriveWire: the DriveWire 4 specification and a
+C server; no licence file, so a reference only, no code from it).

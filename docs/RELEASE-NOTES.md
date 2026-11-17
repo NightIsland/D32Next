@@ -150,6 +150,10 @@ there is hardware evidence otherwise.
 * Debug monitor: no 80-column screen on the fallback HDMI version; a stop
   in the first moments after a cold reset causes one extra picture roll.
 * The PS/2 keyboard's lights are not set.
+* In development: a DriveWire "Becker port" joined to the accelerator Pi's
+  serial port (menu row "Becker", off by default), for hard disks and later
+  networking from NitrOS-9. Tested in simulation only; the Pi-side server
+  and recipes are still to come (GUIDE section 18).
 
 ## Source
 

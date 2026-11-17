@@ -1,0 +1,16 @@
+# sim/board make becker (P2): the Pi UART at 921600 with the testbench's
+# DriveWire server (tools/dw/dwserver.h behind a PL011 model at 923077 baud,
+# tb.cpp "becker").  The card's d32next.cfg starts a Dragon 64 with DragonDOS,
+# becker=1 and the NitrOS-9 Becker boot floppy (tools/dw/build.sh d64) on
+# drive 1; BOOT loads the kernel track from it, boot_dw then reads OS9Boot
+# from x0 over the UART; at the shell COPY /DD/STARTUP /DD/X writes over it.
+# The Makefile checks x0 afterwards (X = STARTUP).
+wait vol 1 (External, CS1): mounted
+wait ready
+timeout 8000
+screen OK
+type BOOT|
+sleep 15000
+type COPY /DD/STARTUP /DD/X|
+sleep 6000
+end

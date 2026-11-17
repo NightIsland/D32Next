@@ -45,6 +45,8 @@
 #   make tmgtest    Stewart Orchard's tmgtest v1.3 (PAL Dragon video timing) on
 #                   Dragon 32 and 64 vs XRoar, every menu page (below)
 #   make mmu        M9.2 i-MMU-nity vs XRoar iMMUnity; mmuoff, os9l2 (below)
+#   make becker     P1 Becker port (DriveWire) vs XRoar -cart-becker (below);
+#                   BKS='...' selects
 #   make coco       M7 Tandy CoCo (dragon_core COCO = 1) vs XRoar -machine
 #                   cocous / coco / coco2bus (below); COS='...' selects
 #   make fmt-short / os9-short / media-short / coco-short: the smoke-tier
@@ -103,7 +105,7 @@ m2:
 	rm -f out_m2/*/bus.txt out_m2/*/events.txt out_m2/*/frames.bin
 
 clean:
-	rm -rf $(B) out out_m2 out_cpu out_cart out_warm out_ghost out_dos out_tape out_media out_fmt out_rec out_cue out_rate out_d64 out_coco out_os9 out_tmgtest
+	rm -rf $(B) out out_m2 out_cpu out_cart out_warm out_ghost out_dos out_tape out_media out_fmt out_rec out_cue out_rate out_d64 out_coco out_os9 out_tmgtest out_becker
 
 # Cartridges: name, frames, keys, cart args (run.sh and tb take the same ones)
 CA := out_cart
@@ -920,3 +922,14 @@ tmgtest: $(B)/Vdragon_core
 # (HSYNC IRQ count, D32) on the Dragon 32
 tmgtest-short:
 	$(MAKE) tmgtest TMGS=d32 TMGM='1:5 2:9 4:3'
+
+# P1 Becker port (tools/dw/gate.sh; DriveWire server tools/dw/dwserver.h, in
+# the tb and as tools/dw/dwsrv for XRoar): dec / cdec = the port's decode on
+# the Dragon 32 / CoCo against XRoar's bus trace, d64 / coco = NitrOS-9 L1
+# booted over DriveWire from x0 (tools/dw/build.sh: lwtools + ToolShed and
+# the NitrOS-9 checkout, never committed), COPY + CMP + DIR, DriveWire
+# transactions and the x0 image compared with XRoar's.  ~1 h.
+BKS ?= dec cdec d64 coco
+.PHONY: becker
+becker: $(B)/Vdragon_core $(B)/cocous/Vdragon_core $(COROM)
+	sh $(ROOT)/tools/dw/gate.sh out_becker $(B) $(BKS)

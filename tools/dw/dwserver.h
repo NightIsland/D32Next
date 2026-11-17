@@ -14,9 +14,10 @@
 //   $F2 E$WP for a drive without an image); serial: 'C' SERREAD (reply 0 0:
 //   nothing waiting), 'c' SERREADM (n zero bytes), $C3 SERWRITE, 'd' SERWRITEM, 'D'/$C4
 //   SERGETSTAT/SERSETSTAT (+26 bytes for SS.ComSt $28), 'E'/$C5
-//   SERINIT/SERTERM, $80-$8F FASTWRITE, 'P' PRINT, 'F' PRINTFLUSH (all
+//   SERINIT/SERTERM, $80-$9E FASTWRITE, 'B' WIREBUG, 'P' PRINT, 'F' PRINTFLUSH (all
 //   swallowed); $01/$02 NAMEOBJ MOUNT/CREATE (reply 0: not found).  Any other
-//   byte is logged and dropped.
+//   byte is logged and dropped.  Lengths cross-checked with VCC Plus
+// (GPLv3, src/devices/DriveWireDevice.cpp).
 // Log (log != nullptr): one line per command, "> <hex sent by the client>"
 // then "< <hex reply>" (if any); sector data is abbreviated to its checksum
 // ("[256 bytes sum XXXX]"), so a log is short and compares across emulators.
@@ -64,7 +65,8 @@ struct DwServer {
 		case 0x01: case 0x02: need = n >= 2 ? 2 + c[1] : 2; break;
 		case 'd': need = n >= 3 ? 3 + c[2] : 3; break;
 		default:
-			if (op >= 0x80 && op <= 0x8f) { need = 2; break; }
+			if (op >= 0x80 && op <= 0x9e) { need = 2; break; }   // FASTWRITE (serial, window channels)
+			if (op == 'B') { need = 24; break; }                // WIREBUG mode (swallowed)
 			if (log) fprintf(log, "? %02x dropped\n", op);
 			c.clear();
 			return;

@@ -112,7 +112,7 @@ VBASE   := -O3 --x-assign fast --x-initial fast --noassert -Wno-fatal $(ROOT)/rt
 VFLAGS  := $(VBASE) -CFLAGS "-O2 -I$(abspath $(B))" $(B)/ce_check.vlt
 VNCE    := $(VBASE) -CFLAGS "-O2 -DNO_CE -I$(abspath $(B))"
 
-.PHONY: turbo turbo-d1 synth-coco depth-coco lint-coco coco cocoscan cocoart cocofb cocopal cocoall roms romfw romsd rom12a romnone rom64 romsel romcoco helper all video scan nocfg keys buttons sound media fb fb64 fbfast fbslow fbrate standalone sados diag dos cas e2e fmt rec tape dac synth depth build lint clean ce-mutant rate os9 mmu
+.PHONY: becker turbo turbo-d1 synth-coco depth-coco lint-coco coco cocoscan cocoart cocofb cocopal cocoall roms romfw romsd rom12a romnone rom64 romsel romcoco helper all video scan nocfg keys buttons sound media fb fb64 fbfast fbslow fbrate standalone sados diag dos cas e2e fmt rec tape dac synth depth build lint clean ce-mutant rate os9 mmu
 all: video scan nocfg keys buttons sound media fb fb64 fbfast fbslow fbrate standalone sados diag tape dac helper
 
 # $(call same_bus,A,B,N): bus traces A and B (plain or .gz) agree over the
@@ -386,6 +386,27 @@ os9-short: $(B)/dos/Vks3_board
 	rm -f out/os9s/x/bus.txt out/os9s/*.img out/os9s/os9.dsk
 	n=$$(wc -l < out/os9s/fdc.txt); [ $$n -gt 10000 ] && head -n $$n out/os9s/x/fdc.txt | cmp - out/os9s/fdc.txt && \
 	  echo "os9-short: $$n WD2797 accesses equal the first of XRoar's $$(wc -l < out/os9s/x/fdc.txt) (status reads aside)"
+
+# P2: NitrOS-9 L1 over the Pi UART (becker.script; tb --becker: our DriveWire
+# server, tools/dw/dwserver.h, behind a PL011 model: no Python 2 here for
+# pyDriveWire).  The NitrOS-9 images come from tools/dw/build.sh (lwtools +
+# ToolShed, the NitrOS-9 checkout; never committed).  ~40 min.
+.PHONY: becker
+becker: $(B)/dos/Vks3_board
+	rm -rf out/becker && mkdir -p out/becker
+	sh $(ROOT)/tools/dw/build.sh d64 out/becker/n9 > out/becker/n9.log 2>&1 || { tail -5 out/becker/n9.log; exit 1; }
+	python3 $(ROOT)/tools/helper/mkcards.py out/becker --roms $(ROOT)/roms --d64
+	printf 'machine=d64\nrom=d32.rom\ndos=ddos10.rom\nbecker=1\ndrive1=1:/DISKS/TEST.DSK|TEST.DSK\n' > out/becker/cfg
+	$(E2E_MT) mcopy -o -i out/becker/internal.img out/becker/cfg ::/machines/dragon/d32next.cfg
+	$(E2E_MT) mcopy -o -i out/becker/external.img@@1M out/becker/n9/boot.dsk ::/disks/TEST.DSK
+	$(B)/dos/Vks3_board --rom $(ROM) --dos $(DOS) --frames 100000 --sd0 out/becker/internal.img:sdsc \
+	  --sd1 out/becker/external.img --script becker.script --no-ce --out out/becker \
+	  --becker out/becker/n9/x0.dsk --becker-out out/becker/x0.dsk --becker-log out/becker/dw.txt > out/becker/log.txt \
+	  || { tail -n 20 out/becker/log.txt; exit 1; }
+	rm -f out/becker/frames.bin out/becker/*.img
+	PATH=$(or $(D32_REF),$(ROOT)/../ref)/tools/bin:$$PATH; os9 copy out/becker/x0.dsk,STARTUP out/becker/s.txt > /dev/null && \
+	  os9 copy out/becker/x0.dsk,X out/becker/x.txt > /dev/null && cmp out/becker/s.txt out/becker/x.txt && \
+	  grep -q 'cfg: remount drive1 ok' out/becker/log.txt && grep -h '^becker:' out/becker/log.txt && echo "becker: NitrOS-9 booted over the Pi UART, X = STARTUP on x0"
 
 # M9.1: OS-9 Level One V1.2 booted through the menu on the Dragon 64 (os9.script):
 # the user's OS9-1.DSK (never committed; $(OS9D)) as the card's TEST.DSK

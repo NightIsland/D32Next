@@ -33,6 +33,7 @@ Contents
 15. CPU debug monitor (F9)
 16. Troubleshooting
 17. Known limitations
+18. DriveWire through the Pi (in development)
 
 ---
 
@@ -333,6 +334,7 @@ The bottom line of the screen always shows the keys you can use. Messages
 | **Turbo**                  | 1x (0.9 MHz) to 16x (14.2 MHz)                        | next speed                                        |                         |
 | **MMU**                    | off / i-MMU-nity, 512K / i-MMU-nity, 2 MB             | next setting                                      |                         |
 | **Fast disk**              | off / on                                              | switch                                            |                         |
+| **Becker**                 | off / Pi                                              | switch (section 18; in development)               |                         |
 | **Power cycle**            |                                                       | switch off and on (a cold reset, memory cleared)  |                         |
 
 Section 11 explains Machine, Artefacts, Turbo, MMU and Fast disk.
@@ -759,6 +761,7 @@ You can edit it by hand on a computer. One setting per line:
 | `turbo=`                                             | `0` to `4` (1x, 2x, 4x, 8x, 16x)                                              | Turbo             |                |
 | `fastdisk=`                                          | `0` off, `1` on                                                               | Fast disk         |                |
 | `mmu=`                                               | `0` off, `1` 512K, `2` 2 MB                                                   | MMU               |                |
+| `becker=`                                            | `0` off, `1` Pi (section 18)                                                  | Becker            |                |
 | `drive1=` ... `drive4=`, `tape=`, `cart=`, `record=` | `<path>                                                                       | <name>`, or empty | the media rows |
 
 ROM names are the files' short 8.3 names (up to 12 characters) in the
@@ -988,3 +991,48 @@ ROM page.
 
 Planned after v1.0: faster floating-point maths in turbo, the debug monitor
 on the Next's Raspberry Pi Zero, and support for the Pi Zero in general.
+
+## 18. DriveWire through the Pi (in development)
+
+This part is being built and has only been tested in simulation. It is
+described here so that you can help check your Pi.
+
+**What it is.** DriveWire lets a Dragon or CoCo use disks and other
+services held on another computer. The Pi fitted in an accelerated KS3 can
+be that computer: hard-disk images of any size on the Pi's microSD card,
+and later network access from OS-9. The core has a "Becker port", the
+DriveWire connection XRoar and other emulators use, at the same addresses:
+$FF49/$FF4A with DragonDOS, $FF41/$FF42 with the CoCo's RS-DOS. It needs the
+DOS cartridge (a DOS ROM chosen on the ROM page), and the core joins it to
+the Pi's serial port (921600 baud).
+
+**The Becker row** in the media menu switches the port: **off** (the
+default; the machine is exactly as without it) or **Pi**. It takes effect at
+once and is saved as `becker=` in the settings file.
+
+**Software.** NitrOS-9 has DriveWire drivers for the Becker port; the Pi
+needs a DriveWire server. Ready-made recipes for both are still to come.
+
+**Checking your Pi (please help).** We need a few facts about the Pi in
+your Next before the Pi side can be finished: its model, its system
+(NextPi or AlpineNext), free space, whether software can be installed,
+what is using its serial port, and which Python it has. The script
+`tools/pi/pi-check.sh` (in the D32Next sources) collects them. It only
+reads; it changes nothing and needs no network.
+
+1. Copy `pi-check.sh` to the Pi. The simplest way: put the Pi's microSD
+   card in a computer and copy the file to its first partition (the small
+   FAT one, called `boot` on NextPi), then put the card back. You can also
+   send it with the Next's own Pi tools (for example `.pisend`), if you
+   use them.
+2. Start the Pi and get to its shell (the Pi terminal of your Pi system,
+   or a USB keyboard and an HDMI screen on the Pi).
+3. Run it from where you copied it, for example `sh /boot/pi-check.sh`
+   (NextPi) or `sh /media/mmcblk0p1/pi-check.sh` (AlpineNext). It takes a
+   few seconds.
+4. It prints a report and saves it as `pi-report.txt` beside the script
+   (on the FAT partition, so a computer can read it), or in the current
+   folder if it cannot write there. Send us that file.
+
+The report also says how to free the Pi's serial port for DriveWire; you
+do not need to do that yet.

@@ -481,6 +481,21 @@ extbas11.rom, bas13.rom, disk11.rom in that folder).
 7. Cartridge carts/TESTAUTO.ROM starts by itself (keys shown on screen).
 8. HDMI sound with `SOUND 100,10`.
 
+## 19a. Becker port and Pi UART (in development; accelerated KS3 with a Pi)
+
+First run the Pi check (GUIDE section 18) and send pi-report.txt.  Then,
+only if the report shows how to free the Pi's serial port (and you are happy
+to do so until the next Pi reboot):
+1. On the Pi: stop what holds the serial port (as the report says), then
+   `stty -F /dev/serial0 921600 raw -echo -crtscts; cat /dev/serial0 | od -c`.
+2. Dragon core with DragonDOS: menu row "Becker" -> Pi.  In BASIC:
+   `POKE &HFF4A,65:POKE &HFF4A,66` -> the Pi shows `A B`.
+3. On the Pi, in a second shell: `printf Z > /dev/serial0`.  In BASIC:
+   `?PEEK(&HFF49)` -> 2, `?PEEK(&HFF4A)` -> 90, `?PEEK(&HFF49)` -> 0.
+4. Menu row "Becker" -> off: `?PEEK(&HFF49)` no longer reads 0 or 2 (the
+   port is gone; DragonDOS works as before).
+CoCo core: the same with RS-DOS at &HFF42 (data) and &HFF41 (status).
+
 ## Summary to send back
 
 1. Firmware version, how the core was started, builds used.
