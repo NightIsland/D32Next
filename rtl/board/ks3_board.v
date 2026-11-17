@@ -1042,35 +1042,42 @@ wire [3:0] d_pix = !d_on ? 4'd8 : d_solid || d_bits[3'd7 - d_gx] ? d_fg : 4'd8;
 // the frame buffer all show it).  Same pipeline: the cell is read at the
 // position two ticks ahead, its font row in the following clk, and both are
 // latched with the next tick.  Background 15 = transparent (Dragon picture).
+// 80 columns (M11 phase 2b, helper OSD [0]; not in VIDEO_FB builds, whose
+// frame buffer keeps one colour per 2 ticks): one font pixel per tick, the
+// same 40 words a row hold two characters each (o_hs = the right one), in
+// the register's colours; only the inverse bit is per character.
 // ===========================================================================
 
 wire [9:0]  ox   = dx - 10'd40;
 /* verilator lint_off UNUSEDSIGNAL */
-wire [9:0]  ox2  = dx2 - 10'd40;              // cell read: only the column [9:4]
+wire [9:0]  ox2  = dx2 - 10'd40;              // cell read: the column [9:4], 80 columns: [3]
 /* verilator lint_on UNUSEDSIGNAL */
 wire [8:0]  oy   = dy - (VIS_L - 9'd192) / 9'd2;   // OSD centred: 48 (NTSC 24) lines down
 wire [9:0]  o_ra = {oy[7:3], 5'd0} + {2'd0, oy[7:3], 3'd0} + {4'd0, ox2[9:4]};   // row * 40 + col
 wire [15:0] o_rq;
 wire [7:0]  o_fq;
+wire [9:0]  osd_m;                            // helper OSD register {bg, fg, frozen, 80 columns}
 reg  [2:0]  o_gy = 3'd0, o_gx = 3'd0;
 reg  [7:0]  o_bits = 8'd0;
 reg  [8:0]  o_at = 9'd0;                      // {bg, fg, inverse}
-reg         o_on = 1'b0;
-osd_font ofont (.clk(clk_sys), .a({o_rq[6:0], o_gy}), .q(o_fq));
+reg         o_on = 1'b0, o_hs = 1'b0;
+osd_font ofont (.clk(clk_sys), .a({osd_m[0] && o_hs ? o_rq[14:8] : o_rq[6:0], o_gy}), .q(o_fq));
 always @(posedge clk_sys)
     if (wr) begin
         o_gy <= oy[2:0];
-        o_gx <= ox[3:1];
+        o_hs <= ox2[3];
+        o_gx <= osd_m[0] ? ox[2:0] : ox[3:1];
         o_on <= menu && ox < 10'd640 && oy < 9'd192;
         o_bits <= o_fq;
-        o_at <= o_rq[15:7];
+        o_at <= osd_m[0] ? {osd_m[9:2], o_hs ? o_rq[15] : o_rq[7]} : o_rq[15:7];
     end
 wire       o_bit = o_bits[3'd7 - o_gx] ^ o_at[0];
 wire [3:0] o_pix = o_bit ? o_at[4:1] : o_at[8:5];
 wire       o_vis = o_on && o_pix != 4'd15;
 
 wire       h_ack = s_done && gnt == 3'd4;
-helper #(.MEM_KB(HELPER_KB), .FW_HEX(FW_HEX), .VID_ART(COCO != 0 && COCO_PAL == 0 ? 2'd1 : 2'd0)) hlp (
+helper #(.MEM_KB(HELPER_KB), .FW_HEX(FW_HEX), .VID_ART(COCO != 0 && COCO_PAL == 0 ? 2'd1 : 2'd0),
+         .OSD80(VIDEO_FB == 0)) hlp (
     .clk(clk_sys), .reset(por),
     .sd_sclk(sd_sclk), .sd_mosi(sd_mosi), .sd_miso(sd_miso), .sd_cs0_n(sd_cs0_n), .sd_cs1_n(sd_cs1_n),
     .s_req(h_req), .s_we(h_we), .s_wide(h_wide), .s_addr(h_addr), .s_wdata(h_wdata),
@@ -1083,7 +1090,7 @@ helper #(.MEM_KB(HELPER_KB), .FW_HEX(FW_HEX), .VID_ART(COCO != 0 && COCO_PAL == 
     .mr_ack(h_mr_ack), .mr_rdata(h_mr_rdata),
     .cart_base(h_cart_base), .cart_go(h_cart_go), .cart_rom(h_cart_rom), .loading(loading),
     .rom_st({COCO_PAL != 0, COCO != 0, m64, no_dos, DOS_GO != 0, STANDALONE != 0, hold}), .rom_crc(~rom_crc), .cart_crc(~cart_crc),
-    .vid_art(h_vid_art), .turbo(h_turbo), .mmu(h_mmu),
+    .vid_art(h_vid_art), .turbo(h_turbo), .mmu(h_mmu), .osd_m(osd_m),
     .rom_go(h_rom_go), .rom_nodos(h_rom_nodos), .rom_rel(h_rom_rel), .rom_d64(h_rom_d64),
     .reboot_rq(key_reboot | btn_reboot), .reboot(h_reboot), .trap(h_trap));
 
@@ -1114,12 +1121,14 @@ wire [3:0] wpix = diag ? d_pix : o_vis ? o_pix : c_stop ? bord : pix_blank ? 4'd
 wire [3:0] apix;                              // colour, line and tick written (delayed when COCO)
 wire [8:0] al;
 wire [9:0] ax;
+wire       astop;                             // c_stop of the tick written (delayed when COCO)
 generate if (COCO != 0) begin : g_art
     reg  [3:0] a1 = 4'd8, a2 = 4'd8, ag = 4'd8;
     reg  [1:0] an = 2'b00;                    // naturals of the 2 delayed ticks
     reg        agv = 1'b0;                    // group decided (ticks 1..3)
     reg  [8:0] l1 = 9'd0, l2 = 9'd0;
     reg  [9:0] x1 = 10'd0, x2 = 10'd0;
+    reg        s1 = 1'b0, s2 = 1'b0;
     wire       g0 = x2[1:0] == 2'd2;          // delayed tick = a group's first
     wire       bw = wnat && an[1] && (wpix == 4'd8 || wpix == 4'd4) && (a2 == 4'd8 || a2 == 4'd4);
     wire [3:0] gi = {a2 == 4'd4, wpix == 4'd4} == 2'b00 ? 4'd14 : {a2 == 4'd4, wpix == 4'd4} == 2'b01 ? 4'd12 :
@@ -1127,16 +1136,18 @@ generate if (COCO != 0) begin : g_art
     always @(posedge clk_sys)
         if (wr) begin
             a1 <= wpix; a2 <= a1; an <= {an[0], wnat};
-            l1 <= wl_n; l2 <= l1; x1 <= wx_n; x2 <= x1;
+            l1 <= wl_n; l2 <= l1; x1 <= wx_n; x2 <= x1; s1 <= c_stop; s2 <= s1;
             if (g0) begin agv <= bw && h_vid_art != 2'd0; ag <= gi; end
         end
     assign apix = h_vid_art == 2'd0 ? a2 : g0 ? (bw ? gi : a2) : agv ? ag : a2;
     assign al = l2;
     assign ax = x2;
+    assign astop = s2;
 end else begin : g_noart
     assign apix = wpix;
     assign al = wl_n;
     assign ax = wx_n;
+    assign astop = c_stop;
 end endgenerate
 
 reg  [3:0] lbuf  [0:4095];
@@ -1152,12 +1163,21 @@ always @(posedge clk_sys)
 // ===========================================================================
 // Frame buffer (VIDEO_FB), clk_sys side: writer (dots of the visible window
 // into buffer W through the FIFO), buffer rotation, line reader into rbuf.
+// Frozen frame (M11 phase 2b): while the core is stopped (c_stop: debug stop
+// or menu pause) nothing rotates.  L keeps the last machine frame, W the
+// part of the interrupted one written so far, and the replacement stream
+// (border colour + OSD) goes to the third buffer P (own dot accumulator),
+// which the output shows (read while written: an OSD change may tear for one
+// frame); with helper OSD [1] it shows L instead.  On resume the core
+// continues W where it stopped, so the next frame shown is the machine's
+// next one, whole.
 // ===========================================================================
 
 wire [9:0]  fx = ax - H_START;
 wire [8:0]  fy = al - V_START;
-reg  [11:0] f_acc = 12'd0;
+reg  [11:0] f_acc = 12'd0, f_acc2 = 12'd0;
 reg  [1:0]  fb_w = 2'd0, fb_l = 2'd1, fb_r = 2'd2;
+wire [1:0]  fb_p = 2'd3 - fb_l - fb_w;        // the third buffer (frozen frame)
 reg         fb_run = 1'b0;
 reg  [2:0]  rq_s = 3'b000;
 reg         fr_pend = 1'b0;
@@ -1169,14 +1189,15 @@ wire        ff_pop  = s_done && gnt == 3'd2;
 reg  [15:0] rbuf [0:511];                     // 4 lines x 128 words
 always @(posedge clk_sys) begin
     if (ff_push) begin
-        ff_mem[ff_wp] <= {fb_w, fy, fx[9:3], apix, f_acc};
+        ff_mem[ff_wp] <= {astop ? fb_p : fb_w, fy, fx[9:3], apix, astop ? f_acc2 : f_acc};
         ff_wp <= ff_wp + 5'd1;
     end
     if (s_done && gnt == 3'd3) rbuf[{fr_j[1:0], fr_x}] <= s_rdata;
 end
 always @(posedge clk_sys) begin : fb_ctl
     reg [1:0] r_n;
-    if (wr && !fx[0]) f_acc <= {apix, f_acc[11:4]};
+    if (wr && !fx[0] && !astop) f_acc <= {apix, f_acc[11:4]};
+    if (wr && !fx[0] && astop) f_acc2 <= {apix, f_acc2[11:4]};
     if (ff_pop) ff_rp <= ff_rp + 5'd1;
     ff_n <= ff_n + {5'd0, ff_push} - {5'd0, ff_pop};
     // line requests from clk_pix
@@ -1189,11 +1210,11 @@ always @(posedge clk_sys) begin : fb_ctl
     r_n = fb_r;
     if (!fr_on && fr_pend && VIDEO_FB != 0) begin
         fr_on <= 1'b1; fr_pend <= 1'b0; fr_j <= fr_jn; fr_x <= 7'd0;
-        if (fr_jn == 9'd0) r_n = fb_l;            // new output frame: newest complete one
+        if (fr_jn == 9'd0) r_n = c_stop && !osd_m[1] ? fb_p : fb_l;   // new output frame: newest complete one
         fr_b <= r_n;
     end
     fb_r <= r_n;
-    if (wr && e_ls && e_fs) begin    // input frame done: W -> L
+    if (wr && e_ls && e_fs && !c_stop) begin    // input frame done: W -> L
         if (fb_run) begin
             fb_l <= fb_w; fb_w <= 2'd3 - r_n - fb_w; fb_valid <= 1'b1;
         end

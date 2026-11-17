@@ -8,7 +8,7 @@
 //                $readmemh FW_HEX_bb.hex (one 32-bit word per line)
 //   0x1000_0000  registers (below)
 //   0x2000_0000  OSD text buffer: 1024 cells x 16 bits at word addresses
-//                (cell = addr[11:2], 40 x 24 used, row-major): [6:0] char,
+//                (cell = addr[11:2], 40 x 24 used, row-major; OSD [0]: 80 x 24): [6:0] char,
 //                [7] inverse, [11:8] fg, [15:12] bg (palette index; 15 =
 //                transparent).  Byte writes honoured on [7:0] / [15:8].
 //   0x3000_0000  dragon_core media register port (mr_*): 32-bit word i =
@@ -73,13 +73,23 @@
 //                (dragon_core fast_media; at any turbo, 1x too)
 //   0x40 MMU     (M9.2) [1:0] dragon_core mmu (i-MMU-nity): 0 none, 1 512K,
 //                2 2 MB; taken by the core at its next cold reset (power-on 0)
+//   0x44 OSD     (M11 phase 2b) [0] 80 columns: each cell word holds two
+//                characters ([6:0] + [7] inverse = the left one, [14:8] +
+//                [15] the right one; word = row * 40 + column / 2), all in
+//                the colours [11:8] fg, [15:12] bg (15 = transparent); reads
+//                0 in builds without it (OSD80 = 0: the frame buffer stores
+//                one colour per 2 ticks).  [1] frozen frame: while the core
+//                is stopped, a frame-buffer build shows the last machine
+//                frame instead of the OSD stream (ks3_board).  [1:0] are
+//                cleared when the menu closes.
 // Unmapped addresses read 0 and ignore writes.
 `default_nettype none
 
 module helper #(
     parameter MEM_KB = 32,
     parameter FW_HEX = "",
-    parameter [1:0] VID_ART = 2'd0      // VIDEO register at power-on (M7)
+    parameter [1:0] VID_ART = 2'd0,     // VIDEO register at power-on (M7)
+    parameter OSD80 = 1                 // OSD [0] (80 columns) can be set
 ) (
     input  wire        clk,
     input  wire        reset,           // synchronous, active high
@@ -133,7 +143,8 @@ module helper #(
     output wire        trap,            // CPU halted (illegal / misaligned)
     output reg  [1:0]  vid_art = VID_ART, // VIDEO register (M7)
     output reg  [3:0]  turbo = 4'd0,    // TURBO register (M10.2; [3] fast media, M10.3)
-    output reg  [1:0]  mmu = 2'd0       // MMU register (M9.2)
+    output reg  [1:0]  mmu = 2'd0,      // MMU register (M9.2)
+    output reg  [9:0]  osd_m = 10'd0    // OSD register: {bg, fg, frozen, 80 columns}
 );
 
 localparam WORDS = MEM_KB * 256;
@@ -293,7 +304,7 @@ always @(posedge clk) begin
     if (hotkey && !hk_q) menu <= !menu;
     hm_q <= hotkey_mon;
     if (hotkey_mon && !hm_q) mon <= 1'b1;
-    if (!menu) nopause <= 1'b0;
+    if (!menu) begin nopause <= 1'b0; osd_m[1:0] <= 2'b00; end
 
     if (req) case (rgn)
     4'h0: begin rsel <= 2'd0; mem_ready <= 1'b1; end
@@ -331,6 +342,10 @@ always @(posedge clk) begin
         6'h0e: begin io_q <= {30'd0, vid_art}; if (wr) vid_art <= mem_wdata[1:0]; end
         6'h0f: begin io_q <= {28'd0, turbo}; if (wr) turbo <= mem_wdata[3:0]; end
         6'h10: begin io_q <= {30'd0, mmu}; if (wr) mmu <= mem_wdata[1:0]; end
+        6'h11: begin
+                   io_q <= {16'd0, osd_m[9:2], 6'd0, osd_m[1:0]};
+                   if (wr) osd_m <= {mem_wdata[15:8], mem_wdata[1], mem_wdata[0] && OSD80 != 0};
+               end
         default: ;
         endcase
     end
@@ -367,7 +382,7 @@ always @(posedge clk) begin
     endcase
 
     if (reset) begin
-        menu <= 1'b0; fw_pause <= 1'b0; spi_cs <= 2'b00; spi_div <= 8'd35; mon <= 1'b0; nopause <= 1'b0;
+        menu <= 1'b0; fw_pause <= 1'b0; osd_m <= 10'd0; spi_cs <= 2'b00; spi_div <= 8'd35; mon <= 1'b0; nopause <= 1'b0;
         sp_busy <= 1'b0; sd_sclk <= 1'b0; sp_o <= 8'hff;
         s_run <= 1'b0; s_req <= 1'b0; kn <= 5'd0; kw <= 4'd0; kr <= 4'd0;
         m_run <= 1'b0; mr_req <= 1'b0; reboot <= 1'b0;
