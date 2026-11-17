@@ -17,12 +17,7 @@
 - Docs: GUIDE 11, RELEASE-NOTES, ROADMAP M10.3 line; gates.sh area table.
 
 ## In progress
-- Rebase on master, then targeted gates + smoke (commands below).
-
-## Next
-- After the chain: NOCACHE=1 GATES=sim/system:fastdisk sh tools/gates.sh
-  (rm -rf sim/system/out_fastdisk first: the chain's fastdisk PASS reused a
-  stale fdos PASS line from a manual run). Then report via SubagentHandback.
+- (none) DONE 17 Nov: rebased on 04ebc17, all gates green; not merged.
 
 ## Re-run commands
 - `GATES='sim/system:fastdisk sim/system:dos-short sim/system:d64-short
@@ -32,6 +27,9 @@
 - long: `setsid nohup sh tools/gates.sh smoke > sim/gates/smoke.log 2>&1 &`
 
 ## Gates passed
+- 17 Nov (3449590, rebased on 04ebc17): fastdisk dos-short d64-short
+  coco-short turbo-short os9fast, board os9-short: all PASS. Smoke: 17 PASS
+  (6 cached), 0 FAIL. Clean NOCACHE fastdisk re-run: PASS (fdos 2.64x/3.14x, frsdos 1.73x).
 - make fastdisk: fdos PASS (1x fast 2.64, 16x fast 3.14); frsdos 1.73x
   (FAIL at FMIN 2 -> own RMIN 1.5; LOADM alone 1.17x, CPU-bound)
 
