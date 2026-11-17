@@ -21,9 +21,18 @@
   sim/system/tb.cpp only: scripted keys applied 6 ticks before the FS rise
   (VDG pos 906 of scanline 261), KEYS event still logged at the rise.
 
+- Second full run (tb fix): D32 and D64 bus + frames IDENTICAL to XRoar,
+  910 frames each (~8 min each).  Pages viewed: all aligned except by design
+  (8.6, 9.1-9.6 "IRQ SUPPRESSED"; menu 4 on the 64, menu 5 except 11.6 on
+  the 32).  Docs: TESTPLAN 12a, ROADMAP, RELEASE-NOTES done.
+
 ## In progress / next
-- sim/system `tmgtest` target (D32 + D64, all 61 pages) and `tmgtest-short`.
-- board model run (HDMI, FB if cheap); gates.sh rows; docs.
+- Board model: HDMI build, page 3.1 (out/tmg, `--type 66 'EXEC 49152|~3'`,
+  200 frames, --dos tmg.rom); then FB build if cheap; compare the last core
+  frame with an XRoar frame of the same page.
+- ISSUES entry; rebase; final gates: GATES='sim/system:tmgtest-short
+  sim/system:ghost sim/system:cart sim/system:d64-short sim/system:rate
+  sim/system:warm' + smoke (tb.cpp changed: every sim/system gate re-runs).
 
 ## Commands
 - `cd sim/system && make tmgtest J=1`  (short: `make tmgtest-short`)

@@ -307,7 +307,9 @@ levels). FP acceleration by PC (option f) goes to the later pile.
 
 ## Validation extras (any time; need material from the user)
 
-* Stewart Orchard's tmgtest_v1_3 Dragon timing suite: core vs XRoar.
+* ~~Stewart Orchard's tmgtest_v1_3 Dragon timing suite: core vs XRoar.~~ Done
+  17 Nov (branch tmgtest): sim/system `tmgtest` (full tier) / `tmgtest-short`,
+  all 61 pages identical to XRoar on the 32 and 64 (ISSUES 2026-11-17).
 * VDG: a write into a text row between its scanlines (Julian's point) vs XRoar.
 * MC6847T1 font against silicon, if a decap turns up.
 

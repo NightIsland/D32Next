@@ -65,7 +65,9 @@ machine was then simulated and compared with an instrumented build of
 XRoar running the same software: cold boot, keyboard (including key
 ghosting), cartridges, warm reset, DragonDOS and RS-DOS disk work and
 formatting, tape loading and recording, the Dragon 64, the CoCo, and
-OS-9 Level One V1.2 and NitrOS-9 Level 1 and Level 2 (with the MMU). Board
+OS-9 Level One V1.2 and NitrOS-9 Level 1 and Level 2 (with the MMU), and
+Stewart Orchard's PAL Dragon video timing tests (tmgtest v1.3: all 61 pages,
+Dragon 32 and 64, every highlighted area where the test expects it). Board
 level tests drive the complete design (menu, SD card, disk write-back) and
 compare the resulting disk and tape files with XRoar's. The full test suite
 passed on 16 November 2026 (48 of 49 tests; the one failure is in an
@@ -138,6 +140,8 @@ run, from the ROMs in `roms/`.
   modified), the official ZX Next board files (membrane, joystick,
   flash boot, EAR conditioning by Alvin Albrecht; GPLv3), the PicoRV32 CPU
   for the helper (ISC licence) and ChaN's FatFs (BSD-style licence).
+* **Test software:** Stewart Orchard's tmgtest v1.3 (PAL Dragon video
+  timing tests, 2014), run in simulation against XRoar.
 * **Testers:** TBD.
 
 ## Licence

@@ -278,13 +278,16 @@ EXEC
 * A menu (1-5). Press a digit, then any key for each next test page; after
   the last page of a group the menu comes back. `0` returns to BASIC.
 * **Success:** on every page the area drawn in the other colour set (orange
-  instead of green; a square, a vertical stripe or a block of rows) covers
-  the checkerboard / striped test pattern exactly: no green cells inside it,
-  no orange outside it. Groups 4 (Dragon 32) and 5 (Dragon 64) count HSYNC
-  IRQs: the page for the other machine may legitimately not align.
-* The simulator shows all of them aligned and identical to XRoar (sim/system
-  `make tmgtest`). Photograph any page that does not align (page title at the
-  top).
+  instead of green; a square or a vertical stripe) covers the checkerboard
+  test pattern exactly: no green cells inside it, no orange outside it.
+  Expected exceptions (also in XRoar and the simulator): in group 3, the
+  pages marked `(IRQ SUPPRESSED - NO ALIGNMENT)` ("8.6", "9.1" to "9.6")
+  show no orange at all; group 4 is for the Dragon 32 and does not
+  align on the 64, group 5 is for the Dragon 64 and (except "11.6") does not
+  align on the 32.
+* The simulator shows exactly this, identical to XRoar (sim/system
+  `make tmgtest`). Photograph any other page that does not align (its title
+  is at the top).
 
 ## 13. Cassette from the SD card
 
