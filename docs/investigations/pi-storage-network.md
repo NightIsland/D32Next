@@ -377,3 +377,17 @@ after a rebase onto master; the new `becker` sim joins the system area.
   [DOSPlus extender for DriveWire & CoCo-SDC](https://archive.worldofdragon.org/phpBB3/viewtopic.php?p=13970)
 - Earlier write-ups: m14-serial.md, m15-network.md, m17-nextdos.md,
   m18-harddisk.md, next-components.md.
+
+**Answers (user, 17 Nov 20:45).**
+1. Pi Zero (no Wi-Fi). Disks over the UART need no network. Network (P6)
+   then needs a USB adapter on the Pi's OTG port (if reachable inside the
+   KS3) or the ESP8266 bridge: P6 waits until P0 shows what the Pi can do.
+2. Yes: install software on NextPi and stop its UART service while our core
+   runs.
+3. Tandy OS-9 Level One V1.00, V1.01, V2.00 and V2.01 (boot + modules disks)
+   are in `$D32_REF/os9-tandy` (never committed): P4 covers CoCo as well.
+4. No Glenside IDE (P10 dropped): DriveWire covers hard disks. The MPI
+   (P1m) stays, for several cartridges at once. Tandy MPI only or the RACE
+   cage too: not answered yet (default: both, as XRoar).
+5. No deliberate OS-9 work for the Dragon 32 machine; if it works through
+   the MMU option, fine.
