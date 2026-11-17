@@ -231,7 +231,7 @@ assign esp_tx_o = 1'b1;     assign esp_cts_n_o = 1'b1;
 // UART"): GPIO 14 TXD0 in, 15 RXD0 out, 16 CTS0 out (our RTS), 17 RTS0 in
 // (our CTS); every other pin, and all of them while it is off, released.
 wire pi_txd, pi_rts_n, pi_on;
-assign accel_io = {10'hzzz, pi_on ? pi_rts_n : 1'bz, pi_on ? pi_txd : 1'bz, 14'hzzzz};
+assign accel_io = {10'hzzz, 1'bz, pi_on ? pi_rts_n : 1'bz, pi_on ? pi_txd : 1'bz, 1'bz, 14'hzzzz};   // [17] [16] [15] [14]
 assign adc_control_o = 1'bz;
 assign extras_o = 1'bz;     assign extras_2_io = 1'bz;  assign extras_3_io = 1'bz;
 
