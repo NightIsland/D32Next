@@ -18,7 +18,11 @@
 
 ## In progress / next
 - system becker: dec cdec PASS; d64 coco equal to XRoar (only the log's count line differed: filter fixed).
-- running: sim/board make becker (sim/board/out_becker_run.log).
+- sim/board make becker PASS (3967 bytes from the board, 143 sector reads, 11 writes; X = STARTUP).
+  It found a fw bug: becker= was never parsed (digit table "2412" -> "24121"), fixed 6f11121.
+- running: sim/gates/becker_synth.sh (log sim/gates/becker_synth.log, SYNTH-DONE at the end).
+- then: rebase onto master (os9dw merged: move its GUIDE subsection under section 18; gates.sh merge),
+  final targeted gates + smoke.
 - yosys Dragon/CoCo deltas (board synth), rebase, targeted gates + smoke.
 
 ## Re-run
