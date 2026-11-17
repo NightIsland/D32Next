@@ -11,7 +11,8 @@
 #   t100 t101 t200 t201   Tandy OS-9 Level One V1.00, V1.01, V2.00, V2.01
 #            (the system disks, *M.DSK, in $D32_REF/os9-tandy), dwgen coco
 #   <name>-ns  the same disk with a server that never answers (--server
-#            mute): DIR /X0 fails, then a floppy COPY must still complete
+#            mute): DIR /X0 must reach the port and fail, then a floppy
+#            COPY must still complete
 # Each run boots from the floppy (CoCo 1 NitrOS-9: kernel track on the
 # floppy, the rest from /X0), types DIR /X0, COPY /D0/DWT /X0/S1 (a 2 KB
 # test file put on the floppy first), COPY /X0/S1 /D0/S2, COPY /D0/DWT /N1
@@ -48,7 +49,7 @@ for N; do
 	n9d64)   F=$OS9D/NITR09.DSK DATE=1250 TD='2004/11/28 12:00:00' Y=1450 ;;
 	v12)     F=$OS9D/OS9-1.DSK DATE=1089 Y=1224 ;;
 	v20)     F=$OS9D/OS9_V20.VDK Y=950 ;;
-	t100)    M=cocous F=$OS9T/l1-v01.00.00/*/OS9L1V1M.DSK DATE=2100 Y=2400 ;;
+	t100)    M=cocous F=$OS9T/l1-v01.00.00/*/OS9L1V1M.DSK DATE=2100 Y=2550 ;;
 	t101)    M=cocous F=$OS9T/l1-v01.01.00/*/OS9L1V1M.DSK Y=1600 ;;
 	t200)    M=cocous F=$OS9T/l1-v02.00.00/*/OS9L1V2M.DSK DATE=1900 Y=2150 ;;
 	t201)    M=cocous F=$OS9T/l1-v02.01.00/*/OS9-L1V201M.DSK DATE=2000 Y=2250
@@ -100,6 +101,8 @@ for N; do
 	if [ $SRV = dw ]; then
 		grep -q 'D32Next DriveWire test line 0063' "$R/n1.txt" 2> /dev/null || e="$e /N1 output missing;"
 		grep -q 'serread=[1-9]' "$R/run.out" || e="$e no virtual channel polls;"
+	else
+		grep -q 'muted=[1-9]' "$R/run.out" || e="$e DIR /X0 never reached the Becker port;"
 	fi
 	r="$N (${F##*/}, $M, server $SRV, $(( $(date +%s) - s )) s): $(grep dwserver: "$R/run.out" | cut -d' ' -f2-)"
 	if [ -z "$e" ]; then echo "PASS $r" | tee "$L"; else echo "FAIL $r:$e" | tee "$L"; fail=1; fi

@@ -13,17 +13,19 @@ Plan: docs/investigations/pi-storage-network.md section 4, 8 (P3, P4).
   time + server), dwgen.sh (adds DW to OS9Boot; RBF by hand), os9l1.patch
   (dwio D.Clock hook, rbdw/scdwv D.DWSubAddr check), nitros9.sh (coco1 DW
   boot recipe, dragon-l2), test.sh + Makefile, gates.sh area/full entry.
-- v12 PASS (XRoar): copy both ways, /N1, polls.
+- all 15 test.sh scenarios PASS in XRoar (17 Nov): n9coco1 n9l2 n9d64 v12
+  v20 t100 t101 t200 t201 + 6 -ns. Docs written (plan As built, GUIDE, ROADMAP).
 
 ## In progress
-- all scenarios: `sh tools/os9dw/test.sh` (log tools/os9dw/out/all.out)
+- final gates: tools/os9dw:short, then smoke (summaries cleared first)
 
 ## Next
-- docs: plan "As built", GUIDE subsection, ROADMAP; rebase; gates
+- report back (no merge)
 
 ## Re-run commands
 - `KEEP=1 setsid nohup sh tools/os9dw/test.sh > tools/os9dw/out/all.out 2>&1 &`
-- gate: `GATES='tools/os9dw:short' sh tools/gates.sh`
+- gate: `GATES='tools/os9dw:short' LANES=1 sh tools/gates.sh`
+- smoke: `setsid nohup sh tools/gates.sh smoke > sim/gates/smoke.log 2>&1 &`
 
 ## Gates passed
 - (none yet)

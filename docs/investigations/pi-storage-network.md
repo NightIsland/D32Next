@@ -393,7 +393,25 @@ halves wait for the core's Becker port (P1, built in parallel).
   a server that never answers: `DIR /X0` fails, the next floppy COPY must
   complete. Missing ROMs, OS-9 disks or NitrOS-9 checkout: SKIP.
 
-RESULTS_TABLE
+**Results (XRoar 1.12.1, 17 Nov; `sh tools/os9dw/test.sh`, all PASS):**
+
+| scenario | system | boots | `/X0` | copy both ways | `/N1` | poller | no server (`-ns`) |
+|---|---|---|---|---|---|---|---|
+| n9coco1 | NitrOS-9 L1 coco1, kernel track on floppy, rest over DW | yes | yes | yes | yes | VIRQ | - |
+| n9l2 | NitrOS-9 L2 Dragon 64 + i-MMU-nity | yes | yes | yes | yes | VIRQ | - |
+| n9d64 | NitrOS-9 L1 V3.2.5 D64 (NITR09.DSK) + dwgen | yes | yes | yes | yes | VIRQ | - |
+| v12 | Dragon Data OS-9 L1 V1.2 | yes | yes | yes | yes | D.Clock hook | read error 244, no hang |
+| v20 | Eurohard OS-9 Nivel I V2.0 | yes | yes | yes | yes | D.Clock hook | read error 244, no hang |
+| t100, t101 | Tandy OS-9 L1 V1.00, V1.01 | yes | yes | yes | yes | D.Clock hook | read error, no hang |
+| t200, t201 | Tandy OS-9 L1 V2.00, V2.01 | yes | yes | yes | yes | Tandy VIRQ | read error, no hang |
+
+"copy both ways": a 2 KB file floppy -> /X0 -> floppy, byte-equal on both
+images; "/N1": the file copied to /N1 arrives at the server; "poller":
+OP_SERREAD polls seen (D.Clock hook = os9l1.patch). V2.01's system disk
+needs files moved for the boot file to stay contiguous (GUIDE). Open: the
+sim halves (P1 Becker port in the core, P2 UART); the Dragon 64 NitrOS-9
+Level 1 recipe from source; `/N` wildcard and reading from virtual
+channels are not tested (our server never sends channel data; P6).
 
 ## 9. Risks
 
