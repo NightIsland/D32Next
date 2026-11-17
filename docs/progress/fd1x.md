@@ -20,7 +20,9 @@
 - Rebase on master, then targeted gates + smoke (commands below).
 
 ## Next
-- Report via SubagentHandback.
+- After the chain: NOCACHE=1 GATES=sim/system:fastdisk sh tools/gates.sh
+  (rm -rf sim/system/out_fastdisk first: the chain's fastdisk PASS reused a
+  stale fdos PASS line from a manual run). Then report via SubagentHandback.
 
 ## Re-run commands
 - `GATES='sim/system:fastdisk sim/system:dos-short sim/system:d64-short
@@ -34,5 +36,8 @@
   (FAIL at FMIN 2 -> own RMIN 1.5; LOADM alone 1.17x, CPU-bound)
 
 ## Pitfalls
+- gates.sh does not clear sim/system/out_<t> before a run: stale summary PASS
+  lines are skipped. Remove manual-run out dirs first.
+- Gate runs rewrite fw/d32mon.bin + fw/helper_fw.hex (BUILD_ID): git checkout them.
 - RS-DOS DSKI$ needs CLEAR1000 (?OS with CLEAR300).
 - Never two gates.sh runs in one worktree. Kill only own PIDs.
