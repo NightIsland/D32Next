@@ -7,7 +7,8 @@
 # I/O and text-screen pages; NMI + 9; a breakpoint at the first instruction
 # after a power cycle (before the board's fs_seen).  Throughout: genlock and
 # every output frame = the input frame it shows (resumes are seamless), the
-# ce check (CPU registers only in debug-write clks).
+# ce check (CPU registers only in debug-write clks).  Phase 2b: the `e`
+# editor and the 80-column pages (golden images: Makefile, sim/golden/mon).
 # Commands: see menu.script and e2e.script; mkey <text> types to the helper
 # over PS/2 at once ('|' = Enter).
 wait monitor: loaded
@@ -157,6 +158,88 @@ sleep 300
 dump scr
 ps2 29 f0 29
 wait mon: scr
+# phase 2b: the memory editor (40 columns): hex digits, Tab to the ASCII
+# column, cursor down, PgDn (PS/2), PgUp (membrane TRUE VIDEO); the bytes
+# by backdoor RAM reads and in the `m` pane
+mkey f 3000 30ff 0|
+wait mon: f 3000
+mkey e 3000|
+sleep 300
+dump edit40
+osd 0  Memory editor: Tab hex/ASCII, Esc ends
+osd 1 3000 00 00 00 00 00 00 00 00 ........
+mkey 41
+wait edit: 3000=41
+ps2 0d f0 0d
+mkey Hi
+wait edit: 3002=69
+ps2 e0 72 e0 f0 72
+ps2 0d f0 0d
+mkey 7f
+wait edit: 300B=7F
+ps2 e0 7a e0 f0 7a
+mkey 5A
+wait edit: 30B4=5A
+mem 44
+sleep 50
+mkey c
+wait edit: 300D=C0
+ps2 76 f0 76
+wait mon: e 3000
+peek 3000 41
+peek 3001 48
+peek 3002 69
+peek 300b 7f
+peek 30b4 5a
+peek 300d c0
+mkey m 3000|
+wait mon: m 3000
+osd 16 3000 41 48 69 00 00 00 00 00 AHi.....
+osd 17 3008 00 00 00 7F 00 C0 00 00 ........
+# 80 columns: the main screen (render check), the help and editor pages
+# (render check + golden image), io / scr / hist laid out; back to 40
+mkey cols 80|
+wait mon: cols 80
+frame main80
+dump main80
+osd 22 > _
+mkey ?|
+sleep 300
+frame help80
+dump help80
+ps2 29 f0 29
+wait mon: ?
+mkey f 3000 314f "0123456789ABCDEF"|
+wait mon: f 3000
+mkey e 3000|
+sleep 300
+frame edit80
+dump edit80
+osd 21 3140 30 31 32 33 34 35 36 37 38 39 41 42 43 44 45 46 0123456789ABCDEF
+mkey 42
+wait edit: 3000=42
+ps2 76 f0 76
+wait mon: e 3000
+peek 3000 42
+mkey io|
+sleep 300
+dump io80
+osd 7                     SAM  V=0 F=0400 P=0 R=0 M=2 TY=0
+ps2 29 f0 29
+wait mon: io
+mkey scr|
+sleep 300
+dump scr80
+ps2 29 f0 29
+wait mon: scr
+mkey hist 4|
+sleep 300
+dump hist80
+ps2 29 f0 29
+wait mon: hist
+mkey cols 40|
+wait mon: cols 40
+osd 16 3000 42 31 32 33 34 35 36 37 B1234567
 # go: the Dragon runs on and takes keys again
 mkey bc *|
 wait mon: bc

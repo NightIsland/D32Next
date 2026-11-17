@@ -508,7 +508,7 @@ static void page_help(void)
         "save \"f\" s e [x] [raw|bin|s19|cas]",
         "load \"f\" [a]  (vol 1: unless \"0:/..\")",
         "sym [\"f\"]     symbols (NAME EQU $1234)",
-        "e a           memory editor (full screen)",
+        "e a           full-screen memory editor",
         "cols 40|80    OSD columns",
         "Enter repeats s n d m.  F9 go, F11 media",
     };
