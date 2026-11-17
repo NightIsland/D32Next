@@ -664,7 +664,12 @@ helper: $(B)/Vks3_board
 # save / load in every format (files checked against the ROM with mtools:
 # tools/helper/dbgfiles.py), a breakpoint at the first instruction after a
 # power cycle; video, frames and the ce check throughout (~1 h).
-.PHONY: dbg
+# Phase 2b: the `e` editor (bytes checked by backdoor RAM reads and `m`) and the
+# 80-column pages; the help and editor frames are compared with the golden OSD
+# windows in sim/golden/mon (palette index a pixel, made by tb `frame <name>`).
+# dbgfb: the VIDEO_FB build: no 80 columns there, `v` shows the frozen frame,
+# the resume is seamless (no machine frame lost; tb mfr model, dbgfb.script).
+.PHONY: dbg dbgfb
 # M10.2 turbo on the board (turbo.script): the menu's Turbo row, a BASIC
 # loop at 16x and back at 1x (TIMER), with the ce check, genlock and frames
 turbo: $(B)/Vks3_board
@@ -717,6 +722,14 @@ dbg: $(B)/Vks3_board
 	  --script dbg.script --out out/dbg
 	for f in MON.BIN MON.S19 MON.CAS MON.RAW; do MTOOLS_SKIP_CHECK=1 mcopy -n -i out/dbg/external.img@@1M ::/$$f out/dbg/$$f || exit 1; done
 	python3 $(ROOT)/tools/helper/dbgfiles.py $(ROM) out/dbg
+	for n in help80 edit80; do zcat $(ROOT)/sim/golden/mon/$$n.idx.gz | cmp - out/dbg/$$n.idx || exit 1; done
+	echo "dbg: the 80-column help and editor frames equal the golden images (sim/golden/mon)"
 	dd if=out/dbg/external.img of=out/dbg/ext_part.img bs=1M skip=1 status=none
 	fsck.fat -n out/dbg/ext_part.img > out/dbg/fsck_ext.txt && rm -f out/dbg/ext_part.img out/dbg/frames.bin
 	echo "dbg: fsck.fat -n clean on the external card"
+dbgfb: $(B)/fb/Vks3_board
+	rm -rf out/dbgfb && mkdir -p out/dbgfb
+	python3 $(ROOT)/tools/helper/mkcards.py out/dbgfb --roms $(ROOT)/roms --mon $(ROOT)/fw/d32mon.bin
+	$(B)/fb/Vks3_board --rom $(ROM) --dos $(DOS) --fb --halfs 17582 18519 --frames 100000 --sd0 out/dbgfb/internal.img:sdsc \
+	  --sd1 out/dbgfb/external.img --script dbgfb.script --out out/dbgfb
+	rm -f out/dbgfb/frames.bin

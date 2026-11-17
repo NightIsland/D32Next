@@ -1,6 +1,6 @@
 // mon.c - D32Next CPU debug monitor (M11 phases 1-2; the d32mon.bin overlay,
-// docs/investigations/debug-monitor.md sections 2-3).  40 x 24 OSD over the
-// stopped machine; works only through dbg_ops (dbg.h), so the same code can
+// docs/investigations/debug-monitor.md sections 2-3).  40 x 24 or (phase 2b,
+// `cols 80`) 80 x 24 OSD over the stopped machine; works only through dbg_ops (dbg.h), so the same code can
 // run on a Pi client later.  Keys: PS/2 (US layout) and the membrane (SYMBOL
 // SHIFT legends); F9 / NMI+9 (MENU [1]) = go, F11 = the media menu.
 #include "mon.h"
@@ -21,12 +21,19 @@ __attribute__((section(".header"), used)) const struct mon_hdr mon_hdr = { MON_M
 
 enum { A_N = ATTR(C_WHITE, C_BLUE), A_H = ATTR(C_YELLOW, C_BLUE), A_C = ATTR(C_BLUE, C_WHITE),
        A_S = ATTR(C_BLACK, C_CYAN), A_E = ATTR(C_WHITE, C_RED) };
-enum { R_STAT = 0, R_REGS = 1, R_DIS = 4, N_DIS = 12, R_MEM = 16, N_MEM = 5, R_CMD = 22, R_MSG = 23 };
+enum { R_STAT = 0, R_REGS = 1, R_DIS = 4, R_CMD = 22, R_MSG = 23 };
+// 40 columns: regs rows 1-2, note 3, disassembly 4-14, memory 16-20; 80 columns: regs row 1,
+// note 2, disassembly (left) and memory (right) side by side in rows 4-21
+#define N_DIS (w80 ? 18 : 11)
+#define N_MEM (w80 ? 18 : 5)
+#define R_MEM (w80 ? 4 : 16)
+#define SW    (w80 ? 80 : 40)                 // screen width
+#define X0    (w80 ? 20 : 0)                  // full-screen pages: their 40 columns, centred
 
 static struct dbg_regs rg;
 static struct dbg_stat st;
 static uint16_t dtop, mtop;               // disassembly / memory pane start
-static char line[40], last[40], msg[64];   // msg: up to 58 chars (b), shown cut at 40
+static char line[80], last[80], msg[80];   // msg: shown cut at the screen width
 static int llen, rpt;                     // rpt: what Enter on an empty line repeats (0, 's', 'n', 'd', 'm')
 static uint32_t mach;
 static int amode;                         // the line assembler (a): lines go to aaddr
@@ -38,6 +45,7 @@ static uint16_t aaddr;
 __attribute__((section(".noinit"))) static struct { char n[16]; uint16_t v; } sym[N_SYM];
 __attribute__((section(".noinit"))) static uint32_t sym_magic;
 __attribute__((section(".noinit"))) static int nsym;   // kept from one entry to the next
+__attribute__((section(".noinit"))) static int w80set; // cols 80 (kept too)
 static int sym_find(const char *s, int n, uint32_t *v)   // any case; 1 = found
 {
     for (int i = 0; i < nsym; i++) {
@@ -63,11 +71,11 @@ static char *dc(char *p, uint64_t v)
     do { *--q = '0' + v % 10; v /= 10; } while (v);
     return st_(p, q);
 }
-static void say(const char *s) { strncpy(msg, s, 40); msg[40] = 0; }
+static void say(const char *s) { strncpy(msg, s, 79); msg[79] = 0; }
 static int byte(uint16_t a) { return D->peek(a); }
 
 // ---- keyboard: HW_KBD events -> ASCII (or K_* specials) -------------------------
-enum { KY_RET = 13, KY_BS = 8, KY_ESC = 27, KY_UP = 0x80, KY_DN, KY_LF, KY_RT };
+enum { KY_RET = 13, KY_BS = 8, KY_TAB = 9, KY_ESC = 27, KY_UP = 0x80, KY_DN, KY_LF, KY_RT, KY_PGUP, KY_PGDN };
 static uint8_t ps2_sh, ps2_e0, ps2_f0, m_caps, m_sym;
 static uint8_t held[64 + 7];              // keys down: PS/2 (E0 << 8 | code) & 511, then membrane 512 + index
 static const uint8_t ps2_c[] = { 0x0e, 0x15, 0x16, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26,
@@ -102,6 +110,9 @@ static int key(void)
         case 54: return KY_LF;
         case 53: return KY_RT;
         case 46: case 47: return KY_ESC;            // BREAK, EDIT
+        case 40: return KY_TAB;                     // EXTEND
+        case 44: return KY_PGUP;                    // TRUE VIDEO
+        case 45: return KY_PGDN;                    // INV VIDEO
         case 48: return ';';
         case 49: return '"';
         case 50: return ',';
@@ -123,8 +134,9 @@ static int key(void)
     hold((e0 << 8 | c) & 511, !up);
     if (up || c == 0x12 || c == 0x59) return 0;
     if (e0) return c == 0x75 ? KY_UP : c == 0x72 ? KY_DN : c == 0x6b ? KY_LF : c == 0x74 ? KY_RT : c == 0x5a ? KY_RET :
-                   c == 0x71 ? KY_BS : c == 0x4a ? '/' : 0;
+                   c == 0x71 ? KY_BS : c == 0x4a ? '/' : c == 0x7d ? KY_PGUP : c == 0x7a ? KY_PGDN : 0;
     if (c == 0x5a) return KY_RET;
+    if (c == 0x0d) return KY_TAB;
     if (c == 0x66) return KY_BS;
     if (c == 0x76) return KY_ESC;
     for (int i = 0; ps2_c[i]; i++)
@@ -228,8 +240,35 @@ static int bytes(uint8_t *b, int max)
     }
 }
 
-// ---- screen -------------------------------------------------------------------
-static void row(int y, const char *s, uint8_t a) { osd_text(0, y, OSD_W, s, a); }
+// ---- screen: 40 columns = one cell word a character (attribute each); 80 columns
+// (helper OSD [0]) = two characters a word in the colours gat, inverse where the
+// attribute's background is not gat's ----------------------------------------------
+static int w80;                               // the OSD is in 80 columns
+static uint8_t gat;
+static void text(int x, int y, int w, const char *s, uint8_t a)
+{
+    for (int i = 0; i < w; i++, x++) {
+        int c = *s ? *s++ : ' ';
+        if (w80) ((volatile uint8_t *)OSD_CELL)[(y * 40 + x / 2) * 4 + (x & 1)] = c | ((a >> 4) != (gat >> 4)) << 7;
+        else OSD_CELL[y * 40 + x] = (uint32_t)a << 8 | c;
+    }
+}
+static void cls(uint8_t a)
+{
+    uint32_t v = w80 ? 0x2020u | ((a >> 4) != (gat >> 4)) * 0x8080u : (uint32_t)a << 8 | ' ';
+    for (int i = 0; i < 40 * OSD_H; i++) OSD_CELL[i] = v;
+}
+// columns 40 / 80 (80 only if the build has them) in the colours at (80: all of them);
+// a change of width blanks the buffer first (0x2020 is blank in both)
+static void mode(int c80, uint8_t at)
+{
+    if (c80 != w80) for (int i = 0; i < 40 * OSD_H; i++) OSD_CELL[i] = 0x2020;
+    HW_OSD = c80 | at << 8;
+    w80 = HW_OSD & 1;
+    gat = at;
+}
+static void row(int y, const char *s, uint8_t a) { text(0, y, SW, s, a); }
+static void prow(int y, const char *s, uint8_t a) { text(X0, y, 40, s, a); }
 static const char *const why_txt[] = { "", "BREAK", "BP", "STEP", "UNTIL", "FINISH", "WATCH", "TICK", "MID-INSTR" };
 static void watch_msg(void)                   // after a WATCH stop: "watch 0 W 0400=41 by B3B0"
 {
@@ -256,14 +295,14 @@ static void draw_regs(void)
     p = st_(hx(p, rg.dp, 2), " CC=");
     for (int i = 7; i >= 0; i--) *p++ = rg.cc >> i & 1 ? "CVZNIHFE"[i] : '.';
     *p = 0;
-    row(R_REGS, b, A_N);
+    text(0, R_REGS, 40, b, A_N);
     p = st_(hx(st_(b, "X="), rg.x, 4), " Y=");
     p = st_(hx(p, rg.y, 4), " U=");
     p = st_(hx(p, rg.u, 4), " S=");
     p = st_(hx(p, rg.s, 4), " [S]=");
     for (int i = 0; i < 4; i++) { int v = byte(rg.s + i); p = v < 0 ? st_(p, "--") : hx(p, v, 2); }
-    row(R_REGS + 1, b, A_N);
-    row(R_REGS + 2, st.stopped && !st.at_bnd ? " (mid-instruction: registers read-only)" : "", A_H);
+    text(w80 ? 40 : 0, R_REGS + !w80, 40, b, A_N);
+    row(w80 ? 2 : 3, st.stopped && !st.at_bnd ? " (mid-instruction: registers read-only)" : "", A_H);
 }
 
 static uint16_t bp_a[8];
@@ -285,7 +324,7 @@ static void draw_dis(void)
         const char *l = sym_at(a);
         if (l && y < N_DIS - 1 && (y || a != rg.pc)) {   // a label row (not above PC at the top)
             st_(st_(st_(b, "      "), l), ":");
-            row(R_DIS + y++, b, A_H);
+            text(0, R_DIS + y++, 40, b, A_H);
         }
         int n = dis_at(a, t);
         *p++ = a == rg.pc ? '>' : is_bp(a) ? '*' : ' ';
@@ -304,7 +343,7 @@ static void draw_dis(void)
         while (o && k < 4 && ((o[1 + k] >= '0' && o[1 + k] <= '9') || (o[1 + k] >= 'a' && o[1 + k] <= 'f'))) v = v << 4 | (o[1 + k] <= '9' ? o[1 + k] - '0' : o[1 + k] - 'a' + 10), k++;
         if (o && k == 4 && (l = sym_at(v))) { *o = 0; st_(st_(st_(p, t), l), o + 5); }
         else st_(p, t);
-        row(R_DIS + y, b, a == rg.pc ? A_C : is_bp(a) ? A_H : A_N);
+        text(0, R_DIS + y, 40, b, a == rg.pc ? A_C : is_bp(a) ? A_H : A_N);
         a += n;
     }
 }
@@ -313,7 +352,8 @@ static void draw_mem(void)
 {
     for (int y = 0; y < N_MEM; y++) {
         uint16_t a = mtop + 8 * y;
-        char b[48], *p = hx(b, a, 4), c[9];
+        char b[48], *p = hx(b + w80, a, 4), c[9];
+        if (w80) b[0] = ' ';                  // 80 columns: a space after the disassembly
         for (int i = 0; i < 8; i++) {
             int v = byte(a + i);
             *p++ = ' ';
@@ -322,13 +362,13 @@ static void draw_mem(void)
         }
         c[8] = 0;
         st_(st_(p, " "), c);
-        row(R_MEM + y, b, A_N);
+        text(w80 ? 40 : 0, R_MEM + y, 40, b, A_N);
     }
 }
 
 static void draw_cmd(void)
 {
-    char b[48] = "> ", *p = b + 2;
+    char b[88] = "> ", *p = b + 2;
     if (amode) p = st_(hx(b, aaddr, 4), "> ");   // the line assembler
     memcpy(p, line, llen);
     p[llen] = '_';
@@ -339,6 +379,7 @@ static void draw_cmd(void)
 
 static void refresh(void)
 {
+    mode(w80set, A_N);
     D->status(&st);
     if (st.stopped) D->get(&rg);
     if (st.stopped) {                          // keep the listing unless PC left it
@@ -348,9 +389,9 @@ static void refresh(void)
         if (!in) dtop = rg.pc;
     }
     draw_regs();
-    row(R_DIS - 1, "", A_N);
+    if (w80) row(3, "", A_N);
     draw_dis();
-    row(R_MEM - 1, "", A_N);
+    if (!w80) row(15, "", A_N);
     draw_mem();
     row(R_CMD - 1, "", A_N);
     draw_cmd();
@@ -362,9 +403,9 @@ static int wait_key(void) { int k; while (!(k = key())) A->media_poll(); return 
 static void page_io(void)
 {
     static const char *const pn[4] = { "PIA0 A", "PIA0 B", "PIA1 A", "PIA1 B" };
-    osd_clear(A_N);
+    cls(A_N);
     row(0, " I/O (no side effects)           any key", A_S);
-    row(1, "        DDR OR  CR  pins  data  flags", A_H);
+    prow(1, "        DDR OR  CR  pins  data  flags", A_H);
     for (int i = 0; i < 4; i++) {
         uint32_t w = D->io(IO_PIA0A + i);
         unsigned ddr = w & 255, orr = w >> 8 & 255, cr = w >> 16 & 255, pin = w >> 24;
@@ -376,7 +417,7 @@ static void page_io(void)
         p = hx(st_(p, "    "), i & 1 ? (orr & ddr) | (pin & ~ddr) : pin, 2);
         st_(p, cr & 0x80 ? "    C1" : "      ");
         if (cr & 0x40) st_(b + strlen(b), " C2");
-        row(2 + i, b, A_N);
+        prow(2 + i, b, A_N);
     }
     uint32_t s = D->io(IO_SAM);
     char b[48], *p = st_(b, "SAM  V=");
@@ -386,24 +427,24 @@ static void page_io(void)
     p = hx(st_(p, " R="), s >> 11 & 3, 1);
     p = hx(st_(p, " M="), s >> 13 & 3, 1);
     hx(st_(p, " TY="), s >> 15 & 1, 1);
-    row(7, b, A_N);
+    prow(7, b, A_N);
     unsigned vm = s >> 16 & 255;
     p = hx(st_(b, "VDG  mode "), vm, 2);
     p = st_(p, vm & 0x80 ? "  A/G=1 GM=" : "  A/G=0 GM=");
     p = hx(p, vm >> 4 & 7, 1);
     st_(p, vm & 8 ? " CSS=1" : " CSS=0");
-    row(8, b, A_N);
+    prow(8, b, A_N);
     uint32_t f = D->io(IO_FDC), fc = D->io(IO_FDCCR);
     p = hx(st_(b, "FDC  ST="), f & 255, 2);
     p = hx(st_(p, " TR="), f >> 8 & 255, 2);
     p = hx(st_(p, " SR="), f >> 16 & 255, 2);
     p = hx(st_(p, " DR="), f >> 24, 2);
     hx(st_(p, " CR="), fc & 255, 2);
-    row(9, mach & MACH_DOS ? b : "FDC  (no DOS cartridge)", A_N);
+    prow(9, mach & MACH_DOS ? b : "FDC  (no DOS cartridge)", A_N);
     p = st_(b, mach & MACH_COCO ? "CoCo" : mach & MACH_D64 ? "Dragon 64" : "Dragon 32");
     if (mach & MACH_D64) { p = hx(st_(p, "  ACIA cmd="), mach & 255, 2); p = hx(st_(p, " ctl="), mach >> 8 & 255, 2); p = st_(p, mach & MACH_ROM1 ? "  ROM1" : "  ROM0"); }
     st_(p, mach & MACH_CART ? (mach & MACH_DOS ? "  DOS" : "  cart") : "");
-    row(10, b, A_N);
+    prow(10, b, A_N);
     // decoded: interrupts (PIA0 -> IRQ, PIA1 -> FIRQ: CR [0] enable, [7] flag), sound, tape, VDG mode, SAM
     uint32_t pw[4];
     for (int i = 0; i < 4; i++) pw[i] = D->io(IO_PIA0A + i);
@@ -412,14 +453,14 @@ static void page_io(void)
         unsigned cr = pw[i] >> 16 & 255;
         p = st_(st_(p, (const char *const[]){ "HS ", " FS ", "  FIRQ ", " CART " }[i]), cr & 1 ? (cr & 0x80 ? "ON!" : "on") : cr & 0x80 ? "off!" : "off");
     }
-    row(12, b, A_N);
-    row(13, "     (! = flag set; FIRQ, CART: PIA1)", A_N);
+    prow(12, b, A_N);
+    prow(13, "     (! = flag set; FIRQ, CART: PIA1)", A_N);
     unsigned mux = ((pw[1] >> 16 & 0x38) == 0x38) << 1 | ((pw[0] >> 16 & 0x38) == 0x38), dac = (pw[2] >> 8 & pw[2] & 255) >> 2;
     p = st_(st_(b, "Sound "), (const char *const[]){ "DAC", "tape", "cart", "none" }[mux]);
     p = st_(p, (pw[3] >> 16 & 0x38) == 0x38 ? " on " : " off");
     p = hx(st_(p, "  DAC="), dac, 2);
     st_(p, (pw[2] >> 16 & 0x38) == 0x38 ? "  motor on" : "  motor off");
-    row(14, b, A_N);
+    prow(14, b, A_N);
     static const char *const gm[8] = { "CG1", "RG1", "CG2", "RG2", "CG3", "RG3", "CG6", "RG6" };
     p = st_(b, "VDG  ");
     p = st_(p, vm & 0x80 ? gm[vm >> 4 & 7] : vm & 0x10 ? "SG6 (text)" : "SG4 (text)");
@@ -427,20 +468,21 @@ static void page_io(void)
     p = st_(p, (const char *const[]){ "4K", "16K", "64K", "64K" }[s >> 13 & 3]);
     p = st_(p, (const char *const[]){ " slow", " A/D", " fast", " fast" }[s >> 11 & 3]);
     st_(p, s >> 15 & 1 ? " map 1" : "");
-    row(15, b, A_N);
+    prow(15, b, A_N);
     wait_key();
 }
 
 static void page_scr(void)                     // the VDG text screen (SAM F base, 32 x 16)
 {
-    osd_clear(ATTR(C_GREEN, C_BLACK));
+    mode(w80, ATTR(C_GREEN, C_BLACK));
+    cls(ATTR(C_GREEN, C_BLACK));
     uint16_t base = (D->io(IO_SAM) >> 3 & 127) << 9;
     for (int y = 0; y < 16; y++)
         for (int x = 0; x < 32; x++) {
             int v = byte(base + 32 * y + x);
             int c = v < 0 ? '?' : v & 0x80 ? '#' : (v & 0x3f) < 32 ? (v & 0x3f) + 64 : v & 0x3f;
             char s[2] = { (char)c, 0 };
-            osd_text(4 + x, 4 + y, 1, s, v >= 0 && !(v & 0xc0) ? ATTR(C_GREEN, 9) : ATTR(9, C_GREEN));
+            text(4 + X0 + x, 4 + y, 1, s, v >= 0 && !(v & 0xc0) ? ATTR(C_GREEN, w80 ? C_BLACK : 9) : ATTR(9, C_GREEN));
         }
     wait_key();
 }
@@ -466,11 +508,65 @@ static void page_help(void)
         "save \"f\" s e [x] [raw|bin|s19|cas]",
         "load \"f\" [a]  (vol 1: unless \"0:/..\")",
         "sym [\"f\"]     symbols (NAME EQU $1234)",
+        "e a           memory editor (full screen)",
+        "cols 40|80    OSD columns",
         "Enter repeats s n d m.  F9 go, F11 media",
     };
-    osd_clear(A_N);
-    for (int i = 0; i < 19; i++) row(2 + i, h[i], i ? A_N : A_S);
+    cls(A_N);
+    for (int i = 0; i < 21; i++) prow(1 + i, h[i], i ? A_N : A_S);
     wait_key();
+}
+
+// the memory editor (e addr): 21 rows of 8 (80 columns: 16) bytes, hex and ASCII;
+// cursor keys, PgUp/PgDn (membrane TRUE/INV VIDEO), Tab (EXTEND) = the other
+// column; hex digits / characters write through dbg_ops (console "edit: AAAA=VV");
+// Esc or Enter ends
+static void page_edit(uint16_t cur)
+{
+    int bpr = w80 ? 16 : 8, asc = 0, nib = 0;
+    uint16_t top = cur;
+    cls(A_N);
+    row(0, " Memory editor: Tab hex/ASCII, Esc ends", A_S);
+    row(22, " cursor keys, PgUp PgDn (TRUE/INV VIDEO)", A_H);
+    for (;;) {
+        int o = (int16_t)(cur - top);          // scroll by whole rows to keep the cursor on the page
+        if (o < 0) top -= bpr * ((bpr - 1 - o) / bpr);
+        else if (o >= 21 * bpr) top += bpr * (o / bpr - 20);
+        for (int y = 0; y < 21; y++) {
+            uint16_t a = top + bpr * y;
+            char b[80], *p = hx(b, a, 4), c[17];
+            for (int i = 0; i < bpr; i++) {
+                int v = byte(a + i);
+                p = v < 0 ? st_(p, " --") : hx(st_(p, " "), v, 2);
+                c[i] = v >= 32 && v < 127 ? v : '.';
+            }
+            c[bpr] = 0;
+            st_(st_(p, " "), c);
+            row(1 + y, b, A_N);
+            if ((uint16_t)(cur - a) < bpr) {          // the cursor: a hex digit or the character, inverse
+                int i = cur - a;
+                char t[2] = { asc ? c[i] : b[6 + 3 * i + nib - 1], 0 };
+                text(asc ? 5 + 3 * bpr + i : 5 + 3 * i + nib, 1 + y, 1, t, A_C);
+            }
+        }
+        row(23, msg, msg[0] == '?' ? A_E : A_N);
+        int k = wait_key(), v = byte(cur), d = k >= '0' && k <= '9' ? k - '0' : (k | 32) >= 'a' && (k | 32) <= 'f' ? (k | 32) - 'a' + 10 : -1;
+        say("");
+        if (k == KY_ESC || k == KY_RET) return;
+        else if (k == KY_TAB) { asc = !asc; nib = 0; }
+        else if (k == KY_LF || k == KY_BS) { if (nib) nib = 0; else cur--; }
+        else if (k == KY_RT) { cur++; nib = 0; }
+        else if (k == KY_UP || k == KY_DN) cur += k == KY_UP ? -bpr : bpr;
+        else if (k == KY_PGUP || k == KY_PGDN) { cur += k == KY_PGUP ? -21 * bpr : 21 * bpr; top += k == KY_PGUP ? -21 * bpr : 21 * bpr; }
+        else if ((asc && k >= 32 && k < 127) || (!asc && d >= 0)) {
+            int w = asc ? k : nib ? (v & 0xf0) | d : (v & 0x0f) | d << 4;
+            if (v < 0 || D->poke(cur, w)) { say("? not writable"); continue; }
+            char lg[24];
+            st_(hx(st_(hx(st_(lg, "edit: "), cur, 4), "="), w, 2), "\n");
+            A->con_puts(lg);
+            if (asc || nib) { cur++; nib = 0; } else nib = 1;
+        }
+    }
 }
 
 static uint32_t he[513];                       // trace ring entries (hist)
@@ -482,7 +578,7 @@ static void page_hist(int n)                   // the last n instructions, oldes
         char t[DIS_MAX], b[64], *p = b;
         if (y >= 22) {
             if (i && wait_key() == KY_ESC) return;
-            osd_clear(A_N);
+            cls(A_N);
             row(0, " Trace: PC, cycles (Esc ends)", A_S);
             y = 1;
         }
@@ -491,10 +587,10 @@ static void page_hist(int n)                   // the last n instructions, oldes
         p = i + 1 == m ? st_(p, "  now") : c == 8191 ? st_(p, "  >8K") : dc(st_(p, c < 10 ? "    " : c < 100 ? "   " : c < 1000 ? "  " : " "), c);
         dis_at(HIST_PC(he[i]), t);
         st_(st_(p, "  "), t);
-        row(y++, b, i + 1 == m ? A_C : A_N);
-        if (i + 1 < m && HIST_VEC(he[i + 1]) && y < 22) { st_(st_(b, "        -- "), vn[HIST_VEC(he[i + 1])]); row(y++, b, A_H); }
+        prow(y++, b, i + 1 == m ? A_C : A_N);
+        if (i + 1 < m && HIST_VEC(he[i + 1]) && y < 22) { st_(st_(b, "        -- "), vn[HIST_VEC(he[i + 1])]); prow(y++, b, A_H); }
     }
-    if (!m) { osd_clear(A_N); row(0, " Trace: empty", A_S); }
+    if (!m) { cls(A_N); row(0, " Trace: empty", A_S); }
     wait_key();
 }
 
@@ -915,7 +1011,20 @@ static void command(void)
         done = 1;
     } else if (!strcmp(cmd, "io")) { page_io(); refresh(); }
     else if (!strcmp(cmd, "scr")) { page_scr(); refresh(); }
-    else if (!strcmp(cmd, "v")) { osd_clear(ATTR(C_WHITE, C_CLEAR)); wait_key(); refresh(); }
+    else if (!strcmp(cmd, "v")) {             // hide the OSD; FB builds: the frozen frame (OSD [1])
+        mode(0, A_N); cls(ATTR(C_WHITE, C_CLEAR)); HW_OSD = 2;
+        wait_key(); refresh();
+    } else if (!strcmp(cmd, "cols")) {
+        sp();
+        if (strcmp(ep, "40") && strcmp(ep, "80")) { say("? cols 40|80"); return; }
+        mode(ep[0] == '8', A_N);
+        w80set = w80;
+        if (ep[0] == '8' && !w80) say("? 80 columns: not in this build");
+        refresh();
+    } else if (!strcmp(cmd, "e")) {
+        if (!expr(&a)) { say("? e addr"); return; }
+        page_edit(a); refresh();
+    }
     else if (!strcmp(cmd, "save")) { cmd_save(); refresh(); }
     else if (!strcmp(cmd, "load")) { cmd_load(); refresh(); }
     else if (!strcmp(cmd, "?")) { page_help(); refresh(); }
@@ -925,6 +1034,7 @@ static void command(void)
 
 static void media_menu(void)                   // F11 inside the monitor: the media menu until F11 / Esc
 {
+    mode(0, A_N);                              // the menu: 40 columns
     HW_MENU = 1 | 4;
     A->menu_show();
     for (;;) {
@@ -943,7 +1053,7 @@ static void entry(const struct mon_api *api)
 {
     if (!(MR(0x80) & 1)) MR(0x80) = 1;        // F9: stop at once (BRK), whatever the overlay's size
     for (char *p = __bss_start; p < __bss_end; p++) *p = 0;   // (bss persists in SRAM otherwise)
-    if (sym_magic != SYM_MAGIC) { sym_magic = SYM_MAGIC; nsym = 0; }
+    if (sym_magic != SYM_MAGIC) { sym_magic = SYM_MAGIC; nsym = 0; w80set = 0; }
     A = api;
     HW_MENU = 1 | 4;                           // OSD and keys, no pause: the debug unit holds the core
     while (HW_KBD & KEV_VALID) ;
@@ -976,6 +1086,7 @@ static void entry(const struct mon_api *api)
         if (!k) continue;
         if (k == KY_RET) {                    // console "mon: <command>" once it is done (sim/board dbg.script)
             command();
+            draw_cmd();
             A->con_puts("mon: ");
             A->con_puts(last);
             A->con_puts("\n");
@@ -983,13 +1094,14 @@ static void entry(const struct mon_api *api)
         else if (k == KY_ESC) { if (!llen) amode = 0; llen = 0; draw_cmd(); }
         else if (k == KY_BS) { if (llen) llen--; draw_cmd(); }
         else if (k == KY_UP) { strcpy(line, last); llen = strlen(line); draw_cmd(); }
-        else if (k >= 32 && k < 127 && llen < (int)sizeof line - 1) { line[llen++] = k; draw_cmd(); }
+        else if (k >= 32 && k < 127 && llen < SW - 4) { line[llen++] = k; draw_cmd(); }
     }
     // go: keys released first (the Dragon must not see the Enter), then back to it
     t0 = HW_TIMER;
     while (any_held() || HW_TIMER - t0 < TIMER_HZ / 20) { if (key() || any_held()) t0 = HW_TIMER; A->media_poll(); }
     D->go(DBG_GO, 0, 0);
-    osd_clear(ATTR(C_WHITE, C_CLEAR));
+    mode(0, A_N);
+    cls(ATTR(C_WHITE, C_CLEAR));
     HW_MENU = 0;
     A->con_puts("monitor: go\n");
 }

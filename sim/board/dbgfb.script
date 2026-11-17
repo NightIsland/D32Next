@@ -1,0 +1,27 @@
+# sim/board dbgfb.script (make dbgfb, M11 phase 2b): the debug monitor on the
+# VIDEO_FB build.  The frame buffer stores one colour per 2 ticks, so `cols 80`
+# is refused; while the core is stopped the output shows the OSD stream, `v`
+# (OSD [1]) the frozen last machine frame; the resume is seamless.  The tb's
+# frame buffer check throughout: every output frame is a whole machine frame
+# in order (the frame interrupted by the stop joined with its rest, no frame
+# lost: no repeat/drop at the nominal clock ratio besides the frozen one), or
+# while stopped the OSD stream.
+wait monitor: loaded
+wait ready
+screen OK
+ps2 01 f0 01
+wait monitor: BREAK
+mkey cols 80|
+wait mon: cols 80
+osd 23 ? 80 columns: not in this build
+mkey v|
+sleep 30
+frozen
+ps2 29 f0 29
+wait mon: v
+mkey g|
+wait monitor: go
+sleep 200
+type PRINT 1+1|
+screen  2
+end

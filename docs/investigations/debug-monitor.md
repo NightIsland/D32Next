@@ -75,6 +75,51 @@ left out (LUT budget, below). Differences from the design:
   mux cost more than estimated, so the 80-column mode and the FB freeze
   wait (phase 2b, if wanted).
 
+**As built (phase 2b, 17 Nov, branch m11p2b).** Item 5 of the phase-2
+table: the 80-column OSD, the FB frozen frame and the `e` editor screen.
+* **OSD register** (helper 0x44, `HW_OSD`): [0] 80 columns, [1] frozen frame,
+  [11:8] / [15:12] the 80-column fg / bg; [1:0] clear when the menu closes.
+* **80 columns** as planned: the same 1024 x 16 RAMB18, a word = two
+  characters (7 bits + inverse each; word = row * 40 + column / 2), global
+  colours from the register, one font pixel per tick (8 x 16 output px a
+  character at 576p). 24 rows, as in 40 columns (not 25: the pages keep one
+  vertical layout). The firmware maps attributes to inverse where their
+  background is not the global one (status, PC row, errors, the editor's
+  cursor). **Not in VIDEO_FB builds**: their frame buffer keeps one colour
+  per 2 ticks (dot pairs), which would drop every other font column, so the
+  bit is tied to 0 there (`OSD80 = 0`) and `cols 80` says "not in this build".
+* **Monitor in 80 columns** (`cols 80` / `cols 40`, kept across entries
+  until power-off): registers in one row, disassembly (18 rows) and memory
+  (18 rows of 8 bytes + ASCII) side by side, a 79-column message and command
+  line; the full-screen pages (help, `io`, `scr`, `hist`) keep their 40-column
+  layout, centred; the editor shows 16 bytes a row. A width change first fills
+  the buffer with 0x2020 (blank in both widths), so no frame shows the old
+  words in the new width. 40 columns: disassembly 11 rows (rows 4-14).
+* **FB frozen frame**, not quite as sketched ("skip the writes while
+  c_stop"): the OSD is composited before the frame buffer, so skipping the
+  writes would hide the monitor too. Instead, while `c_stop` nothing rotates:
+  L keeps the last machine frame, W the part of the interrupted frame, and
+  the replacement stream (border colour + OSD) goes to the third buffer P
+  (with its own dot accumulator, so the word at the stop position stays
+  whole), which the output shows (read while written: an OSD change may tear
+  for one frame). `v` sets OSD [1]: the output shows L, the frozen machine
+  frame (genlock builds still show the border colour). On resume the core
+  continues W where it stopped, so the next frames are F, then the
+  interrupted frame whole: no frame lost, no mixed frame (better than
+  before, and the F11 menu's pause gets the same). Since the monitor's OSD
+  covers the whole active area, the border around it is all that shows of
+  the machine while the monitor is up, in both builds. sim/board `dbgfb`.
+* **Editor** `e addr`: 21 rows of 8 (80 columns: 16) bytes, hex and ASCII;
+  cursor keys, PgUp/PgDn (membrane TRUE / INV VIDEO), Tab (EXTEND) switches
+  the column, hex digits or characters write through `dbg_ops` poke at once
+  (console `edit: AAAA=VV`), Esc or Enter ends. Unwritable bytes say so.
+* tb (sim/board): `osd`/`dump` read 80 columns, the `frame` render check
+  models them (`frame <name>` also writes the OSD window as palette indices:
+  the help and editor pages are compared with sim/golden/mon), `peek` reads
+  the core's RAM, and frame-buffer builds check the stop model (machine
+  frames `mfr` without the stopped stretches; `frozen`).
+* Cost (yosys): see the progress note / ROADMAP M11 line.
+
 Request (user, 31 Oct): Phoebus Dokos wants CPU debugging in every core. The
 user wants a full machine-code monitor, not GDB: registers and memory view/edit,
 a 6809 disassembler and a line assembler for patching live code, breakpoints,

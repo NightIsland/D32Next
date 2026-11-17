@@ -349,6 +349,15 @@ prompt:
   instructions with their cycles (LDA 2, STA 5); any key; `wc *`. `io`:
   the decoded lines (IRQ, sound, VDG, SAM) make sense for BASIC (HS/FS on,
   sound DAC on, text mode).
+* Phase 2b (builds from 17 Nov): `e 3000` Enter: the editor fills the
+  screen; type `41`, Tab, `Hi`: the first bytes become `41 48 69` and the
+  character column shows `AHi`; cursor keys, PgDn / PgUp (on the membrane
+  TRUE / INV VIDEO, Tab = EXTEND) move; Esc; `m 3000` shows the same bytes.
+  `cols 80` Enter: smaller characters, disassembly and memory side by side,
+  all readable on HDMI and VGA (15 kHz: soft but legible?); `?`, `io`,
+  `hist 5`, `e 3000` in 80 columns; `cols 40`. HDMI fallback build (-fb):
+  `cols 80` says "not in this build"; `v` shows the last picture (not just
+  the border); `g`: the picture goes on without a jump or a flash.
 * `bc *` Enter, `g` Enter: BASIC runs on and takes keys normally (no stray
   Enter). Also try PS/2 symbols (`"`, `$`, `=`) and on the membrane SYMBOL
   SHIFT + P / L / J.

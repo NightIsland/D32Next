@@ -181,6 +181,8 @@ int main(int argc, char **argv) {
 	int osd_frame_req = 0;                        // render checks wanted
 	long osd_frames_checked = 0;
 	std::vector<uint16_t> osd_snap(1024);
+	int osd_m_snap = 0;                           // helper OSD register {bg, fg, frozen, 80 columns}
+	std::string osd_frame_name;                   // frame <name>: also write out/<name>.idx (golden compare)
 	const char *script_fn = nullptr;
 	const char *fdc_fn = nullptr;                // --fdc: DragonDOS controller accesses (see below)
 	const char *tape_fn = nullptr;               // --tapelog: tape player MOTOR/TAPE events (see below)
@@ -333,6 +335,11 @@ int main(int argc, char **argv) {
 	// input frame capture (core stream at ce clks)
 	std::vector<std::vector<uint8_t>> in_fr(8, std::vector<uint8_t>(912 * 312, 0));
 	long in_frame = -1; int in_line = -1, in_x = -1;
+	// the machine's own frames (M11 phase 2b, frame buffer builds): the stream
+	// without the stretches the core is stopped (c_stop), so a frame interrupted
+	// by a stop is joined with its rest after the resume, as the FB writer does
+	std::vector<std::vector<uint8_t>> mfr(8, std::vector<uint8_t>(912 * 312, 0));
+	long m_frame = -1, stop_out = -1000, fb_frz = 0, fb_frzshow = 0, fb_stopfr = 0; int m_line = -1, m_x = -1;
 	std::vector<uint8_t> line(912);
 	long frames_seen = 0;
 	// output capture
@@ -402,8 +409,8 @@ int main(int argc, char **argv) {
 		if (o_lines != VLINES) FAIL("output frame %ld: %d lines (want %d)", out_frame, o_lines, VLINES);
 		if (o_row != ACT) FAIL("output frame %ld: %d active lines (want %d)", out_frame, o_row, ACT);
 		int scan = R->ks3_board__DOT__scan_w;
-		auto diff = [&](long fi) {
-			const std::vector<uint8_t> &f = in_fr[fi & 7];
+		auto diff = [&](std::vector<std::vector<uint8_t>> &ring, long fi) {
+			const std::vector<uint8_t> &f = ring[fi & 7];
 			long bad = 0;
 			for (int y = 0; y < ACT; y++)
 				for (int x = 0; x < 720; x++) {
@@ -416,19 +423,36 @@ int main(int argc, char **argv) {
 			return bad;
 		};
 		if (!fb) {
-			long bad = diff(shown_in);
+			long bad = diff(in_fr, shown_in);
 			if (bad) FAIL("output frame %ld (input frame %ld): %ld components differ", out_frame, shown_in, bad);
-		} else {                                   // a whole complete input frame, in order
+		} else {                                   // a whole complete machine frame, in order
+			bool stopr = out_frame - stop_out <= 2;  // the core stopped during this output frame or just before
 			long got = -1;
-			for (long fi = in_frame - 1; fi >= 0 && fi >= in_frame - 6; fi--)
-				if (!diff(fi)) { got = fi; break; }
-			if (got < 0) FAIL("output frame %ld equals no complete input frame (%ld..%ld)", out_frame, in_frame - 6, in_frame - 1);
-			else {
+			for (long fi = m_frame - 1; fi >= 0 && fi >= m_frame - 6; fi--)
+				if (!diff(mfr, fi)) { got = fi; break; }
+			if (got >= 0) {
 				if (got < fb_last) FAIL("output frame %ld shows input frame %ld after %ld", out_frame, got, fb_last);
-				else if (got == fb_last) fb_rep++;
+				else if (got == fb_last) { if (stopr) fb_frz++; else fb_rep++; }
 				else if (fb_last >= 0) fb_drop += got - fb_last - 1;
 				fb_last = got;
-			}
+				if (out_frame == stop_out && (R->ks3_board__DOT__hlp__DOT__osd_m & 2)) fb_frzshow++;
+			} else if (stopr) {                    // while stopped: the replacement stream (OSD), written
+				long bad = 0;                      // while read, so any pixel of a recent stream or machine frame
+				for (int y = 0; y < ACT; y += 2)
+					for (int x = 0; x < 720; x++) {
+						bool ok = false;
+						for (int s = 0; s < 13 && !ok; s++) {
+							long fi = s < 7 ? in_frame - s : m_frame - (s - 6);
+							if (fi < 0) continue;
+							const std::vector<uint8_t> &f = s < 7 ? in_fr[fi & 7] : mfr[fi & 7];
+							const uint8_t *e = PAL[exp_idx(&f[(VST + y / 2) * 912], 150 + x)];
+							ok = !memcmp(&o_rgb[(y * 720 + x) * 3], e, 3);
+						}
+						if (!ok) bad++;
+					}
+				if (bad) FAIL("output frame %ld (core stopped): %ld pixels from no recent frame", out_frame, bad);
+				fb_stopfr++;
+			} else FAIL("output frame %ld equals no complete machine frame (%ld..%ld)", out_frame, m_frame - 6, m_frame - 1);
 		}
 		if (diag_chk && R->ks3_board__DOT__diag) diag_render_check(scan);
 		// helper OSD: the frame must show the OSD buffer rendered with the OSD
@@ -443,6 +467,9 @@ int main(int argc, char **argv) {
 		int menu_now = R->ks3_board__DOT__hlp__DOT__menu;
 		if (!menu_prev) osd_same = false;
 		menu_prev = menu_now;
+		int om = R->ks3_board__DOT__hlp__DOT__osd_m;
+		if (om != osd_m_snap) osd_same = false;
+		osd_m_snap = om;
 		if (osd_frame_req && osd_same && menu_now && !R->ks3_board__DOT__diag) {
 			long bad = 0, px = 0;
 			for (int y = 0; y < ACT; y++)
@@ -450,8 +477,15 @@ int main(int argc, char **argv) {
 					int ox = x - 40, oy = y / 2 - OSDY;
 					if (ox < 0 || ox >= 640 || oy < 0 || oy >= 192) continue;
 					uint16_t v = osd_snap[(oy / 8) * 40 + ox / 16];
-					int bit = ((OSD_FONT[v & 0x7f][oy % 8] >> (7 - (ox % 16) / 2)) & 1) ^ ((v >> 7) & 1);
-					int c = bit ? (v >> 8) & 15 : v >> 12;
+					int bit, c;
+					if (om & 1) {                       // 80 columns: the register's colours
+						int ch = v >> ((ox & 8) ? 8 : 0) & 0xff;
+						bit = ((OSD_FONT[ch & 0x7f][oy % 8] >> (7 - ox % 8)) & 1) ^ (ch >> 7);
+						c = bit ? om >> 2 & 15 : om >> 6 & 15;
+					} else {
+						bit = ((OSD_FONT[v & 0x7f][oy % 8] >> (7 - (ox % 16) / 2)) & 1) ^ ((v >> 7) & 1);
+						c = bit ? (v >> 8) & 15 : v >> 12;
+					}
 					if (c == 15) continue;
 					px++;
 					for (int k = 0; k < 3; k++) {
@@ -464,6 +498,21 @@ int main(int argc, char **argv) {
 			FILE *pp = fopen(fn, "wb");
 			fprintf(pp, "P6\n720 %d\n255\n", ACT); fwrite(o_rgb.data(), 1, 720 * ACT * 3, pp); fclose(pp);
 			printf("osd: frame %ld equals the OSD buffer render (%ld OSD pixels) -> %s\n", out_frame, px, fn);
+			if (!osd_frame_name.empty()) {       // the OSD window as palette indices (even output lines), one hex digit a pixel
+				FILE *xf = fopen((out + "/" + osd_frame_name + ".idx").c_str(), "w");
+				for (int oy = 0; oy < 192; oy++) {
+					for (int ox = 0; ox < 640; ox++) {
+						const uint8_t *p = &o_rgb[((2 * (oy + OSDY)) * 720 + 40 + ox) * 3];
+						int c = 0;
+						while (c < 16 && memcmp(p, PAL[c], 3)) c++;
+						fputc("0123456789abcdef?"[c], xf);
+					}
+					fputc('\n', xf);
+				}
+				fclose(xf);
+				printf("osd: OSD window of frame %ld -> %s/%s.idx\n", out_frame, out.c_str(), osd_frame_name.c_str());
+				osd_frame_name.clear();
+			}
 			osd_frames_checked++;
 			osd_frame_req--;
 		}
@@ -561,9 +610,13 @@ int main(int argc, char **argv) {
 			printf("screen: |%s|\n", t.c_str());
 		}
 	};
-	auto osd_row = [&](int r) {
+	auto osd_row = [&](int r) {                   // 80 columns (OSD [0]): two characters a word
 		std::string t;
-		for (int c = 0; c < 40; c++) { int ch = R->ks3_board__DOT__hlp__DOT__osd[r * 40 + c] & 0x7f; t += ch >= 0x20 && ch < 0x7f ? (char)ch : '?'; }
+		int w80 = R->ks3_board__DOT__hlp__DOT__osd_m & 1;
+		for (int c = 0; c < (w80 ? 80 : 40); c++) {
+			int ch = R->ks3_board__DOT__hlp__DOT__osd[r * 40 + (w80 ? c / 2 : c)] >> (w80 && (c & 1) ? 8 : 0) & 0x7f;
+			t += ch >= 0x20 && ch < 0x7f ? (char)ch : '?';
+		}
 		while (!t.empty() && t.back() == ' ') t.pop_back();
 		return t;
 	};
@@ -600,8 +653,19 @@ int main(int argc, char **argv) {
 						if (coco && !R->ks3_board__DOT__wnat) c |= 16;   // not the Dragon's picture: no artefacts
 						if (in_frame >= 0 && in_line >= 0 && in_line < FLINES) in_fr[in_frame & 7][in_line * 912 + in_x] = c;
 						if (++in_x == 912 && in_frame >= 0 && in_frame < frames && !R->ks3_board__DOT__c_pause) fwrite(line.data(), 1, 912, ffr);
+						if (!R->ks3_board__DOT__c_stop) {          // the machine's frames (mfr)
+							if (R->ks3_board__DOT__e_ls) {
+								if (R->ks3_board__DOT__e_fs) { m_frame++; m_line = 0; } else if (m_line >= 0) m_line++;
+								m_x = 0;
+							}
+							if (m_x >= 0 && m_x < 912) {
+								if (m_frame >= 0 && m_line >= 0 && m_line < FLINES) mfr[m_frame & 7][m_line * 912 + m_x] = c;
+								m_x++;
+							}
+						}
 					}
 				}
+				if (R->ks3_board__DOT__c_stop) stop_out = out_frame;
 				// the core ticks: ce, not paused, not held by its debug unit (M11)
 				bool cticks = R->ks3_board__DOT__ce && !R->ks3_board__DOT__c_pause && !R->ks3_board__DOT__core__DOT__dbg_hold;
 				if (R->ks3_board__DOT__core_reset) m_tick = 0; else if (cticks) m_tick++;
@@ -913,13 +977,26 @@ int main(int argc, char **argv) {
 					FILE *df = fopen((out + "/" + arg + ".txt").c_str(), "w");
 					for (int r = 0; r < 24; r++) fprintf(df, "%s\n", osd_row(r).c_str());
 					fclose(df);
+				} else if (c == "peek") {              // peek <CPU address hex> <byte hex>: the core's RAM (32K / 64K map, bank 0)
+					unsigned ad, v;
+					sscanf(arg.c_str(), "%x %x", &ad, &v);
+					unsigned got = R->ks3_board__DOT__core__DOT__ram[ad & 0xffff];
+					if (got != v) FAIL("script line %zu: RAM %04x = %02x want %02x", sp + 1, ad, got, v);
+				} else if (c == "frozen") {            // frozen: two output frames shown the frozen machine frame (FB, OSD [1])
+					static long want = -1;
+					if (want < 0) { want = fb_frzshow + 2; s_deadline = sys_clks + 300 * MS; }
+					if (fb_frzshow < want) {
+						if (sys_clks > s_deadline) { FAIL("script line %zu: no frozen frame shown", sp + 1); s_end = true; }
+						break;
+					}
+					want = -1; s_deadline = 0;
 				} else if (c == "sram") {              // sram <byte address hex> <byte hex>
 					unsigned ad, v;
 					sscanf(arg.c_str(), "%x %x", &ad, &v);
 					unsigned got = (sram[ad >> 1] >> (8 * (ad & 1))) & 0xff;
 					if (got != v) FAIL("script line %zu: SRAM %06x = %02x want %02x", sp + 1, ad, got, v);
 				} else if (c == "frame") {             // render-check the next frame with a stable OSD
-					if (!s_deadline) { s_deadline = sys_clks + 200 * MS; osd_frame_req = 1; }
+					if (!s_deadline) { s_deadline = sys_clks + 200 * MS; osd_frame_req = 1; osd_frame_name = arg; }
 					if (osd_frame_req) {
 						if (sys_clks > s_deadline) { FAIL("script line %zu: no stable OSD frame", sp + 1); s_end = true; }
 						break;
@@ -1254,6 +1331,9 @@ done:
 	}
 	if (fb) printf("frame buffer: %ld output frames, each one whole input frame in order; %ld repeated, %ld input frames dropped\n",
 	               frames_checked, fb_rep, fb_drop);
+	if (fb && (fb_stopfr || fb_frz || fb_frzshow))
+		printf("frame buffer: core stopped: %ld frames of the OSD stream, %ld repeats of the frozen frame (%ld shown by OSD [1])\n",
+		       fb_stopfr, fb_frz, fb_frzshow);
 	if ((want == "rep" && !fb_rep) || (want == "drop" && !fb_drop)) FAIL("frame buffer: no %s seen", want.c_str());
 	if (fb && want.empty() && (fb_rep || fb_drop)) FAIL("frame buffer: unexpected repeat/drop at the nominal clock ratio");
 	if (nmi_start) {

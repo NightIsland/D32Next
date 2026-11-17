@@ -945,8 +945,8 @@ assembler, 8 breakpoints, 4 read/write watchpoints, step / next / until /
 finish / go, frame and tick steps, a 512-instruction trace ring, symbols,
 an I/O view, the text screen, and memory blocks saved to / loaded from
 either SD card. Design and rationale: docs/investigations/debug-monitor.md
-(phases 1 and 2 are built, without phase 2's 80-column mode and FB frozen
-frame; the Pi server is phase 3).
+(phases 1, 2 and 2b are built: 2b = the 80-column OSD, the FB frozen frame
+and the `e` editor screen; the Pi server is phase 3).
 
 * **Core**: the debug unit in `dragon_core` (`DEBUG = 1`, register map in
   its header, "DEBUG") stops the **whole machine** through `cep`, exactly at
@@ -986,7 +986,18 @@ frame; the Pi server is phase 3).
 * **Helper**: MENU [1] is set by **F9 / NMI+9** (press edge), [2] "no
   pause": with [0] the OSD and keys go to the helper but the board does not
   pause (the debug unit holds the core, and a step can run it while the
-  keys stay with the monitor).
+  keys stay with the monitor). OSD (0x44, phase 2b): [0] **80 columns**
+  (two characters a cell word, one font pixel per tick, colours [11:8] /
+  [15:12] for all; tied to 0 in VIDEO_FB builds, whose frame buffer keeps
+  one colour per 2 ticks), [1] **frozen frame**; both clear when the menu
+  closes.
+* **Frame buffer while stopped** (VIDEO_FB, phase 2b): nothing rotates
+  while `c_stop`; L keeps the last machine frame, W the interrupted one,
+  and the replacement stream (border + OSD) is written to the third buffer
+  P, which the output shows (OSD [1]: L, the frozen frame). The resume
+  continues W, so no frame is lost or mixed (the F11 pause too). Logic:
+  clk_sys only (writer FIFO data / buffer select, rotation enable, the
+  reader's buffer choice at a frame start), not in clk_pix nor the core.
 * **Firmware**: the monitor is an overlay, `fw/d32mon.bin` (~29 KiB, +12 KiB bss),
   linked at SRAM 0x114000 (`fw/mon.ld`, `fw/mon.h`) and loaded at start-up
   from `0:/machines/<dragon|coco>/d32mon.bin` (the SD package has it); the
@@ -1001,14 +1012,17 @@ frame; the Pi server is phase 3).
 
 **Use.** F9 (or NMI + 9) stops the machine at the next instruction and opens
 the monitor; F9 again (or `g`) resumes. A breakpoint hit opens it too.
-Screen: status (reason, tick, cycles of the last run), registers, 12 lines
+Screen: status (reason, tick, cycles of the last run), registers, 11 lines
 of disassembly (`>` = PC, `*` = breakpoint), 5 lines of memory (8 bytes +
-ASCII), the command line and a message line.
+ASCII), the command line and a message line. `cols 80`: registers in one
+row, 18 lines of disassembly beside 18 of memory (not in VIDEO_FB builds).
 
 | command | function |
 |---|---|
 | `r [reg=v ...]` | show / set registers (`x y u s pc dp a b d cc`; `cc=EFHINZVC` as 8 letters or dots) |
 | `m a [= b b "text"]` | memory pane at a / write bytes |
+| `e a` | memory editor: 21 rows of 8 (80 columns: 16) bytes, hex + ASCII; cursor keys, PgUp/PgDn (TRUE/INV VIDEO), Tab (EXTEND) = the other column; writes at once; Esc / Enter ends |
+| `cols 40\|80` | OSD width (kept until power-off) |
 | `f s e b..`, `mv s e d`, `fd s e b..`, `cmp s e d` | fill, move (overlap-safe), find, compare |
 | `d [a]` | disassemble from a (PC); with symbols: label rows, operand names |
 | `a a` | line assembler at a (asm6809 / lwasm syntax: decimal, `$` hex, `<` `>`; `fcb fdb fcc`); an empty line ends |
@@ -1018,7 +1032,7 @@ ASCII), the command line and a message line.
 | `fr [n]`, `tk t` | run n frames, run to tick t (XRoar's tick numbers) |
 | `hist [n]` | the last n instructions (trace ring): PC, cycles, disassembly, interrupts |
 | `sym "f"` | symbols from a file (`NAME EQU $1234`: asm6809 `-s`, lwasm `--symbol-dump`) |
-| `io`, `scr`, `v` | I/O registers (no side effects), the Dragon's text screen, hide the OSD |
+| `io`, `scr`, `v` | I/O registers (no side effects), the Dragon's text screen, hide the OSD (VIDEO_FB: shows the frozen frame) |
 | `save "f" s e [x] [raw\|bin\|s19\|cas]`, `load "f" [a]` | memory to / from a file (volume 1, the external card, unless `0:/...`): raw; BIN = DragonDOS (CoCo: DECB); Motorola S19; CAS for CLOADM |
 | `?` | help |
 

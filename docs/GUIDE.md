@@ -634,9 +634,15 @@ package). Without it, F9 does nothing.
 * a status line: why it stopped, the machine's tick count, and the cycles
   run since the last stop;
 * the CPU registers;
-* 12 lines of disassembly (`>` marks the PC, `*` a breakpoint);
+* 11 lines of disassembly (`>` marks the PC, `*` a breakpoint);
 * 5 lines of memory (8 bytes each, with their characters);
 * the command line and a message line.
+
+`cols 80` switches the monitor to **80 columns** (smaller characters):
+the registers fit on one line, and 18 lines of disassembly sit beside 18
+lines of memory. `cols 40` switches back. The choice is kept until the
+Next is switched off. The fallback HDMI version (with the frame buffer)
+has 40 columns only.
 
 ### Commands
 
@@ -646,6 +652,7 @@ package). Without it, F9 does nothing.
 | `r a=12 x=4000 ...`                                 | set registers (`a b d x y u s pc dp cc`; `cc=` as 8 letters `EFHINZVC` or dots) |
 | `m addr`                                            | show memory at addr                                                             |
 | `m addr = 12 34 "text"`                             | write bytes                                                                     |
+| `e addr`                                            | full-screen memory editor (below)                                               |
 | `f start end bytes...`                              | fill memory                                                                     |
 | `mv start end dest`                                 | move (copy) memory                                                              |
 | `fd start end bytes...`                             | find bytes                                                                      |
@@ -668,6 +675,7 @@ package). Without it, F9 does nothing.
 | `io`                                                | show the I/O chip registers (reading them here changes nothing)                 |
 | `scr`                                               | show the machine's text screen                                                  |
 | `v`                                                 | hide the monitor to see the picture (any key returns)                           |
+| `cols 40`, `cols 80`                                | 40 or 80 columns                                                                |
 | `save "file" start end [exec] [raw\|bin\|s19\|cas]` | save memory to a file                                                           |
 | `load "file" [addr]`                                | load a file into memory                                                         |
 | `sym "file"`                                        | load symbols (`NAME EQU $1234` lines); `sym` alone shows how many               |
@@ -715,6 +723,20 @@ address (`watch 0 W 0402=41 by 3002`).
 **hist** shows the last instructions the machine ran (up to 512, oldest
 first), each with the cycles it took; `-- IRQ` (or FIRQ, NMI, SWI...)
 marks where an interrupt came in. Esc leaves the list.
+
+**The memory editor** (`e addr`) fills the screen with memory from addr:
+8 bytes a line (16 in 80 columns), in hex and as characters. The cursor
+keys move the cursor, PgUp and PgDn move a whole screen (on the Next's
+keyboard: TRUE VIDEO and INV VIDEO), and Tab (EXTEND) moves between the
+hex and the character columns. In the hex column, typing hex digits
+changes the byte under the cursor, one digit at a time; in the character
+column, typing a character stores it. Every change is written at once.
+Esc or Enter leaves the editor.
+
+**v** hides the monitor so you can see the machine's screen. On the
+fallback HDMI version this shows the last picture before the stop; on the
+others only the border colour shows, as the picture is not stored
+(`scr` shows the text screen instead).
 
 ## 16. Troubleshooting
 

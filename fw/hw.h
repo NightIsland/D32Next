@@ -28,6 +28,9 @@
 #define HW_VIDEO    REG(0x38)   // (M7) [1:0] artefact colours: 0 off, 1 KBRW, 2 KRBW
 #define HW_TURBO    REG(0x3c)   // (M10.2) [2:0] CPU turbo: 0 1x, 1..4 = 2/4/8/16x; [3] fast media (M10.3)
 #define HW_MMU      REG(0x40)   // (M9.2) [1:0] i-MMU-nity: 0 none, 1 512K, 2 2 MB (at the next cold reset)
+#define HW_OSD      REG(0x44)   // (M11) [0] 80 columns (two characters a cell word; reads 0 if the
+                                // build has none), [1] frozen frame (FB builds, while stopped),
+                                // [11:8] fg, [15:12] bg of the 80 columns; [1:0] cleared with MENU [0]
 
 // dragon_core media register port (map: dragon_core.v header)
 #define MR(i)       (*(volatile uint32_t *)(0x30000000u + 4u * (i)))

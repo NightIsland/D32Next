@@ -34,7 +34,8 @@ use it: [GUIDE.md](GUIDE.md).
 * **CPU debug monitor (F9):** registers, memory, disassembler and line
   assembler, 8 breakpoints, 4 watchpoints, step, step over, run to
   address or frame, a history of the last 512 instructions, symbols, I/O
-  view, and memory saved to or loaded from the SD card.
+  view, a full-screen memory editor, an 80-column screen, and memory saved
+  to or loaded from the SD card.
 * **Video:** HDMI 720x576 at 50 Hz (Dragon) or 720x480 at 60 Hz (CoCo),
   locked to the machine for smooth motion; VGA at 31 kHz or 15 kHz RGB;
   scanlines; CoCo artefact colours. A fallback HDMI version is available
@@ -113,8 +114,8 @@ there is hardware evidence otherwise.
 * The fallback HDMI version has about one frame more delay, repeats or
   drops a frame every few seconds, and has no 15 kHz VGA.
 * Dragon 32 HDMI sound runs at 48.3 kHz instead of 48 kHz.
-* Debug monitor: 40 columns only (no 80-column screen); a stop in the
-  first moments after a cold reset causes one extra picture roll.
+* Debug monitor: no 80-column screen on the fallback HDMI version; a stop
+  in the first moments after a cold reset causes one extra picture roll.
 * The PS/2 keyboard's lights are not set.
 
 ## Source
