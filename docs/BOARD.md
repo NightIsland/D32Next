@@ -977,7 +977,10 @@ frame; the Pi server is phase 3).
   first frame since a cold reset runs the stream from the write side's stale
   position (frozen through the reset), so the output relocks to it, and once
   more at the core's first frame after go: one extra picture roll at boot
-  (sim/board allows exactly that relock and says so). Fix to consider: keep
+  (sim/board allows exactly that relock and says so, and does not compare
+  the frames just after that resume: depending on where the stale position
+  meets the core's first frame, the output relocks or shows one mixed
+  frame; phase 2's firmware timing gave the latter). Fix to consider: keep
   the write-side counters running while the core produces no pixels after
   a cold reset, so the stream stays in phase.
 * **Helper**: MENU [1] is set by **F9 / NMI+9** (press edge), [2] "no
