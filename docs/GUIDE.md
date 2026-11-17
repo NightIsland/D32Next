@@ -376,8 +376,10 @@ NitrOS-9 update: it replaces its own modules. Nothing else on the disk
 changes. The boot file grows by about 2.6 KB (11 sectors) and must stay
 in one piece, so the disk needs one free run of sectors as large as the
 new boot file (the old boot file's own sectors count as free); if there
-is none, the script says so and leaves the disk alone (delete a file or
-two first). For the original Dragon and Tandy systems the script patches
+is none, the script says so and leaves the disk alone: copy a few files
+next to the free space off the disk, delete them, run the script, and
+copy them back (Tandy V2.01's system disk needs this: the `SYS` files and
+`startup`). For the original Dragon and Tandy systems the script patches
 `dwio` so that it works without the newer clock's virtual interrupts, and
 so that `rbdw` and `scdwv` don't trust a low-memory pointer the original
 systems leave uninitialised. NitrOS-9 is unaffected by the patch.
@@ -397,8 +399,8 @@ computer with ToolShed, e.g. `os9 format -t256 -ss -dd HD.DSK` (1.1 MB;
 the server. On the original systems the time shown is what you typed at
 start-up (NitrOS-9 takes it from the server).
 
-If the server doesn't answer, `/X0` gives an error after a few seconds
-and everything else carries on; nothing hangs.
+If the server doesn't answer, `/X0` gives error 244 (read error) after a
+second or two and everything else carries on; nothing hangs.
 
 ## 8. Tapes
 

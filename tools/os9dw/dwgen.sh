@@ -100,7 +100,7 @@ used = lambda k: bm[k >> 3] & 0x80 >> (k & 7)
 for a, c in segs(fd):
     for k in range(a // bit, (a + c + bit - 1) // bit): bm[k >> 3] &= ~(0x80 >> (k & 7))
 need = (len(new) + 255) // 256; cl = (need + bit - 1) // bit; run = 0
-for k in range(tot // bit):
+for k in range(min(tot // bit, mapb * 8)):
     run = 0 if used(k) else run + 1
     if run == cl: break
 else:

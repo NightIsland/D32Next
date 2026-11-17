@@ -40,7 +40,7 @@ for N; do
 	L=$O/$N.log
 	if grep -qE '^(PASS|SKIP)' "$L" 2> /dev/null; then cat "$L"; continue; fi
 	R=$O/$N; rm -rf "$R"; mkdir -p "$R"
-	M=dragon64 MMU= SET=dragon F=0 X0= DATE= SRV=dw
+	M=dragon64 MMU= SET=dragon F=0 X0= DATE= SRV=dw MOVE=
 	DOSK='130:BOOT\n' TD='86/10/31 12:00:00'
 	case ${N%-ns} in
 	n9coco1) M=cocous F=$O/n9/coco1-boot.dsk X0=$O/n9/coco1-x0.dsk SET= Y=1600 ;;
@@ -48,10 +48,11 @@ for N; do
 	n9d64)   F=$OS9D/NITR09.DSK DATE=1250 TD='2004/11/28 12:00:00' Y=1450 ;;
 	v12)     F=$OS9D/OS9-1.DSK DATE=1089 Y=1224 ;;
 	v20)     F=$OS9D/OS9_V20.VDK Y=950 ;;
-	t100)    F=$OS9T/l1-v01.00.00/*/OS9L1V1M.DSK DATE=2100 Y=2400 ;;
-	t101)    F=$OS9T/l1-v01.01.00/*/OS9L1V1M.DSK Y=1600 ;;
-	t200)    F=$OS9T/l1-v02.00.00/*/OS9L1V2M.DSK DATE=1900 Y=2150 ;;
-	t201)    F=$OS9T/l1-v02.01.00/*/OS9-L1V201M.DSK DATE=2000 Y=2250 ;;
+	t100)    M=cocous F=$OS9T/l1-v01.00.00/*/OS9L1V1M.DSK DATE=2100 Y=2400 ;;
+	t101)    M=cocous F=$OS9T/l1-v01.01.00/*/OS9L1V1M.DSK Y=1600 ;;
+	t200)    M=cocous F=$OS9T/l1-v02.00.00/*/OS9L1V2M.DSK DATE=1900 Y=2150 ;;
+	t201)    M=cocous F=$OS9T/l1-v02.01.00/*/OS9-L1V201M.DSK DATE=2000 Y=2250
+	         MOVE='SYS/errmsg SYS/motd SYS/password SYS/logbook startup' ;;
 	*) echo "FAIL $N: unknown scenario" | tee "$L"; fail=1; continue ;;
 	esac
 	case $N in *-ns) SRV=mute ;; esac
@@ -71,9 +72,14 @@ for N; do
 	fi
 	# the floppy: raw sectors (a VDK header dropped), DriveWire added, DWT
 	tail -c +$(( $(stat -c %s "$F") % 256 + 1 )) "$F" > "$R/floppy.dsk"
+	# MOVE: files taken off and put back, so that OS9Boot finds one free run
+	# (what a user does with a full disk; V2.01's system disk has 49 free
+	# sectors after the old boot file's 55, and needs 65)
+	for f in $MOVE; do os9 copy "$R/floppy.dsk,$f" "$R/m_${f##*/}" && os9 del "$R/floppy.dsk,$f"; done > "$R/os9.log" 2>&1
 	[ -z "$SET" ] || sh "$D/dwgen.sh" $SET "$R/floppy.dsk" > "$R/dwgen.log" 2>&1 \
 		|| { echo "FAIL $N: dwgen.sh: $(tail -1 "$R/dwgen.log")" | tee "$L"; fail=1; continue; }
-	os9 copy "$O/DWT" "$R/floppy.dsk,DWT" > "$R/os9.log" 2>&1 && os9 attr -q -pr "$R/floppy.dsk,DWT" >> "$R/os9.log" 2>&1 \
+	for f in $MOVE; do os9 copy "$R/m_${f##*/}" "$R/floppy.dsk,$f" && os9 attr -q -pr "$R/floppy.dsk,$f"; done >> "$R/os9.log" 2>&1
+	os9 copy "$O/DWT" "$R/floppy.dsk,DWT" >> "$R/os9.log" 2>&1 && os9 attr -q -pr "$R/floppy.dsk,DWT" >> "$R/os9.log" 2>&1 \
 		|| { echo "FAIL $N: os9 copy DWT: $(tail -1 "$R/os9.log")" | tee "$L"; fail=1; continue; }
 	if [ -n "$X0" ]; then cp "$X0" "$R/x0.dsk"; else os9 format -q -t256 -ss -dd -n"DW X0" "$R/x0.dsk" > /dev/null; fi
 	K="$DOSK${DATE:+;$DATE:$TD\\n}"
