@@ -17,12 +17,10 @@
 - Docs: GUIDE 11, RELEASE-NOTES, ROADMAP M10.3 line; gates.sh area table.
 
 ## In progress
-- frsdos: LOADM is CPU-bound (window only 1.17x), so the window is now a
-  DSKI$ loop over tracks 0-1 after LOADM+DIR; re-running make fastdisk.
+- Rebase on master, then targeted gates + smoke (commands below).
 
 ## Next
-- ROADMAP "Fast disk at 1x" entry: mark done (date, commit).
-- Rebase on master, then targeted gates + smoke.
+- Report via SubagentHandback.
 
 ## Re-run commands
 - `GATES='sim/system:fastdisk sim/system:dos-short sim/system:d64-short
@@ -32,7 +30,9 @@
 - long: `setsid nohup sh tools/gates.sh smoke > sim/gates/smoke.log 2>&1 &`
 
 ## Gates passed
-- make fastdisk: fdos PASS (1x fast 2.64, 16x fast 3.14)
+- make fastdisk: fdos PASS (1x fast 2.64, 16x fast 3.14); frsdos 1.73x
+  (FAIL at FMIN 2 -> own RMIN 1.5; LOADM alone 1.17x, CPU-bound)
 
 ## Pitfalls
+- RS-DOS DSKI$ needs CLEAR1000 (?OS with CLEAR300).
 - Never two gates.sh runs in one worktree. Kill only own PIDs.

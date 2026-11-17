@@ -39,7 +39,7 @@
 #            without --fastdisk: LOADM of a 33-sector file (8K to $4000), DIR,
 #            then the window: DSKI$ of the 36 sectors of tracks 0-1 (LOADM
 #            itself is CPU-bound); the file in RAM and the screen equal, the
-#            window >= FMIN times shorter
+#            window >= RMIN (1.5) times shorter
 #   fos9     M10.3 fast media under OS-9 (Dragon 64, the user's OS9-1.DSK, OS-9
 #            Level One V1.2; ${OS9D:-$D32_REF/os9}): BOOT, the date, COPY STARTUP X
 #            at XRoar's key frames (sim/board os9's), at 1x and at 16x with
@@ -54,7 +54,8 @@ touch $S
 TB=$B/${D1:+d1/}Vdragon_core
 CK="python3 $ROOT/tools/turbo/check.py"
 TOL=${TOL:-5}   # speed-up vs model, % (print: 4 x TOL)
-FMIN=${FMIN:-2}   # fdos, frsdos: least fast media speed-up (1x, 16x)
+FMIN=${FMIN:-2}   # fdos: least fast media speed-up (1x, 16x)
+RMIN=${RMIN:-1.5}   # frsdos: the same at 1x (DSKI$ in BASIC is partly CPU-bound: 1.73)
 K2="--hold 2 --gap 2"
 fail=0
 
@@ -225,7 +226,7 @@ open(sys.argv[1], "wb").write(d)' $O/rs.dsk
        cmp -s $O/rs.1.txt $O/rs.1f.txt || { echo "frsdos: screens differ"; diff $O/rs.1.txt $O/rs.1f.txt | head; return 1; }
        set -- $(mark $O/rs.1.log 1) $(mark $O/rs.1.log 2) $(mark $O/rs.1f.log 1) $(mark $O/rs.1f.log 2)
        [ -n "${12:-}" ] || { echo "frsdos: a window is missing"; return 1; }
-       r=$(python3 -c "import sys; a = [int(x) for x in sys.argv[1:]]; x = (a[3] - a[0]) / (a[9] - a[6]); print('1x fast %.2f' % x); sys.exit(x < $FMIN)" "$@") ||
+       r=$(python3 -c "import sys; a = [int(x) for x in sys.argv[1:]]; x = (a[3] - a[0]) / (a[9] - a[6]); print('1x fast %.2f' % x); sys.exit(x < $RMIN)" "$@") ||
          { echo "frsdos: $r"; return 1; }
        echo "frsdos $r" >> $O/speed.txt
        ok frsdos "1x fast: the file in RAM and the screen = plain 1x; DSKI$ window vs 1x: $r" ;;

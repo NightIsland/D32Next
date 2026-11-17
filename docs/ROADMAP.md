@@ -396,7 +396,7 @@ levels). FP acceleration by PC (option f) goes to the later pile.
   on; off, 1x stays bus-cycle-exact (gates unchanged). Gate: sim/system
   `fastdisk` = fdos (DragonDOS COPY at 1x fast: screen and disk = plain 1x,
   2.64x faster; 16x fast 3.14x) + frsdos (CoCo RS-DOS LOADM + DSKI$ at 1x
-  fast = plain 1x). GUIDE section 11, RELEASE-NOTES updated.
+  fast = plain 1x, DSKI$ 1.73x faster). GUIDE section 11, RELEASE-NOTES updated.
 
 ## Later pile
 
