@@ -544,7 +544,7 @@ static void page_edit(uint16_t cur)
             st_(st_(p, " "), c);
             row(1 + y, b, A_N);
             if ((uint16_t)(cur - a) < bpr) {          // the cursor: a hex digit or the character, inverse
-                int i = cur - a;
+                int i = (uint16_t)(cur - a);
                 char t[2] = { asc ? c[i] : b[6 + 3 * i + nib - 1], 0 };
                 text(asc ? 5 + 3 * bpr + i : 5 + 3 * i + nib, 1 + y, 1, t, A_C);
             }
