@@ -35,6 +35,11 @@
 
 ## Commands
 - `cd sim/system && make tmgtest J=1`  (short: `make tmgtest-short`)
+- Final (started 17 Nov ~23:45, sim/gates/final.log; restart-safe):
+  `setsid nohup sh -c "LANES=1 GATES='sim/system:tmgtest-short sim/system:tmgtest
+  sim/system:ghost sim/system:cart sim/system:warm sim/system:d64-short
+  sim/system:rate' sh tools/gates.sh; LANES=1 sh tools/gates.sh smoke"
+  > sim/gates/final.log 2>&1 &`
 
 ## Gates passed
 (none yet)
