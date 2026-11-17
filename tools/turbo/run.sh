@@ -212,7 +212,7 @@ d = bytearray(b"\xff" * 161280); f = bytes([0, 0x20, 0, 0x40, 0]) + bytes(range(
 d[:len(f)] = f; d[307 * 256:307 * 256 + 4] = bytes([1, 2, 3, 0xc6])   # granules 0-3 (track 0-1), FAT at 17/2
 d[308 * 256:308 * 256 + 16] = b"BIG     BIN" + bytes([2, 0, 0, 0, 10])   # directory at 17/3
 open(sys.argv[1], "wb").write(d)' $O/rs.dsk
-       k=$(keys '10 CLEAR300:LOADM"BIG":DIR:POKE1535,1:FORT=0TO1:FORS=1TO18:DSKI$0,T,S,A$,B$:NEXTS,T:POKE1535,2|' 170)
+       k=$(keys '10 CLEAR1000:LOADM"BIG":DIR:POKE1535,1:FORT=0TO1:FORS=1TO18:DSKI$0,T,S,A$,B$:NEXTS,T:POKE1535,2|' 170)
        TB=$B/cocous/Vdragon_core
        for v in 1 1f; do f=; [ $v = 1f ] && f=--fastdisk
          tb rs.$v --machine cocous --rom $B/coco.rom --dos $ROOT/roms/disk11.rom --disk $O/rs.dsk --keys "$k" $K2 --frames 2000 \
