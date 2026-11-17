@@ -119,6 +119,9 @@ set_false_path -from [get_ports sd_miso_i]
 #                 registers: the debug write port changes them only while
 #                 the machine is stopped, thousands of clks before the next ce
 #                 (sim/board's check allows exactly that, in clks with dbg_we)
+#   bk_*          D32Next P1 Becker port queues (dragon_core.v "Becker port"):
+#                 the outside side (bk_rx_*, bk_tx_*) and the head registers
+#                 run every clk
 set ce_excl {
     board/core/kin_reg*
     board/core/r_low_reg*
@@ -169,6 +172,7 @@ set ce_excl {
     board/core/mp_*_reg*
     board/core/med_*_reg*
     board/core/mr_*_reg*
+    board/core/bk_*_reg*
 }
 # M10.2b (D32_DEAD1 = 1): tools/vivado/build.tcl reads ks3_dead1.xdc after
 # this file, which gives the CPU and its strobe-driven flops one clk.
