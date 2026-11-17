@@ -61,11 +61,13 @@
 #                                  fmt-short); CoCo RS-DOS: system:coco-short
 # tape: cas_player, recorder       system:tape rec cue rate, board:rec all-short
 # video: vdg6847, HDMI, scaler     vdg:test hdmi:all, board:all-short cocoall,
-#                                  system:cmp coco-short
+#                                  system:cmp coco-short tmgtest-short
 # CPU: mc6809i                     system:cputest cmp m2 cart warm ghost d64-short
-# SAM: sam6883, rates              sam:test, system:rate d64-short cmp,
+#                                  tmgtest-short
+# SAM: sam6883, rates              sam:test, system:rate d64-short cmp
+#                                  tmgtest-short, board:all-short
+# PIA, keyboard                    pia:test, system:ghost m2 cart tmgtest-short,
 #                                  board:all-short
-# PIA, keyboard                    pia:test, system:ghost m2 cart, board:all-short
 # CoCo (COCO = 1)                  system:coco-short, board:cocoall
 # board glue, helper, firmware     board:all-short os9-short ce-mutant mmu-short
 # debug unit, monitor (M11)        system:dbgbp dbgstep dbgedit dbgbrk dbgmut
@@ -94,7 +96,7 @@ U="sim/vdg:test sim/hdmi:all sim/pia:test sim/sam:test"
 case $T in
 smoke) A="sim/system:cmp sim/system:m2 sim/system:dbgbp sim/system:fmt-short sim/system:os9-short sim/system:media-short sim/system:turbo-short $U"
        B="sim/board:lint sim/board:lint-coco sim/board:synth sim/board:depth sim/board:fmt-short sim/system:coco-short" ;;
-full)  A=$(for t in cmp m2 cart warm ghost cputest dbgbp dbgstep dbgedit dbgbrk dbgmut dbgwp dbghist tape dos media rec cue rate d64 coco fmt os9 turbo turbo-d1 os9fast mmu mmuoff os9l2; do printf 'sim/system:%s ' $t; done)
+full)  A=$(for t in cmp m2 cart warm ghost cputest dbgbp dbgstep dbgedit dbgbrk dbgmut dbgwp dbghist tape dos media rec cue rate d64 coco fmt os9 turbo turbo-d1 os9fast mmu mmuoff os9l2 tmgtest; do printf 'sim/system:%s ' $t; done)
        B="$(for t in lint lint-coco all cocoall roms e2e rec ce-mutant dbg dbgfb turbo turbo-d1 synth synth-coco depth depth-coco os9 fmt mmu; do printf 'sim/board:%s ' $t; done)$U tools/os9dw:all" ;;
 gates) [ -n "$GATES" ] || { sed -n '2,10p' "$0"; exit 2; }
        A=; B=; for g in $GATES; do case $g in sim/system:*) A="$A $g" ;; *) B="$B $g" ;; esac; done ;;
@@ -130,6 +132,7 @@ fp() { (cd "$R" || exit 1; L=$G/fp_$(basename "$d")_$t; : > $L.all
     sim/system|sim/board|tools/os9dw) for x in "${XROAR:-$D32_REF/xroar-build/src/xroar}" "${XMMU:-}" "${XDBG:-}"; do [ -n "$x" ] && sha256sum "$x"; done ;;
     *) grep -q XROAR "$d/Makefile" && find "$D32_REF/xroar-1.12.1" -name '*.[ch]' -type f | sort | xargs -d '\n' sha256sum ;;
     esac
+    case $t in tmgtest*) sha256sum "${TMGBIN:-$D32_REF/tmgtest/tmgtest_v1_3/tmgtest_v1_3.bin}" 2>&1 ;; esac
     grep -ql OS9D $(cat $L.all) && sha256sum "${OS9D:-$D32_REF/os9}"/*
     grep -ql OS9T $(cat $L.all) && find "${OS9T:-$D32_REF/os9-tandy}" -type f | sort | xargs -d '\n' sha256sum
     if grep -q '^tools/os9l2/' $L.all; then N=${NITROS9DIR:-$D32_REF/nitros9-src/nitros9}

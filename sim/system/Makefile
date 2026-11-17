@@ -42,6 +42,8 @@
 #                   disk + tape, random pauses (below); MEDIA='...' selects
 #   make d64        M6 Dragon 64 (XRoar -machine dragon64) vs XRoar: boot,
 #                   64K mode + RAM test, ACIA, warm reset, DragonDOS (below)
+#   make tmgtest    Stewart Orchard's tmgtest v1.3 (PAL Dragon video timing) on
+#                   Dragon 32 and 64 vs XRoar, every menu page (below)
 #   make mmu        M9.2 i-MMU-nity vs XRoar iMMUnity; mmuoff, os9l2 (below)
 #   make coco       M7 Tandy CoCo (dragon_core COCO = 1) vs XRoar -machine
 #                   cocous / coco / coco2bus (below); COS='...' selects
@@ -66,7 +68,7 @@ RTL     := $(addprefix $(ROOT)/rtl/,dragon_core.v mc6809i.v sam6883.v vdg6847.v 
 VFLAGS  := -O3 --x-assign fast --x-initial fast --noassert -Wno-fatal \
            -CFLAGS "-O2" $(ROOT)/rtl/lint.vlt
 
-.PHONY: all build run cmp lint clean m2 cart warm ghost tape media fmt rec cue rate d64 coco os9 mmu
+.PHONY: all build run cmp lint clean m2 cart tmgtest tmgtest-short warm ghost tape media fmt rec cue rate d64 coco os9 mmu
 all: cmp
 
 $(B)/ram_init.hex: $(GOLDEN)/ram_init.bin
@@ -101,7 +103,7 @@ m2:
 	rm -f out_m2/*/bus.txt out_m2/*/events.txt out_m2/*/frames.bin
 
 clean:
-	rm -rf $(B) out out_m2 out_cpu out_cart out_warm out_ghost out_dos out_tape out_media out_fmt out_rec out_cue out_rate out_d64 out_coco out_os9
+	rm -rf $(B) out out_m2 out_cpu out_cart out_warm out_ghost out_dos out_tape out_media out_fmt out_rec out_cue out_rate out_d64 out_coco out_os9 out_tmgtest
 
 # Cartridges: name, frames, keys, cart args (run.sh and tb take the same ones)
 CA := out_cart
@@ -888,3 +890,33 @@ mmuoff-short: $(B)/Vdragon_core
 	ROOT=$(ROOT) B=$(B) XMMU=$(XMMU) OS9D=$(OS9D) sh $(ROOT)/tools/mmutest/os9.sh out_mmuoff v12b
 os9l2-short: $(B)/Vdragon_core
 	ROOT=$(ROOT) B=$(B) XMMU=$(XMMU) OS9D=$(OS9D) sh $(ROOT)/tools/mmutest/os9.sh out_os9l2 l2s
+
+# Stewart Orchard's tmgtest v1.3 (PAL Dragon video timing tests, 2014; not
+# shipped: $(TMGBIN)), carried on a plain cart (mkcart.py bin: copied to
+# $4000) and started with EXEC 49152.  The key script walks the menus: digit
+# M, then a space per test page (10 frames each).  TMGM = menu:pages list,
+# TMGS = machines.  Bus + frames vs XRoar.  Skips (exit 0) without the .bin.
+TG     := out_tmgtest
+TMGBIN ?= $(or $(D32_REF),$(ROOT)/../ref)/tmgtest/tmgtest_v1_3/tmgtest_v1_3.bin
+TMGM   ?= 1:5 2:9 3:38 4:3 5:6
+TMGS   ?= d32 d64
+tmgtest: $(B)/Vdragon_core
+	@[ -f $(TMGBIN) ] || { echo "tmgtest: SKIP: $(TMGBIN) missing (Stewart Orchard's tmgtest_v1_3, not shipped)"; exit 0; }; \
+	mkdir -p $(TG); python3 $(ROOT)/tools/cart/mkcart.py bin $(TMGBIN) $(TG)/tmg.rom || exit 1; \
+	t=150; k='66:EXEC 49152\n'; for m in $(TMGM); do k="$$k;$$t:$${m%:*}"; t=$$((t + 20)); i=0; \
+	  while [ $$i -lt $${m#*:} ]; do k="$$k;$$t: "; t=$$((t + 10)); i=$$((i + 1)); done; t=$$((t + 10)); done; \
+	fail=0; for n in $(TMGS); do a=; [ $$n = d64 ] && a="$(D64R)"; \
+	  $(ROOT)/tools/xroar-ref/run.sh $$a --cart $(TG)/tmg.rom --frames $$t --keys "$$k" --out $(TG)/x$$n > /dev/null 2>&1 || { echo "$$n: xroar failed"; fail=1; continue; }; \
+	  mkdir -p $(TG)/r$$n; $(B)/Vdragon_core $$a --cart $(TG)/tmg.rom --frames $$t --keys "$$k" --out $(TG)/r$$n > $(TG)/r$$n/tb.log 2>&1 \
+	    || { echo "$$n: rtl failed"; tail -2 $(TG)/r$$n/tb.log; fail=1; continue; }; \
+	  echo "$$n: $$t frames, menus $(TMGM), $$(grep -c ' ff22 W' $(TG)/x$$n/bus.txt) PIA1 PB (VDG mode) writes"; \
+	  python3 $(ROOT)/tools/tracediff --bus $(TG)/x$$n/bus.txt $(TG)/r$$n/bus.txt \
+	    --frames $(TG)/x$$n/frames.bin $(TG)/r$$n/frames.bin --events $(TG)/x$$n/events.txt > $(TG)/r$$n/diff.txt || fail=1; \
+	  sed 's/^/    /' $(TG)/r$$n/diff.txt; \
+	  [ -n "$(TMGKEEP)" ] || rm -f $(TG)/[xr]$$n/bus.txt $(TG)/[xr]$$n/events.txt $(TG)/[xr]$$n/frames.bin; \
+	done; exit $$fail
+
+# per-branch: menus 1 (sync and frame timing), 2 (IRQ 3 & 6 phase) and 4
+# (HSYNC IRQ count, D32) on the Dragon 32
+tmgtest-short:
+	$(MAKE) tmgtest TMGS=d32 TMGM='1:5 2:9 4:3'
