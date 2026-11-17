@@ -269,7 +269,8 @@
 //                       W    [8:0] read index
 //     0x0C1       HDATA r    the entry at the read index (then +1): [15:0] PC
 //                            of a boundary (written when the CPU reaches it,
-//                            stopped there or not; once per boundary), [18:16]
+//                            stopped there or not; once per boundary, again
+//                            after a register edit there), [18:16]
 //                            a vector fetched since the previous entry
 //                            (address [3:1]: 1 SWI3 .. 3 FIRQ, 4 IRQ, 5 SWI,
 //                            6 NMI, 7 RESET; 0 none), [31:19] CPU cycles since
@@ -1593,6 +1594,7 @@ always @(posedge clk) begin
         if (&dbg_hwp) dbg_hwrap <= 1'b1;
         dbg_hw <= 1'b1; dbg_hc <= 13'd0; dbg_hv <= 3'd0;
     end
+    if (dbg_aw && dbg_wa >= 7'h04 && dbg_wa <= 7'h0a) dbg_hw <= 1'b0;   // a register edit: the boundary again (PC)
     if (dbg_w && mr_addr[6:0] == 7'h40) dbgx_hri <= mr_wdata[8:0];
     if (mr_req && dbg_mr && mr_addr[6:0] == 7'h41) dbgx_hri <= dbgx_hri + 9'd1;
     dbgx_hq <= dbg_ring[dbg_w && mr_addr[6:0] == 7'h40 ? mr_wdata[8:0] : mr_req && dbg_mr && mr_addr[6:0] == 7'h41 ? dbgx_hri + 9'd1 : dbgx_hri];

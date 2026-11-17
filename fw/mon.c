@@ -1,4 +1,4 @@
-// mon.c - D32Next CPU debug monitor (M11 phase 1; the d32mon.bin overlay,
+// mon.c - D32Next CPU debug monitor (M11 phases 1-2; the d32mon.bin overlay,
 // docs/investigations/debug-monitor.md sections 2-3).  40 x 24 OSD over the
 // stopped machine; works only through dbg_ops (dbg.h), so the same code can
 // run on a Pi client later.  Keys: PS/2 (US layout) and the membrane (SYMBOL
@@ -29,6 +29,27 @@ static uint16_t dtop, mtop;               // disassembly / memory pane start
 static char line[40], last[40], msg[64];   // msg: up to 58 chars (b), shown cut at 40
 static int llen, rpt;                     // rpt: what Enter on an empty line repeats (0, 's', 'n', 'd', 'm')
 static uint32_t mach;
+static int amode;                         // the line assembler (a): lines go to aaddr
+static uint16_t aaddr;
+
+// ---- symbols (sym "f": NAME EQU $1234 lines, asm6809 -s / lwasm --symbol-dump) --------
+#define N_SYM 512
+static struct { char n[16]; uint16_t v; } sym[N_SYM];
+static int nsym;
+static int sym_find(const char *s, int n, uint32_t *v)   // any case; 1 = found
+{
+    for (int i = 0; i < nsym; i++) {
+        int k = 0;
+        while (k < n && k < 15 && (sym[i].n[k] | 32) == (s[k] | 32)) k++;
+        if (k == n && !sym[i].n[k]) { *v = sym[i].v; return 1; }
+    }
+    return 0;
+}
+static const char *sym_at(uint16_t a)
+{
+    for (int i = 0; i < nsym; i++) if (sym[i].v == a) return sym[i].n;
+    return 0;
+}
 
 // ---- text helpers ------------------------------------------------------------
 static char *hx(char *p, uint32_t v, int n) { while (n--) *p++ = "0123456789ABCDEF"[(v >> (4 * n)) & 15]; *p = 0; return p; }
@@ -155,6 +176,8 @@ static int term(uint32_t *v)
         while ((ep[l] >= 'a' && ep[l] <= 'z') || ep[l] == '.') l++;
         uint16_t *w; uint8_t *b;
         if (l && reg_ref(ep, l, &w, &b)) { *v = w ? *w : *b; ep += l; return 1; }
+        for (l = 0; ((ep[l] | 32) >= 'a' && (ep[l] | 32) <= 'z') || (ep[l] >= '0' && ep[l] <= '9' && l) || ep[l] == '_' || ep[l] == '.'; l++) ;
+        if (l && sym_find(ep, l, v)) { ep += l; return 1; }   // symbols before hex: $beef is the number
     }
     int n = 0;
     uint32_t r = 0;
@@ -206,6 +229,12 @@ static int bytes(uint8_t *b, int max)
 // ---- screen -------------------------------------------------------------------
 static void row(int y, const char *s, uint8_t a) { osd_text(0, y, OSD_W, s, a); }
 static const char *const why_txt[] = { "", "BREAK", "BP", "STEP", "UNTIL", "FINISH", "WATCH", "TICK", "MID-INSTR" };
+static void watch_msg(void)                   // after a WATCH stop: "watch 0 W 0400=41 by B3B0"
+{
+    char *p = hx(st_(msg, "watch "), st.whit >> 25 & 3, 1);
+    p = hx(st_(p, st.whit >> 24 & 1 ? " R " : " W "), st.whit & 0xffff, 4);
+    hx(st_(hx(st_(p, "="), st.whit >> 16 & 255, 2), " by "), st.wpc, 4);
+}
 
 static void draw_regs(void)
 {
@@ -214,7 +243,7 @@ static void draw_regs(void)
     if (!st.stopped) p = st_(p, "running");
     else {
         p = st_(p, why_txt[st.why & 15]);
-        if (st.why == WHY_BP) p = hx(p, st.bp, 1);
+        if (st.why == WHY_BP || st.why == WHY_WP) p = hx(p, st.bp, 1);
         p = st_(st_(dc(st_(p, "  tick "), st.tick), "  cyc "), "");
         p = dc(p, st.cyc);
     }
@@ -250,7 +279,12 @@ static void draw_dis(void)
 {
     uint16_t a = dtop;
     for (int y = 0; y < N_DIS; y++) {
-        char t[DIS_MAX], b[48], *p = b;
+        char t[DIS_MAX], b[64], *p = b;
+        const char *l = sym_at(a);
+        if (l && y < N_DIS - 1 && (y || a != rg.pc)) {   // a label row (not above PC at the top)
+            st_(st_(st_(b, "      "), l), ":");
+            row(R_DIS + y++, b, A_H);
+        }
         int n = dis_at(a, t);
         *p++ = a == rg.pc ? '>' : is_bp(a) ? '*' : ' ';
         p = hx(p, a, 4);
@@ -262,7 +296,12 @@ static void draw_dis(void)
             else p = st_(p, "  ");
         }
         *p++ = ' ';
-        st_(p, t);
+        char *o = strchr(t, '$');                // an operand address with a symbol: the name
+        uint32_t v = 0;
+        int k = 0;
+        while (o && k < 4 && ((o[1 + k] >= '0' && o[1 + k] <= '9') || (o[1 + k] >= 'a' && o[1 + k] <= 'f'))) v = v << 4 | (o[1 + k] <= '9' ? o[1 + k] - '0' : o[1 + k] - 'a' + 10), k++;
+        if (o && k == 4 && (l = sym_at(v))) { *o = 0; st_(st_(st_(p, t), l), o + 5); }
+        else st_(p, t);
         row(R_DIS + y, b, a == rg.pc ? A_C : is_bp(a) ? A_H : A_N);
         a += n;
     }
@@ -287,10 +326,11 @@ static void draw_mem(void)
 
 static void draw_cmd(void)
 {
-    char b[44] = "> ";
-    memcpy(b + 2, line, llen);
-    b[2 + llen] = '_';
-    b[3 + llen] = 0;
+    char b[48] = "> ", *p = b + 2;
+    if (amode) p = st_(hx(b, aaddr, 4), "> ");   // the line assembler
+    memcpy(p, line, llen);
+    p[llen] = '_';
+    p[llen + 1] = 0;
     row(R_CMD, b, A_H);
     row(R_MSG, msg, msg[0] == '?' ? A_E : A_N);
 }
@@ -315,7 +355,7 @@ static void refresh(void)
 }
 
 // ---- full-screen pages: io, scr, help (any key returns) --------------------------
-static void wait_key(void) { while (!key()) A->media_poll(); }
+static int wait_key(void) { int k; while (!(k = key())) A->media_poll(); return k; }
 
 static void page_io(void)
 {
@@ -362,6 +402,30 @@ static void page_io(void)
     if (mach & MACH_D64) { p = hx(st_(p, "  ACIA cmd="), mach & 255, 2); p = hx(st_(p, " ctl="), mach >> 8 & 255, 2); p = st_(p, mach & MACH_ROM1 ? "  ROM1" : "  ROM0"); }
     st_(p, mach & MACH_CART ? (mach & MACH_DOS ? "  DOS" : "  cart") : "");
     row(10, b, A_N);
+    // decoded: interrupts (PIA0 -> IRQ, PIA1 -> FIRQ: CR [0] enable, [7] flag), sound, tape, VDG mode, SAM
+    uint32_t pw[4];
+    for (int i = 0; i < 4; i++) pw[i] = D->io(IO_PIA0A + i);
+    p = st_(b, "IRQ  ");
+    for (int i = 0; i < 4; i++) {
+        unsigned cr = pw[i] >> 16 & 255;
+        p = st_(st_(p, (const char *const[]){ "HS ", " FS ", "  FIRQ ", " CART " }[i]), cr & 1 ? (cr & 0x80 ? "ON!" : "on") : cr & 0x80 ? "off!" : "off");
+    }
+    row(12, b, A_N);
+    row(13, "     (! = flag set; HS/FS: PIA0, FIRQ: PIA1)", A_N);
+    unsigned mux = ((pw[1] >> 16 & 0x38) == 0x38) << 1 | ((pw[0] >> 16 & 0x38) == 0x38), dac = (pw[2] >> 8 & pw[2] & 255) >> 2;
+    p = st_(st_(b, "Sound "), (const char *const[]){ "DAC", "tape", "cart", "none" }[mux]);
+    p = st_(p, (pw[3] >> 16 & 0x38) == 0x38 ? " on " : " off");
+    p = hx(st_(p, "  DAC="), dac, 2);
+    st_(p, (pw[2] >> 16 & 0x38) == 0x38 ? "  motor on" : "  motor off");
+    row(14, b, A_N);
+    static const char *const gm[8] = { "CG1", "RG1", "CG2", "RG2", "CG3", "RG3", "CG6", "RG6" };
+    p = st_(b, "VDG  ");
+    p = st_(p, vm & 0x80 ? gm[vm >> 4 & 7] : vm & 0x10 ? "SG6 (text)" : "SG4 (text)");
+    p = st_(p, "  SAM ");
+    p = st_(p, (const char *const[]){ "4K", "16K", "64K", "64K" }[s >> 13 & 3]);
+    p = st_(p, (const char *const[]){ " slow", " A/D", " fast", " fast" }[s >> 11 & 3]);
+    st_(p, s >> 15 & 1 ? " map 1" : "");
+    row(15, b, A_N);
     wait_key();
 }
 
@@ -388,17 +452,47 @@ static void page_help(void)
         "f s e b..  mv s e d  fd s e b..",
         "cmp s e d     fill, move, find, compare",
         "d [a]         disassemble",
+        "a a           assemble (asm6809 syntax:",
+        "              dec, $hex; fcb fdb fcc)",
         "b [a] bc n|*  be n  bd n   breakpoints",
+        "w s [e] [r|w|rw]  wc n|*   watchpoints",
         "s [n]  n  u a  fin  g [a]  step, next",
         "              until, finish, go",
         "fr [n]  tk t  frames / to tick t",
+        "hist [n]      the last n instructions",
         "io  scr  v    I/O, text screen, hide",
         "save \"f\" s e [x] [raw|bin|s19|cas]",
         "load \"f\" [a]  (vol 1: unless \"0:/..\")",
+        "sym [\"f\"]     symbols (NAME EQU $1234)",
         "Enter repeats s n d m.  F9 go, F11 media",
     };
     osd_clear(A_N);
-    for (int i = 0; i < 14; i++) row(2 + i, h[i], i ? A_N : A_S);
+    for (int i = 0; i < 19; i++) row(2 + i, h[i], i ? A_N : A_S);
+    wait_key();
+}
+
+static uint32_t he[513];                       // trace ring entries (hist)
+static void page_hist(int n)                   // the last n instructions, oldest first, 22 rows per page
+{
+    static const char *const vn[8] = { "", "SWI3", "SWI2", "FIRQ", "IRQ", "SWI", "NMI", "RESET" };
+    int m = D->hist(he, n + 1), y = 22;        // instruction i took entry i + 1's cycles
+    for (int i = 0; i < m; i++) {
+        char t[DIS_MAX], b[64], *p = b;
+        if (y >= 22) {
+            if (i && wait_key() == KY_ESC) return;
+            osd_clear(A_N);
+            row(0, " Trace: PC, cycles (Esc ends)", A_S);
+            y = 1;
+        }
+        p = hx(st_(p, " "), HIST_PC(he[i]), 4);
+        unsigned c = i + 1 < m ? HIST_CYC(he[i + 1]) : 0;
+        p = i + 1 == m ? st_(p, "  now") : c == 8191 ? st_(p, "  >8K") : dc(st_(p, c < 10 ? "    " : c < 100 ? "   " : c < 1000 ? "  " : " "), c);
+        dis_at(HIST_PC(he[i]), t);
+        st_(st_(p, "  "), t);
+        row(y++, b, i + 1 == m ? A_C : A_N);
+        if (i + 1 < m && HIST_VEC(he[i + 1]) && y < 22) { st_(st_(b, "        -- "), vn[HIST_VEC(he[i + 1])]); row(y++, b, A_H); }
+    }
+    if (!m) { osd_clear(A_N); row(0, " Trace: empty", A_S); }
     wait_key();
 }
 
@@ -599,16 +693,37 @@ static void resume(int how, uint32_t a1, uint32_t a2)
     wait_stop();
     say("");
     refresh();
+    if (st.why == WHY_WP) { watch_msg(); draw_cmd(); }
     stop_log();
 }
 
 static int done;                              // g: leave the monitor
+static uint16_t wp_lo[4], wp_hi[4];
+static uint8_t wp_rw[4];
 
 static void command(void)
 {
     char cmd[8];
     int n = 0;
     line[llen] = 0;
+    if (amode) {                              // the line assembler: an empty line ends it
+        uint8_t o[ASM_MAX];
+        const char *err;
+        if (!llen) { amode = 0; say(""); draw_cmd(); return; }
+        memcpy(last, line, sizeof last);
+        n = asm6809(aaddr, line, o, sym_find, &err);
+        if (n < 0) { st_(st_(msg, "? "), err); draw_cmd(); return; }   // the line stays, to fix it
+        char *p = st_(hx(msg, aaddr, 4), ":");
+        for (int i = 0; i < n; i++) {
+            if (D->poke(aaddr + i, o[i])) { say("? not writable"); break; }
+            if (i < 8) p = hx(st_(p, " "), o[i], 2);
+            else if (i == 8) p = st_(p, " ..");
+        }
+        aaddr += n; llen = 0;
+        { uint16_t a = dtop; char t[DIS_MAX]; for (int y = 0; y < N_DIS - 2; y++) a += dis_at(a, t); if ((uint16_t)(aaddr - dtop) > (uint16_t)(a - dtop)) dtop = aaddr; }
+        draw_dis(); draw_cmd();
+        return;
+    }
     if (!llen && rpt) {                       // Enter: repeat
         if (rpt == 'm') { mtop += 8 * N_MEM; draw_mem(); }
         else if (rpt == 'd') { uint16_t a = dtop; char t[DIS_MAX]; for (int y = 0; y < N_DIS; y++) a += dis_at(a, t); dtop = a; draw_dis(); }
@@ -683,6 +798,73 @@ static void command(void)
     } else if (!strcmp(cmd, "d")) {
         dtop = expr(&a) ? a : rg.pc; rpt = 'd';
         draw_dis();
+    } else if (!strcmp(cmd, "a")) {
+        if (!expr(&a)) { say("? a addr"); return; }
+        amode = 1; aaddr = dtop = a;
+        say("assembling: an empty line ends");
+        draw_dis();
+    } else if (!strcmp(cmd, "w")) {
+        if (expr(&a)) {
+            const char *q = ep;
+            if (!expr(&b)) { ep = q; b = a; }
+            sp();
+            int rw = *ep == 'r' ? (ep[1] == 'w' ? 3 : 1) : *ep == 'w' ? 2 : *ep ? -1 : 3;
+            int i = 0;
+            while (i < 4 && wp_rw[i]) i++;
+            if (rw < 0 || b < a) { say("? w start [end] [r|w|rw]"); return; }
+            if (i == 4) { say("? 4 watchpoints set"); return; }
+            wp_lo[i] = a; wp_hi[i] = b; wp_rw[i] = rw; D->wp(i, rw, a, b);
+        }
+        char *p = st_(msg, "wp");
+        for (int i = 0; i < 4; i++)
+            if (wp_rw[i]) {
+                p = hx(st_(hx(st_(hx(st_(p, " "), i, 1), ":"), wp_lo[i], 4), "-"), wp_hi[i], 4);
+                p = st_(p, wp_rw[i] == 1 ? " r" : wp_rw[i] == 2 ? " w" : " rw");
+            }
+    } else if (!strcmp(cmd, "wc")) {
+        sp();
+        int all = *ep == '*';
+        if (!all && (!expr(&a) || a > 3)) { say("? wc n|*"); return; }
+        for (int i = 0; i < 4; i++) if (all || (int)a == i) { wp_rw[i] = 0; D->wp(i, 0, 0, 0); }
+    } else if (!strcmp(cmd, "hist")) {
+        if (!expr(&a) || a > 512) a = 20;
+        page_hist(a); refresh();
+    } else if (!strcmp(cmd, "sym")) {
+        char f[64], path[72], lb[80];
+        if (str(f, sizeof f)) {
+            path_of(path, f);
+            if ((fh = A->bd_open(path, BD_READ)) < 0) { say("? can't open the file"); return; }
+            fpos = fbn = 0; nsym = 0;
+            for (int c = 0; c >= 0; ) {            // NAME EQU $1234 | NAME = 1234 (decimal)
+                int k = 0;
+                while ((c = fget()) >= 0 && c != '\n') if (k < 79) lb[k++] = c;
+                lb[k] = 0;
+                ep = lb; sp();
+                const char *nm = ep;
+                while (*ep > ' ' && *ep != '=') ep++;
+                int l = ep - nm;
+                sp();
+                if (!l || nsym == N_SYM) continue;
+                if ((ep[0] | 32) == 'e' && (ep[1] | 32) == 'q' && (ep[2] | 32) == 'u') ep += 3;
+                else if (*ep == '=') ep++;
+                else continue;
+                sp();
+                uint32_t v = 0;
+                int base = *ep == '$' ? 16 : 10, d = 0;
+                if (base == 16) ep++;
+                for (;; d++, ep++) {
+                    int x = *ep >= '0' && *ep <= '9' ? *ep - '0' : (*ep | 32) >= 'a' && (*ep | 32) <= 'f' ? (*ep | 32) - 'a' + 10 : 99;
+                    if (x >= base) break;
+                    v = v * base + x;
+                }
+                if (!d) continue;
+                if (l > 15) l = 15;
+                memcpy(sym[nsym].n, nm, l); sym[nsym].n[l] = 0; sym[nsym++].v = v;
+            }
+            A->bd_close(fh);
+        }
+        dc(st_(msg, "symbols: "), nsym);
+        refresh();
     } else if (!strcmp(cmd, "b")) {
         if (expr(&a)) {
             int i = 0;
@@ -766,6 +948,7 @@ static void entry(const struct mon_api *api)
     dbg_map.cart = mach & MACH_DOS ? 0x034000 : HW_CARTBASE;     // DOS_PAGE (8 KiB) or the ROM cartridge
     dbg_map.cart8k = (mach & MACH_DOS) != 0;
     for (int i = 0; i < 8; i++) { uint32_t w = MR(0x90 + i); bp_a[i] = w; bp_on |= (w >> 16 & 1) << i; }
+    for (int i = 0; i < 4; i++) { uint32_t w = MR(0x98 + 2 * i); wp_lo[i] = w; wp_hi[i] = w >> 16; wp_rw[i] = MR(0x99 + 2 * i) & 3; }
     if (!D->present()) { A->con_puts("monitor: no debug unit\n"); HW_MENU = 0; return; }
     D->status(&st);
     uint32_t t0 = HW_TIMER;
@@ -777,6 +960,7 @@ static void entry(const struct mon_api *api)
     D->get(&rg);
     mtop = rg.s;
     dtop = rg.pc;
+    if (st.why == WHY_WP) watch_msg();
     refresh();
     A->con_puts("monitor: stopped\n");
     stop_log();
@@ -792,7 +976,7 @@ static void entry(const struct mon_api *api)
             A->con_puts(last);
             A->con_puts("\n");
         }
-        else if (k == KY_ESC) { llen = 0; draw_cmd(); }
+        else if (k == KY_ESC) { if (!llen) amode = 0; llen = 0; draw_cmd(); }
         else if (k == KY_BS) { if (llen) llen--; draw_cmd(); }
         else if (k == KY_UP) { strcpy(line, last); llen = strlen(line); draw_cmd(); }
         else if (k >= 32 && k < 127 && llen < (int)sizeof line - 1) { line[llen++] = k; draw_cmd(); }

@@ -711,6 +711,8 @@ all-short: video keys buttons media helper dac
 dbg: $(B)/Vks3_board
 	rm -rf out/dbg && mkdir -p out/dbg
 	python3 $(ROOT)/tools/helper/mkcards.py out/dbg --roms $(ROOT)/roms --mon $(ROOT)/fw/d32mon.bin
+	printf 'START EQU $$3000\nMSG EQU $$0402\n' > out/dbg/T.SYM
+	MTOOLS_SKIP_CHECK=1 mcopy -i out/dbg/external.img@@1M out/dbg/T.SYM ::/T.SYM
 	$(B)/Vks3_board --rom $(ROM) --frames 100000 --sd0 out/dbg/internal.img:sdsc --sd1 out/dbg/external.img \
 	  --script dbg.script --out out/dbg
 	for f in MON.BIN MON.S19 MON.CAS MON.RAW; do MTOOLS_SKIP_CHECK=1 mcopy -n -i out/dbg/external.img@@1M ::/$$f out/dbg/$$f || exit 1; done

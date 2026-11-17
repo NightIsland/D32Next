@@ -93,6 +93,54 @@ osd 23 same
 mkey cmp 3200 320f 8000|
 wait mon: cmp 3200
 osd 23 same
+# phase 2: symbols (T.SYM on the external card), the line assembler, a
+# watchpoint hit while stepping the new code, the trace ring
+mkey sym "T.SYM"|
+wait mon: sym
+osd 23 symbols: 2
+mkey a start|
+wait mon: a start
+mkey lda #'A|
+wait mon: lda #'A
+osd 23 3000: 86 41
+mkey sta msg ; comment|
+wait mon: sta msg
+osd 23 3002: B7 04 02
+mkey rts|
+wait mon: rts
+osd 23 3005: 39
+mkey |
+sleep 50
+mkey d start|
+wait mon: d start
+dump asm
+osd 4       START:
+osd 5  3000 8641     LDA   #$41
+osd 6  3002 B70402   STA   MSG
+osd 7  3005 39       RTS
+mkey g|
+wait monitor: go
+wait monitor: BP BBCC
+mkey w msg msg w|
+wait mon: w msg
+osd 23 wp 0:0402-0402 w
+mkey r pc=start|
+wait mon: r pc
+mkey s 9|
+wait monitor: WATCH 3005
+osd 23 watch 0 W 0402=41 by 3002
+mkey s|
+wait monitor: STEP
+mkey hist 4|
+sleep 300
+dump hist
+osd 0  Trace: PC, cycles (Esc ends)
+osd 2  3000    2  LDA   #$41
+osd 3  3002    5  STA   $0402
+ps2 29 f0 29
+wait mon: hist
+mkey wc *|
+wait mon: wc
 # the I/O page and the text screen, any key returns
 mkey io|
 sleep 300
