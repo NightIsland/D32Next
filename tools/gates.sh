@@ -134,6 +134,10 @@ lane() { for g; do d=${g%%:*}; t=${g#*:}; l=$G/$(basename $d)_$t.log; s=$(date +
     f=$(case $d in sim/system|sim/board) ;; *) unset XROAR ;; esac; fp)
     if [ -z "$NOCACHE" ] && h=$(cat "$C" "$SC" 2> /dev/null | grep -m1 "^$d $t $f PASS "); then
         echo "PASS $d $t 0s (cached $(echo $h | cut -d" " -f7))" >> "$S"; continue; fi
+    # a gate's own outputs only (coco-short runs in lane B in the smoke tier);
+    # cleared before the run too, so a stale summary line is never read
+    case $d:$t in sim/system:cmp) o=out ;; sim/system:cputest) o=out_cpu ;; sim/system:dbg*) o=out_dbg ;; sim/system:*) o=out_${t%-short} ;; *) o= ;; esac
+    [ -n "$o" ] && rm -rf "$R/sim/system/$o"
     # the unit sims use XROAR as the XRoar source directory: not the binary
     if (cd "$R/$d" && case $d in sim/system|sim/board) ;; *) unset XROAR ;; esac && make J=1 "$t") > "$l" 2>&1
     then r=PASS; else r=FAIL; fi
@@ -143,8 +147,6 @@ lane() { for g; do d=${g%%:*}; t=${g#*:}; l=$G/$(basename $d)_$t.log; s=$(date +
         echo "$c" >> "$C"; (flock 9; echo "$c" >&9) 9>> "$SC"
     elif [ $r = PASS ]; then r="PASS (inputs changed during the run: not cached)"; fi
     echo "$r $d $t ${e}s" | sed 's/^\(PASS\) (\(.*\)) \(.*\)/\1 \3 (\2)/' >> "$S"
-    # a gate's own outputs only (coco-short runs in lane B in the smoke tier)
-    case $d:$t in sim/system:cmp) o=out ;; sim/system:cputest) o=out_cpu ;; sim/system:dbg*) o=out_dbg ;; sim/system:*) o=out_${t%-short} ;; *) o= ;; esac
     [ -n "$o" ] && rm -rf "$R/sim/system/$o"
     [ $d = sim/board ] && find "$R/sim/board/out" \( -name 'bus*.txt' -o -name 'frames.bin' -o -name 'events.txt' -o -name '*.img' \) -print0 2>/dev/null | xargs -0 rm -f
     done; }
