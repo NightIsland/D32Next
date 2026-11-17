@@ -71,7 +71,7 @@ one() {
 			--becker "$OUT/n9$n/x0.dsk" --becker-out "$OUT/r$n.x0" --becker-log "$OUT/r$n.dw" \
 			--out "$OUT/r$n" > "$OUT/r$n/tb.log" 2>&1 || { tail -2 "$OUT/r$n/tb.log"; return 1; }
 		r=0
-		f() { awk '/^> (43|23)$/ { getline; next } { print }' "$1"; }
+		f() { awk '/^> (43|23)$/ { getline; next } /^#/ { next } { print }' "$1"; }
 		f "$OUT/x$n.dw" > "$OUT/x$n.dwf"; f "$OUT/r$n.dw" > "$OUT/r$n.dwf"
 		echo "$n (RTL $(( $(date +%s) - s )) s): XRoar $(tail -1 "$OUT/x$n.dw" | tr -d '#'), RTL $(tail -1 "$OUT/r$n.dw" | tr -d '#')"
 		if cmp -s "$OUT/x$n.dwf" "$OUT/r$n.dwf"; then echo "$n: DriveWire transactions (polls and TIME aside) IDENTICAL"

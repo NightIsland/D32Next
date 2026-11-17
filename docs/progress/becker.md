@@ -17,7 +17,8 @@
 - Manual: XRoar + RTL D64 NitrOS-9 boot over Becker OK (same DW transactions); XRoar CoCo OK.
 
 ## In progress / next
-- gate dec/cdec run (sim/system/out_becker/g.log), then d64/coco, then sim/board becker.
+- system becker: dec cdec PASS; d64 coco equal to XRoar (only the log's count line differed: filter fixed).
+- running: sim/board make becker (sim/board/out_becker_run.log).
 - yosys Dragon/CoCo deltas (board synth), rebase, targeted gates + smoke.
 
 ## Re-run

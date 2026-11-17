@@ -787,7 +787,7 @@ int main(int argc, char **argv) {
 				sys_clks++;
 				if (sys_clks == 40) top->locked = 1;
 				if (bk_on) {                              // --becker: the Pi's UART and the DriveWire server
-					double bc = (R->ks3_board__DOT__clk_d64 ? 28437500. : coco == 2 ? 28472222. : coco ? 28636364. : 28637566.) / bk_baud;
+					double bc = (top->clk_d64 ? 28437500. : coco == 2 ? 28472222. : coco ? 28636364. : 28637566.) / bk_baud;
 					if (bk_ri < 0) {
 						if (top->pi_on && !top->pi_txd) { bk_ri = 0; bk_rb = 0; bk_rt0 = sys_clks; }
 					} else if (sys_clks >= bk_rt0 + (uint64_t)((bk_ri + 0.5) * bc)) {
