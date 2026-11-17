@@ -17,7 +17,7 @@ Plan: docs/investigations/pi-storage-network.md section 4, 8 (P3, P4).
   v20 t100 t101 t200 t201 + 6 -ns. Docs written (plan As built, GUIDE, ROADMAP).
 
 ## In progress
-- smoke running: sim/gates/smoke.txt, log sim/gates/smoke.log
+- done; reported back (not merged)
 
 ## Next
 - report back (no merge)
@@ -28,7 +28,8 @@ Plan: docs/investigations/pi-storage-network.md section 4, 8 (P3, P4).
 - smoke: `setsid nohup sh tools/gates.sh smoke > sim/gates/smoke.log 2>&1 &`
 
 ## Gates passed
-- tools/os9dw:short PASS (531 s, cdfb17f)
+- tools/os9dw:short PASS (531 s, cdfb17f); smoke PASS (17/17 cached: no
+  sim input changed). Branch on master 6b2e97d (no rebase needed).
 
 ## Pitfalls
 - pyDriveWire 0.6 is Python 2 only; no python2 here: own server.
