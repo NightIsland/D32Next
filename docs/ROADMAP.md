@@ -13,9 +13,9 @@ machines arriving later in November; everything else is a post-v1.0 extra.
    Plus the user's CoCo hardware checks (480p/524-line HDMI, artefact phase,
    60 Hz VGA 15 kHz).
    Plus System/Next 26.11 (docs/investigations/distro-26.11.md): core3.bit
-   naming, author= and core.nxi (mknxi.py) done 6 Nov. Before release: the
-   user replaces the test splashes (Wikipedia photos, private package only)
-   with photos of his own machines (NXI_IMAGE=). Still open: a hardware check
+   naming, author= and core.nxi (mknxi.py) done 6 Nov. The splashes are
+   now the user's own Dragon 32 and CoCo 2 photos (tools/next/splash/, 17 Nov;
+   NXI_IMAGE= overrides). Still open: a hardware check
    of the config block and the core browser.
 2. **M7 CoCo 1/2** and **M9.1 OS-9 validation** done (merged 1 Nov,
    merge-m7-os9; CoCo main + FB meet timing in Vivado).

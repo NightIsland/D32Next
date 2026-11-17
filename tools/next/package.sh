@@ -17,7 +17,8 @@
 #              (default "Dragon 32/64"), e.g. dragonfb "Dragon HDMI-FB" to
 #              keep a second build on the same card
 #   NXI_IMAGE=pic.png  (environment) splash for the 26.11 core browser
-#              (core.nxi via tools/next/mknxi.py); default: a title card
+#              (core.nxi via tools/next/mknxi.py); default: the user's own machine,
+#              tools/next/splash/dragon.png or coco.png
 #   RESOURCES=0  (environment) core.cfg without the resource= lines: the
 #              core's helper loads the ROMs from the card (M5d; README.txt)
 #   MACHINE=coco (environment, M7) a CoCo bitstream (D32_MACHINE=coco):
@@ -53,7 +54,7 @@ if [ "${MACHINE:-dragon}" = coco ]; then           # M7: the CoCo bitstream
     cp "$bit" "$d/core.bit"; cp "$bit" "$d/core3.bit"
     cp "$root/fw/d32mon.bin" "$d/"              # M11: the CPU debug monitor (F9)
     sed "s|^name=.*|name=$name|" "$here/core_coco.cfg" > "$d/core.cfg"
-    if [ -n "$NXI_IMAGE" ]; then python3 "$here/mknxi.py" "$NXI_IMAGE" "$d/core.nxi"; else python3 "$here/mknxi.py" --title coco "$d/core.nxi"; fi
+    python3 "$here/mknxi.py" "${NXI_IMAGE:-$here/splash/coco.png}" "$d/core.nxi"
     python3 "$root/tools/cart/mkcart.py" auto "$d/carts/TESTAUTO.ROM"
     python3 "$root/tools/cart/mkcart.py" exec "$d/carts/TESTEXEC.ROM"
     python3 "$root/tools/tape/mkcas.py" mc "$d/tapes/TESTMC.CAS"
@@ -100,7 +101,7 @@ cp "$root/fw/d32mon.bin" "$d/"       # M11: the CPU debug monitor overlay (F9; f
 res=${RESOURCES:-1}; [ -n "$pub" ] && res=0
 sed "s|^name=.*|name=$name|" "$here/core.cfg" | { [ "$res" = 0 ] && grep -v '^resource=' || cat; } > "$d/core.cfg"
 grep -q "^name=$name\$" "$d/core.cfg" || { echo "core.cfg: name line missing" >&2; exit 1; }
-if [ -n "$NXI_IMAGE" ]; then python3 "$here/mknxi.py" "$NXI_IMAGE" "$d/core.nxi"; else python3 "$here/mknxi.py" --title dragon "$d/core.nxi"; fi
+python3 "$here/mknxi.py" "${NXI_IMAGE:-$here/splash/dragon.png}" "$d/core.nxi"
 python3 "$root/tools/cart/mkcart.py" auto "$d/carts/TESTAUTO.ROM"
 python3 "$root/tools/cart/mkcart.py" exec "$d/carts/TESTEXEC.ROM"
 python3 "$root/tools/dos/mkdisk.py" "$d/disks/TEST.DSK" --test
