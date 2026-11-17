@@ -43,7 +43,10 @@ screen HI
 mkey d b3b4|
 wait mon: d b3b4
 osd 4  B3B4 318CE4   LEAY  <$b39b,PCR
-# step, next, finish, until, frames
+# step, next, finish, until, frames (the breakpoint cleared first: a step
+# path that passes BBCC would stop there instead)
+mkey bc 0|
+wait mon: bc 0
 mkey s 10|
 wait monitor: STEP
 mkey n|

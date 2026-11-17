@@ -1,6 +1,7 @@
 /* mon.ld - the CPU debug monitor overlay (M11, mon.h): runs in place from
    SRAM at MON_BASE through the helper's SRAM window (0x4000_0000 + byte
-   address); the header first, .bss after the image (cleared by the entry). */
+   address); the header first, .bss after the image (cleared by the entry),
+   then .noinit (kept). */
 MEMORY { ovl (rwx) : ORIGIN = 0x40114000, LENGTH = 0xC000 }
 ENTRY(mon_hdr)
 SECTIONS {
@@ -14,5 +15,8 @@ SECTIONS {
         . = ALIGN(4);
         __bss_end = .;
     } > ovl
+    /* kept from one monitor entry to the next (symbols): not cleared; valid
+       while their magic is right */
+    .noinit (NOLOAD) : ALIGN(4) { *(.noinit) . = ALIGN(4); __ovl_end = .; } > ovl
     /DISCARD/ : { *(.comment) *(.riscv.attributes) *(.eh_frame*) }
 }

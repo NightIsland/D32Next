@@ -25,6 +25,6 @@ struct mon_api {
 };
 
 struct mon_hdr {
-    uint32_t magic, id, end;                // id = BUILD_ID of both images; end = SRAM end of .bss
+    uint32_t magic, id, end;                // id = BUILD_ID of both images; end = SRAM end of .bss + .noinit
     void (*entry)(const struct mon_api *api);   // returns when the user resumes the machine (go)
 };

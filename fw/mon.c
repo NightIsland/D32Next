@@ -16,8 +16,8 @@
 static const struct mon_api *A;
 static const struct dbg_ops *D = &dbg_hw;
 static void entry(const struct mon_api *api);
-extern char __bss_start[], __bss_end[];
-__attribute__((section(".header"), used)) const struct mon_hdr mon_hdr = { MON_MAGIC, BUILD_ID, (uint32_t)__bss_end, entry };
+extern char __bss_start[], __bss_end[], __ovl_end[];
+__attribute__((section(".header"), used)) const struct mon_hdr mon_hdr = { MON_MAGIC, BUILD_ID, (uint32_t)__ovl_end, entry };
 
 enum { A_N = ATTR(C_WHITE, C_BLUE), A_H = ATTR(C_YELLOW, C_BLUE), A_C = ATTR(C_BLUE, C_WHITE),
        A_S = ATTR(C_BLACK, C_CYAN), A_E = ATTR(C_WHITE, C_RED) };
@@ -34,8 +34,10 @@ static uint16_t aaddr;
 
 // ---- symbols (sym "f": NAME EQU $1234 lines, asm6809 -s / lwasm --symbol-dump) --------
 #define N_SYM 512
-static struct { char n[16]; uint16_t v; } sym[N_SYM];
-static int nsym;
+#define SYM_MAGIC 0x53594d31u                   // "SYM1": sym[] holds nsym symbols
+__attribute__((section(".noinit"))) static struct { char n[16]; uint16_t v; } sym[N_SYM];
+__attribute__((section(".noinit"))) static uint32_t sym_magic;
+__attribute__((section(".noinit"))) static int nsym;   // kept from one entry to the next
 static int sym_find(const char *s, int n, uint32_t *v)   // any case; 1 = found
 {
     for (int i = 0; i < nsym; i++) {
@@ -939,7 +941,9 @@ static void media_menu(void)                   // F11 inside the monitor: the me
 
 static void entry(const struct mon_api *api)
 {
+    if (!(MR(0x80) & 1)) MR(0x80) = 1;        // F9: stop at once (BRK), whatever the overlay's size
     for (char *p = __bss_start; p < __bss_end; p++) *p = 0;   // (bss persists in SRAM otherwise)
+    if (sym_magic != SYM_MAGIC) { sym_magic = SYM_MAGIC; nsym = 0; }
     A = api;
     HW_MENU = 1 | 4;                           // OSD and keys, no pause: the debug unit holds the core
     while (HW_KBD & KEV_VALID) ;
