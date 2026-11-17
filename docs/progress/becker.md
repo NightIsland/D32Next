@@ -17,19 +17,18 @@
 - Manual: XRoar + RTL D64 NitrOS-9 boot over Becker OK (same DW transactions); XRoar CoCo OK.
 
 ## In progress / next
-- system becker: dec cdec PASS; d64 coco equal to XRoar (only the log's count line differed: filter fixed).
-- sim/board make becker PASS (3967 bytes from the board, 143 sector reads, 11 writes; X = STARTUP).
-  It found a fw bug: becker= was never parsed (digit table "2412" -> "24121"), fixed 6f11121.
-- running: sim/gates/becker_synth.sh (log sim/gates/becker_synth.log, SYNTH-DONE at the end).
-- then: rebase onto master (os9dw merged: move its GUIDE subsection under section 18; gates.sh merge),
-  final targeted gates + smoke.
-- yosys Dragon/CoCo deltas (board synth), rebase, targeted gates + smoke.
+- system becker gate scenarios all equal to XRoar; board becker PASS; synth deltas in the plan doc
+  (Dragon +97 LUT, CoCo +250 LUT, +144 FF, +1 RAMB18 each).
+- Rebased on master 9edd1a3 (os9dw merged; its GUIDE subsection moved under section 18).
+- Running: sim/gates/becker_run.sh (targeted, then smoke; log sim/gates/becker_run.log, RUN-DONE at the end).
+- Then: report (no merge).
 
 ## Re-run
 - `cd sim/system && sh ../../tools/dw/gate.sh out_becker/g build dec cdec d64 coco` (restart-safe)
 - `cd sim/board && make becker`
-- final: `GATES='sim/system:becker sim/system:dos-short sim/system:d64-short sim/system:coco-short sim/system:cart
-  sim/board:becker sim/board:all-short sim/board:cocoall sim/board:os9-short sim/board:romsel' LANES=1 sh tools/gates.sh`, then smoke
+- final: `setsid nohup sh sim/gates/becker_run.sh > sim/gates/becker_run.log 2>&1 &` (untracked script: the
+  GATES list there = system becker dos-short d64-short coco-short cart, board becker all-short cocoall
+  os9-short romsel ce-mutant mmu-short; LANES=1; then smoke)
 
 ## Gates passed
 - (none yet)
