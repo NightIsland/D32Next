@@ -651,9 +651,12 @@ package). Without it, F9 does nothing.
 | `fd start end bytes...`                             | find bytes                                                                      |
 | `cmp start end dest`                                | compare two blocks                                                              |
 | `d [addr]`                                          | disassemble (from the PC if no address)                                         |
+| `a addr`                                            | assemble: type one instruction per line, an empty line ends (below)             |
 | `b [addr]`                                          | list breakpoints, or set one (up to 8)                                          |
 | `bc n`, `bc *`                                      | clear breakpoint n, or all                                                      |
 | `bd n`, `be n`                                      | disable / enable breakpoint n                                                   |
+| `w start [end] [r\|w\|rw]`                          | list watchpoints, or set one (up to 4): stop after a read / write in the range  |
+| `wc n`, `wc *`                                      | clear watchpoint n, or all                                                      |
 | `s [n]`                                             | step one instruction (or n)                                                     |
 | `n`                                                 | step over a subroutine call (JSR, BSR, LBSR, SWI)                               |
 | `u addr`                                            | run until addr                                                                  |
@@ -661,17 +664,21 @@ package). Without it, F9 does nothing.
 | `g [addr]`                                          | go (from addr if given)                                                         |
 | `fr [n]`                                            | run one frame (or n)                                                            |
 | `tk t`                                              | run to machine tick t                                                           |
+| `hist [n]`                                          | the last n instructions run (default 20), with their cycles and interrupts      |
 | `io`                                                | show the I/O chip registers (reading them here changes nothing)                 |
 | `scr`                                               | show the machine's text screen                                                  |
 | `v`                                                 | hide the monitor to see the picture (any key returns)                           |
 | `save "file" start end [exec] [raw\|bin\|s19\|cas]` | save memory to a file                                                           |
 | `load "file" [addr]`                                | load a file into memory                                                         |
+| `sym "file"`                                        | load symbols (`NAME EQU $1234` lines); `sym` alone shows how many               |
 | `?`                                                 | help                                                                            |
 
 Numbers are hexadecimal unless marked: `$` hex, `%` binary, `#` decimal.
 You can use register names in addresses (`x`, `y`, `u`, `s`, `pc`, `dp`;
 write `.a`, `.b`, `.d`, `.cc` for the ones that look like hex digits),
-`[e]` for the word stored at e, and `+` and `-`.
+`[e]` for the word stored at e, and `+` and `-`. After `sym`, symbol
+names work too (they win over hex: write `$beef` for the number), and `d`
+shows them as labels and in place of addresses.
 
 Pressing Enter on an empty line repeats `s`, `n`, `d` or `m`. Esc clears
 the line, Up brings back the last command. F11 opens the media menu from
@@ -691,7 +698,23 @@ Next's keyboard, SYMBOL SHIFT gives the red symbols (`" : ; , . / ? = + -
 monitor waits until all keys are released, so the machine does not see
 the Enter.
 
-Not in this version: a line assembler, watchpoints and a trace history.
+**The assembler** (`a addr`) takes one instruction per line, written as
+for asm6809 or lwasm, and as `d` shows it: numbers are **decimal** unless
+written `$hex` or `%binary` (`'A` is a character, `*` the current
+address); `<` forces direct page (or an 8-bit offset), `>` extended (or a
+16-bit offset); a plain address is extended. `fcb`, `fdb` and `fcc` put in
+bytes, words and text; `;` starts a comment. The prompt shows the address,
+the message line shows the bytes written; a line with a mistake stays on
+the command line to be fixed. An empty line (or Esc) ends.
+
+**Watchpoints** stop the machine after the instruction that read or wrote
+the watched memory (checked on every bus cycle, as XRoar does); the
+message line says which one, the address, the byte and the instruction's
+address (`watch 0 W 0402=41 by 3002`).
+
+**hist** shows the last instructions the machine ran (up to 512, oldest
+first), each with the cycles it took; `-- IRQ` (or FIRQ, NMI, SWI...)
+marks where an interrupt came in. Esc leaves the list.
 
 ## 16. Troubleshooting
 
@@ -773,7 +796,7 @@ ROM page.
   is no OS-9 driver for the SD card itself.
 * The default HDMI signal is slightly non-standard (section 12); the
   fallback version has one frame more delay and no 15 kHz VGA.
-* Debug monitor: no line assembler, watchpoints or trace yet. If it stops
+* Debug monitor: no 80-column screen or frozen picture yet. If it stops
   the machine in the very first moments after a cold reset (before the
   first picture), the picture rolls once more when it carries on.
 * The PS/2 keyboard's lights are not set.
@@ -782,6 +805,5 @@ ROM page.
   browser are designed and tested in simulation but still to be confirmed
   on a real KS3.
 
-Planned after v1.0: faster floating-point maths in turbo, more debug
-monitor features (line assembler, watchpoints, trace), and support for the
-Next's Raspberry Pi Zero.
+Planned after v1.0: faster floating-point maths in turbo, the debug monitor
+on the Next's Raspberry Pi Zero, and support for the Pi Zero in general.

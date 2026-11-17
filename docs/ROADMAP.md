@@ -174,7 +174,10 @@ Post-v1.0 extras, in order (user, 7 Nov, after M12; docs/investigations/hotspot-
      ROMs at load time and used only while turbo is above 1x; no menu row
      (Turbo shows "16x +FP"). Positive answer: test the updated Enhanced ROMs
      and point to them.
-5. **M11** phases 2-3; **M8** Pi Zero back end; **M13** KS2 basic Dragon 64
+5. **M11** phase 2: **built 17 Nov (branch m11p2: line assembler,
+   watchpoints, trace ring, symbols, I/O decode; yosys Dragon +299 LUT,
+   +232 FF, +0.5 BRAM; 80-column OSD and FB frozen frame left for a 2b)**;
+   phase 3 (Pi) after M8; **M8** Pi Zero back end; **M13** KS2 basic Dragon 64
    build, if wanted; investigations **M14** serial, **M15** network, **M16**
    Dragon Beta, **M17** NextDOS, **M18** hard disks (below). Research
    write-ups for M14, M15, M17 and M18 done 15 Nov (docs/investigations/).

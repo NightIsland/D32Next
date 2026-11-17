@@ -341,6 +341,14 @@ prompt:
 * `save "MON.BIN" 8000 80ff` Enter: "saved 256 bytes, BIN"; then `load
   "MON.BIN" 3000` and `cmp 3000 30ff 8000`: "same". The file is on the
   external card.
+* Phase 2 (builds from 17 Nov): `a 3000` Enter, then `LDA #'A`, `STA $0402`,
+  `RTS`, each Enter: the message line shows `3000: 86 41`, `3002: B7 04
+  02`, `3005: 39`; an empty Enter ends. `d 3000` lists the three lines.
+  `w 402 402 w`, `r pc=3000`, `s 9`: it stops with "watch 0 W 0402=41 by
+  3002" (and an `A` on the Dragon's screen); `s`, then `hist 5`: the last
+  instructions with their cycles (LDA 2, STA 5); any key; `wc *`. `io`:
+  the decoded lines (IRQ, sound, VDG, SAM) make sense for BASIC (HS/FS on,
+  sound DAC on, text mode).
 * `bc *` Enter, `g` Enter: BASIC runs on and takes keys normally (no stray
   Enter). Also try PS/2 symbols (`"`, `$`, `=`) and on the membrane SYMBOL
   SHIFT + P / L / J.

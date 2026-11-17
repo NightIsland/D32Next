@@ -24,6 +24,57 @@ docs/BOARD.md "CPU debug monitor (M11)"; register map: dragon_core.v header
   whose names are hex digits.
 * Cost (yosys): +832 LUT, +367 FF in the Dragon top (design: ~450 / ~275).
 
+**As built (phase 2, 17 Nov, branch m11p2).** Items 1-4 of the phase-2
+table; the 80-column OSD, the FB frozen frame and the `e` editor screen were
+left out (LUT budget, below). Differences from the design:
+* **Line assembler** `asm6809()` in `fw/dis6809.c`: it scans the
+  disassembler's table by name (no second table). Its syntax is asm6809 /
+  lwasm, which is also what `d` prints: decimal by default, `$` hex, `%`
+  binary, `'c`, `*`, symbols; `<` direct / 8-bit, `>` extended / 16-bit; a
+  plain address is extended; an indexed offset takes the size its literal
+  asks for (decimal: the smallest, `$xx`: 8-bit, `$xxxx`: 16-bit), PCR the
+  smallest that fits. XRoar's undocumented names (`NGC`, `NEG*`...) are
+  accepted. `fcb fdb fcc`, `;` comments. Host test `sim/system/asmtest.c`
+  (dbgstep scenario `asm`): every opcode of the three pages in every mode
+  (all 256 postbytes of the indexed, TFR/EXG and stack modes), 28,478 lines:
+  dis -> asm -> dis gives the same text; the 15,782 canonical documented
+  encodings give the same bytes, and lwasm gives those bytes too (asm6809
+  is not installed here; lwasm is).
+* **Watchpoints**: WP0-3 at 0x098 + 2n ({last, first}) / 0x099 + 2n ({W,
+  R}); checked at the CPU strobe on `cyc_addr/rnw/data` (dead $FFFF cycles
+  included); the first hit since the last stop is latched (WHIT 0x0A0 =
+  {wp, rnw, data, address}, WPC 0x0A1 = the PC of the last boundary before
+  it) and stops at the next boundary (reason 6). The reference is XRoar's
+  own watchpoint list: 0008 `XREF_DBG_WP` registers its handler with
+  `bp_watchpoint_add` and logs the hit at the next hook. Gate `dbgwp`
+  (screen writes, PIA reads, vectors + dead cycles, four at once on the
+  stack: ~9,200 hits, all = XRoar); mutant `wpmut` (in `dbgmut`): dead
+  cycles unchecked must fail.
+* **Trace ring**: 512 x 32 (not 36: the register port is 32 bits), one
+  RAMB18: {cycles since the previous entry (13 bits, saturating), the last
+  vector fetched since then, PC}, written when the CPU reaches a boundary
+  (stopped there or not; again after a register edit there), so the newest
+  entry at a stop is the stop's own PC. HIDX 0x0C0 (R: write index + wrap,
+  W: read index), HDATA 0x0C1 (auto-increment; the BRAM address is the
+  next index, so back-to-back reads work). Cleared by a cold reset. Gate
+  `dbghist`: 6 rings, 3,072 entries = XRoar's hooks (PC; cycles from the
+  bus trace; vector).
+* The flops loaded at the CPU strobe (dbg_wh*, dbg_wpc, dbg_h[cvw]) join
+  dbg_cyc in ks3_dead1.xdc / dead1real.tcl; dbgx_hri/dbgx_hq (register
+  port, any clk) fall under ce_excl's `dbgx_*`.
+* Firmware: `a addr` (prompt `AAAA>`, shows the bytes written; an empty
+  line or Esc ends), `w start [end] [r|w|rw]`, `wc n|*`, `hist [n]` (a
+  page: PC, cycles, disassembly, `-- IRQ` between), `sym "f"` (`NAME EQU
+  $1234` / `NAME = 1234`, 512 names of 15 chars; any case; symbols win over
+  hex in expressions, `$beef` is the number), `d` shows label rows and
+  operand names, the `io` page decodes the interrupts, sound mux/DAC, tape
+  motor, VDG mode and SAM. Overlay 29 KiB code + 12 KiB bss (of 48).
+* Cost (yosys, total design): Dragon +299 LUT, +232 FF, +1 RAMB18 (0.5
+  tile); CoCo +312 LUT, +232 FF, +1 RAMB18. Plan was ~+115 for these two (+50 for 80 columns):
+  the four range comparators (two 16-bit compares each) and the wider read
+  mux cost more than estimated, so the 80-column mode and the FB freeze
+  wait (phase 2b, if wanted).
+
 Request (user, 31 Oct): Phoebus Dokos wants CPU debugging in every core. The
 user wants a full machine-code monitor, not GDB: registers and memory view/edit,
 a 6809 disassembler and a line assembler for patching live code, breakpoints,

@@ -31,9 +31,10 @@ use it: [GUIDE.md](GUIDE.md).
   keep real time), plus **fast disk** (no waiting for the disk to
   turn; at any speed, 1x included; off by default).
 * **i-MMU-nity memory expansion** (512K or 2 MB) for NitrOS-9 Level 2.
-* **CPU debug monitor (F9):** registers, memory, disassembler, 8
-  breakpoints, step, step over, run to address or frame, I/O view, and
-  memory saved to or loaded from the SD card.
+* **CPU debug monitor (F9):** registers, memory, disassembler and line
+  assembler, 8 breakpoints, 4 watchpoints, step, step over, run to
+  address or frame, a history of the last 512 instructions, symbols, I/O
+  view, and memory saved to or loaded from the SD card.
 * **Video:** HDMI 720x576 at 50 Hz (Dragon) or 720x480 at 60 Hz (CoCo),
   locked to the machine for smooth motion; VGA at 31 kHz or 15 kHz RGB;
   scanlines; CoCo artefact colours. A fallback HDMI version is available
@@ -112,7 +113,7 @@ there is hardware evidence otherwise.
 * The fallback HDMI version has about one frame more delay, repeats or
   drops a frame every few seconds, and has no 15 kHz VGA.
 * Dragon 32 HDMI sound runs at 48.3 kHz instead of 48 kHz.
-* Debug monitor: no line assembler, watchpoints or trace yet; a stop in the
+* Debug monitor: 40 columns only (no 80-column screen); a stop in the
   first moments after a cold reset causes one extra picture roll.
 * The PS/2 keyboard's lights are not set.
 

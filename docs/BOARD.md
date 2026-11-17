@@ -940,12 +940,13 @@ Next's own turbo.
 ## CPU debug monitor (M11)
 
 A machine-code monitor on the OSD over the stopped Dragon (or CoCo):
-registers, memory, a 6809 disassembler with XRoar's mnemonics, 8
-breakpoints, step / next / until / finish / go, frame and tick steps, an
-I/O view, the text screen, and memory blocks saved to / loaded from either
-SD card. Design and rationale: docs/investigations/debug-monitor.md
-(phase 1 is built; the line assembler, watchpoints, a trace ring, an 80-column
-mode and the Pi server are phases 2-3).
+registers, memory, a 6809 disassembler with XRoar's mnemonics and a line
+assembler, 8 breakpoints, 4 read/write watchpoints, step / next / until /
+finish / go, frame and tick steps, a 512-instruction trace ring, symbols,
+an I/O view, the text screen, and memory blocks saved to / loaded from
+either SD card. Design and rationale: docs/investigations/debug-monitor.md
+(phases 1 and 2 are built, without phase 2's 80-column mode and FB frozen
+frame; the Pi server is phase 3).
 
 * **Core**: the debug unit in `dragon_core` (`DEBUG = 1`, register map in
   its header, "DEBUG") stops the **whole machine** through `cep`, exactly at
@@ -960,7 +961,12 @@ mode and the Pi server are phases 2-3).
   and written (live patches) in SRAM; I/O comes from side-effect-free
   shadows, so a monitor read never clears a PIA flag. With nothing armed
   the unit is idle: `cep`, the CPU and the RAM port are unchanged (every
-  gate runs with it built in).
+  gate runs with it built in). **Watchpoints** (phase 2) compare every CPU
+  cycle (dead $FFFF cycles too) against 4 ranges and stop at the next
+  boundary, latching the first hit; the **trace ring** (one RAMB18, 512 x
+  32) takes {PC, cycles since the last entry, vector fetched} at every
+  boundary (sim/system `dbgwp`, `dbghist`: = XRoar's watchpoint check and
+  hooks). The flops loaded at the CPU strobe are in ks3_dead1.xdc's set.
 * **Board**: `dbg_stop` is high in the first held ce clk already; `c_stop =
   c_pause | dbg_stop` takes over the write-side stream there, `c_pause` is
   set with the core's last written position and released by the usual
@@ -978,7 +984,7 @@ mode and the Pi server are phases 2-3).
   pause": with [0] the OSD and keys go to the helper but the board does not
   pause (the debug unit holds the core, and a step can run it while the
   keys stay with the monitor).
-* **Firmware**: the monitor is an overlay, `fw/d32mon.bin` (~22 KiB),
+* **Firmware**: the monitor is an overlay, `fw/d32mon.bin` (~29 KiB, +12 KiB bss),
   linked at SRAM 0x114000 (`fw/mon.ld`, `fw/mon.h`) and loaded at start-up
   from `0:/machines/<dragon|coco>/d32mon.bin` (the SD package has it); the
   resident firmware (BRAM) gets only the loader and the hook (~0.5 KiB)
@@ -986,7 +992,9 @@ mode and the Pi server are phases 2-3).
   from SRAM (~2 MIPS). The monitor code (`fw/mon.c`) works only through
   `struct dbg_ops` (`fw/dbg.h`; `fw/dbg_hw.c` over the core's registers),
   so a Pi client can reuse it; `fw/dis6809.c` is a compressed port of XRoar's
-  `mc6809_trace.c` table (`tools/helper/distab.py`).
+  `mc6809_trace.c` table (`tools/helper/distab.py`), and its `asm6809()`
+  assembles one line by scanning the same table (sim/system `asmtest.c`:
+  the round trip over every opcode and mode, = lwasm's bytes).
 
 **Use.** F9 (or NMI + 9) stops the machine at the next instruction and opens
 the monitor; F9 again (or `g`) resumes. A breakpoint hit opens it too.
@@ -999,23 +1007,27 @@ ASCII), the command line and a message line.
 | `r [reg=v ...]` | show / set registers (`x y u s pc dp a b d cc`; `cc=EFHINZVC` as 8 letters or dots) |
 | `m a [= b b "text"]` | memory pane at a / write bytes |
 | `f s e b..`, `mv s e d`, `fd s e b..`, `cmp s e d` | fill, move (overlap-safe), find, compare |
-| `d [a]` | disassemble from a (PC) |
+| `d [a]` | disassemble from a (PC); with symbols: label rows, operand names |
+| `a a` | line assembler at a (asm6809 / lwasm syntax: decimal, `$` hex, `<` `>`; `fcb fdb fcc`); an empty line ends |
 | `b [a]`, `bc n\|*`, `bd n`, `be n` | breakpoints: list / set, clear, disable, enable |
+| `w s [e] [r\|w\|rw]`, `wc n\|*` | watchpoints: list / set (stop after the access), clear |
 | `s [n]`, `n`, `u a`, `fin`, `g [a]` | step n, next (over JSR/BSR/LBSR/SWIx), until, finish, go |
 | `fr [n]`, `tk t` | run n frames, run to tick t (XRoar's tick numbers) |
+| `hist [n]` | the last n instructions (trace ring): PC, cycles, disassembly, interrupts |
+| `sym "f"` | symbols from a file (`NAME EQU $1234`: asm6809 `-s`, lwasm `--symbol-dump`) |
 | `io`, `scr`, `v` | I/O registers (no side effects), the Dragon's text screen, hide the OSD |
 | `save "f" s e [x] [raw\|bin\|s19\|cas]`, `load "f" [a]` | memory to / from a file (volume 1, the external card, unless `0:/...`): raw; BIN = DragonDOS (CoCo: DECB); Motorola S19; CAS for CLOADM |
 | `?` | help |
 
 Numbers are hex (`$` hex, `%` binary, `#` decimal); registers `x y u s pc dp`
-(and `.a .b .d .cc`), `[e]` = the word at e, `+ -`. Enter on an empty line
+(and `.a .b .d .cc`), symbols, `[e]` = the word at e, `+ -`. Enter on an empty line
 repeats `s`, `n`, `d`, `m`. Esc clears the line, Up recalls the last one,
 F11 opens the media menu (and returns). PS/2 keys use the US layout; on the
 membrane, SYMBOL SHIFT gives the red legends (`" : ; , . / ? = + - * < >`
 ...), CAPS + 0 = delete. On `g` the monitor waits until all keys are up, so
 the Dragon never sees the Enter.
 
-## Build and install## Build and install
+## Build and install
 
 1. **Bitstream** (Vivado 2023.1 or later, free edition; part xc7a35tcsg324-2):
    ```
@@ -1128,7 +1140,9 @@ diagnostics screen shows them, and MIC = DAC bit 5.
   in; a breakpoint (`b bbcc`, `g`) re-opens the monitor; register and memory
   edits (the poke is checked in the core's RAM), disassembly, `s 10`, `n`,
   `fin`, `u`, `fr 2`; `save` in BIN, S19, CAS and raw, `load` back and
-  `cmp`; the I/O and text-screen pages; `g`, then the Dragon takes keys
+  `cmp`; phase 2: `sym` (a symbol file on the external card), `a` with
+  symbols, `d` with labels, a watchpoint hit while stepping the new code,
+  `hist`; the I/O and text-screen pages; `g`, then the Dragon takes keys
   again (`?1+1`); NMI + 9 breaks in, F9 resumes; a breakpoint at $B3B4
   after a power cycle (the core stops at tick 64, before the board's
   `fs_seen`). Every frame checked as in `video` (seamless stops and
@@ -1136,7 +1150,7 @@ diagnostics screen shows them, and MIC = DAC bit 5.
   stack high-water printed. On the host: the four files (mtools) against
   the ROM (`tools/helper/dbgfiles.py`), `fsck.fat -n` clean. The core-level
   checks against XRoar are sim/system `make dbgbp dbgstep dbgedit dbgbrk
-  dbgmut` (see its Makefile: patch 0008, `tools/dbgcheck.py`).
+  dbgmut dbgwp dbghist` (see its Makefile: patch 0008, `tools/dbgcheck.py`).
 * `e2e` (= `dos` = `cas`; slow, not in `all`; DOS_LOAD build, `--no-ce`):
   `e2e.script` with the `mkcards.py` cards: F11, Drive 1, browse to
   `TEST.DSK`, mount; `DIR`, `LOAD"HELLO"`, `RUN` (`LOADED OK`), `SAVE"NEW"`
