@@ -1399,3 +1399,5 @@ Spec: ROADMAP "Validation extras".  Progress note: docs/progress/tmgtest.md.
    during the typing) fails the nominal-ratio check, which identifies frames
    by content and so needs distinct frames (`make fb` uses --nmi, fbrate
    --want any): not a frame-buffer fault.
+5. **Gates** (18 Nov, on master 9edd1a3): sim/system tmgtest-short, tmgtest,
+   ghost, cart, warm, d64-short, rate PASS; smoke PASS.

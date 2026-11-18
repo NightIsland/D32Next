@@ -26,7 +26,7 @@
   (8.6, 9.1-9.6 "IRQ SUPPRESSED"; menu 4 on the 64, menu 5 except 11.6 on
   the 32).  Docs: TESTPLAN 12a, ROADMAP, RELEASE-NOTES done.
 
-## In progress / next
+## In progress / next (all done)
 - Board model DONE (ISSUES item 4): DOS_LOAD HDMI build PASS, FB build
   frames OK (repeat/drop count artefact).
 - ISSUES entry; rebase; final gates: GATES='sim/system:tmgtest-short
@@ -41,12 +41,9 @@
   sim/system:rate' sh tools/gates.sh; LANES=1 sh tools/gates.sh smoke"
   > sim/gates/final.log 2>&1 &`
 
-## Gates passed
-- 18 Nov: tmgtest-short, tmgtest, ghost, cart, warm, d64-short, rate (all
-  PASS, sim/gates/gates.txt).  Smoke running (sim/gates/smoke.txt);
-  container restart 18 Nov: restarted with `setsid nohup sh -c "LANES=1 sh
-  tools/gates.sh smoke" > sim/gates/final2.log 2>&1 &` (cmp m2 dbgbp
-  fmt-short already PASS).
+## Gates passed (DONE 18 Nov; not merged)
+- targeted: tmgtest-short, tmgtest, ghost, cart, warm, d64-short, rate PASS
+- smoke: all PASS (DONE smoke, 0 FAIL, 4 cached).
 
 ## Pitfalls
 - Typed keys take 6 frames each (hold 3 + gap 3): EXEC 49152\n ends ~frame 132.
