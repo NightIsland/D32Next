@@ -43,7 +43,10 @@
 
 ## Gates passed
 - 18 Nov: tmgtest-short, tmgtest, ghost, cart, warm, d64-short, rate (all
-  PASS, sim/gates/gates.txt).  Smoke running (sim/gates/smoke.txt).
+  PASS, sim/gates/gates.txt).  Smoke running (sim/gates/smoke.txt);
+  container restart 18 Nov: restarted with `setsid nohup sh -c "LANES=1 sh
+  tools/gates.sh smoke" > sim/gates/final2.log 2>&1 &` (cmp m2 dbgbp
+  fmt-short already PASS).
 
 ## Pitfalls
 - Typed keys take 6 frames each (hold 3 + gap 3): EXEC 49152\n ends ~frame 132.
