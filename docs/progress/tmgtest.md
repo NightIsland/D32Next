@@ -42,7 +42,8 @@
   > sim/gates/final.log 2>&1 &`
 
 ## Gates passed
-(none yet)
+- 18 Nov: tmgtest-short, tmgtest, ghost, cart, warm, d64-short, rate (all
+  PASS, sim/gates/gates.txt).  Smoke running (sim/gates/smoke.txt).
 
 ## Pitfalls
 - Typed keys take 6 frames each (hold 3 + gap 3): EXEC 49152\n ends ~frame 132.
