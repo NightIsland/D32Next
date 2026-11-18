@@ -19,7 +19,7 @@
 ## In progress / next
 - system becker gate scenarios all equal to XRoar; board becker PASS; synth deltas in the plan doc
   (Dragon +97 LUT, CoCo +250 LUT, +144 FF, +1 RAMB18 each).
-- Rebased on master 9edd1a3 (os9dw merged; its GUIDE subsection moved under section 18).
+- Rebased on master 210c45a (os9dw + tmgtest merged; os9dw GUIDE subsection moved under section 18).
 - Running: sim/gates/becker_run.sh (targeted, then smoke; log sim/gates/becker_run.log, RUN-DONE at the end).
 - Then: report (no merge).
 
