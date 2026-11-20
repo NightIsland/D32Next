@@ -21,20 +21,23 @@
 - 4. GUIDE, MEDIA, BOARD, RELEASE-NOTES, ISSUES 2026-11-20 written.
 - Rebased onto master de16022 (splash PNGs now tracked; symlink removed).
 
+- romhome PASS (both runs), helper PASS (menu.script line 89 fixed).
+- Rebased on master de16022 (unchanged since).
+
 ## In progress / next
-- romhome run (sim/board/out_romhome.log), then fix menu.script line 89
-  (truncated long-name header, label now "D:") from the helper run.
-- Final: rebase on master, clear sim/gates/gates.txt + smoke.txt, run
-  targeted gates, then smoke; package check on RC1 bits.
+- Final gates running (setsid chain, pid in sim/gates/hwfix.pid; logs
+  sim/gates/hwfix-gates.log, hwfix-smoke.log, ends with ALLDONE).
+  If interrupted: restart the same chain (summary files keep PASS lines).
 
 ## Re-run
 - package: `sh tools/next/release.sh test /home/claude/rc1-bits <scratch>/pkg`
   then cmp machines/X/core*.bit with /home/claude/ref/hf2/X.bit
-- gates: GATES='sim/board:all-short sim/board:cocoall sim/board:romhome sim/board:roms sim/board:fmt-short sim/system:media-short sim/system:fmt-short' J=1 LANES=1 sh tools/gates.sh
-  then: LANES=1 sh tools/gates.sh smoke
+- gates: GATES='sim/board:all-short sim/board:cocoall sim/board:roms sim/board:os9-short sim/board:rec sim/board:e2e' LANES=1 sh tools/gates.sh
+  then: LANES=1 sh tools/gates.sh smoke   (roms includes romhome)
 
 ## Gates passed
 - (none yet)
 
 ## Pitfalls
+- .claude/ is untracked here: never add it.
 - 2 cores shared with /home/claude/becker: J=1, one heavy sim at a time.
