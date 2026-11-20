@@ -31,11 +31,12 @@
 - Helper RAM: 3079 bytes stack left (assert 3072). Don't add fw code
   without trimming elsewhere.
 
+- yosys vs master: LUT +22, FF +53, INV +17, XADC +1 (ISSUES item 6).
+
 ## In progress / next
-- yosys synth: base (master RTL in scratchpad/base) then this tree
-  (sim/board/out_synth.log); report LUT/FF/BRAM/DSP deltas.
-- Then final gates (rebase on master first, clear sim/gates/gates.txt and
-  smoke.txt), then smoke. Earlier gate chain was stopped (nothing PASSed).
+- Final gates running since rebase on de16022 (setsid chain pid 9652; logs
+  sim/gates/hwfix-gates.log then hwfix-smoke.log, ALLDONE at the end).
+  If interrupted: rm -rf sim/*/build, restart the same chain (summaries keep PASS).
 
 ## Re-run
 - package: `sh tools/next/release.sh test /home/claude/rc1-bits <scratch>/pkg`

@@ -1481,6 +1481,7 @@ with the 1.0-RC1 package.
    to 0, so XADC1 [31] stays 0 and nothing is shown: the gates check only
    that nothing else changed.  Helper RAM: B + D left 3079 bytes for the
    stack (assert 3072; high-water ~880): ROM settings 40 bytes, a shared
-   basename_(), the formatter's single digit loop.  yosys deltas: see the
-   hwfix report / progress note.
+   basename_(), the formatter's single digit loop.  yosys (synth_xilinx, Dragon
+   build) vs master de16022: LUT 17424 -> 17446 (+22), FF +53 (FDRE +52,
+   FDSE +1), INV +17, XADC +1, BRAM and DSP unchanged.
 
