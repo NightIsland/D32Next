@@ -469,6 +469,7 @@ static void page_io(void)
     p = st_(p, (const char *const[]){ " slow", " A/D", " fast", " fast" }[s >> 11 & 3]);
     st_(p, s >> 15 & 1 ? " map 1" : "");
     prow(15, b, A_N);
+    prow(17, xadc_text(b) ? b : "FPGA (no XADC readings)", A_N);   // hwfix
     wait_key();
 }
 

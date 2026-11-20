@@ -44,6 +44,7 @@
 #include "mon.h"
 #include <string.h>
 
+char *basename_(const char *n) { const char *s = strrchr(n, '/'); return (char *)(s ? s + 1 : n); }
 static char cfg_path[36];                     // ROM_DIR d32next.cfg: the settings file (KS3: on the home card)
 
 #define SLOT_DRV(d)  (0x120000u + (uint32_t)(d) * 0xB8000u)
@@ -138,7 +139,7 @@ void media_init(int pass)                      // 0: machine=, rom=, dos= (the R
                 char *d = set[k];
                 int i = 0;
                 if (k > 4) { if (*v >= '0' && *v <= "2412"[k - 5]) *d = *v - '0'; continue; }   // a digit 0..max
-                for (; i < 12 && v[i] > ' '; i++) d[i] = v[i];
+                for (; i < ROMN - 1 && v[i] > ' '; i++) d[i] = v[i];
                 d[i] = 0;
             }
         if (!pass || !(bar = strchr(v, '|'))) continue;
@@ -506,7 +507,7 @@ int media_mount(int s, const char *path, const char *name, int save)
 #define PG_ROM  0x030000u                      // page 12 (ks3_board ROM_PAGE)
 #define PG_DOS  0x034000u                      // page 13 (DOS_PAGE), 8 KiB
 #define PG_ROM2 0x03C000u                      // page 15 (ROM2_PAGE): Dragon 64 IC18
-char rom_name[13] = "d32.rom", dos_name[13] = "ddos10.rom", ext_name[13] = "extbas11.rom", d64_name[2][13] = { "d64_1.rom", "d64_2.rom" };
+char rom_name[ROMN] = "d32.rom", dos_name[ROMN] = "ddos10.rom", ext_name[ROMN] = "extbas11.rom", d64_name[2][ROMN] = { "d64_1.rom", "d64_2.rom" };
 char rom_msg[48], rom_dir[24], rom_cards[40];
 uint8_t rom_err, machine64, coco, art_mode, turbo, mmu, fastdisk, home, other;
 
@@ -534,7 +535,7 @@ int media_roms(int force)                      // force: the menu changed the ch
     static const uint32_t nt[16] = { 0x00000000, 0x1db71064, 0x3b6e20c8, 0x26d930ac, 0x76dc4190, 0x6b6b51f4,
         0x4db26158, 0x5005713c, 0xedb88320, 0xf00f9344, 0xd6d6a3e8, 0xcb61b38c, 0x9b64c2b0, 0x86d3d2d4,
         0xa00ae278, 0xbdbdf21c };             // CRC-32 (zlib), a nibble at a time
-    static char path[32];
+    static char path[ROMN + 24];
     uint32_t st = HW_ROM, lcrc[2] = { HW_ROMCRC, HW_CARTCRC }, c = ~0u, cc = 0, pz = 2;
     if (st & ROM_SA) return 0;                 // standalone: the ROMs are in the bitstream
     if (force) {
@@ -549,10 +550,10 @@ int media_roms(int force)                      // force: the menu changed the ch
     rom_msg[0] = 0;
     rom_err = 0;
     for (int k = 0; d64 && k < 2; k++) {       // both Dragon 64 ROMs there? else a Dragon 32
-        cpy(cpy(path, ROM_DIR), d64_name[k]);
+        cpy(strchr(d64_name[k], ':') ? path : cpy(path, ROM_DIR), d64_name[k]);   // a name in ROM_DIR, or a path
         int h = bd_open(path, BD_READ), bad = h < 0 || bd_size(h) != 16384;
         if (h >= 0) bd_close(h);
-        if (bad) { cpy(cpy(cpy(rom_msg, path + strlen(ROM_DIR)), h < 0 ? ": missing" : ": wrong size"), ", D32"); d64 = 0; two = 0; }
+        if (bad) { cpy(cpy(cpy(rom_msg, basename_(path)), h < 0 ? ": missing" : ": wrong size"), ", D32"); d64 = 0; two = 0; }
     }
     for (int k = 0; k < 3; k++) {              // BASIC (D64: IC17; CoCo: Extended BASIC), D64 IC18 (CoCo: Colour BASIC), DOS
         if ((k == 1 && !two) || (k == 2 && !dos)) continue;
@@ -560,7 +561,7 @@ int media_roms(int force)                      // force: the menu changed the ch
         uint32_t n = k == 2 || coco ? 8192 : 16384, base = k == 2 ? PG_DOS : !k ? PG_ROM : coco ? PG_ROM + 8192 : PG_ROM2, fc = 0;
         cc = c;                                // D64 IC18 / CoCo BASIC: cc goes on over both (the board's ROMCRC)
         c = ~0u;
-        cpy(cpy(path, ROM_DIR), nm);
+        cpy(strchr(nm, ':') ? path : cpy(path, ROM_DIR), nm);
         int h = bd_open(path, BD_READ);
         if (h < 0) why = "missing";
         else if (bd_size(h) != n) why = "wrong size";
@@ -583,14 +584,14 @@ int media_roms(int force)                      // force: the menu changed the ch
         con_putc('\n');
         char *p = rom_msg[0] ? 0 : rom_msg;    // the first issue is shown
         if (why) {
-            if (p) cpy(cpy(cpy(cpy(p, nm), ": "), why), fw ? ", firmware's kept" : k == 2 ? ", no DOS" : "");
+            if (p) cpy(cpy(cpy(cpy(p, basename_(nm)), ": "), why), fw ? ", firmware's kept" : k == 2 ? ", no DOS" : "");
             if (!fw) { if (k == 2) dos = 0; else rom_err = 1; }
             else if (why[0] == 'r') reload = -1;       // a page is half written: no reload now
             if (k == 0) { d64 = 0; if (!coco) two = 0; }
             continue;
         }
         if (p && !rom_known(fc, coco ? 4 + k : k == 2 ? 3 : k ? 2 : d64)) {
-            p = cpy(cpy(p, nm), ": unknown CRC ");
+            p = cpy(cpy(p, basename_(nm)), ": unknown CRC ");
             for (int i = 7; i >= 0; i--) *p++ = "0123456789ABCDEF"[fc >> 4 * i & 15];
             *p = 0;
         }

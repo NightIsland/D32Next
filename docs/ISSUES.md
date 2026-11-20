@@ -1441,14 +1441,46 @@ with the 1.0-RC1 package.
    folder, CS0 wins (we do not read the boot card or NR 0x0A from the
    firmware).
 3. **Power report.** A reviewer's Vivado run showed "Total On-Chip Power
-   105.165 W, junction 125 C".  Not reproducible here (no Vivado).  Our XDC
-   has one create_clock (clk50 on clock_50_i, 20 ns); everything else is
-   MMCM-derived (c1_x 3.516 ns = 284 MHz only feeds mmcm2's input).  Most
-   likely the run lacked rtl/board/ks3_timing.xdc (then no clock at all
-   reaches the logic and the vectorless estimate runs away) or its flow
-   produced a combinational loop or logic clock; I/O loads or operating
-   conditions cannot account for ~100 W.  build.tcl now writes
-   check_timing.rpt and power.rpt (hierarchical, per clock) after routing;
-   tools/vivado/power.tcl writes them from an existing post_route.dcp.
+   105.165 W, junction 125 C" (105-130 W in his runs).  It came from his
+   own Vivado project (MMCM 27.7 W, I/O 42.6 W: a clock mis-specified
+   there), not from our flow.  The user's report_power on the RC1 Dragon
+   build's post_route.dcp (build.tcl): 0.769 W total (dynamic 0.694,
+   static 0.075), junction 28.7 C at Vivado's default environment (25 C,
+   theta-JA 4.8 C/W = medium heat sink + 250 LFM; the KS3 has none: expect
+   ~10-15 C more), confidence Low; MMCM 0.483, I/O 0.149, BRAM 0.031,
+   clocks 0.012, signals 0.010, logic 0.009 W.  build.tcl now writes
+   check_timing.rpt and power.rpt (hierarchical, per clock) after routing
+   with `set_operating_conditions -heatsink none -airflow 0`;
+   tools/vivado/power.tcl does the same from an existing post_route.dcp.
+   On hardware: the menu's XADC line (item 6).
    What to read: docs/BOARD.md "Power estimate".
+4. **Evidence for 2 (user, 20 Nov).** With the RC1a package the core opened
+   the menu with "d32.rom: missing".  His internal slot holds the bootable
+   card (cores, machines/dragon/ with the ROMs), the external slot a card
+   with Dragon programs: on the KS3 the internal card is not CS0 (internal
+   = CS1, or the swap is active), so our old "Internal" = CS0 label was
+   wrong.  The home detection covers it; labels come from the detected home
+   card (C:/D:), nothing assumes which CS is internal.
+5. **ROM chooser on either card** (in case the detection picks the wrong
+   card).  The ROM page's browser lists folders too; Backspace from its
+   start folder goes to the card list, then the page.  A ROM outside
+   ROM_DIR is saved as "<vol>:/SFN/SFN" (rom=, dos=, ext=, d64rom1/2=;
+   ROMN 40 bytes incl. NUL); media_roms opens a value with ':' as a path,
+   else ROM_DIR + name; the page and the ROM messages show base names; the
+   D64 IC18 name is derived in the file name only.  Sim: romhome run 2
+   picks 1:/ROMS/D32.ROM through the card list (loaded, cold reset).
+6. **XADC (die temperature, VCCINT, VCCAUX).**  ks3_top instantiates XADC
+   with no attributes (default mode: on-chip sensors, calibration,
+   averaging; ADCCLK = clk_sys / 2); helper.v reads DRP status registers 0,
+   1, 2 in a loop and exposes them as XADC0 (0x48: [15:0] temperature,
+   [31:16] VCCINT) and XADC1 (0x4C: [15:0] VCCAUX, [31] valid).  Firmware
+   (fw/hw.h xadc_text): T = code * 503.975 / 4096 - 273.15 (0.1 C,
+   rounded, 0 below 0 C), V = code * 3 / 4096 (10 mV) on the 12-bit code;
+   the menu's main screen row 1 "FPGA 43.2 C, VCCINT 1.00 V, AUX 1.80 V",
+   the monitor's io page row 17.  Sim: the testbenches tie xadc_do/xadc_rdy
+   to 0, so XADC1 [31] stays 0 and nothing is shown: the gates check only
+   that nothing else changed.  Helper RAM: B + D left 3079 bytes for the
+   stack (assert 3072; high-water ~880): ROM settings 40 bytes, a shared
+   basename_(), the formatter's single digit loop.  yosys deltas: see the
+   hwfix report / progress note.
 

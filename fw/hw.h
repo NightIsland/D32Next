@@ -32,6 +32,35 @@
                                 // build has none), [1] frozen frame (FB builds, while stopped),
                                 // [11:8] fg, [15:12] bg of the 80 columns; [1:0] cleared with MENU [0]
 
+#define HW_XADC0    REG(0x48)   // (hwfix) R [15:0] die temperature, [31:16] VCCINT (XADC codes in [15:4])
+#define HW_XADC1    REG(0x4c)   // R [15:0] VCCAUX, [31] readings valid (0 in sim: no XADC there)
+
+// "FPGA 43.2 C, VCCINT 1.00 V, AUX 1.80 V" into b (>= 40 bytes) from the XADC
+// codes (UG480: T = code * 503.975 / 4096 - 273.15, V = code * 3 / 4096, on
+// the 12-bit code); 0 if there are no readings.  Menu (main screen) and monitor (io page).
+static inline char *xadc_text(char *b)
+{
+    uint32_t a = HW_XADC0, x = HW_XADC1, v[3] = { (a >> 4 & 4095) * 503975u,   // 0.1 C, rounded (0 below freezing):
+                                                 ((a >> 20) * 300u + 2048) >> 12, ((x >> 4 & 4095) * 300u + 2048) >> 12 };   // 10 mV
+    if (!(x >> 31)) return 0;
+    v[0] = v[0] > 1118617600u ? (v[0] - 1118617600u) / 409600u : 0;   // (code * 503.975 / 4096 - 273.15) * 10 + 0.5
+    static const char l[] = "FPGA \0 C, VCCINT \0 V, AUX \0 V";
+    const char *s = l;
+    char *p = b;
+    for (int i = 0; ; i++) {
+        while (*s) *p++ = *s++;
+        s++;
+        if (i == 3) break;
+        char d[8], *q = d + 8;               // the digits backwards, the point 1 (C) or 2 (V) from the right
+        uint32_t n = v[i];
+        int dp = i ? 2 : 1;
+        do { *--q = '0' + n % 10; n /= 10; if (--dp == 0) *--q = '.'; } while (n || dp > -1);
+        while (q < d + 8) *p++ = *q++;
+    }
+    *p = 0;
+    return b;
+}
+
 // dragon_core media register port (map: dragon_core.v header)
 #define MR(i)       (*(volatile uint32_t *)(0x30000000u + 4u * (i)))
 #define MR_CTRL     MR(0x000)   // [3:0] drive present, [4] tape present, [11:8] drive wp

@@ -146,7 +146,12 @@ module ks3_board #(
     // machine clock (pkg2; ks3_top BUFGMUX_CTRL select, clk_sys): 0 = Dragon 32
     // chain (2 x 14.31818 MHz), 1 = Dragon 64 chain (2 x 14.218 MHz)
     output reg         clk_d64 = 1'b0,
-    output reg         vid_hold = 1'b0  // hold the TMDS serialisers in reset (around a switch)
+    output reg         vid_hold = 1'b0, // hold the TMDS serialisers in reset (around a switch)
+    // XADC DRP (hwfix; ks3_top's XADC, clk_sys; the sim ties xadc_rdy low)
+    output wire        xadc_en,
+    output wire [6:0]  xadc_addr,
+    input  wire [15:0] xadc_do,
+    input  wire        xadc_rdy
 );
 
 // ===========================================================================
@@ -1092,7 +1097,8 @@ helper #(.MEM_KB(HELPER_KB), .FW_HEX(FW_HEX), .VID_ART(COCO != 0 && COCO_PAL == 
     .rom_st({COCO_PAL != 0, COCO != 0, m64, no_dos, DOS_GO != 0, STANDALONE != 0, hold}), .rom_crc(~rom_crc), .cart_crc(~cart_crc),
     .vid_art(h_vid_art), .turbo(h_turbo), .mmu(h_mmu), .osd_m(osd_m),
     .rom_go(h_rom_go), .rom_nodos(h_rom_nodos), .rom_rel(h_rom_rel), .rom_d64(h_rom_d64),
-    .reboot_rq(key_reboot | btn_reboot), .reboot(h_reboot), .trap(h_trap));
+    .reboot_rq(key_reboot | btn_reboot), .reboot(h_reboot), .trap(h_trap),
+    .xadc_en(xadc_en), .xadc_addr(xadc_addr), .xadc_do(xadc_do), .xadc_rdy(xadc_rdy));
 
 // ===========================================================================
 // Line buffers (clk_sys write): 4 lines x 1024 ticks x 4 bits, ring slot =

@@ -25,7 +25,7 @@
 - Rebased on master de16022 (unchanged since).
 
 ## In progress / next
-- Final gates running (setsid chain, pid in sim/gates/hwfix.pid; logs
+- Final gates running (setsid chain, pid 3748; logs
   sim/gates/hwfix-gates.log, hwfix-smoke.log, ends with ALLDONE).
   If interrupted: restart the same chain (summary files keep PASS lines).
 

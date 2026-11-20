@@ -42,14 +42,17 @@ extern char rom_dir[24];               // "<home>:/machines/dragon/" or .../coco
 extern char rom_cards[40];             // "" or, no card had the folder: which cards were searched (menu)
 extern uint8_t home, other;
 #define ROM_DIR rom_dir
-extern char rom_name[13], dos_name[13], ext_name[13], d64_name[2][13];   // d64_name: settings d64rom1=, d64rom2= (romsel)
+// a ROM setting: a file name in ROM_DIR, or (ROM page, from any card or folder) "<vol>:/SFN/SFN"
+#define ROMN 40                        // "1:/" + two 8.3 folders + an 8.3 name
+char *basename_(const char *n);        // the file name of a ROM setting (after the last '/')
+extern char rom_name[ROMN], dos_name[ROMN], ext_name[ROMN], d64_name[2][ROMN];   // d64_name: settings d64rom1=, d64rom2= (romsel)
 extern uint8_t turbo;                  // CPU turbo 0..4 (settings turbo=, HW_TURBO; M10.2)
 extern uint8_t fastdisk;               // fast media 0/1 (settings fastdisk=, HW_TURBO bit 3; M10.3)
 extern uint8_t mmu;                    // i-MMU-nity 0 none, 1 512K, 2 2 MB (settings mmu=, HW_MMU; M9.2)
 #define M_DRIVES (mmu == 2 ? 1 : mmu ? 3 : 4)   // drives whose SRAM slot is clear of the MMU RAM
 extern uint8_t art_mode;               // artefact colours (CoCo; settings artefact=, HW_VIDEO)
 extern uint8_t machine64;              // settings machine=d64: Dragon 64 (M6; ROMs d64_1.rom + d64_2.rom)
-extern char rom_msg[48];               // ROM status for the menu ("" = all well)
+extern char rom_msg[48];               // ROM status (base names) for the menu ("" = all well)
 extern uint8_t rom_err;                // no usable BASIC ROM (rom_msg says which file)
 int  rom_known(uint32_t crc, int kind); // a known-good image: CRC-32; 0 D32 BASIC, 1 D64 IC17, 2 D64 IC18, 3 DOS
 void media_save(void);                 // write the settings file (M7: exported for the menu)

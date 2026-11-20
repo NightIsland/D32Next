@@ -16,8 +16,11 @@
 // + IC18, 16 KiB each, d64rom1= d64rom2=), "DOS ROM" (8 KiB, dos=); CoCo
 // "Color BASIC" (rom=), "Ext. BASIC" (ext=), "DOS ROM" (dos=), 8 KiB each.
 // Enter on a line lists "default (<standard name>)" (DOS: also "none") and
-// the files of that size in ROM_DIR; Enter on one saves it, reloads the ROMs
-// with a cold reset (as a DOS choice did) and returns to the page.  Dragon:
+// the folders and the files of that size in ROM_DIR; Backspace goes on to
+// the card list (then the page), so a ROM can come from any folder of either
+// card (hwfix: saved as "<vol>:/SFN/SFN", in ROM_DIR as its name).  Enter on
+// one saves it, reloads the ROMs with a cold reset (as a DOS choice did) and
+// returns to the page.  Dragon:
 // the Dragon 32 line makes the machine a Dragon 32, the Dragon 64 line a D64;
 // the IC18 file is the chosen IC17 name with its last '1' made '2' (d64_1.rom
 // -> d64_2.rom).  Back: the page -> the main screen.  M6: "Machine"
@@ -74,7 +77,7 @@ static int msel;                             // main screen row
 #define R_ROMS (M_SLOTS + 3)
 #define R_MACH (M_SLOTS + 4)
 #define R_ART  (M_SLOTS + 5)                 // CoCo only
-#define S_ROM  M_SLOTS                       // browsing ROM_DIR for ROM page line rl
+#define S_ROM  M_SLOTS                       // browsing for ROM page line rl (from ROM_DIR)
 #define S_ROMS (M_SLOTS + 1)                 // the ROM page
 static int rl, nfix;                         // ROM page line 0-2; list entries kept first
 static const char *rlab[6] = { "Dragon 32", "Dragon 64", "DOS ROM", "Color BASIC", "Ext. BASIC", "DOS ROM" },
@@ -106,7 +109,7 @@ static int before(const struct ent *a, const struct ent *b)   // dirs first, the
 static int add(void *ctx, const char *name, const char *sfn, uint32_t size, int isdir)
 {
     (void)ctx;
-    if (slot == S_ROM && (isdir || size != (!coco && rl < 2 ? 16384u : 8192u))) return 0;
+    if (slot == S_ROM && !isdir && size != (!coco && rl < 2 ? 16384u : 8192u)) return 0;   // ROMs: folders and files of the size
     if (n_ent == MAX_ENT) { more = 1; return 1; }
     int i = n_ent++, k = i;
     struct ent *e = &ents[k];
@@ -209,15 +212,19 @@ static void main_draw(void)
     if (slot == S_ROMS) {                    // the ROM page: its lines with the chosen files
         osd_text(1, 1, 38, ROM_DIR, A_BG);
         for (int r = 0; r < 3; r++) {
-            char b[28];
-            strcpy(b, RNAME(r));
-            if (r == 1 && !coco) strcat(strcat(b, " + "), d64_name[1]);
+            char b[2 * ROMN + 4];
+            strcpy(b, basename_(RNAME(r)));
+            if (r == 1 && !coco) strcat(strcat(b, " + "), basename_(d64_name[1]));
             osd_text(1, 3 + r, 12, rlab[r + 3 * coco], r == rl ? A_CUR : A_BG);
             osd_text(13, 3 + r, 26, b, r == rl ? A_CUR : A_DIR);
         }
-    } else for (int r = 0; r < MROWS; r++) {
+    } else {
+        char b[40];
+        if (xadc_text(b)) osd_text(1, 1, 38, b, A_INFO);   // hwfix: FPGA temperature and supplies
+    }
+    if (slot != S_ROMS) for (int r = 0; r < MROWS; r++) {
         uint8_t a = r == msel ? A_CUR : A_BG;
-        char b[28];
+        char b[2 * ROMN + 4];
         const char *v = "";
         osd_text(1, 3 + r, 11, r == R_TURBO ? "Turbo" : r == R_MMU ? "MMU" : r == R_FAST ? "Fast disk" : r == R_PWR ? "Power cycle" : mlabel[r], a);
         if (ROW_SLOT(r) >= 0) v = mslot[ROW_SLOT(r)].path[0] ? mslot[ROW_SLOT(r)].name : "-";
@@ -229,7 +236,7 @@ static void main_draw(void)
         else if (r == R_FAST) v = fastdisk ? "on" : "off";
         else if (r == R_ART) v = art_txt[art_mode];
         else if (r == R_ROMS)
-            v = HW_ROM & ROM_SA ? "built in (standalone)" : strcat(strcat(strcpy(b, HW_ROM & ROM_D64 ? d64_name[0] : rom_name), " + "), dos_name);
+            v = HW_ROM & ROM_SA ? "built in (standalone)" : strcat(strcat(strcpy(b, basename_(HW_ROM & ROM_D64 ? d64_name[0] : rom_name)), " + "), basename_(dos_name));
         osd_text(12, 3 + r, 27, v, *v || ROW_SLOT(r) >= 0 ? (r == msel ? A_CUR : A_DIR) : a);
         if (r < 4 && mslot[r].path[0] && mslot[r].ro) osd_text(36, 3 + r, 3, "RO", r == msel ? A_CUR : A_INFO);
     }
@@ -305,11 +312,14 @@ static void enter(void)
         strcat(disp, "/");
         strcat(disp, e->name);
     } else if (slot == S_ROM) {              // a ROM (default, none): saved, ROMs reloaded, cold reset
+        // in ROM_DIR its name, elsewhere (another folder or card) its path
+        const char *n = !e->sfn[0] ? (e->name[0] == 'n' ? "none" : rdef[rl + 3 * coco]) : strcmp(path, ROM_DIR) ? f : e->sfn;
         char *d = RNAME(rl), *o;
-        strcpy(d, e->sfn[0] ? e->sfn : e->name[0] == 'n' ? "none" : rdef[rl + 3 * coco]);
+        if (strlen(n) >= ROMN) { status = "Path too long"; menu_draw(); return; }
+        strcpy(d, n);
         if (!coco && rl < 2) machine64 = rl;
-        if (d == d64_name[0]) {              // IC18: the IC17 name with its last '1' made '2' (none: missing)
-            if ((o = strrchr(strcpy(d64_name[1], d), '1'))) *o = '2';
+        if (d == d64_name[0]) {              // IC18: the IC17 file name with its last '1' made '2' (none: missing)
+            if ((o = strrchr(basename_(strcpy(d64_name[1], d)), '1'))) *o = '2';
             else d64_name[1][0] = 0;
         }
         reload("ROMs changed, reset");
@@ -422,7 +432,7 @@ void menu_key(int k)
     case K_ENTER: enter(); return;
     case K_BACK:
         status = "";
-        if (slot == S_ROM) { path[0] = 0; vol = -1; slot = S_ROMS; break; }
+        if (slot == S_ROM && vol < 0) { path[0] = 0; slot = S_ROMS; break; }   // ROMs: folder, card list, page
         if (vol < 0) { slot = -1; break; }
         if (depth == 0) { vol = -1; sel = stack[0].sel; top = stack[0].top; }
         else {
@@ -450,7 +460,7 @@ void menu_open(void)
         if (!mounted[v]) mounted[v] = bd_mount(v) == 0;
     if (slot == S_ROM) {                     // ROM_DIR on the home card
         vol = home;
-        depth = 0;
+        depth = stack[0].sel = stack[0].top = 0;
         strcpy(path, ROM_DIR);
         strcpy(disp, ROM_DIR + 2);
         sel = top = 0;

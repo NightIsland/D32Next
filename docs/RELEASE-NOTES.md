@@ -105,6 +105,12 @@ there is hardware evidence otherwise.
   `machines/coco/`) for its ROMs, settings and debug monitor. The menu
   calls that card "C: boot card" and the other "D: other card". If no card
   has the folder, the menu says which cards it found and searched.
+* **ROMs from any folder or card.** The ROM page's file list now shows
+  folders, and Backspace leads to the list of cards, so each ROM can be
+  taken from anywhere on either card (saved with its path).
+* **FPGA temperature and supplies on the menu**, for example `FPGA 43.2 C,
+  VCCINT 1.00 V, AUX 1.80 V`, from the FPGA's built-in XADC; also on the
+  debug monitor's `io` page.  Vivado estimates the core at about 0.8 W.
 * Developers: the Vivado build also writes a power estimate and timing
   checks (`power.rpt`, `check_timing.rpt`); `tools/vivado/power.tcl` makes
   them from an existing build.

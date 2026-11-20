@@ -172,12 +172,16 @@ report_utilization -hierarchical -hierarchical_depth 4 -file $out/util_hier.rpt
 report_clocks -file $out/clocks.rpt
 report_clock_interaction -file $out/clock_interaction.rpt
 report_drc -file $out/drc.rpt
-# KS3 first hardware (ISSUES 2026-11-20): a reviewer's run showed 105 W.  Our
-# own estimate with our clocks (vectorless: 12.5 % default toggle), and the
+# KS3 first hardware (ISSUES 2026-11-20): a reviewer's own project showed
+# 105 W (a mis-specified clock); ours is 0.77 W.  Our estimate with our
+# clocks (vectorless: 12.5 % default toggle), and the
 # timing checks that expose its usual causes: unclocked registers,
 # unconstrained clocks, combinational loops.  tools/vivado/power.tcl does the
 # same on any post_route.dcp.
+# Environment: the KS3 has no heat sink and no fan (Vivado's default, a
+# medium heat sink and 250 LFM, gives a junction ~10-15 C too low)
 check_timing -file $out/check_timing.rpt
+set_operating_conditions -heatsink none -airflow 0
 report_power -hierarchical_depth 4 -file $out/power.rpt
 report_exceptions -file $out/exceptions.rpt
 report_timing -from [get_cells {board/core/cpu/Inst1_reg[1]}] -max_paths 3 -file $out/timing_cpu_to_sam.rpt

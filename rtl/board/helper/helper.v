@@ -82,6 +82,13 @@
 //                is stopped, a frame-buffer build shows the last machine
 //                frame instead of the OSD stream (ks3_board).  [1:0] are
 //                cleared when the menu closes.
+//   0x48 XADC0   (hwfix) R [15:0] die temperature, [31:16] VCCINT: the XADC
+//                status registers 0x00 / 0x01 (12-bit code in [15:4] each)
+//   0x4C XADC1   R [15:0] VCCAUX (status 0x02), [31] all three read at least
+//                once (0 in sim: the testbenches tie xadc_rdy low).  The
+//                registers are re-read in a loop (DRP at clk_sys, ks3_top
+//                XADC in its default sequencer mode); UG480: T = code *
+//                503.975 / 4096 - 273.15 C, V = code * 3 / 4096 V
 // Unmapped addresses read 0 and ignore writes.
 `default_nettype none
 
@@ -144,7 +151,11 @@ module helper #(
     output reg  [1:0]  vid_art = VID_ART, // VIDEO register (M7)
     output reg  [3:0]  turbo = 4'd0,    // TURBO register (M10.2; [3] fast media, M10.3)
     output reg  [1:0]  mmu = 2'd0,      // MMU register (M9.2)
-    output reg  [9:0]  osd_m = 10'd0    // OSD register: {bg, fg, frozen, 80 columns}
+    output reg  [9:0]  osd_m = 10'd0,   // OSD register: {bg, fg, frozen, 80 columns}
+    output reg         xadc_en = 1'b0,  // XADC DRP read (DEN; ks3_top), address xadc_addr
+    output wire [6:0]  xadc_addr,
+    input  wire [15:0] xadc_do,
+    input  wire        xadc_rdy
 );
 
 localparam WORDS = MEM_KB * 256;
@@ -217,6 +228,22 @@ always @(posedge clk)
         osd_q <= osd[mem_addr[11:2]];
     end
 always @(posedge clk) if (osd_re) osd_rq <= osd[osd_ra];
+
+// XADC0/1: DRP reads of status registers 0 (temperature), 1 (VCCINT), 2 (VCCAUX) in turn
+reg  [1:0]  xa = 2'd0;
+reg         x_busy = 1'b0, x_ok = 1'b0;
+reg  [15:0] x_t = 16'd0, x_i = 16'd0, x_x = 16'd0;
+assign xadc_addr = {5'd0, xa};
+always @(posedge clk) begin
+    xadc_en <= !x_busy;
+    x_busy <= x_busy ? !xadc_rdy : 1'b1;
+    if (x_busy && xadc_rdy) begin
+        if (xa == 2'd0) x_t <= xadc_do;
+        if (xa == 2'd1) x_i <= xadc_do;
+        if (xa == 2'd2) begin x_x <= xadc_do; x_ok <= 1'b1; end
+        xa <= xa == 2'd2 ? 2'd0 : xa + 2'd1;
+    end
+end
 
 // --- keyboard event FIFO ----------------------------------------------------
 reg [9:0]  kq [0:15];
@@ -346,6 +373,8 @@ always @(posedge clk) begin
                    io_q <= {16'd0, osd_m[9:2], 6'd0, osd_m[1:0]};
                    if (wr) osd_m <= {mem_wdata[15:8], mem_wdata[1], mem_wdata[0] && OSD80 != 0};
                end
+        6'h12: io_q <= {x_i, x_t};
+        6'h13: io_q <= {x_ok, 15'd0, x_x};
         default: ;
         endcase
     end

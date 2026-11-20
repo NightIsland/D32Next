@@ -1,5 +1,9 @@
 # sim/board make romhome, run 2: machines/ deleted from the CS1 card, so no
 # card has machines/dragon/: the menu opens and names the cards searched.
+# Then (hwfix B) the ROM page picks the BASIC ROM from another folder of the
+# other card: the chooser (its folder is missing), Backspace = the card list,
+# D: (CS1), ROMS/, D32.ROM -> rom=1:/ROMS/D32.ROM, loaded, cold reset (the
+# DOS stays missing: there is no ROM folder).
 wait home: No machines/dragon/ on SD: CS0 CS1
 wait rom: 0:/machines/dragon/d32.rom missing
 wait ready
@@ -7,6 +11,60 @@ wait osd ready
 menu 1
 osd 20  No machines/dragon/ on SD: CS0 CS1
 osd 21  d32.rom: missing
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 5a f0 5a
+wait osd ready
+osd 3  Dragon 32   d32.rom
+ps2 5a f0 5a
+wait osd ready
+osd 3  default (d32.rom)
+ps2 66 f0 66
+wait osd ready
+osd 1  Cards
+osd 3  C: boot card
+osd 4  D: other card
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 5a f0 5a
+wait osd ready
+osd 1  D:/
+osd 3  default (d32.rom)
+osd 4  ROMS/
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 5a f0 5a
+wait osd ready
+osd 1  D:/ROMS
+osd 3  ..
+osd 4  D32.ROM                            16K
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 5a f0 5a
+wait rom: 1:/ROMS/D32.ROM e3879310
+wait rom: loaded, reset
+wait osd ready
+osd 3  Dragon 32   D32.ROM
+osd 20  No machines/dragon/ on SD: CS0 CS1
+osd 21  ddos10.rom: missing, no DOS
 ps2 76 f0 76
 wait menu closed
 end

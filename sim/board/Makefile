@@ -476,7 +476,9 @@ rec: $(B)/nce/Vks3_board
 #           machines/dragon/ and the ROMs on CS1, the media card on CS0, no
 #           firmware ROMs: the helper takes CS1 as home ("C: boot card") and
 #           loads the ROMs from it (bus trace from the start = XRoar's, as
-#           romsd); then machines/ deleted: the menu names the cards searched
+#           romsd); then machines/ deleted: the menu names the cards searched,
+#           and the ROM page picks the BASIC ROM from 1:/ROMS/D32.ROM (another
+#           card and folder: card list, folders; romhome2.script)
 roms: romfw romsd rom12a romnone rom64 romsel romcoco romhome
 ROMRUN = $(B)/dos/Vks3_board --rom $(ROM) --dos $(DOS) --frames 100000 --no-ce --sd1 out/$@/external.img \
 	  --sd0 out/$@/internal.img:sdsc --bus out/$@/bus --out out/$@
@@ -586,6 +588,8 @@ romhome: $(B)/dos/Vks3_board out/x10/bus.txt
 	test ! -e out/$@/bus.1.txt
 	rm -f out/$@/bus.*.txt out/$@/frames.bin
 	$(E2E_MT) mdeltree -i out/$@/internal.img ::/machines
+	$(E2E_MT) mmd -i out/$@/internal.img ::/ROMS
+	$(E2E_MT) mcopy -i out/$@/internal.img $(ROM) ::/ROMS/D32.ROM
 	$(B)/dos/Vks3_board --rom $(ROM) --dos $(DOS) --frames 100000 --no-ce --sd0 out/$@/external.img \
 	  --sd1 out/$@/internal.img:sdsc --out out/$@ --script romhome2.script --no-fwrom $(ROMLOG)
 	rm -f out/$@/frames.bin

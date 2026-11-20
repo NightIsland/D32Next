@@ -1101,40 +1101,40 @@ core reboot); or use a standalone build.
 
 ### Power estimate
 
-A reviewer's Vivado run reported "Total On-Chip Power 105.165 W, junction
-125 C" for this design (ISSUES 2026-11-20). An XC7A35T running this core
-draws well under 1 W; a three-digit figure is the vectorless estimator
-running away, not the design. build.tcl writes `power.rpt` (summary, per
-clock, hierarchy) and `check_timing.rpt` after routing; for an existing build,
-`tools/vivado/power.tcl` writes them from `build/<dir>/post_route.dcp`
-(`set dcp <path>; source tools/vivado/power.tcl` in the Tcl console). Read:
+The RC1 Dragon build's own post_route.dcp (build.tcl flow; the user's
+report_power, 20 Nov): **Total On-Chip Power 0.769 W** (dynamic 0.694 W,
+static 0.075 W), junction 28.7 C at Vivado's default environment (25 C
+ambient, theta-JA 4.8 C/W: a medium heat sink and 250 LFM airflow; the KS3
+has neither, so expect roughly 10-15 C more), confidence Low (vectorless).
+By component: MMCM 0.483 W (four MMCMs), I/O 0.149 W, BRAM 0.031 W, clocks
+0.012 W, signals 0.010 W, logic 0.009 W.
 
-1. power.rpt section 1: Total On-Chip Power, Dynamic vs Device Static, and
-   the Confidence Level (Low is normal for a vectorless estimate).
-2. Section 1.1 / 2 (On-Chip Components): which row holds the watts (Clocks,
-   Slice Logic, Signals, Block RAM, MMCM, I/O). Expected: well under 1 W,
-   most of it in the four MMCMs, the clocks and the HDMI I/O.
-3. Section 3 (Clock Domains): every clock with its frequency, as in
-   clocks.rpt: clk50 20 ns, c1_x 3.516 ns (284 MHz, mmcm1 -> mmcm2's input
-   only), clk_pix5 ~134.7 MHz, clk_sys ~28.4 MHz ... A clock missing here, or
-   one with an absurd frequency, is the cause.
-4. The Vivado log of report_power: "[Power 33-332] Found switching activity
-   that implies high-frequency clock" names the net (an unconstrained clock
-   or a combinational loop); check_timing.rpt lists no_clock registers,
-   unconstrained_internal_endpoints and loops.
+A reviewer's "105.165 W, junction 125 C" (and 105-130 W in other runs)
+came from his own Vivado project, not from our flow: MMCM 27.7 W and I/O
+42.6 W there point at a clock mis-specified in that project (a period far
+too short makes MMCM and I/O power scale with it).
 
-Likely causes of the 105 W (inferred from our files; we have no Vivado
-here, so this is not a measured report): (a) a run without
-rtl/board/ks3_timing.xdc, e.g. a project with only the RTL and the pin file
-ks3.xdc. That file has the design's only create_clock (clk50 on
-clock_50_i); without it no MMCM output clock is derived, and the vectorless
-estimator has no real clock frequencies for the logic. Check: clocks.rpt
-and power.rpt section 3 empty or incomplete. (b) A combinational loop or
-a logic-generated clock in that tool flow, where vectorless activity runs
-away: check_timing "loops" / "no_clock", DRC LUTLP-1, the Power 33-332
-message. (c) Missing I/O loads, other I/O standards or a hot operating
-environment change the figure by watts at most, not by 100 W. Our own build
-reports (power.rpt from the next build.tcl run) are the evidence to compare.
+build.tcl writes `power.rpt` (summary, per clock, hierarchy) and
+`check_timing.rpt` after routing, with `set_operating_conditions -heatsink
+none -airflow 0` (the KS3: no heat sink, no fan) so the junction figure is
+not optimistic. For an existing build, `tools/vivado/power.tcl` writes them
+from `build/<dir>/post_route.dcp` (`set dcp <path>; source
+tools/vivado/power.tcl` in the Tcl console). Read:
+
+1. power.rpt section 1: Total On-Chip Power (about 0.8 W), Junction
+   Temperature, Confidence Level (Low is normal for a vectorless estimate).
+2. On-Chip Components: MMCM and I/O should dominate, as above. Watts in
+   MMCM or I/O mean a wrong clock frequency.
+3. Clock Domains: every clock with its frequency, as in clocks.rpt: clk50
+   20 ns, c1_x 3.516 ns (284 MHz, only mmcm1 -> mmcm2's input), clk_pix5
+   ~134.7 MHz, clk_sys ~28.4 MHz. A missing clock, or one far faster, is the
+   cause of a runaway figure.
+4. check_timing.rpt: no_clock registers, unconstrained_internal_endpoints,
+   loops; the report_power log's "[Power 33-332]" message names a net with
+   implausible activity.
+
+On the hardware the menu shows the XADC's die temperature and supplies
+(helper.v registers XADC0/1, 0x48/0x4C; formulas there and in fw/hw.h).
 
 ## Verification
 

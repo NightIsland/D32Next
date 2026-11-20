@@ -282,6 +282,14 @@ The bottom line of the screen always shows the keys you can use. Messages
 
 Section 11 explains Machine, Artefacts, Turbo, MMU and Fast disk.
 
+The line above the rows shows the FPGA's own sensor readings, for example
+`FPGA 43.2 C, VCCINT 1.00 V, AUX 1.80 V`: the chip's temperature and its
+core (1.0 V) and auxiliary (1.8 V) supplies, read by the FPGA's built-in
+XADC and updated each time the menu is drawn. The Artix-7 is specified to
+85 C (commercial grade; 100 C industrial); a reading far above 60 C on a desk, or supplies
+more than about 5 % off, is worth reporting. The debug monitor's `io` page
+shows the same line.
+
 ### Choosing a file
 
 Enter on Drive, Tape, Cart or Record opens the file browser. The first
@@ -493,12 +501,20 @@ Enter on a line lists:
 
 * `default (<file>)`: the standard file (for example `default (d32.rom)`);
 * `none` (DOS ROM line only): no DOS at all;
-* every file in the core's folder (`machines/dragon/` or `machines/coco/`)
-  of the right size.
+* the folders, and every file of the right size, in the core's folder
+  (`machines/dragon/` or `machines/coco/`).
 
-Enter on one of them chooses it. The core saves the choice, loads the ROMs
-and restarts the machine with a cold reset (memory is cleared), then shows
-the ROM page again. Backspace returns to the main screen.
+Enter on a file chooses it. The core saves the choice, loads the ROMs and
+restarts the machine with a cold reset (memory is cleared), then shows the
+ROM page again.
+
+**ROMs from another folder or card.** Enter on a folder opens it.
+Backspace goes up a folder; from the core's folder it goes to the list of
+cards (C: and D:), and from there back to the ROM page. So you can take a
+ROM from any folder on either card, for example if the core picked the
+wrong card as its boot card. A ROM outside the core's folder is saved with
+its card and path (for example `rom=1:/ROMS/D32.ROM`, up to 39
+characters); the page shows only its file name.
 
 On the Dragon, the line you choose from also sets the machine: choosing a
 file on the **Dragon 32** line makes the machine a Dragon 32, and choosing
@@ -512,7 +528,8 @@ stays a Dragon 32 and the menu says so. You can name a different pair by
 hand in `d32next.cfg` (`d64rom1=` and `d64rom2=`, section 14).
 
 After a choice, the page shows the card's short (8.3) file name, which is
-what is saved.
+what is saved (with the card and folders when it is not in the core's
+folder). The Dragon 64's IC18 file is looked for in the same folder.
 
 Choose `default` to go back to the standard ROMs. (The Next firmware's
 early ROM loading, if `core.cfg` has the `resource=` lines, only applies to
@@ -690,7 +707,8 @@ You can edit it by hand on a computer. One setting per line:
 | `drive1=` ... `drive4=`, `tape=`, `cart=`, `record=` | `<path>                                                                       | <name>`, or empty | the media rows |
 
 ROM names are the files' short 8.3 names (up to 12 characters) in the
-core's folder. Media paths start with `0:/` (the card on SD chip select 0)
+core's folder, or a card and path such as `1:/ROMS/D32.ROM` (up to 39
+characters) for a ROM elsewhere. Media paths start with `0:/` (the card on SD chip select 0)
 or `1:/` (chip select 1), whichever is C: or D:, for example `drive1=1:/GAMES/CHUCKIE.VDK|Chuckie.vdk`.
 
 At start-up, every disk, tape and cartridge listed is loaded again. A
@@ -753,7 +771,7 @@ has 40 columns only.
 | `fr [n]`                                            | run one frame (or n)                                                            |
 | `tk t`                                              | run to machine tick t                                                           |
 | `hist [n]`                                          | the last n instructions run (default 20), with their cycles and interrupts      |
-| `io`                                                | show the I/O chip registers (reading them here changes nothing)                 |
+| `io`                                                | show the I/O chip registers (reading them here changes nothing) and the FPGA temperature and supplies |
 | `scr`                                               | show the machine's text screen                                                  |
 | `v`                                                 | hide the monitor to see the picture (any key returns)                           |
 | `cols 40`, `cols 80`                                | 40 or 80 columns                                                                |

@@ -389,6 +389,9 @@ wire        hd_hs_n, hd_vs_n, hd_de, hd_audio_en, vga_hs_n, vga_vs_n;
 wire [15:0] hd_audio_l, hd_audio_r;
 
 /* verilator lint_off PINCONNECTEMPTY */
+wire [15:0] xadc_do;                     // XADC DRP (below)
+wire [6:0]  xadc_addr;
+wire        xadc_en, xadc_rdy;
 ks3_board #(
     .VIDEO_FB(VIDEO_FB), .STANDALONE(STANDALONE), .ROM_HEX(ROM_HEX), .DOS_HEX(DOS_HEX), .DOS_LOAD(DOS_LOAD),
     .FW_HEX(FW_HEX), .COCO(COCO), .COCO_PAL(COCO_PAL), .VDG_T1(COCO_T1), .DEAD1(DEAD1)
@@ -408,7 +411,17 @@ ks3_board #(
     .hd_r(hd_r), .hd_g(hd_g), .hd_b(hd_b), .hd_hs_n(hd_hs_n), .hd_vs_n(hd_vs_n), .hd_de(hd_de),
     .hd_audio_l(hd_audio_l), .hd_audio_r(hd_audio_r), .hd_audio_en(hd_audio_en),
     .vga_r(vga_r), .vga_g(vga_g), .vga_b(vga_b), .vga_hs_n(vga_hs_n), .vga_vs_n(vga_vs_n),
-    .vid_locked(), .clk_d64(clk_d64), .vid_hold(vid_hold));
+    .vid_locked(), .clk_d64(clk_d64), .vid_hold(vid_hold),
+    .xadc_en(xadc_en), .xadc_addr(xadc_addr), .xadc_do(xadc_do), .xadc_rdy(xadc_rdy));
+
+// XADC (hwfix, KS3 first hardware: temperature and supply check on the
+// menu and the monitor's io page): no attributes = default mode (UG480: the
+// sequencer monitors the on-chip sensors with calibration and averaging;
+// ADCCLK = DCLK / 2 = 14.2 MHz).  The helper reads status registers 0-2 over
+// the DRP at clk_sys.  VP/VN and VAUX are not used.
+XADC xadc (.DCLK(clk_sys), .RESET(1'b0), .DEN(xadc_en), .DWE(1'b0), .DADDR(xadc_addr), .DI(16'd0),
+           .DO(xadc_do), .DRDY(xadc_rdy), .CONVST(1'b0), .CONVSTCLK(1'b0), .VAUXP(16'd0), .VAUXN(16'd0),
+           .ALM(), .OT(), .BUSY(), .CHANNEL(), .EOC(), .EOS(), .JTAGBUSY(), .JTAGLOCKED(), .JTAGMODIFIED(), .MUXADDR());
 /* verilator lint_on PINCONNECTEMPTY */
 
 assign ram_addr_o  = ram_a;
