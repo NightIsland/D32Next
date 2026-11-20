@@ -44,8 +44,8 @@
 - gates: GATES='sim/board:all-short sim/board:cocoall sim/board:roms sim/board:os9-short sim/board:rec sim/board:e2e sim/board:ce-mutant sim/board:mmu-short sim/board:dbg' LANES=1 sh tools/gates.sh
   then: LANES=1 sh tools/gates.sh smoke   (roms includes romhome)
 
-## Gates passed
-- (none yet)
+## Gates passed (final run, tree 1906e0a on de16022)
+- board all-short, cocoall, roms (incl. romhome)
 
 ## Pitfalls
 - .claude/ is untracked here: never add it.
