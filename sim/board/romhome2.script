@@ -1,0 +1,12 @@
+# sim/board make romhome, run 2: machines/ deleted from the CS1 card, so no
+# card has machines/dragon/: the menu opens and names the cards searched.
+wait home: No machines/dragon/ on SD: CS0 CS1
+wait rom: 0:/machines/dragon/d32.rom missing
+wait ready
+wait osd ready
+menu 1
+osd 20  No machines/dragon/ on SD: CS0 CS1
+osd 21  d32.rom: missing
+ps2 76 f0 76
+wait menu closed
+end

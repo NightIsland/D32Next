@@ -5,7 +5,7 @@
 # a short motor pulse, CLS, CLOAD"A", RUN prints HI.  The Makefile compares
 # the card's REC.CAS with the file XRoar writes (-tape-write) for the same
 # commands, and the playback (M5g: CUE silences and timing) with XRoar's.
-wait vol 1 (External, CS1): mounted
+wait vol 1 (CS1): mounted
 wait ready
 menu 0
 screen OK
@@ -37,7 +37,7 @@ osd 11  Record     -
 osd 12  New tape
 ps2 5a f0 5a
 wait osd ready
-osd 1  New tape to record (External, .CAS)
+osd 1  New tape to record (D:, .CAS)
 osd 4
 # name REC (PS/2 R E C), Enter: Create; Enter: REC.CAS made and armed
 ps2 2d f0 2d
@@ -90,7 +90,7 @@ wait osd ready
 attr 7 1 58
 ps2 5a f0 5a
 wait osd ready
-osd 1  External:/
+osd 1  D:/
 osd 8  REC.CAS                           525B
 ps2 e0 72 e0 f0 72
 wait osd ready

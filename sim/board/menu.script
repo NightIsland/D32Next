@@ -6,8 +6,8 @@
 # nmi 0/1 | sleep <ms> | tick <machine ticks> | test <bits> | osd <row> <text> | attr <row> <col>
 # <hex> | menu 0/1 | dump <name> | frame | sram <addr> <byte> | end
 test 7
-wait vol 0 (Internal, CS0): mounted
-wait vol 1 (External, CS1): mounted
+wait vol 0 (CS0): mounted
+wait vol 1 (CS1): mounted
 wait wrtest: ok 3200
 wait sramtest: ok 0
 wait rawtest: ok
@@ -35,7 +35,7 @@ frame
 ps2 5a f0 5a
 wait osd ready
 osd 0  D32Next media                F11 close
-osd 1  External:/
+osd 1  D:/
 osd 3  A long-named directory with sp~/
 osd 4  carts/
 osd 5  disks/
@@ -59,7 +59,7 @@ osd 5  disks/
 attr 5 1 58
 ps2 5a f0 5a
 wait osd ready
-osd 1  External:/disks
+osd 1  D:/disks
 osd 3  ..
 osd 4  Long Named Disk Image.vdk         181K
 osd 5  TEST.DSK                          180K
@@ -72,12 +72,12 @@ attr 4 1 58
 mem 30
 wait select 1:/DISKS/LONGNA~1.VDK
 wait osd ready
-osd 1  External:/disks
+osd 1  D:/disks
 osd 22  Unknown disk image size
 # Backspace: back to the root, cursor back on disks
 ps2 66 f0 66
 wait osd ready
-osd 1  External:/
+osd 1  D:/
 attr 5 1 58
 # Up Up Enter: the long-named directory (with the file the write test made)
 ps2 e0 75 e0 f0 75
@@ -86,7 +86,7 @@ ps2 e0 75 e0 f0 75
 wait osd ready
 ps2 e0 5a e0 f0 5a
 wait osd ready
-osd 1  External:..ng-named directory with sp~
+osd 1  D:..ng-named directory with sp~
 osd 3  ..
 osd 4  inner file.txt                      7B
 osd 5  Written by D32Next.txt           3200B
@@ -95,19 +95,19 @@ frame
 # membrane LEFT (index 54) = back; Backspace again: the card list
 mem 54
 wait osd ready
-osd 1  External:/
+osd 1  D:/
 ps2 66 f0 66
 wait osd ready
 osd 1  Cards
-osd 3  Internal
-osd 4  External
+osd 3  C: boot card
+osd 4  D: other card
 attr 4 1 58
 # Up, Enter: internal card; Enter, Enter: /machines/dragon
 ps2 e0 75 e0 f0 75
 wait osd ready
 ps2 5a f0 5a
 wait osd ready
-osd 1  Internal:/
+osd 1  C:/
 osd 3  machines/
 ps2 5a f0 5a
 wait osd ready
@@ -117,7 +117,7 @@ ps2 e0 72 e0 f0 72
 wait osd ready
 ps2 5a f0 5a
 wait osd ready
-osd 1  Internal:/machines/dragon
+osd 1  C:/machines/dragon
 osd 3  ..
 osd 4  core.bit                         3000B
 osd 5  d32.rom                            16K
@@ -141,7 +141,7 @@ menu 1
 osd 3  Drive 1    -
 ps2 5a f0 5a
 wait osd ready
-osd 1  Internal:/machines/dragon
+osd 1  C:/machines/dragon
 frame
 ps2 78 f0 78
 wait menu closed

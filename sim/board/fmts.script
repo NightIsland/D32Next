@@ -5,7 +5,7 @@
 # side, split layout) -> the firmware writes the grown image back whole after
 # 2 s idle.  The Makefile compares the card's FMT.VDK with XRoar's image after
 # the same ROM on the same blank VDK, and the WD2797 accesses.
-wait vol 1 (External, CS1): mounted
+wait vol 1 (CS1): mounted
 wait ready
 menu 0
 
@@ -32,7 +32,7 @@ wait osd ready
 osd 10  New disk
 ps2 5a f0 5a
 wait osd ready
-osd 1  New blank disk (External card, .VDK)
+osd 1  New blank disk (D:, .VDK)
 # name FMT (PS/2), Enter: Tracks 40; Down x3: Create (sides 1, drive 1); Enter
 ps2 2b f0 2b
 wait osd ready

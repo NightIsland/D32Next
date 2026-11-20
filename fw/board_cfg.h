@@ -1,20 +1,16 @@
 // board_cfg.h - KS3 board choices for the helper firmware (docs/MEDIA.md)
 #pragma once
 
-// FatFs volume -> SD chip select -> label.  Which CS is the internal and
-// which the external slot is not yet known for the KS3 (the Next core can
-// swap them, NR 0x0A bit 5); change only this table once it is.
+// FatFs volume -> SD chip select.  Which physical card is CS0 depends on
+// the board and on the Next's SD swap (NR 0x0A bit 5), and the firmware's boot
+// card (NextZXOS C:) may be either, so main() takes as home volume the first
+// card with machines/<dragon|coco>/ (ROMs, settings, d32mon.bin) and labels
+// it "C: boot card", the other "D: other card" (KS3 first hardware, ISSUES).
 #define BOARD_VOLUMES 2
-#define BOARD_VOL_TABLE { \
-    { 0, "Internal" },    /* volume 0: CS0 */ \
-    { 1, "External" },    /* volume 1: CS1 */ \
-}
-#define BOARD_START_VOL 1          // the menu starts on the external card
-// settings file (last mounts), on the internal card
-#define BOARD_CFG_PATH (coco ? "0:/machines/coco/d32next.cfg" : "0:/machines/dragon/d32next.cfg")   // M7: per family
+#define BOARD_VOL_TABLE { { 0, 0 }, { 1, 0 } }   // volume 0: CS0, volume 1: CS1
 extern unsigned char coco;         // CoCo bitstream (HW_ROM ROM_COCO; media.c)
 struct board_vol { int cs; const char *label; };
-extern const struct board_vol board_vols[BOARD_VOLUMES];   // main.c
+extern struct board_vol board_vols[BOARD_VOLUMES];   // main.c (labels set at start)
 
 // SPI SCLK half period - 1 in clk_sys clks (28.4375 MHz)
 #define SD_DIV_SLOW 35             // 395 kHz for card initialisation

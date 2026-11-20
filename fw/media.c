@@ -44,6 +44,8 @@
 #include "mon.h"
 #include <string.h>
 
+static char cfg_path[36];                     // ROM_DIR d32next.cfg: the settings file (KS3: on the home card)
+
 #define SLOT_DRV(d)  (0x120000u + (uint32_t)(d) * 0xB8000u)
 // M11: the monitor overlay sits between the frame buffer's used lines and drive 1
 _Static_assert(MON_BASE >= 0x112000u && MON_BASE + MON_MAX <= SLOT_DRV(0), "monitor overlay overlaps the SRAM map");
@@ -110,7 +112,7 @@ void media_save(void)
         if (mslot[s].path[0]) { p = cpy(p, mslot[s].path); *p++ = '|'; p = cpy(p, mslot[s].name); }
         *p++ = '\n';
     }
-    int h = bd_open(BOARD_CFG_PATH, BD_WRITE | BD_CREATE);
+    int h = bd_open(strcat(strcpy(cfg_path, ROM_DIR), "d32next.cfg"), BD_WRITE | BD_CREATE);
     if (h < 0) { con_puts("cfg: cannot write settings\n"); return; }
     bd_write(h, 0, t, p - t);
     bd_close(h);
@@ -121,7 +123,7 @@ void media_init(int pass)                      // 0: machine=, rom=, dos= (the R
 {
     static char l[176];                        // one settings line (<= 167 bytes)
     for (uint32_t o = 0;;) {
-        int h = bd_open(BOARD_CFG_PATH, BD_READ), n = h < 0 ? 0 : bd_read(h, o, l, sizeof l - 1);
+        int h = bd_open(strcat(strcpy(cfg_path, ROM_DIR), "d32next.cfg"), BD_READ), n = h < 0 ? 0 : bd_read(h, o, l, sizeof l - 1);
         if (h >= 0) bd_close(h);
         if (n <= 0) break;
         l[n] = 0;
@@ -505,8 +507,8 @@ int media_mount(int s, const char *path, const char *name, int save)
 #define PG_DOS  0x034000u                      // page 13 (DOS_PAGE), 8 KiB
 #define PG_ROM2 0x03C000u                      // page 15 (ROM2_PAGE): Dragon 64 IC18
 char rom_name[13] = "d32.rom", dos_name[13] = "ddos10.rom", ext_name[13] = "extbas11.rom", d64_name[2][13] = { "d64_1.rom", "d64_2.rom" };
-char rom_msg[48];
-uint8_t rom_err, machine64, coco, art_mode, turbo, mmu, fastdisk;
+char rom_msg[48], rom_dir[24], rom_cards[40];
+uint8_t rom_err, machine64, coco, art_mode, turbo, mmu, fastdisk, home, other;
 
 int rom_known(uint32_t crc, int kind)
 {
@@ -616,7 +618,7 @@ int media_new(int d, const char *name, int tracks, int sides)
 {
     static char path[16];
     char *p = path;
-    *p++ = '0' + BOARD_START_VOL; *p++ = ':'; *p++ = '/';
+    *p++ = '0' + other; *p++ = ':'; *p++ = '/';
     p = cpy(p, name);
     cpy(p, d == M_REC ? ".CAS" : coco ? ".DSK" : ".VDK");
     int h = bd_open(path, BD_READ);

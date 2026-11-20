@@ -1,15 +1,15 @@
 // menu.c - OSD media menu.  Main screen: drives 1-4, tape, cartridge with
 // their files, and "Rewind tape"; Enter on a slot opens the browser, Back
 // (Backspace / Delete / Left) ejects it.  Browser: a card list (the mounted
-// volumes, labels from board_cfg.h), then directories and files on a card;
+// volumes, "C: boot card" / "D: other card": main.c), then directories and files on a card;
 // up/down, page up/down, enter (open; a file is mounted on the slot), back
 // (parent; from the card list to the main screen).  Escape closes the menu.
 // "New blank disk" (M5e): a form (name typed A-Z 0-9, Back deletes; tracks
 // 40/80, sides 1/2, drive 1-4: Enter cycles; Create) makes <name>.VDK on the
-// external card and mounts it.  M5f: "Record" (a .CAS that tape output is
+// other card (D:; C: without one) and mounts it.  M5f: "Record" (a .CAS that tape output is
 // recorded to: Enter picks a file to append to, Back stops and writes it
 // back) and "New tape" (the same form with the name only: <name>.CAS on the
-// external card, recorded to).  M5d: "ROMs" shows the BASIC and DOS ROMs
+// other card, recorded to).  M5d: "ROMs" shows the BASIC and DOS ROMs
 // (media.c "Machine ROMs"); the ROM status (warnings, a missing BASIC ROM)
 // is on rows 20-21.  romsel (14 Nov): Enter opens the ROM page, three lines
 // with the chosen files: Dragon "Dragon 32" (16 KiB, rom=), "Dragon 64" (IC17
@@ -188,8 +188,10 @@ static void new_draw(void)
     v[2][0] = '0' + nsd; v[2][1] = 0;
     v[3][0] = '1' + ndrv; v[3][1] = 0;
     head();
-    osd_text(1, 1, 38, nf == 2 ? "New tape to record (External, .CAS)" : coco ? "New blank disk (External card, .DSK)"
-                                : "New blank disk (External card, .VDK)", A_BG);
+    char t[32];                              // on the other card (D:), or C: if there is no other
+    strcpy(t, nf == 2 ? "New tape to record (D:, .CAS)" : coco ? "New blank disk (D:, .DSK)" : "New blank disk (D:, .VDK)");
+    strchr(t, '(')[1] = board_vols[other].label[0];
+    osd_text(1, 1, 38, t, A_BG);
     for (int r = 0; r < 5; r++) {
         if (nf == 2 && r && r < 4) continue;
         uint8_t a = r == nrow ? A_CUR : A_BG;
@@ -231,7 +233,8 @@ static void main_draw(void)
         osd_text(12, 3 + r, 27, v, *v || ROW_SLOT(r) >= 0 ? (r == msel ? A_CUR : A_DIR) : a);
         if (r < 4 && mslot[r].path[0] && mslot[r].ro) osd_text(36, 3 + r, 3, "RO", r == msel ? A_CUR : A_INFO);
     }
-    if (rom_err) { osd_text(1, 20, 16, "No BASIC ROM in ", A_BAR); osd_text(17, 20, 22, ROM_DIR, A_BAR); }
+    if (rom_cards[0]) osd_text(1, 20, 38, rom_cards, A_BAR);   // no card has machines/<dragon|coco>/
+    else if (rom_err) { osd_text(1, 20, 16, "No BASIC ROM in ", A_BAR); osd_text(17, 20, 22, ROM_DIR, A_BAR); }
     osd_text(1, 21, 38, rom_msg, A_INFO);
     if (status[0]) osd_text(1, 22, 38, status, A_INFO);
     osd_text(1, 23, 38, slot == S_ROMS ? "Enter choose  Bksp back  Esc close" : "Enter choose  Bksp eject  Esc close", A_INFO);
@@ -246,10 +249,8 @@ void menu_draw(void)
     if (vol < 0) osd_text(1, 1, 38, "Cards", A_BG);
     else {
         char b[OSD_W + 1];
-        const char *l = board_vols[vol].label;
-        int n = strlen(l), d = strlen(disp);
-        memcpy(b, l, n);
-        b[n++] = ':';
+        int n = 2, d = strlen(disp);           // "C:/dir" (the card's letter)
+        b[0] = board_vols[vol].label[0]; b[1] = ':';
         const char *s = disp[0] ? disp : "/";
         if (!disp[0]) d = 1;
         if (n + d > 38) { s += n + d - 38 + 2; b[n++] = '.'; b[n++] = '.'; }
@@ -447,8 +448,8 @@ void menu_open(void)
     if (slot < 0) { main_draw(); return; }
     for (int v = 0; v < BOARD_VOLUMES; v++)
         if (!mounted[v]) mounted[v] = bd_mount(v) == 0;
-    if (slot == S_ROM) {                     // ROM_DIR on the internal card
-        vol = 0;
+    if (slot == S_ROM) {                     // ROM_DIR on the home card
+        vol = home;
         depth = 0;
         strcpy(path, ROM_DIR);
         strcpy(disp, ROM_DIR + 2);
@@ -458,10 +459,10 @@ void menu_open(void)
         return;
     }
     if (vol >= 0 && !mounted[vol]) vol = -1;
-    if (vol < 0 && mounted[BOARD_START_VOL] && !path[0]) {     // first open: the external card
+    if (vol < 0 && mounted[other] && !path[0]) {     // first open: the other card (D:, else C:)
         sel = 0;
         for (int i = 0, k = 0; i < BOARD_VOLUMES; i++)
-            if (mounted[i]) { if (i == BOARD_START_VOL) sel = k; k++; }
+            if (mounted[i]) { if (i == other) sel = k; k++; }
         load();
         enter();
         return;

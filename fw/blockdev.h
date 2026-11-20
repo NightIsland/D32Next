@@ -19,4 +19,5 @@ uint32_t bd_size(int h);
 int      bd_close(int h);                                       // flushes
 // calls cb for each entry of dir (name: long name; sfn: a short name that
 // opens the same entry); stops early if cb returns nonzero.  Entry count or -1.
+// cb 0: only tests that dir exists (>= 0).
 int      bd_list(const char *dir, bd_list_cb cb, void *ctx);

@@ -3,7 +3,7 @@
 // images live whole in SRAM (region map in media.c and docs/BOARD.md), the
 // core reads/writes them there (dragon_core mr_* registers); disk writes go
 // back to the image file on the SD card (write-back), the last mounts are
-// kept in the settings file (BOARD_CFG_PATH).
+// kept in the settings file (ROM_DIR d32next.cfg).
 #pragma once
 #include <stdint.h>
 
@@ -28,15 +28,20 @@ int  media_mount(int s, const char *path, const char *name, int save);   // 0 = 
 void media_eject(int s, int save);
 void media_rewind(void);
 void media_poll(void);                 // write-back, deferred tape insertion, reboot
-// create a blank disk (VDK, all data 0) "<BOARD_START_VOL>:/<name>.VDK" and mount it on drive d;
-// d = M_REC: an empty "<BOARD_START_VOL>:/<name>.CAS", recorded to
+// create a blank disk (VDK, all data 0) "<other>:/<name>.VDK" and mount it on drive d;
+// d = M_REC: an empty "<other>:/<name>.CAS", recorded to
 int  media_new(int d, const char *name, int tracks, int sides);   // 0 = ok
 
-// machine ROMs (M5d): files in ROM_DIR on the internal card, chosen in the
+// machine ROMs (M5d): files in ROM_DIR on the home card, chosen in the
 // settings file (rom=, dos=; dos=none: no DOS; Dragon 64: d64rom1=, d64rom2=); see media.c "Machine ROMs"
-// M7: the CoCo bitstream uses 0:/machines/coco/ (BASIC = ext= Extended Colour
+// M7: the CoCo bitstream uses <home>:/machines/coco/ (BASIC = ext= Extended Colour
 // BASIC 8K at $8000 + rom= Colour BASIC 8K at $A000, dos= the RS-DOS ROM)
-#define ROM_DIR (coco ? "0:/machines/coco/" : "0:/machines/dragon/")
+// home: the first card (volume 0, then 1) with machines/<dragon|coco>/ (main.c);
+// other: the second card if mounted, else home (menu start, new disks/tapes)
+extern char rom_dir[24];               // "<home>:/machines/dragon/" or .../coco/
+extern char rom_cards[40];             // "" or, no card had the folder: which cards were searched (menu)
+extern uint8_t home, other;
+#define ROM_DIR rom_dir
 extern char rom_name[13], dos_name[13], ext_name[13], d64_name[2][13];   // d64_name: settings d64rom1=, d64rom2= (romsel)
 extern uint8_t turbo;                  // CPU turbo 0..4 (settings turbo=, HW_TURBO; M10.2)
 extern uint8_t fastdisk;               // fast media 0/1 (settings fastdisk=, HW_TURBO bit 3; M10.3)

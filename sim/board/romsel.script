@@ -51,7 +51,7 @@ attr 3 1 58
 ps2 5a f0 5a
 wait osd ready
 dump chooser
-osd 1  Internal:/machines/dragon/
+osd 1  C:/machines/dragon/
 osd 3  default (d32.rom)
 osd 4  d32.rom                            16K
 osd 5  d64_1.rom                          16K

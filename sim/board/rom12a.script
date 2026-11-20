@@ -50,7 +50,7 @@ attr 5 1 58
 ps2 5a f0 5a
 wait osd ready
 dump chooser
-osd 1  Internal:/machines/dragon/
+osd 1  C:/machines/dragon/
 osd 3  default (ddos10.rom)
 osd 4  none
 osd 5  ddos10.rom                       8192B

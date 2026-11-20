@@ -11,7 +11,7 @@
 # 0); each key change at the middle of the gap between the $FF00 reads around
 # XRoar's (--keys 130:DSKINIT1,2\n, hold 3 gap 3) minus the PS/2 time (make
 # ~6300, break ~15000 ticks), so the Dragon sees XRoar's keyboard.
-wait vol 1 (External, CS1): mounted
+wait vol 1 (CS1): mounted
 wait ready
 menu 0
 
@@ -36,7 +36,7 @@ wait osd ready
 osd 10  New disk
 ps2 5a f0 5a
 wait osd ready
-osd 1  New blank disk (External card, .VDK)
+osd 1  New blank disk (D:, .VDK)
 # name FMT (PS/2), Enter: Tracks 40; Down x3: Create (sides 1, drive 1); Enter
 ps2 2b f0 2b
 wait osd ready

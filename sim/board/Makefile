@@ -472,7 +472,12 @@ rec: $(B)/nce/Vks3_board
 #           BASIC -> MYBAS.ROM, Ext. BASIC -> MYEXT.ROM, Color BASIC ->
 #           default; every boot (power-on and the three menu resets) = XRoar
 #           cocous + RS-DOS 1.1; d32next.cfg keeps rom=bas13.rom, ext=MYEXT.ROM
-roms: romfw romsd rom12a romnone rom64 romsel romcoco
+#   romhome (KS3 first hardware) the cards swapped: the one with
+#           machines/dragon/ and the ROMs on CS1, the media card on CS0, no
+#           firmware ROMs: the helper takes CS1 as home ("C: boot card") and
+#           loads the ROMs from it (bus trace from the start = XRoar's, as
+#           romsd); then machines/ deleted: the menu names the cards searched
+roms: romfw romsd rom12a romnone rom64 romsel romcoco romhome
 ROMRUN = $(B)/dos/Vks3_board --rom $(ROM) --dos $(DOS) --frames 100000 --no-ce --sd1 out/$@/external.img \
 	  --sd0 out/$@/internal.img:sdsc --bus out/$@/bus --out out/$@
 ROMLOG = > out/$@/log.txt || { tail -n 40 out/$@/log.txt; exit 1; }; grep -E "^fw: rom|^rom:|^bus|^rom port|^helper: stack|^clock|^video: [0-9]|RESULT" out/$@/log.txt
@@ -572,6 +577,18 @@ romcoco: $(B)/cocodos/Vks3_board $(COROM) out/xcoco/bus.txt
 	grep -q '^ext=MYEXT.ROM$$' out/$@/d32next.cfg && grep -q '^dos=disk11.rom$$' out/$@/d32next.cfg
 	rm -f out/$@/bus.*.txt out/$@/frames.bin
 
+romhome: $(B)/dos/Vks3_board out/x10/bus.txt
+	rm -rf out/$@ && mkdir -p out/$@
+	python3 $(ROOT)/tools/helper/mkcards.py out/$@ --roms $(ROOT)/roms
+	$(B)/dos/Vks3_board --rom $(ROM) --dos $(DOS) --frames 100000 --no-ce --sd0 out/$@/external.img \
+	  --sd1 out/$@/internal.img:sdsc --bus out/$@/bus --out out/$@ --script romhome.script --no-fwrom $(ROMLOG)
+	$(call same_bus,out/x10/bus.txt,out/$@/bus.0.txt,1800000)
+	test ! -e out/$@/bus.1.txt
+	rm -f out/$@/bus.*.txt out/$@/frames.bin
+	$(E2E_MT) mdeltree -i out/$@/internal.img ::/machines
+	$(B)/dos/Vks3_board --rom $(ROM) --dos $(DOS) --frames 100000 --no-ce --sd0 out/$@/external.img \
+	  --sd1 out/$@/internal.img:sdsc --out out/$@ --script romhome2.script --no-fwrom $(ROMLOG)
+	rm -f out/$@/frames.bin
 romnone: $(B)/dos/Vks3_board
 	rm -rf out/$@ && mkdir -p out/$@
 	python3 $(ROOT)/tools/helper/mkcards.py out/$@

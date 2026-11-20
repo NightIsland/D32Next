@@ -15,7 +15,7 @@
 #include "build_id.h"
 #include <string.h>
 
-const struct board_vol board_vols[BOARD_VOLUMES] = BOARD_VOL_TABLE;
+struct board_vol board_vols[BOARD_VOLUMES] = BOARD_VOL_TABLE;
 
 // PS/2 set 2 (E0 prefix in bit 8) and membrane key index -> menu key
 static int ps2_key(int c)
@@ -179,18 +179,31 @@ int main(void)
     }
     if (rom_known(HW_ROMCRC, coco ? 7 : 0)) hold_t0 = HW_TIMER | 1;
     con_puts("D32Next helper firmware\n");
+    // home volume (KS3 first hardware): the first card with machines/<dragon|coco>/
+    strcpy(rom_dir, coco ? "0:/machines/coco/" : "0:/machines/dragon/");
+    strcat(strcat(strcpy(rom_cards, "No "), rom_dir + 3), " on SD:");
+    int found = 0, m[BOARD_VOLUMES];
     for (int v = 0; v < BOARD_VOLUMES; v++) {
-        int m = bd_mount(v) == 0;
-        menu_set_mounted(v, m);
+        menu_set_mounted(v, m[v] = bd_mount(v) == 0);
         con_puts("vol ");
         con_dec(v);
-        con_puts(" (");
-        con_puts(board_vols[v].label);
-        con_puts(", CS");
+        con_puts(" (CS");
         con_dec(board_vols[v].cs);
-        con_puts(m ? "): mounted\n" : "): no card\n");
-        if (!v) { media_init(0); hold_t0 = 0; }   // the ROM choice first (the core waits)
+        con_puts(m[v] ? "): mounted\n" : "): no card\n");
+        rom_dir[0] = '0' + v;
+        if (m[v] && !found && bd_list(rom_dir, 0, 0) >= 0) { found = 1; home = v; }
+        if (m[v]) strcat(rom_cards, v ? " CS1" : " CS0");
     }
+    if (found) rom_cards[0] = 0;
+    else if (!m[0] && !m[1]) strcat(rom_cards, " no card");
+    rom_dir[0] = '0' + home;
+    other = m[!home] ? !home : home;
+    board_vols[home].label = "C: boot card";
+    board_vols[!home].label = "D: other card";
+    con_puts("home: ");
+    con_puts(found ? rom_dir : rom_cards);
+    con_putc('\n');
+    media_init(0); hold_t0 = 0;                // the ROM choice first (the core waits)
     uint32_t t = HW_TEST;
     if (t & 1) write_test();
     if (t & 2) sram_test();

@@ -5,7 +5,7 @@
 # idle write-back.  The Makefile compares the card's image with XRoar's after
 # the same commands, and the WD2797 accesses.
 # (vbase <hex>: the window "screen" searches, default 0400)
-wait vol 1 (External, CS1): mounted
+wait vol 1 (CS1): mounted
 wait ready
 menu 0
 
@@ -20,7 +20,7 @@ wait osd ready
 osd 3  Drive 1    -
 ps2 5a f0 5a
 wait osd ready
-osd 1  External:/
+osd 1  D:/
 osd 5  disks/
 ps2 e0 72 e0 f0 72
 wait osd ready
@@ -28,7 +28,7 @@ ps2 e0 72 e0 f0 72
 wait osd ready
 ps2 5a f0 5a
 wait osd ready
-osd 1  External:/disks
+osd 1  D:/disks
 osd 5  TEST.DSK                          180K
 # Down Down Enter: mount TEST.DSK on drive 1 -> main screen, settings saved
 ps2 e0 72 e0 f0 72

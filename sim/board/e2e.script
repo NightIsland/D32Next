@@ -7,7 +7,7 @@
 # the card images on the host (mtools, fsck.fat, DragonDOS directory, XRoar).
 # Commands: see menu.script; type <keys> (PS/2, '|' = Enter, '~' = 30 frames),
 # screen <text> (Dragon text screen), ram <text> (ASCII anywhere in RAM), reboot <0/1>, restart (power cycle), diskidle <ms>, timeout <ms> (later screen/ram waits; default 8000).
-wait vol 1 (External, CS1): mounted
+wait vol 1 (CS1): mounted
 wait ready
 menu 0
 
@@ -20,7 +20,7 @@ wait osd ready
 osd 3  Drive 1    -
 ps2 5a f0 5a
 wait osd ready
-osd 1  External:/
+osd 1  D:/
 osd 5  disks/
 ps2 e0 72 e0 f0 72
 wait osd ready
@@ -28,7 +28,7 @@ ps2 e0 72 e0 f0 72
 wait osd ready
 ps2 5a f0 5a
 wait osd ready
-osd 1  External:/disks
+osd 1  D:/disks
 osd 5  TEST.DSK                          180K
 # Down Down Enter: mount TEST.DSK on drive 1 -> main screen, settings saved
 ps2 e0 72 e0 f0 72
@@ -239,7 +239,7 @@ wait osd ready
 osd 3  Drive 1    -
 ps2 5a f0 5a
 wait osd ready
-osd 1  External:/disks
+osd 1  D:/disks
 ps2 5a f0 5a
 wait mount drive1 1:/DISKS/TEST.DSK
 wait osd ready
@@ -315,14 +315,14 @@ wait osd ready
 attr 7 1 58
 ps2 5a f0 5a
 wait osd ready
-osd 1  External:/disks
+osd 1  D:/disks
 ps2 66 f0 66
 wait osd ready
 ps2 e0 72 e0 f0 72
 wait osd ready
 ps2 5a f0 5a
 wait osd ready
-osd 1  External:/tapes
+osd 1  D:/tapes
 osd 4  TEST.CAS                          868B
 ps2 e0 72 e0 f0 72
 wait osd ready
@@ -355,7 +355,7 @@ ps2 e0 75 e0 f0 75
 wait osd ready
 ps2 5a f0 5a
 wait osd ready
-osd 1  External:/carts
+osd 1  D:/carts
 ps2 e0 72 e0 f0 72
 wait osd ready
 ps2 5a f0 5a

@@ -58,7 +58,7 @@ int bd_list(const char *dir, bd_list_cb cb, void *ctx)
     while (f_readdir(&d, &fi) == FR_OK && fi.fname[0]) {
         if (fi.fattrib & (AM_HID | AM_SYS)) continue;
         n++;
-        if (cb(ctx, fi.fname, fi.altname[0] ? fi.altname : fi.fname, fi.fsize, (fi.fattrib & AM_DIR) != 0)) break;
+        if (!cb || cb(ctx, fi.fname, fi.altname[0] ? fi.altname : fi.fname, fi.fsize, (fi.fattrib & AM_DIR) != 0)) break;
     }
     f_closedir(&d);
     return n;

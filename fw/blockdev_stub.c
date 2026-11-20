@@ -20,6 +20,6 @@ int bd_close(int h) { (void)h; return -1; }
 int bd_list(const char *dir, bd_list_cb cb, void *ctx)
 {
     (void)dir;
-    cb(ctx, "(no FatFs in this build)", "X", 0, 0);
+    if (cb) cb(ctx, "(no FatFs in this build)", "X", 0, 0);
     return 1;
 }
