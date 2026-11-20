@@ -161,6 +161,8 @@ run, from the ROMs in `roms/`.
 * **Test software:** Stewart Orchard's tmgtest v1.3 (PAL Dragon video
   timing tests, 2014), run in simulation against XRoar.
 * **Testers:** TBD.
+* **Thanks:** Marco Kühnel aka EISENSEIL, for diagnosing the bitstream
+  header problem on the KS3.
 
 ## Licence
 
