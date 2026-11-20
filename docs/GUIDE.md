@@ -75,9 +75,13 @@ Copy your ROM files into the core's folder on the Next's SD card:
 * Dragon: `machines/dragon/`
 * CoCo: `machines/coco/`
 
-The core reads them from there each time it starts. The menu shows this
-card as **Internal**. Inside the core it is drive `0:`, so the full paths
-are `0:/machines/dragon/` and `0:/machines/coco/`.
+The core reads them from there each time it starts. If the Next has two
+SD cards, the core uses the first one that has the core's folder
+(`machines/dragon/` or `machines/coco/`): normally the card the Next boots
+from. The menu calls that card **C: boot card** and the other one **D:
+other card**, as NextZXOS does. Inside the core the cards are drives `0:`
+and `1:` (SD chip select 0 and 1); which of them is your boot card depends
+on the board and the Next's settings, so the core looks on both.
 
 These are the standard file names the core looks for. The file name must
 match (upper or lower case does not matter on the SD card), and the size
@@ -117,11 +121,23 @@ is still used; the menu just shows a warning.
    * **System/Next 26.11 firmware:** the cores appear in the core browser
      as "Dragon 32/64" (maker Dragon Data, 1982) and "Tandy CoCo 1/2"
      (maker Tandy, 1980), with their picture and licence. The firmware
-     loads `core3.bit` on a KS3. (To be confirmed on hardware.)
+     loads `core3.bit` on a KS3.
    * **Older firmware:** hold **C** during a hard reset to open the extra
      cores menu, pick a free slot (8 to 31), press SPACE to choose the core
      and flash it, then ENTER to run it. Once a core is flashed, NextBASIC's
      `.CORE` command can start it (for example `.CORE DRAGON`).
+
+   The firmware knows a flashed core by the name inside its bitstream:
+   `d32_dragon`, `d32_dragonfb`, `d32_coco` and `d32_cocofb` (one per
+   folder, so all four can be flashed side by side).
+
+**Updating from 1.0-RC1.** The RC1 bitstreams had a long header that the
+Next firmware does not accept, and all four were called `ks3_top`, so they
+did not survive flashing. Copy the new `machines` folders over the old ones,
+then flash each core again into its slot (in the cores menu: the slot,
+SPACE, the core, flash) instead of starting the old slot: the core's name
+has changed, so the firmware sees it as a new core. A slot that still
+shows `ks3_top` can be overwritten.
 
 The Next firmware passes your video settings from the Next's own
 configuration (VGA scandoubler on or off, scanlines, HDMI sound) to the
@@ -149,7 +165,8 @@ screen within a few seconds:
   if `disk11.rom` is there.
 
 If the BASIC ROM is missing, the media menu opens by itself and tells you
-which folder it looked in (section 16).
+which folder it looked in, or which cards it searched if neither card has
+the core's folder (section 16).
 
 **Test files.** The package's `carts`, `disks` and `tapes` folders hold
 small test files we made ourselves:
@@ -162,7 +179,7 @@ small test files we made ourselves:
 | `tapes/TEST.CAS` (Dragon) | `CLOAD"HELLO"`, `RUN`: prints `TAPE OK 42`; also `CLOADM"BYTES"` |
 | `tapes/TESTMC.CAS` (CoCo) | `CLOADM`, then `EXEC`: prints `MC LOADED OK`                     |
 
-They are on the Internal card under the core's folder.
+They are on the boot card (C:) under the core's folder.
 
 ## 5. Keys and hotkeys
 
@@ -268,14 +285,14 @@ Section 11 explains Machine, Artefacts, Turbo, MMU and Fast disk.
 ### Choosing a file
 
 Enter on Drive, Tape, Cart or Record opens the file browser. The first
-time, it opens the root of the **External** card (the SD card in the
-Next's outside slot). After that it opens where you were last time.
+time, it opens the root of the other card (**D:**), or of the boot card
+(**C:**) if there is only one. After that it opens where you were last time.
 
 * Folders are listed first (with a `/` after the name), then files, in
   name order, with their sizes.
 * Enter on a folder opens it; `..` or Backspace goes up a level.
-* Backspace at the top of a card shows the list of cards ("Internal",
-  "External"); Backspace there goes back to the main screen.
+* Backspace at the top of a card shows the list of cards ("C: boot card",
+  "D: other card"); Backspace there goes back to the main screen.
 * Enter on a file loads it into the slot and returns to the main screen.
 
 Any folder on either card works. Only cards that are present and readable
@@ -318,7 +335,8 @@ write-protected.
 
 ### New disk
 
-**New disk** makes a blank disk on the External card and puts it in a
+**New disk** makes a blank disk on the other card (D:; the boot card C:
+if there is only one) and puts it in a
 drive:
 
 1. Type a name: up to 8 letters or digits (Backspace deletes). Press Enter.
@@ -328,7 +346,7 @@ drive:
 5. Move to **Create** and press Enter.
 
 The Dragon core makes `<NAME>.VDK`, the CoCo core `<NAME>.DSK`, in the
-root folder of the External card. The disk is blank: format it before use
+root folder of that card. The disk is blank: format it before use
 with `DSKINIT` (DragonDOS) or `DSKINI0` (RS-DOS; the drive number to
 suit). If a file of that name already exists, the menu says "File exists"
 and nothing is changed.
@@ -424,8 +442,8 @@ The core can record the machine's cassette output (`CSAVE`, `CSAVEM`, or
 a program's own tape saver) into a `.CAS` file:
 
 * **New tape:** type a name (up to 8 letters or digits) and choose
-  **Create**. This makes an empty `<NAME>.CAS` in the root of the External
-  card and gets it ready to record. Then type `CSAVE"NAME"` (or similar).
+  **Create**. This makes an empty `<NAME>.CAS` in the root of the other
+  card (as New disk) and gets it ready to record. Then type `CSAVE"NAME"` (or similar).
 * **Record:** choose an existing `.CAS` file to record to. Note XRoar's
   rule: a file made by the core or by XRoar (with a CUE section) is
   **added to**; any other `.CAS` file is **overwritten** from the start
@@ -506,7 +524,7 @@ Other BASIC or DOS ROMs, such as an enhanced or patched Dragon 32/64 BASIC
 or another ROM revision, work with D32Next as your own files. They are not
 part of D32Next and are not included in the package. To use one:
 
-1. Copy the ROM files into `machines/dragon/` on the Internal card. For
+1. Copy the ROM files into `machines/dragon/` on the boot card (C:). For
    the Dragon 64 version, make sure the two files are named as a pair
    (the IC18 name is the IC17 name with its last `1` changed to `2`).
 2. Press F11, select **ROMs**, press Enter.
@@ -647,7 +665,7 @@ sees each direction as fully over to one side, or centred.
 
 ## 14. Settings file (d32next.cfg)
 
-The core keeps its settings in a plain text file on the Internal card:
+The core keeps its settings in a plain text file on the boot card (C:):
 
 * Dragon core: `machines/dragon/d32next.cfg`
 * CoCo core: `machines/coco/d32next.cfg`
@@ -672,8 +690,8 @@ You can edit it by hand on a computer. One setting per line:
 | `drive1=` ... `drive4=`, `tape=`, `cart=`, `record=` | `<path>                                                                       | <name>`, or empty | the media rows |
 
 ROM names are the files' short 8.3 names (up to 12 characters) in the
-core's folder. Media paths start with `0:/` (Internal card) or `1:/`
-(External card), for example `drive1=1:/GAMES/CHUCKIE.VDK|Chuckie.vdk`.
+core's folder. Media paths start with `0:/` (the card on SD chip select 0)
+or `1:/` (chip select 1), whichever is C: or D:, for example `drive1=1:/GAMES/CHUCKIE.VDK|Chuckie.vdk`.
 
 At start-up, every disk, tape and cartridge listed is loaded again. A
 cartridge listed there restarts the machine once more after start-up.
@@ -756,8 +774,8 @@ the line, Up brings back the last command. F11 opens the media menu from
 inside the monitor (for example to put in a disk before a `load`), and
 returns to the monitor.
 
-**save / load** write and read files on the External card, or on the
-Internal card if the name starts with `0:/`. Formats: `raw` (plain
+**save / load** write and read files on card `1:` (SD chip select 1), or
+on card `0:` if the name starts with `0:/`. Formats: `raw` (plain
 bytes, the default), `bin` (a DragonDOS binary file; on the CoCo a Disk
 BASIC binary), `s19` (Motorola S-records) or `cas` (a tape file that
 `CLOADM` can load). The monitor saves to files on the SD card, not into a
@@ -810,7 +828,8 @@ ROM page.
 
 | message                                                | meaning                                                             | what to do                                                                        |
 |--------------------------------------------------------|---------------------------------------------------------------------|-----------------------------------------------------------------------------------|
-| `No BASIC ROM in 0:/machines/dragon/` (or `.../coco/`) | the BASIC ROM file is missing or unusable; the menu opens by itself | copy the ROM into that folder (section 2), or choose another file on the ROM page |
+| `No BASIC ROM in 0:/machines/dragon/` (or `1:/`, `.../coco/`) | the BASIC ROM file is missing or unusable; the menu opens by itself | copy the ROM into that folder (section 2), or choose another file on the ROM page |
+| `No machines/dragon/ on SD: CS0 CS1` (or `.../coco/`)  | no card has the core's folder; the cards listed were found and searched (`no card`: none found) | copy the `machines` folder to the root of the boot card (section 3) |
 | `<file>: missing`                                      | the chosen file is not in the folder                                | check the name, or choose `default`                                               |
 | `<file>: wrong size`                                   | the file is not 16 KiB (Dragon BASIC) or 8 KiB (DOS, CoCo ROMs)     | use a correct ROM dump                                                            |
 | `<file>: read error`                                   | the card could not be read                                          | check the card                                                                    |
@@ -837,7 +856,7 @@ ROM page.
 | Tape: CUE data too large                                                                                       | the tape's timing section is too big                                                     |
 | Read error / Write error / Write-back failed                                                                   | the card could not be read or written; check the card and that the file is not read-only |
 | Recording: data lost                                                                                           | the recording went over 128 KiB, or data came too fast                                   |
-| File exists / Cannot create file / Type a name                                                                 | New disk / New tape: pick another name, check the External card, type a name             |
+| File exists / Cannot create file / Type a name                                                                 | New disk / New tape: pick another name, check the other card (D:), type a name           |
 | Cannot read directory / Too deep                                                                               | the folder could not be read / folders deeper than 8 levels                              |
 
 ### Other problems
@@ -852,17 +871,20 @@ ROM page.
 * **No picture on HDMI:** try the VGA output, or press F10 to see whether
   the diagnostics screen appears. If the core is running but your screen
   will not show the HDMI picture, use the fallback version (section 12).
-* **New disk / New tape fail, or the browser does not show the External
-  card:** they need a FAT-formatted card in the Next's External slot.
+* **New disk / New tape fail, or the browser shows only one card:** the
+  core sees only cards with a FAT file system; new files go to D:, or to
+  C: when there is only one card.
+* **The flashed core does not start, or starts another core:** reflash it
+  into its slot from this package (section 3, "Updating from 1.0-RC1").
 * **F9 does nothing:** `d32mon.bin` is missing from the core's folder.
 * **A game runs too fast or its music sounds wrong:** set Turbo to 1x.
 * **Disk changes are not saved:** the file is read-only (`RO` in the
   menu) or the VDK is write-protected. Give the core 2 seconds after the
   disk stops, or eject the disk, before switching off.
-* **Which card is which:** the core assumes the first SD card it sees is
-  the Internal one (with `machines/`). (To be confirmed on hardware.) If
-  the menu's "Internal" and "External" are the wrong way round, please
-  tell us.
+* **Which card is which:** the core takes as boot card (C:) the first
+  card, chip select 0 then 1, that has `machines/dragon/` (or
+  `machines/coco/`). If both cards have it, it is the one on chip select 0;
+  keep the core's folder on one card only to be sure.
 
 ## 17. Known limitations
 

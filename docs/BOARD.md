@@ -1055,16 +1055,26 @@ the Dragon never sees the Enter.
      vivado -mode batch -source tools/vivado/build.tcl                 # standalone (private!)
    ```
    Output: `build/ks3[-fb][-sa]/ks3_top.bit` (see Build variants). Reports are in the same directory
-   (`timing.rpt`, `utilization.rpt`, `clock_interaction.rpt`, `drc.rpt`).
+   (`timing.rpt`, `utilization.rpt`, `clock_interaction.rpt`, `drc.rpt`,
+   `check_timing.rpt`, `power.rpt`: see Power estimate below).
    The script prints WNS/WHS at the end. Implementation directives mirror the
    official Performance_ExploreWithRemap strategy. Bitstream options (SPI ×4,
    32-bit address, 40 MHz, fall edge, no fallback) come from `ks3.xdc`.
 2. **SD card:** `tools/next/package.sh build/ks3/ks3_top.bit <romdir> <outdir>`
    makes `<outdir>/machines/dragon/` with:
-   * the bitstream as `core3.bit` (System/Next 26.11 firmware picks the file
+   * the bitstream with a short .bit header as `core3.bit` (System/Next 26.11 firmware picks the file
      by board: issue 2/3 `core.bit`, issue 4 `core2.bit`, issue 5 `core3.bit`,
      and refuses a bitstream for another FPGA) and again as `core.bit` for
-     older firmware. No `core2.bit`: an issue 4 board (A15T) must not get it;
+     older firmware. No `core2.bit`: an issue 4 board (A15T) must not get it.
+     The header (KS3 first hardware, ISSUES 2026-11-20): Vivado 2026.1's
+     field a ("ks3_top;UserID=...;Version=...;SW_CRC=...;SW_HDR_SHA256=...")
+     puts the sync word at byte 502, which the Next firmware does not take,
+     and the firmware files a flashed core under the design name in field a.
+     package.sh rewrites field a to `d32_<dir>;UserID=0XFFFFFFFF`
+     (d32_dragon, d32_dragonfb, d32_coco, d32_cocofb: never rename them),
+     keeps Vivado's part/date/time fields and the configuration data byte for
+     byte (sync word at ~395), and fails if any core in the package has the
+     sync word past byte 512, a missing or duplicate name, or changed data;
    * `tools/next/core.cfg`, a `README.txt` (build, keys);
    * `d32.rom` (16 KiB, CRC-32 E3879310) and `ddos10.rom` (8 KiB, B44536F6)
      from `<romdir>` (`roms/` is not in git; sizes and CRCs are checked), and
@@ -1085,9 +1095,46 @@ the Dragon never sees the Enter.
    writes are saved to the card first).
 
 For bench testing without the firmware, load `ks3_top.bit` over JTAG.
-The helper then loads the ROMs from the internal SD card (M5d), or the ROM
+The helper then loads the ROMs from the card with machines/dragon/ (M5d), or the ROM
 left in SRAM page 12 by an earlier launch is used (pages 0–15 survive a
 core reboot); or use a standalone build.
+
+### Power estimate
+
+A reviewer's Vivado run reported "Total On-Chip Power 105.165 W, junction
+125 C" for this design (ISSUES 2026-11-20). An XC7A35T running this core
+draws well under 1 W; a three-digit figure is the vectorless estimator
+running away, not the design. build.tcl writes `power.rpt` (summary, per
+clock, hierarchy) and `check_timing.rpt` after routing; for an existing build,
+`tools/vivado/power.tcl` writes them from `build/<dir>/post_route.dcp`
+(`set dcp <path>; source tools/vivado/power.tcl` in the Tcl console). Read:
+
+1. power.rpt section 1: Total On-Chip Power, Dynamic vs Device Static, and
+   the Confidence Level (Low is normal for a vectorless estimate).
+2. Section 1.1 / 2 (On-Chip Components): which row holds the watts (Clocks,
+   Slice Logic, Signals, Block RAM, MMCM, I/O). Expected: well under 1 W,
+   most of it in the four MMCMs, the clocks and the HDMI I/O.
+3. Section 3 (Clock Domains): every clock with its frequency, as in
+   clocks.rpt: clk50 20 ns, c1_x 3.516 ns (284 MHz, mmcm1 -> mmcm2's input
+   only), clk_pix5 ~134.7 MHz, clk_sys ~28.4 MHz ... A clock missing here, or
+   one with an absurd frequency, is the cause.
+4. The Vivado log of report_power: "[Power 33-332] Found switching activity
+   that implies high-frequency clock" names the net (an unconstrained clock
+   or a combinational loop); check_timing.rpt lists no_clock registers,
+   unconstrained_internal_endpoints and loops.
+
+Likely causes of the 105 W (inferred from our files; we have no Vivado
+here, so this is not a measured report): (a) a run without
+rtl/board/ks3_timing.xdc, e.g. a project with only the RTL and the pin file
+ks3.xdc. That file has the design's only create_clock (clk50 on
+clock_50_i); without it no MMCM output clock is derived, and the vectorless
+estimator has no real clock frequencies for the logic. Check: clocks.rpt
+and power.rpt section 3 empty or incomplete. (b) A combinational loop or
+a logic-generated clock in that tool flow, where vectorless activity runs
+away: check_timing "loops" / "no_clock", DRC LUTLP-1, the Power 33-332
+message. (c) Missing I/O loads, other I/O standards or a hot operating
+environment change the figure by watts at most, not by 100 W. Our own build
+reports (power.rpt from the next build.tcl run) are the evidence to compare.
 
 ## Verification
 

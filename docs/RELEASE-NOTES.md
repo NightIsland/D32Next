@@ -90,6 +90,25 @@ there is hardware evidence otherwise.
 * An SD card formatted FAT12, FAT16 or FAT32. A second card in the External
   slot is optional (needed for New disk and New tape).
 
+## Changes since 1.0 RC1 (first tests on a real KS3)
+
+* **The cores now survive flashing.** The RC1 bitstreams had a long header
+  (Vivado 2026.1) that the Next firmware does not accept, and all four had
+  the same internal name. The package now writes the short header the
+  firmware expects, with one name per core: `d32_dragon`, `d32_dragonfb`,
+  `d32_coco`, `d32_cocofb`. The configuration data is unchanged.
+  **Flash each core again into its slot** (GUIDE.md section 3, "Updating
+  from 1.0-RC1").
+* **ROMs are found on either SD card.** The core used to look only on the
+  card on SD chip select 0, which on the KS3 need not be the card the Next
+  boots from. It now uses the first card that has `machines/dragon/` (or
+  `machines/coco/`) for its ROMs, settings and debug monitor. The menu
+  calls that card "C: boot card" and the other "D: other card". If no card
+  has the folder, the menu says which cards it found and searched.
+* Developers: the Vivado build also writes a power estimate and timing
+  checks (`power.rpt`, `check_timing.rpt`); `tools/vivado/power.tcl` makes
+  them from an existing build.
+
 ## Known issues and limitations
 
 * **Hardware testing is under way.** The core has been tested thoroughly in
@@ -97,8 +116,7 @@ there is hardware evidence otherwise.
   real KS3: the HDMI modes (the default signal has 624 / 524 lines instead
   of 625 / 525; strict screens may need the fallback version), VGA 15 kHz,
   CoCo artefact colours, EAR/MIC, the Next firmware's video settings
-  (config block), the 26.11 core browser entry, and which SD slot is
-  "Internal" and which "External".
+  (config block) and the 26.11 core browser entry.
 * No ROMs or DOS are included.
 * The Dragon is PAL only; the CoCo core is a 64K NTSC CoCo 2 (no other RAM
   sizes, no CoCo 3).

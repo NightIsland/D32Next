@@ -58,22 +58,29 @@ Pi Zero   |  (later) pi_spi --+  same block protocol as SD back end       |
 
 ## SD slots
 
-The KS3 has two SD slots: **internal** (OS-level files: cores, ROMs) and
-**external** (user content). Pins: `sd_cs0_n_o`, `sd_cs1_n_o` with shared
+The KS3 has two SD card chip selects (assumed at first: **internal** for cores and ROMs,
+**external** for user content). Pins: `sd_cs0_n_o`, `sd_cs1_n_o` with shared
 SCLK/MOSI/MISO (issue 5 xdc). Which CS is which slot is **not yet known**
 (the Next core can swap them via NR 0x0A bit 5). Therefore:
 
-* firmware mounts both as FatFs volumes `0:` and `1:`;
-* a single table in `fw/board_cfg.h` maps volume -> CS line -> label
-  ("Internal", "External"), defaulting to CS0 = internal, CS1 = external;
+* firmware mounts both as FatFs volumes `0:` (CS0) and `1:` (CS1)
+  (`fw/board_cfg.h`);
+* KS3 first hardware (20 Nov, ISSUES): which physical card is CS0 depends on
+  the board and on NR 0x0A bit 5 (zxnext.vhd: port_e7 swaps the two CS
+  lines), and the firmware's boot card (NextZXOS C:) may be either.  So the
+  **home volume** is the first card (0, then 1) on which
+  `machines/<dragon|coco>/` exists (fw/main.c; `bd_list(dir, 0, 0)`):
+  ROMs, d32next.cfg and d32mon.bin come from it (`rom_dir`, `ROM_DIR`).
+  The menu labels it "C: boot card", the other "D: other card"; the
+  browser header shows the letter ("C:/disks").  The browser starts on, and
+  New disk / New tape write to, the other card if mounted, else home
+  (`other`).  No card with the folder: home stays 0, the ROMs fail and
+  the menu's line 20 says "No machines/dragon/ on SD: CS0 CS1" (the cards
+  found and searched; "no card" if none);
 * a missing or unreadable card is not an error; the menu shows only what
-  mounted;
-* the defaults are revisited once the KS3 documentation or hardware tells us.
+  mounted.
 
-ROMs and core files live on the internal card (`/machines/dragon/`); media is
-browsed on both, starting on the external card.
-
-M11: the CPU debug monitor's overlay `d32mon.bin` is on the internal card
+M11: the CPU debug monitor's overlay `d32mon.bin` is on the home card
 too (`/machines/dragon/`, CoCo `/machines/coco/`; in the SD package), loaded
 at start-up into SRAM 0x114000-0x11FFFF (pages 69-71, free in every build;
 fw/media.c's map). The monitor's `save` / `load` use the same blockdev
@@ -91,7 +98,7 @@ GPIO). No Pi work in M5.
 
 ## Persistence
 
-`/machines/dragon/d32next.cfg` (internal card): last mounted media per drive,
+`/machines/dragon/d32next.cfg` (home card): last mounted media per drive,
 tape position, menu preferences. Plain text.
 
 ## Milestones
@@ -117,7 +124,7 @@ tape position, menu preferences. Plain text.
 * **M5d** ROM loading from SD by the helper (firmware `resource` becomes
   optional); Vivado build; hardware test.
 * **M5d — DONE in sim (branch m5d, merge after the 31 Oct hardware test)**:
-  ROMs live in `0:/machines/dragon/` (`fw/media.h ROM_DIR`), chosen by
+  ROMs live in `<home>:/machines/dragon/` (`fw/media.h ROM_DIR`), chosen by
   `rom=` / `dos=` in d32next.cfg (default `d32.rom`, `ddos10.rom`;
   `dos=none`), the DOS also from the menu's **ROMs** row (none or any 8 KiB
   file there; saved; cold reset).  Size checked, CRC-32 against XRoar's

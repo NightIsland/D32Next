@@ -13,18 +13,25 @@
   unchanged) and checks every core in OUTDIR. Verified: release.sh on
   /home/claude/rc1-bits -> all 8 files byte-identical to /home/claude/ref/hf2.
 
+- 2. fw done (main.c home detection, menu labels C:/D:, media.c rom_dir/cfg path,
+  other card for start/new files); scripts relabelled; new sim/board romhome
+  (+ romhome.script, romhome2.script). fw/d32mon.bin + helper_fw.hex rebuilt.
+- 3. build.tcl check_timing + report_power; tools/vivado/power.tcl; BOARD.md
+  "Power estimate".
+- 4. GUIDE, MEDIA, BOARD, RELEASE-NOTES, ISSUES 2026-11-20 written.
+- Rebased onto master de16022 (splash PNGs now tracked; symlink removed).
+
 ## In progress / next
-- 2. Home volume: fw mounts both cards, home = first with machines/<dragon|coco>/.
-  Board sim case: core folder only on CS1.
-- 3. Power: tools/vivado/build.tcl report_power; tools/vivado/power.tcl.
-- 4. GUIDE (install: reinstall into the slot; boot card), RELEASE-NOTES,
-  ISSUES 2026-11-20 "KS3 first hardware".
-- Rebase on master, clear sim/gates/*.txt, final gates + smoke.
+- romhome run (sim/board/out_romhome.log), then fix menu.script line 89
+  (truncated long-name header, label now "D:") from the helper run.
+- Final: rebase on master, clear sim/gates/gates.txt + smoke.txt, run
+  targeted gates, then smoke; package check on RC1 bits.
 
 ## Re-run
 - package: `sh tools/next/release.sh test /home/claude/rc1-bits <scratch>/pkg`
   then cmp machines/X/core*.bit with /home/claude/ref/hf2/X.bit
-- gates: (filled in when chosen)
+- gates: GATES='sim/board:all-short sim/board:cocoall sim/board:romhome sim/board:roms sim/board:fmt-short sim/system:media-short sim/system:fmt-short' J=1 LANES=1 sh tools/gates.sh
+  then: LANES=1 sh tools/gates.sh smoke
 
 ## Gates passed
 - (none yet)

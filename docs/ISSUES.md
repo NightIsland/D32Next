@@ -1401,3 +1401,54 @@ Spec: ROADMAP "Validation extras".  Progress note: docs/progress/tmgtest.md.
    --want any): not a frame-buffer fault.
 5. **Gates** (18 Nov, on master 9edd1a3): sim/system tmgtest-short, tmgtest,
    ghost, cart, warm, d64-short, rate PASS; smoke PASS.
+
+## 2026-11-20 — KS3 first hardware (branch hwfix, from master 210c45a)
+
+Progress note: docs/progress/hwfix.md.  The user's first tests on his KS3
+with the 1.0-RC1 package.
+
+1. **Bitstream header.** The RC1 cores did not survive flashing.  Vivado
+   2026.1 writes .bit field a as "ks3_top;UserID=0XFFFFFFFF;Version=2026.1;
+   SW_CRC=...;SW_HDR_SHA256=<64 hex>" (field a 136 bytes, header 198 bytes;
+   the sync word AA995566 at byte 502, 304 bytes into the configuration
+   data).  The Next firmware needs a short header and files a flashed core
+   under the design name in field a (tbblue firmware cores.c,
+   findBitstreamSlot, MAX_BIT_NAME 80), so all four variants collided as
+   "ks3_top".  A Discord user's hand-fixed copies confirmed it.  Fix
+   (tools/next/package.sh `cores`, our own code): core.bit and core3.bit get
+   the Xilinx preamble, a = "d32_<dir>;UserID=0XFFFFFFFF", Vivado's b
+   (7a35tcsg324), c (date), d (time), e + length + the configuration data
+   unchanged; sync word at ~395.  The package fails if any core in it has
+   the sync word past byte 512, a missing or duplicate name, or data
+   differing from Vivado's.  On the RC1 bitstreams all 8 files are
+   byte-identical to the hand-fixed ones (date/time kept from Vivado).
+   Names are permanent: d32_dragon, d32_dragonfb, d32_coco, d32_cocofb.
+   Users of RC1 reflash each core into its slot (GUIDE section 3).
+2. **ROMs not found.** With the fixed header the core started but found no
+   ROMs: the helper read ROMs and settings from volume 0 = SD CS0 only.
+   Which physical card is CS0 depends on the board and on NR 0x0A bit 5
+   (zxnext.vhd: port_e7 swaps the two CS lines), and the firmware's boot
+   card (NextZXOS C:) may be either.  Fix (fw/main.c): mount both, home =
+   the first card (0, then 1) with machines/<dragon|coco>/; ROMs,
+   d32next.cfg, d32mon.bin from there (`rom_dir`); labels "C: boot card" /
+   "D: other card" (browser header "C:/..."); the browser start and New
+   disk / New tape use the other card, or home if there is only one.  No
+   card with the folder: "No machines/dragon/ on SD: CS0 CS1" on the menu
+   (the cards found and searched; "no card").  Console: "vol N (CSn):
+   mounted", "home: 1:/machines/dragon/".  Sim: sim/board `romhome` (core
+   folder only on CS1, no firmware ROMs: ROMs load from CS1, bus = XRoar;
+   then no folder anywhere: the message).  Open: if both cards have the
+   folder, CS0 wins (we do not read the boot card or NR 0x0A from the
+   firmware).
+3. **Power report.** A reviewer's Vivado run showed "Total On-Chip Power
+   105.165 W, junction 125 C".  Not reproducible here (no Vivado).  Our XDC
+   has one create_clock (clk50 on clock_50_i, 20 ns); everything else is
+   MMCM-derived (c1_x 3.516 ns = 284 MHz only feeds mmcm2's input).  Most
+   likely the run lacked rtl/board/ks3_timing.xdc (then no clock at all
+   reaches the logic and the vectorless estimate runs away) or its flow
+   produced a combinational loop or logic clock; I/O loads or operating
+   conditions cannot account for ~100 W.  build.tcl now writes
+   check_timing.rpt and power.rpt (hierarchical, per clock) after routing;
+   tools/vivado/power.tcl writes them from an existing post_route.dcp.
+   What to read: docs/BOARD.md "Power estimate".
+
