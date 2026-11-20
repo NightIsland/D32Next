@@ -86,7 +86,7 @@ ps2 e0 75 e0 f0 75
 wait osd ready
 ps2 e0 5a e0 f0 5a
 wait osd ready
-osd 1  D:..ng-named directory with sp~
+osd 1  D:/A long-named directory with sp~
 osd 3  ..
 osd 4  inner file.txt                      7B
 osd 5  Written by D32Next.txt           3200B

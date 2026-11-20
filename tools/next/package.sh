@@ -31,7 +31,7 @@
 # carts/TESTAUTO.ROM, TESTEXEC.ROM (tools/cart/mkcart.py), disks/TEST.DSK
 # (tools/dos/mkdisk.py --test), tapes/TEST.CAS (tools/next/mkcas.py).
 # The core's media menu (F11) reads media from either card; these are on the
-# internal one under machines/DIR/ (the menu starts on the external card).
+# card with machines/DIR/ (the core's boot card C:; the menu starts on the other, D:).
 #
 # Copy OUTDIR/machines onto the root of the Next SD card.
 set -e
@@ -180,8 +180,8 @@ after the last write, on eject, and before F1 / RESET-held returns to the
 Next (read-only files and write-protected VDKs are never written).  The
 last media are remounted at start-up (d32next.cfg).  Loading or removing a
 cartridge resets the Dragon; without one, DragonDOS 1.0 is in the slot.
-"New disk" creates a blank VDK (40/80 tracks, 1/2 sides) on the external
-card and mounts it (then DSKINIT it).  "New tape" / "Record" saves CSAVE /
+"New disk" creates a blank VDK (40/80 tracks, 1/2 sides) on the other
+SD card (D:; the boot card C: if there is only one) and mounts it (then DSKINIT it).  "New tape" / "Record" saves CSAVE /
 CSAVEM output to a .CAS file on the card (written ~2 s after the motor stops,
 on eject and before F1).
 

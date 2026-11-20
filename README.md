@@ -107,8 +107,8 @@ tools/vivado/build.tcl`.
 
 ## Using other ROMs (enhanced BASIC, other revisions)
 
-On the board the helper loads the machine ROMs from the internal SD card:
-`0:/machines/dragon/` (Dragon) or `0:/machines/coco/` (CoCo). Copy any ROM
+On the board the helper loads the machine ROMs from the first SD card that
+has the core's folder: `machines/dragon/` (Dragon) or `machines/coco/` (CoCo). Copy any ROM
 files there (Dragon BASIC 16 KiB, Dragon 64 IC17 + IC18 16 KiB each, DOS
 8 KiB; CoCo Color / Extended BASIC and DOS 8 KiB each), e.g. an enhanced
 or patched BASIC or another ROM revision. Then press F11, select **ROMs** and
