@@ -20,8 +20,7 @@
 - system becker gate scenarios all equal to XRoar; board becker PASS; synth deltas in the plan doc
   (Dragon +97 LUT, CoCo +250 LUT, +144 FF, +1 RAMB18 each).
 - Rebased on master 210c45a (os9dw + tmgtest merged; os9dw GUIDE subsection moved under section 18).
-- Running: sim/gates/becker_run.sh (targeted, then smoke; log sim/gates/becker_run.log, RUN-DONE at the end).
-- Then: report (no merge).
+- Final gates done (below); report sent, no merge.
 
 ## Re-run
 - `cd sim/system && sh ../../tools/dw/gate.sh out_becker/g build dec cdec d64 coco` (restart-safe)
@@ -31,7 +30,9 @@
   os9-short romsel ce-mutant mmu-short; LANES=1; then smoke)
 
 ## Gates passed
-- (none yet)
+Rebased on 210c45a. Targeted 18-20 Nov: all PASS (system becker dos-short d64-short coco-short cart;
+board becker all-short cocoall os9-short romsel ce-mutant mmu-short). Smoke 20 Nov: PASS (0 FAIL, 4 cached).
+DONE; not merged (report to the caller).
 
 ## Pitfalls
 - 2 cores shared: J=1, one heavy sim at a time. Gate runs rewrite fw/d32mon.bin, fw/helper_fw.hex:
