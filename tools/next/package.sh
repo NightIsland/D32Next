@@ -42,6 +42,37 @@ here=$(cd "$(dirname "$0")" && pwd)
 root=$here/../..
 size() { wc -c < "$1" | tr -d ' '; }
 crc() { python3 -c 'import sys, zlib; print("%08X" % zlib.crc32(open(sys.argv[1], "rb").read()))' "$1"; }
+# Vivado 2026.1 writes a ~200-byte .bit header (field a "ks3_top;...;SW_HDR_SHA256=..."),
+# the sync word lands past byte 500, and the Next firmware (tbblue cores.c) needs
+# a short header and files a core under the design name in field a.  cores()
+# writes $d/core.bit and core3.bit (26.11 firmware, KS3) with the short header:
+# a = "d32_DIR;UserID=0XFFFFFFFF", Vivado's b/c/d, the payload unchanged; then
+# checks every core in OUTDIR: sync word in the first 512 bytes, a unique
+# d32_ name per folder, the new payload identical to Vivado's.
+cores() {
+    python3 - "$bit" "$d" <<'PY'
+import sys, glob, os
+pre, sync = bytes.fromhex('00090ff00ff00ff00ff0000001'), bytes.fromhex('aa995566')
+def parse(b):
+    p, f = 13, {}
+    while b[p] != ord('e'):
+        n = int.from_bytes(b[p+1:p+3], 'big'); f[chr(b[p])] = b[p+3:p+3+n]; p += 3 + n
+    assert b[:13] == pre and int.from_bytes(b[p+1:p+5], 'big') == len(b) - p - 5, 'not a Xilinx .bit'
+    return f, b[p+5:]
+src, d = sys.argv[1:]
+f, data = parse(open(src, 'rb').read())
+f['a'] = b'd32_%s;UserID=0XFFFFFFFF\0' % os.path.basename(d).encode()
+hdr = pre + b''.join(k.encode() + len(v).to_bytes(2, 'big') + v for k, v in sorted(f.items()))
+for n in 'core.bit', 'core3.bit':
+    open(os.path.join(d, n), 'wb').write(hdr + b'e' + len(data).to_bytes(4, 'big') + data)
+seen = {}
+for c in sorted(glob.glob(os.path.join(os.path.dirname(os.path.abspath(d)), '*', 'core*.bit'))):
+    b = open(c, 'rb').read(); g, p = parse(b); n = g['a'].split(b';')[0].decode(); here = os.path.dirname(c)
+    assert 0 <= b.find(sync) < 512, '%s: sync word at %d' % (c, b.find(sync))
+    assert n.startswith('d32_') and seen.setdefault(n, here) == here, '%s: core name %s missing or not unique' % (c, n)
+    assert os.path.realpath(here) != os.path.realpath(d) or p == data, c + ': payload differs from ' + src
+PY
+}
 if [ "${MACHINE:-dragon}" = coco ]; then           # M7: the CoCo bitstream
     dir=${4:-coco}; name=${5:-Tandy CoCo 1/2}; d=$out/machines/$dir
     [ -f "$bit" ] || { echo "no bitstream: $bit" >&2; exit 1; }
@@ -51,7 +82,7 @@ if [ "${MACHINE:-dragon}" = coco ]; then           # M7: the CoCo bitstream
         [ "$(size "$f")" = 8192 ] && [ "$(crc "$f")" = "${r##*:}" ] || { echo "$f: want 8192 bytes, CRC-32 ${r##*:}" >&2; exit 1; }
     done
     mkdir -p "$d/carts" "$d/disks" "$d/tapes"
-    cp "$bit" "$d/core.bit"; cp "$bit" "$d/core3.bit"
+    cores
     cp "$root/fw/d32mon.bin" "$d/"              # M11: the CPU debug monitor (F9)
     sed "s|^name=.*|name=$name|" "$here/core_coco.cfg" > "$d/core.cfg"
     python3 "$here/mknxi.py" "${NXI_IMAGE:-$here/splash/coco.png}" "$d/core.nxi"
@@ -95,8 +126,7 @@ opt=
 done
 
 mkdir -p "$d/carts" "$d/disks" "$d/tapes"
-cp "$bit" "$d/core.bit"
-cp "$bit" "$d/core3.bit"            # System/Next 26.11 firmware: issue 5 (KS3) loads core3.bit
+cores                               # core.bit, core3.bit (26.11 firmware: issue 5 loads core3.bit)
 cp "$root/fw/d32mon.bin" "$d/"       # M11: the CPU debug monitor overlay (F9; fw/Makefile)
 res=${RESOURCES:-1}; [ -n "$pub" ] && res=0
 sed "s|^name=.*|name=$name|" "$here/core.cfg" | { [ "$res" = 0 ] && grep -v '^resource=' || cat; } > "$d/core.cfg"
