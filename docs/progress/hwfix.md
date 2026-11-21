@@ -45,7 +45,8 @@
   then: LANES=1 sh tools/gates.sh smoke   (roms includes romhome)
 
 ## Gates passed (final run, tree 1906e0a on de16022)
-- board all-short, cocoall, roms (incl. romhome)
+- targeted: board all-short, cocoall, roms (incl. romhome), os9-short, rec,
+  e2e, ce-mutant, mmu-short, dbg: all PASS (0 FAIL). Smoke running.
 
 ## Pitfalls
 - .claude/ is untracked here: never add it.
