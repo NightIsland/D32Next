@@ -42,7 +42,9 @@
 - coordinator: ship only core3.bit (done: package/docs/test_install).
 
 ## In progress / next
-- gates running (sim/gates/gates.log, then smoke.log): setsid nohup.
+- gates running: `setsid nohup sh sim/gates/run_romsimp.sh` (pid in
+  sim/gates/run.pid; gates.log then smoke.log; sim/gates/romsimp.done at the end).
+  Restart: rm -rf sim/*/build, rerun the script (PASS lines are skipped).
 
 ## Re-run
 - `cd sim/board && make romfw romsd rom12a romnone rom64 romsel romcoco romhome`
