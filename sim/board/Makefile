@@ -79,6 +79,9 @@
 #                   external blocks through the board's arbiter (mmu.script;
 #                   not in all)
 #   make mmu-short / all-short: per-branch subsets of mmu / all (below)
+#   make xadc       (xadcfix) the XADC readings: tb --xadc models the DRP and
+#                   drops the first reads; menu row 1 and the monitor's io
+#                   page row 17 must show the model's codes (xadc.script)
 #   make ce-mutant  proves that check: the warm-reset CPU strobe without ce
 #                   (the glue before the multicycle change) must fail it
 ROOT    := $(abspath ../..)
@@ -754,6 +757,15 @@ mmu-short: $(B)/Vks3_board
 	MTOOLS_SKIP_CHECK=1 mtype -i out/mmu-short/internal.img ::/machines/dragon/d32next.cfg | grep -q '^mmu=2$$'
 	rm -f out/mmu-short/frames.bin
 all-short: video keys buttons media helper dac
+
+.PHONY: xadc
+xadc: $(B)/Vks3_board
+	rm -rf out/xadc && mkdir -p out/xadc
+	python3 $(ROOT)/tools/helper/mkcards.py out/xadc --roms $(ROOT)/roms --mon $(ROOT)/fw/d32mon.bin
+	$(B)/Vks3_board --rom $(ROM) --frames 100000 --sd0 out/xadc/internal.img:sdsc --sd1 out/xadc/external.img \
+	  --script xadc.script --xadc 3 --out out/xadc > out/xadc/log.txt || { tail -n 40 out/xadc/log.txt; exit 1; }
+	grep -E "^xadc:|^helper: stack|RESULT" out/xadc/log.txt
+	rm -f out/xadc/frames.bin out/xadc/*.img
 
 dbg: $(B)/Vks3_board
 	rm -rf out/dbg && mkdir -p out/dbg

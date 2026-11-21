@@ -84,9 +84,9 @@
 //                cleared when the menu closes.
 //   0x48 XADC0   (hwfix) R [15:0] die temperature, [31:16] VCCINT: the XADC
 //                status registers 0x00 / 0x01 (12-bit code in [15:4] each)
-//   0x4C XADC1   R [15:0] VCCAUX (status 0x02), [31] all three read at least
-//                once (0 in sim: the testbenches tie xadc_rdy low).  The
-//                registers are re-read in a loop (DRP at clk_sys, ks3_top
+//   0x4C XADC1   R [15:0] VCCAUX (status 0x02), [31] the last pass read all
+//                three non-zero (0 in sim unless tb --xadc models the DRP).
+//                The registers are re-read in a loop (DRP at clk_sys, ks3_top
 //                XADC in its default sequencer mode); UG480: T = code *
 //                503.975 / 4096 - 273.15 C, V = code * 3 / 4096 V
 //   0x50 BECKER  (P1/P2) [0] Becker port on the DOS cartridge (dragon_core
@@ -235,18 +235,28 @@ always @(posedge clk)
     end
 always @(posedge clk) if (osd_re) osd_rq <= osd[osd_ra];
 
-// XADC0/1: DRP reads of status registers 0 (temperature), 1 (VCCINT), 2 (VCCAUX) in turn
+// XADC0/1: DRP reads of status registers 0 (temperature), 1 (VCCINT), 2 (VCCAUX) in turn,
+// one every 4096 clks (144 us), the first 4096 clks after reset (por: clk_sys locked;
+// UG480 v1.9: the DRP is locked for up to 10 DCLKs after DCLK starts, p. 52, and
+// needs 20 DCLKs to resynchronise after configuration, p. 72; a DEN then gets no
+// DRDY).  A read without DRDY is re-issued 4096 clks later (xadcfix: the first
+// hardware's DEN at the first clk never got one, so x_ok stayed 0).  Valid once
+// a pass has read all three non-zero (the status registers are 0 until the first
+// averaged conversions after the XADC reset, which is por: ks3_top).
 reg  [1:0]  xa = 2'd0;
+reg  [11:0] xt = 12'd0;
 reg         x_busy = 1'b0, x_ok = 1'b0;
 reg  [15:0] x_t = 16'd0, x_i = 16'd0, x_x = 16'd0;
 assign xadc_addr = {5'd0, xa};
 always @(posedge clk) begin
-    xadc_en <= !x_busy;
-    x_busy <= x_busy ? !xadc_rdy : 1'b1;
+    xadc_en <= !reset && &xt;
+    xt <= reset || (x_busy && xadc_rdy) ? 12'd0 : xt + 12'd1;
+    if (&xt) x_busy <= 1'b1;
     if (x_busy && xadc_rdy) begin
+        x_busy <= 1'b0;
         if (xa == 2'd0) x_t <= xadc_do;
         if (xa == 2'd1) x_i <= xadc_do;
-        if (xa == 2'd2) begin x_x <= xadc_do; x_ok <= 1'b1; end
+        if (xa == 2'd2) begin x_x <= xadc_do; x_ok <= |x_t && |x_i && |xadc_do; end
         xa <= xa == 2'd2 ? 2'd0 : xa + 2'd1;
     end
 end

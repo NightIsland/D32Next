@@ -147,7 +147,9 @@ module ks3_board #(
     // chain (2 x 14.31818 MHz), 1 = Dragon 64 chain (2 x 14.218 MHz)
     output reg         clk_d64 = 1'b0,
     output reg         vid_hold = 1'b0, // hold the TMDS serialisers in reset (around a switch)
-    // XADC DRP (hwfix; ks3_top's XADC, clk_sys; the sim ties xadc_rdy low)
+    // XADC DRP (hwfix; ks3_top's XADC, clk_sys; tb --xadc models it) and its
+    // RESET (xadcfix: = por, so it restarts on the locked clk_sys)
+    output wire        xadc_rst,
     output wire        xadc_en,
     output wire [6:0]  xadc_addr,
     input  wire [15:0] xadc_do,
@@ -177,6 +179,7 @@ always @(posedge clk_sys) begin
     else if (!(&por_cnt)) por_cnt <= por_cnt + 8'd1;
 end
 wire por = !(&por_cnt);
+assign xadc_rst = por;
 
 
 // ===========================================================================

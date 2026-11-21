@@ -1,0 +1,29 @@
+# sim/board xadc.script (make xadc, xadcfix): the XADC readings on the KS3.
+# tb --xadc 3 models the DRP and drops the first three reads (no DRDY, as
+# on the first hardware): the helper must re-issue them.  The menu's main
+# screen shows the readings on row 1, the monitor's io page on row 17
+# (tb codes: A0B0h = 43.2 C, 5550h = 1.00 V, 99A0h = 1.80 V).
+wait monitor: loaded
+wait ready
+ps2 78 f0 78
+wait osd ready
+menu 1
+osd 0  D32Next media                F11 close
+osd 1  FPGA 43.2 C, VCCINT 1.00 V, AUX 1.80 V
+dump main
+ps2 76 f0 76
+wait menu closed
+menu 0
+# F9: the monitor, its I/O page, any key returns, go
+ps2 01 f0 01
+wait monitor: BREAK
+mkey io|
+sleep 300
+osd 0  I/O (no side effects)           any key
+osd 17 FPGA 43.2 C, VCCINT 1.00 V, AUX 1.80 V
+dump io
+ps2 29 f0 29
+wait mon: io
+mkey g|
+wait monitor: go
+end

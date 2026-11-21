@@ -61,6 +61,14 @@
 //            and a stop bit at the model's sampling points (its middles);
 //            --becker-out writes drive 0 after the run, --becker-log the
 //            server's command log.  The core's rate (HW BECKER) must match.
+//   xadc   : (xadcfix; --xadc N) a model of the XADC's DRP (UG480 v1.9 fig.
+//            5-3): a one-clk DEN is answered 4 clks later by a one-clk DRDY
+//            with DO = the status register's code (temperature A0B0h = 43.2 C,
+//            VCCINT 5550h = 1.00 V, VCCAUX 99A0h = 1.80 V); the first N DENs
+//            are dropped (no DRDY, as on the first KS3 hardware); no DEN in
+//            the 20 clks after por (UG480 p. 72) or while one is pending, DEN
+//            one clk only, and the dropped reads re-issued.  Without --xadc
+//            DRDY stays low (the firmware shows no readings)
 // Outputs: frames.bin (core pixel stream, tracediff format), hdmi_fNNN.ppm;
 // --bus P: the core's bus cycles (tick A R|W D, ticks from the reset as
 // tools/xroar-ref), one file per cold reset: P.0.txt from the first start,
@@ -208,6 +216,9 @@ int main(int argc, char **argv) {
 	unsigned bk_rb = 0, bk_tb = 0;
 	long bk_bytes = 0;
 	bool bk_on = false;
+	int xd_drop = -1, xd_due = 0, xd_den = 0, xd_ans = 0;   // --xadc: drops left (-1 = no model), DRDY countdown
+	unsigned xd_a = 0;
+	uint64_t xd_first = 0;
 	for (int i = 1; i < argc; i++) {
 		std::string a = argv[i];
 		if (a == "--rom") romfn = argv[++i];
@@ -239,6 +250,7 @@ int main(int argc, char **argv) {
 		else if (a == "--no-ce") no_ce = true;           // skip the ce check (speed: long runs)
 		else if (a == "--bus") bus_fn = argv[++i];
 		else if (a == "--no-fwrom") fwrom = false;       // no resource= ROMs in pages 12/13
+		else if (a == "--xadc") xd_drop = atoi(argv[++i]);
 		else if (a == "--becker") becker = argv[++i];
 		else if (a == "--becker-out") becker_out = argv[++i];
 		else if (a == "--becker-log") dw.log = fopen(argv[++i], "w");
@@ -786,6 +798,20 @@ int main(int argc, char **argv) {
 				}
 				sys_clks++;
 				if (sys_clks == 40) top->locked = 1;
+				if (xd_drop >= 0) {                       // --xadc: the DRP (DEN as sampled by this edge)
+					static const uint16_t xd_do[3] = { 0xa0b0, 0x5550, 0x99a0 };
+					top->xadc_rdy = 0;
+					if (xd_due && !--xd_due) { top->xadc_rdy = 1; top->xadc_do = xd_a < 3 ? xd_do[xd_a] : 0; xd_ans++; }
+					static int xd_prev = 0;
+					if (top->xadc_en) {
+						if (xd_prev) FAIL("xadc: DEN high for more than one clk");
+						if (!xd_den++) xd_first = sys_clks;
+						if (sys_clks < 40 + 2 + 255 + 20) FAIL("xadc: DEN %llu clks after locked (por + 20 DCLKs: 277)", (unsigned long long)(sys_clks - 40));
+						if (xd_due || top->xadc_rdy) FAIL("xadc: DEN while a read is pending");
+						if (xd_drop) xd_drop--; else { xd_due = 4; xd_a = top->xadc_addr; }
+					}
+					xd_prev = top->xadc_en;
+				}
 				if (bk_on) {                              // --becker: the Pi's UART and the DriveWire server
 					double bc = (top->clk_d64 ? 28437500. : coco == 2 ? 28472222. : coco ? 28636364. : 28637566.) / bk_baud;
 					if (bk_ri < 0) {
@@ -1485,6 +1511,10 @@ done:
 			for (h = p; h < nw && hm(h) == 0x4b435453; h++) ;
 			printf("helper: stack high-water %zu of %zu bytes\n", (nw - h) * 4, (nw - p) * 4);
 		}
+	}
+	if (xd_drop >= 0) {
+		printf("xadc: %d DEN (first at clk %llu), %d answered\n", xd_den, (unsigned long long)xd_first, xd_ans);
+		if (xd_drop) FAIL("xadc: %d DEN still to drop", xd_drop);
 	}
 	if (bk_on) {
 		printf("becker: %ld bytes from the board, %lu DriveWire commands, %lu sector reads, %lu writes\n", bk_bytes, dw.ncmd, dw.nread, dw.nwrite);
