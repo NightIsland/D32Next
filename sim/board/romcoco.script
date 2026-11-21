@@ -103,7 +103,7 @@ ps2 76 f0 76
 wait menu closed
 sleep 2500
 screen OK
-# the page, Up: Color BASIC, Enter, Enter on the first file: bas13.rom
+# the page, Up: Color BASIC, Enter, Enter on the first file: BAS13.ROM (its 8.3 name)
 ps2 78 f0 78
 wait osd ready
 ps2 5a f0 5a
@@ -114,10 +114,10 @@ attr 3 1 58
 ps2 5a f0 5a
 wait osd ready
 ps2 5a f0 5a
-wait rom: 0:/machines/coco/bas13.rom d8f4d15e
+wait rom: 0:/machines/coco/BAS13.ROM d8f4d15e
 wait rom: loaded, reset
 wait osd ready
-osd 3  Color BASIC bas13.rom
+osd 3  Color BASIC BAS13.ROM
 osd 4  Ext. BASIC  MYEXT.ROM
 osd 5  DOS ROM     disk11.rom
 ps2 76 f0 76

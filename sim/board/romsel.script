@@ -122,7 +122,7 @@ ps2 66 f0 66
 wait osd ready
 osd 13  ROMs       ED64_1.ROM + ddos10.rom
 osd 14  Machine    Dragon 64
-# the page, Up: Dragon 32, Enter, Enter on the first file: d32.rom, a Dragon 32
+# the page, Up: Dragon 32, Enter, Enter on the first file: D32.ROM (its 8.3 name), a Dragon 32
 ps2 5a f0 5a
 wait osd ready
 ps2 e0 75 e0 f0 75
@@ -131,10 +131,10 @@ attr 3 1 58
 ps2 5a f0 5a
 wait osd ready
 ps2 5a f0 5a
-wait rom: 0:/machines/dragon/d32.rom e3879310
+wait rom: 0:/machines/dragon/D32.ROM e3879310
 wait rom: loaded, reset
 wait osd ready
-osd 3  Dragon 32   d32.rom
+osd 3  Dragon 32   D32.ROM
 osd 4  Dragon 64   ED64_1.ROM + ED64_2.ROM
 crc e3879310 6db4b13a
 ps2 76 f0 76
@@ -161,7 +161,7 @@ ps2 e0 72 e0 f0 72
 wait osd ready
 attr 19 1 58
 ps2 5a f0 5a
-wait rom: 0:/machines/dragon/d32.rom e3879310
+wait rom: 0:/machines/dragon/D32.ROM e3879310
 wait rom: loaded, reset
 wait osd ready
 osd 22  Power cycled

@@ -499,7 +499,7 @@ rec: $(B)/nce/Vks3_board
 #           MYEXT.ROM = extbas11.rom (made here, never committed): Color
 #           BASIC -> MYBAS.ROM, Ext. BASIC -> MYEXT.ROM, Color BASIC ->
 #           bas13.rom; every boot (power-on and the three menu resets) = XRoar
-#           cocous + RS-DOS 1.1; d32next.cfg keeps rom=bas13.rom, ext=MYEXT.ROM
+#           cocous + RS-DOS 1.1; d32next.cfg keeps rom=BAS13.ROM, ext=MYEXT.ROM
 #   romhome (romsimp) a ROM chosen on D:: d32next.cfg rom=1:/ROMS/D32.ROM,
 #           dos=ddos10.rom: loaded from D: and C: (bus trace from the start =
 #           XRoar's, as romsd); the ROM page shows "D:D32.ROM".  Run 2, an fb
@@ -574,7 +574,7 @@ romsel: $(B)/dos/Vks3_board out/x64/bus.txt out/x10/bus.txt
 	$(call same_bus,out/x10/bus.txt,out/$@/bus.4.txt,1800000)
 	test -e out/$@/bus.3.txt && test ! -e out/$@/bus.5.txt
 	$(E2E_MT) mtype -i out/$@/internal.img ::/machines/dragon/d32next.cfg | tr -d '\r' > out/$@/d32next.cfg; head -n 5 out/$@/d32next.cfg
-	grep -q '^machine=d32$$' out/$@/d32next.cfg && grep -q '^rom=d32.rom$$' out/$@/d32next.cfg
+	grep -q '^machine=d32$$' out/$@/d32next.cfg && grep -q '^rom=D32.ROM$$' out/$@/d32next.cfg
 	grep -q '^d64rom1=ED64_1.ROM$$' out/$@/d32next.cfg && grep -q '^d64rom2=ED64_2.ROM$$' out/$@/d32next.cfg
 	sed -i 's/^machine=d32$$/machine=d64/' out/$@/d32next.cfg
 	$(E2E_MT) mcopy -o -i out/$@/internal.img out/$@/d32next.cfg ::/machines/dragon/d32next.cfg
@@ -608,7 +608,7 @@ romcoco: $(B)/cocodos/Vks3_board $(COROM) out/xcoco/bus.txt
 	$(call same_bus,out/xcoco/bus.txt,out/$@/bus.3.txt,1800000)
 	test ! -e out/$@/bus.4.txt
 	$(E2E_MT) mtype -i out/$@/internal.img ::/machines/coco/d32next.cfg | tr -d '\r' > out/$@/d32next.cfg; head -n 4 out/$@/d32next.cfg
-	grep -q '^machine=coco$$' out/$@/d32next.cfg && grep -q '^rom=bas13.rom$$' out/$@/d32next.cfg
+	grep -q '^machine=coco$$' out/$@/d32next.cfg && grep -q '^rom=BAS13.ROM$$' out/$@/d32next.cfg
 	grep -q '^ext=MYEXT.ROM$$' out/$@/d32next.cfg && grep -q '^dos=disk11.rom$$' out/$@/d32next.cfg
 	rm -f out/$@/bus.*.txt out/$@/frames.bin
 

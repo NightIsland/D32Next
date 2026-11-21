@@ -36,11 +36,13 @@
   appended (dragon + coco), fb folder without cfg/resource. Harness: my
   scratchpad mkpkg.sh / prep.sh (package in scratchpad/pkg).
 - docs: GUIDE, BOARD, MEDIA, RELEASE-NOTES, ISSUES 2026-11-21.
-- direct sims PASS: romnone, romfw, romsd (sd0 0 reads), rom12a.
+- direct sims PASS: romnone, romfw, romsd (sd0 0 reads), rom12a, romhome (both runs).
+- romsel/romcoco expected the default names: first file is now its 8.3 name
+  (D32.ROM, BAS13.ROM) - scripts/Makefile fixed; rom64 cfg lacked d64 names.
+- coordinator: ship only core3.bit (done: package/docs/test_install).
 
 ## In progress / next
-- rom64 re-run (cfg lacked d64 names, fixed), romsel/romcoco/romhome running.
-- then rebase, gates (below), smoke.
+- gates running (sim/gates/gates.log, then smoke.log): setsid nohup.
 
 ## Re-run
 - `cd sim/board && make romfw romsd rom12a romnone rom64 romsel romcoco romhome`
