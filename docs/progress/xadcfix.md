@@ -21,8 +21,10 @@
 - gates: GATES='sim/board:all-short sim/board:cocoall sim/board:dbg sim/board:becker sim/board:ce-mutant sim/board:mmu-short sim/board:os9-short sim/board:xadc' LANES=1 J=1 setsid nohup sh tools/gates.sh > sim/gates/gates.log 2>&1 &
   then: LANES=1 J=1 setsid nohup sh tools/gates.sh smoke > sim/gates/smoke.log 2>&1 &
 
-## Gates passed
-- (none yet)
+## Gates passed (tree 69054e6 on master 6fcbb43)
+- board xadc, all-short, ce-mutant, mmu-short, os9-short, cocoall: PASS.
+- still running at handback (gates.sh PID 28404): becker, dbg. Then smoke
+  and the yosys delta (vs /home/claude/becker/sim/board/build/synth_stat.txt).
 
 ## Pitfalls
 - 2 cores shared with romsimp (/home/claude/romsimp): J=1, one heavy sim at a time.
