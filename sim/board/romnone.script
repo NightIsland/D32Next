@@ -7,7 +7,7 @@ wait rom: 0:/machines/dragon/ not chosen
 wait ready
 wait osd ready
 menu 1
-osd 1  0:/machines/dragon/
+osd 1  C:/machines/dragon/
 osd 3  Dragon 32   -
 osd 4  Dragon 64   -
 osd 5  DOS ROM     -

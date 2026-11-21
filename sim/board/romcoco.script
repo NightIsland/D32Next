@@ -39,7 +39,7 @@ wait osd ready
 attr 13 1 58
 ps2 5a f0 5a
 wait osd ready
-osd 1  0:/machines/coco/
+osd 1  C:/machines/coco/
 osd 3  Color BASIC bas13.rom
 osd 4  Ext. BASIC  extbas11.rom
 osd 5  DOS ROM     disk11.rom

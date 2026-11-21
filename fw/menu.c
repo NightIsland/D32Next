@@ -217,7 +217,8 @@ static void main_draw(void)
 {
     head();
     if (slot == S_ROMS) {                    // the ROM page: its lines with the chosen files
-        osd_text(1, 1, 38, ROM_DIR, A_BG);
+        osd_text(1, 1, 1, board_vols[0].label, A_BG);   // "C:/machines/dragon/" (C: = volume 0)
+        osd_text(2, 1, 37, ROM_DIR + 1, A_BG);
         for (int r = 0; r < 3; r++) {
             char b[2 * ROMN + 4];
             strcpy(b, !strncmp(RNAME(r), "1:", 2) ? "D:" : "");   // a ROM on the other card ("1:/..")

@@ -1591,4 +1591,9 @@ no "split configuration" that needs two particular cards.
    Consequence: System/Next 26.11 or later is required on the KS3 (older
    firmware looks for core.bit).  test_install.sh checks it; GUIDE, BOARD,
    README, RELEASE-NOTES updated.
+7. **ROM page header (hardware report, RC2a).**  The page's first line showed
+   the raw volume path ("1:/machines/dragon/"); it now shows the card letter
+   as the browser does ("C:/machines/dragon/").  The same report confirmed
+   the boot card on CS1 (volume 1 in the hwfix numbering) and D64 ROMs,
+   DragonDOS and TEST.DSK booting.
 

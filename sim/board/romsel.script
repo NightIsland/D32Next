@@ -40,7 +40,7 @@ attr 13 1 58
 ps2 5a f0 5a
 wait osd ready
 dump page
-osd 1  0:/machines/dragon/
+osd 1  C:/machines/dragon/
 osd 3  Dragon 32   d32.rom
 osd 4  Dragon 64   d64_1.rom + d64_2.rom
 osd 5  DOS ROM     ddos10.rom
