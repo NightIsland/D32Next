@@ -30,7 +30,7 @@
   os9-short romsel ce-mutant mmu-short; LANES=1; then smoke)
 
 ## Gates passed
-Rebased on 210c45a. Targeted 18-20 Nov: all PASS (system becker dos-short d64-short coco-short cart;
+Rebased on de16022 (re-run 21 Nov: system cached, board re-run, all PASS; smoke PASS). Before, on 210c45a: targeted 18-20 Nov: all PASS (system becker dos-short d64-short coco-short cart;
 board becker all-short cocoall os9-short romsel ce-mutant mmu-short). Smoke 20 Nov: PASS (0 FAIL, 4 cached).
 DONE; not merged (report to the caller).
 
