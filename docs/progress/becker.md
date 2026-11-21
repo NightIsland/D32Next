@@ -17,9 +17,10 @@
 - Manual: XRoar + RTL D64 NitrOS-9 boot over Becker OK (same DW transactions); XRoar CoCo OK.
 
 ## In progress / next
-- 21 Nov: rebased on a215675 (hwfix): BECKER 0x48 -> 0x50 (XADC took 0x48/0x4C); ROM warning bar row 20 -> 2
+- 21-22 Nov: rebased on a215675 (hwfix), then 719708b (installer): BECKER 0x48 -> 0x50 (XADC took 0x48/0x4C); ROM warning bar row 20 -> 2
   (CoCo list reaches row 20); fw trimmed to stack 3200 bytes (assert 3072 kept).
-- Running: sim/gates/becker_run.sh (targeted incl. board roms dbg, then smoke; log sim/gates/becker_run.log),
+- On a215675 all PASS except board becker (fixed: hwfix's 'vol 1 (CS1)' message). Running on 719708b:
+  sim/gates/becker_run.sh (targeted incl. board roms dbg, then smoke; log sim/gates/becker_run.log),
   then sim/gates/becker_synth.sh (base a215675). Then report (no merge).
 
 ## Re-run
