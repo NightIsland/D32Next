@@ -1468,6 +1468,7 @@ done:
 		long bad = 0;
 		for (size_t w = 0; w < sram.size(); w++) {
 			if (w >= 0x60000 && w < 0x90000) continue;    // frame buffer pages 48..71
+			if (w >= 0x038800 / 2 && w < 0x03C000 / 2) continue;   // helper buffers in page 14 (romsimp: the settings text at start-up)
 			size_t m = w - MPAGE * 8192;
 			uint16_t e = w >= MPAGE * 8192 && m < img.size() / 2 ? (uint16_t)(img[2 * m] | img[2 * m + 1] << 8) : sram0[w];
 			if (sram[w] != e) bad++;
