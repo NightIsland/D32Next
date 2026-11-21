@@ -7,17 +7,19 @@
 4. roms is an untracked symlink: never commit it or .claude/ (`git add` named files only).
 
 ## Done
-- Branch from master 6fcbb43; investigation (UG480 v1.9) started.
+- Root cause + fix + tb DRP model + board xadc scenario (commits f511c67,
+  69054e6); docs/ISSUES.md 2026-11-21 section has the UG480 citations.
+- make xadc PASS (3 min); with master's helper.v it FAILs like the hardware
+  (sim/gates/neg_xadc.log).
 
 ## In progress / next
-- helper.v DRP reader (start after por, timeout + re-issue, refresh gap),
-  XADC RESET = por (ks3_board -> ks3_top); tb.cpp DRP model (--xadc <drops>);
-  sim/board xadc target + xadc.script (menu row 1, monitor io row 17).
+- targeted gates (below) running on 69054e6 (master 6fcbb43), then smoke;
+  then yosys delta vs /home/claude/becker/sim/board/build/synth_stat.txt.
 
 ## Re-run
 - new scenario: `make -C sim/board xadc`
-- gates: GATES='sim/board:all-short sim/board:cocoall sim/board:dbg sim/board:becker sim/board:ce-mutant sim/board:mmu-short sim/board:os9-short sim/board:xadc' LANES=1 J=1 sh tools/gates.sh
-  then: LANES=1 sh tools/gates.sh smoke
+- gates: GATES='sim/board:all-short sim/board:cocoall sim/board:dbg sim/board:becker sim/board:ce-mutant sim/board:mmu-short sim/board:os9-short sim/board:xadc' LANES=1 J=1 setsid nohup sh tools/gates.sh > sim/gates/gates.log 2>&1 &
+  then: LANES=1 J=1 setsid nohup sh tools/gates.sh smoke > sim/gates/smoke.log 2>&1 &
 
 ## Gates passed
 - (none yet)
