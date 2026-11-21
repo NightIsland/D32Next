@@ -1,42 +1,21 @@
-# sim/board make romhome, run 2: machines/ deleted from the CS1 card, so no
-# card has machines/dragon/: the menu opens and names the cards searched.
-# Then (hwfix B) the ROM page picks the BASIC ROM from another folder of the
-# other card: the chooser (its folder is missing), Backspace = the card list,
-# D: (CS1), ROMS/, D32.ROM -> rom=1:/ROMS/D32.ROM, loaded, cold reset (the
-# DOS stays missing: there is no ROM folder).
-wait home: No machines/dragon/ on SD: CS0 CS1
-wait rom: 0:/machines/dragon/d32.rom missing
+# sim/board make romhome, run 2 (romsimp): an fb build (config block path
+# /MACHINES/DRAGONFB/: nothing preloaded), so the helper reads the settings
+# from machines/dragon/d32next.cfg on C:, which chooses no ROMs: the menu
+# opens on the ROM page.  Dragon 32: its chooser (C:/machines/dragon/),
+# Backspace = the card list, D:, ROMS/, D32.ROM -> rom=1:/ROMS/D32.ROM,
+# loaded, cold reset; the page shows "D:D32.ROM".  The Makefile checks C:'s
+# d32next.cfg.
+wait cfg: read 22
+wait rom: 0:/machines/dragon/ not chosen
 wait ready
 wait osd ready
 menu 1
-osd 2  No machines/dragon/ on SD: CS0 CS1
-osd 21  d32.rom: missing
-ps2 e0 72 e0 f0 72
-wait osd ready
-ps2 e0 72 e0 f0 72
-wait osd ready
-ps2 e0 72 e0 f0 72
-wait osd ready
-ps2 e0 72 e0 f0 72
-wait osd ready
-ps2 e0 72 e0 f0 72
-wait osd ready
-ps2 e0 72 e0 f0 72
-wait osd ready
-ps2 e0 72 e0 f0 72
-wait osd ready
-ps2 e0 72 e0 f0 72
-wait osd ready
-ps2 e0 72 e0 f0 72
-wait osd ready
-ps2 e0 72 e0 f0 72
-wait osd ready
+osd 22  Choose your ROM files
+attr 3 1 58
 ps2 5a f0 5a
 wait osd ready
-osd 3  Dragon 32   d32.rom
-ps2 5a f0 5a
-wait osd ready
-osd 3  default (d32.rom)
+osd 1  C:/machines/dragon/
+osd 3  d32.rom                            16K
 ps2 66 f0 66
 wait osd ready
 osd 1  Cards
@@ -47,8 +26,15 @@ wait osd ready
 ps2 5a f0 5a
 wait osd ready
 osd 1  D:/
-osd 3  default (d32.rom)
-osd 4  ROMS/
+osd 3  A long-named directory with sp~/
+osd 4  carts/
+osd 5  disks/
+osd 6  ROMS/
+osd 7  tapes/
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
 ps2 e0 72 e0 f0 72
 wait osd ready
 ps2 5a f0 5a
@@ -62,9 +48,9 @@ ps2 5a f0 5a
 wait rom: 1:/ROMS/D32.ROM e3879310
 wait rom: loaded, reset
 wait osd ready
-osd 3  Dragon 32   D32.ROM
-osd 2  No machines/dragon/ on SD: CS0 CS1
-osd 21  ddos10.rom: missing, no DOS
+osd 3  Dragon 32   D:D32.ROM
+osd 5  DOS ROM     -
+osd 21  DOS: not chosen, no DOS
 ps2 76 f0 76
 wait menu closed
 end

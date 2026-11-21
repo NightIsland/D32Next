@@ -6,8 +6,7 @@
 # nmi 0/1 | sleep <ms> | tick <machine ticks> | test <bits> | osd <row> <text> | attr <row> <col>
 # <hex> | menu 0/1 | dump <name> | frame | sram <addr> <byte> | end
 test 7
-wait vol 0 (CS0): mounted
-wait vol 1 (CS1): mounted
+wait C: mounted
 wait wrtest: ok 3200
 wait sramtest: ok 0
 wait rawtest: ok

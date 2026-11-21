@@ -99,18 +99,28 @@ there is hardware evidence otherwise.
   `d32_coco`, `d32_cocofb`. The configuration data is unchanged.
   **Flash each core again into its slot** (GUIDE.md section 3, "Updating
   from 1.0-RC1").
-* **ROMs are found on either SD card.** The core used to look only on the
-  card on SD chip select 0, which on the KS3 need not be the card the Next
-  boots from. It now uses the first card that has `machines/dragon/` (or
-  `machines/coco/`) for its ROMs, settings and debug monitor. The menu
-  calls that card "C: boot card" and the other "D: other card". If no card
-  has the folder, the menu says which cards it found and searched.
+* **The core uses the boot card only, and finds its files without
+  searching.** The ROMs, the settings file `d32next.cfg` and the debug
+  monitor are always read from the core's folder on the card the Next
+  boots from ("C: boot card" in the menu; on the KS3 that is SD chip
+  select 1). The other card ("D: other card") is not touched until you
+  open the menu, and a ROM comes from it only if you choose it there. The
+  Next firmware now hands the core its settings file as it starts it
+  (`core.cfg` has `resource=d32next.cfg,15`; do not delete that file: the
+  firmware stops with `ERROR` without it). Media paths saved by RC1 or the
+  first hardware fix (`0:/`, `1:/`) may now point at the other card:
+  choose those disks again.
+* **No built-in ROM names.** The ROM entries start empty; on its first
+  start the core opens its ROM page with "Choose your ROM files", or the
+  installer sets them for you. `core.cfg` no longer loads any ROM.
 * **ROMs from any folder or card.** The ROM page's file list now shows
   folders, and Backspace leads to the list of cards, so each ROM can be
-  taken from anywhere on either card (saved with its path).
+  taken from anywhere (saved with its path; `D:` in front of a ROM on the
+  other card).
 * **An installer, `INSTALL.BAS`,** in the package's root. Run it from the
   NextZXOS Browser on either card: it copies the cores to the boot card
-  (C:), can copy your ROM files and `d32next.cfg` there too, and offers to
+  (C:), can copy your ROM files there too and name them in the core's
+  `d32next.cfg` so the core starts at once (it asks first), and offers to
   rename (or delete) old copies of the core folders on the other card, so
   the cores, ROMs and settings all end up on one card (GUIDE.md section
   3). Tested on NextZXOS 2.06H in the ZEsarUX emulator with two cards;

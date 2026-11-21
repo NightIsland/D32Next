@@ -5,7 +5,7 @@
 # idle write-back.  The Makefile compares the card's image with XRoar's after
 # the same commands, and the WD2797 accesses.
 # (vbase <hex>: the window "screen" searches, default 0400)
-wait vol 1 (CS1): mounted
+wait C: mounted
 wait ready
 menu 0
 

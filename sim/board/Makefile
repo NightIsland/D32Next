@@ -303,8 +303,8 @@ dos cas: e2e
 e2e: $(B)/dos/Vks3_board
 	rm -rf out/e2e && mkdir -p out/e2e
 	python3 $(ROOT)/tools/helper/mkcards.py out/e2e --roms $(ROOT)/roms
-	$(B)/dos/Vks3_board --rom $(ROM) --dos $(DOS) --frames 100000 --sd0 out/e2e/internal.img:sdsc \
-	  --sd1 out/e2e/external.img --script e2e.script --fdc out/e2e/fdc.txt --no-ce --out out/e2e
+	$(B)/dos/Vks3_board --rom $(ROM) --dos $(DOS) --frames 100000 --sd1 out/e2e/internal.img:sdsc --res out/e2e/d32next.cfg,15 \
+	  --sd0 out/e2e/external.img --script e2e.script --fdc out/e2e/fdc.txt --no-ce --out out/e2e
 	rm -f out/e2e/frames.bin
 	$(E2E_MT) mcopy -i out/e2e/external.img@@1M ::/disks/TEST.DSK out/e2e/TEST.DSK
 	python3 $(ROOT)/tools/dos/mkdisk.py --list out/e2e/TEST.DSK | tee out/e2e/dir.txt
@@ -328,8 +328,8 @@ e2e: $(B)/dos/Vks3_board
 fmt: $(B)/dos/Vks3_board
 	rm -rf out/fmt && mkdir -p out/fmt
 	python3 $(ROOT)/tools/helper/mkcards.py out/fmt --roms $(ROOT)/roms
-	$(B)/dos/Vks3_board --rom $(ROM) --dos $(DOS) --frames 100000 --sd0 out/fmt/internal.img:sdsc \
-	  --sd1 out/fmt/external.img --script fmt.script --fdc out/fmt/fdc.txt --no-ce --out out/fmt
+	$(B)/dos/Vks3_board --rom $(ROM) --dos $(DOS) --frames 100000 --sd1 out/fmt/internal.img:sdsc --res out/fmt/d32next.cfg,15 \
+	  --sd0 out/fmt/external.img --script fmt.script --fdc out/fmt/fdc.txt --no-ce --out out/fmt
 	rm -f out/fmt/frames.bin
 	$(E2E_MT) mcopy -i out/fmt/external.img@@1M ::/FMT.VDK out/fmt/FMT.VDK
 	dd if=out/fmt/external.img of=out/fmt/ext_part.img bs=1M skip=1 status=none
@@ -353,8 +353,8 @@ fmt-short: $(B)/dos/Vks3_board
 	python3 $(ROOT)/tools/helper/mkcards.py out/fmts --roms $(ROOT)/roms
 	python3 $(ROOT)/tools/cart/mkcart.py wtrack out/fmts/wt.rom
 	$(E2E_MT) mcopy -o -i out/fmts/internal.img out/fmts/wt.rom ::/machines/dragon/ddos10.rom
-	$(B)/dos/Vks3_board --rom $(ROM) --dos out/fmts/wt.rom --frames 100000 --sd0 out/fmts/internal.img:sdsc \
-	  --sd1 out/fmts/external.img --script fmts.script --fdc out/fmts/fdc.txt --no-ce --out out/fmts > out/fmts/log.txt \
+	$(B)/dos/Vks3_board --rom $(ROM) --dos out/fmts/wt.rom --frames 100000 --sd1 out/fmts/internal.img:sdsc --res out/fmts/d32next.cfg,15 \
+	  --sd0 out/fmts/external.img --script fmts.script --fdc out/fmts/fdc.txt --no-ce --out out/fmts > out/fmts/log.txt \
 	  || { tail -n 40 out/fmts/log.txt; exit 1; }
 	rm -f out/fmts/frames.bin
 	$(E2E_MT) mcopy -i out/fmts/external.img@@1M ::/FMT.VDK out/fmts/FMT.VDK
@@ -375,12 +375,12 @@ fmt-short: $(B)/dos/Vks3_board
 os9-short: $(B)/dos/Vks3_board
 	rm -rf out/os9s && mkdir -p out/os9s
 	python3 $(ROOT)/tools/helper/mkcards.py out/os9s --roms $(ROOT)/roms --d64
-	printf 'machine=d64\nrom=d32.rom\ndos=ddos10.rom\n' > out/os9s/cfg
-	$(E2E_MT) mcopy -o -i out/os9s/internal.img out/os9s/cfg ::/machines/dragon/d32next.cfg
+	printf 'machine=d64\nrom=d32.rom\ndos=ddos10.rom\n' > out/os9s/d32next.cfg
+	$(E2E_MT) mcopy -o -i out/os9s/internal.img out/os9s/d32next.cfg ::/machines/dragon/d32next.cfg
 	cp $(OS9D)/OS9-1.DSK out/os9s/os9.dsk && chmod 644 out/os9s/os9.dsk
 	$(E2E_MT) mcopy -o -i out/os9s/external.img@@1M out/os9s/os9.dsk ::/disks/TEST.DSK
-	$(B)/dos/Vks3_board --rom $(ROM) --dos $(DOS) --frames 100000 --sd0 out/os9s/internal.img:sdsc \
-	  --sd1 out/os9s/external.img --script os9s.script --fdc out/os9s/fdc.txt --no-ce --out out/os9s > out/os9s/log.txt \
+	$(B)/dos/Vks3_board --rom $(ROM) --dos $(DOS) --frames 100000 --sd1 out/os9s/internal.img:sdsc --res out/os9s/d32next.cfg,15 \
+	  --sd0 out/os9s/external.img --script os9s.script --fdc out/os9s/fdc.txt --no-ce --out out/os9s > out/os9s/log.txt \
 	  || { tail -n 40 out/os9s/log.txt; exit 1; }
 	rm -f out/os9s/frames.bin
 	$(ROOT)/tools/xroar-ref/run.sh --machine dragon64 --rom $(ROOT)/roms/d64_1.rom --altbas $(ROOT)/roms/d64_2.rom \
@@ -399,11 +399,11 @@ becker: $(B)/dos/Vks3_board
 	rm -rf out/becker && mkdir -p out/becker
 	sh $(ROOT)/tools/dw/build.sh d64 out/becker/n9 > out/becker/n9.log 2>&1 || { tail -5 out/becker/n9.log; exit 1; }
 	python3 $(ROOT)/tools/helper/mkcards.py out/becker --roms $(ROOT)/roms --d64
-	printf 'machine=d64\nrom=d32.rom\ndos=ddos10.rom\nbecker=1\ndrive1=1:/DISKS/TEST.DSK|TEST.DSK\n' > out/becker/cfg
-	$(E2E_MT) mcopy -o -i out/becker/internal.img out/becker/cfg ::/machines/dragon/d32next.cfg
+	printf 'machine=d64\nrom=d32.rom\ndos=ddos10.rom\nbecker=1\ndrive1=1:/DISKS/TEST.DSK|TEST.DSK\n' > out/becker/d32next.cfg
+	$(E2E_MT) mcopy -o -i out/becker/internal.img out/becker/d32next.cfg ::/machines/dragon/d32next.cfg
 	$(E2E_MT) mcopy -o -i out/becker/external.img@@1M out/becker/n9/boot.dsk ::/disks/TEST.DSK
-	$(B)/dos/Vks3_board --rom $(ROM) --dos $(DOS) --frames 100000 --sd0 out/becker/internal.img:sdsc \
-	  --sd1 out/becker/external.img --script becker.script --no-ce --out out/becker \
+	$(B)/dos/Vks3_board --rom $(ROM) --dos $(DOS) --frames 100000 --sd1 out/becker/internal.img:sdsc --res out/becker/d32next.cfg,15 \
+	  --sd0 out/becker/external.img --script becker.script --no-ce --out out/becker \
 	  --becker out/becker/n9/x0.dsk --becker-out out/becker/x0.dsk --becker-log out/becker/dw.txt > out/becker/log.txt \
 	  || { tail -n 20 out/becker/log.txt; exit 1; }
 	rm -f out/becker/frames.bin out/becker/*.img
@@ -418,12 +418,12 @@ OS9_KEYS := 130:BOOT\n;1089:86/10/31 12:00:00\n;1224:COPY STARTUP X\n;2000:DIR\n
 os9: $(B)/dos/Vks3_board
 	rm -rf out/os9 && mkdir -p out/os9
 	python3 $(ROOT)/tools/helper/mkcards.py out/os9 --roms $(ROOT)/roms --d64
-	printf 'machine=d64\nrom=d32.rom\ndos=ddos10.rom\n' > out/os9/cfg
-	$(E2E_MT) mcopy -o -i out/os9/internal.img out/os9/cfg ::/machines/dragon/d32next.cfg
+	printf 'machine=d64\nrom=d32.rom\ndos=ddos10.rom\n' > out/os9/d32next.cfg
+	$(E2E_MT) mcopy -o -i out/os9/internal.img out/os9/d32next.cfg ::/machines/dragon/d32next.cfg
 	cp $(OS9D)/OS9-1.DSK out/os9/os9.dsk && chmod 644 out/os9/os9.dsk
 	$(E2E_MT) mcopy -o -i out/os9/external.img@@1M out/os9/os9.dsk ::/disks/TEST.DSK
-	$(B)/dos/Vks3_board --rom $(ROM) --dos $(DOS) --frames 100000 --sd0 out/os9/internal.img:sdsc \
-	  --sd1 out/os9/external.img --script os9.script --fdc out/os9/fdc.txt --no-ce --out out/os9 > out/os9/log.txt \
+	$(B)/dos/Vks3_board --rom $(ROM) --dos $(DOS) --frames 100000 --sd1 out/os9/internal.img:sdsc --res out/os9/d32next.cfg,15 \
+	  --sd0 out/os9/external.img --script os9.script --fdc out/os9/fdc.txt --no-ce --out out/os9 > out/os9/log.txt \
 	  || { tail -n 40 out/os9/log.txt; exit 1; }
 	rm -f out/os9/frames.bin
 	$(E2E_MT) mcopy -i out/os9/external.img@@1M ::/disks/TEST.DSK out/os9/TEST.DSK
@@ -445,8 +445,8 @@ export REL_MOTOR := import sys; L = [l.split() for l in open(sys.argv[1])]; \
 rec: $(B)/nce/Vks3_board
 	rm -rf out/rec && mkdir -p out/rec
 	python3 $(ROOT)/tools/helper/mkcards.py out/rec --roms $(ROOT)/roms
-	$(B)/nce/Vks3_board --rom $(ROM) --frames 100000 --sd0 out/rec/internal.img:sdsc \
-	  --sd1 out/rec/external.img --script rec.script --tapelog out/rec/tape.txt --no-ce --out out/rec
+	$(B)/nce/Vks3_board --rom $(ROM) --frames 100000 --sd1 out/rec/internal.img:sdsc --res out/rec/d32next.cfg,15 \
+	  --sd0 out/rec/external.img --script rec.script --tapelog out/rec/tape.txt --no-ce --out out/rec
 	rm -f out/rec/frames.bin
 	$(E2E_MT) mcopy -i out/rec/external.img@@1M ::/REC.CAS out/rec/REC.CAS
 	dd if=out/rec/external.img of=out/rec/ext_part.img bs=1M skip=1 status=none
@@ -464,12 +464,15 @@ rec: $(B)/nce/Vks3_board
 # Machine ROMs from the SD card (M5d; DOS_LOAD build; cards from mkcards.py).
 #   Each case: exactly one cold start at power-on, already in the d32next.cfg
 #   choice (the core waits until the helper has read it; bus.1 only from the
-#   menu's own resets).
-#   romfw   firmware ROMs in pages 12/13 (core.cfg resource=), no d32next.cfg:
-#           the core starts as soon as the helper has seen that (no reload);
+#   menu's own resets).  romsimp: the boot card C: (internal.img) is on CS1,
+#   D: (external.img) on CS0; d32next.cfg is preloaded in page 15 as the Next
+#   firmware does (core.cfg resource=d32next.cfg,15; --res), mkcards.py's
+#   names d32.rom + ddos10.rom (no default names in the firmware).
+#   romfw   the same ROMs already in pages 12/13 (kept in SRAM): no reload;
 #           bus trace from the cold reset = XRoar's d32 + DragonDOS 1.0 boot
-#   romsd   no firmware ROMs: the core waits until the helper has loaded both
-#           from the card; bus trace from the cold reset = XRoar's (= romfw's)
+#   romsd   no ROMs in SRAM: the core waits until the helper has loaded both
+#           from C:; bus trace from the cold reset = XRoar's (= romfw's); the
+#           menu is not opened and D: is never read (sd0: 0 block reads)
 #   rom12a  firmware ROMs, d32next.cfg dos=ddos12a.rom: the helper loads it
 #           before the core starts; bus trace from that start =
 #           XRoar's d32 + DragonDOS 1.2a boot.  Then the menu's ROMs row and DOS
@@ -477,7 +480,8 @@ rec: $(B)/nce/Vks3_board
 #           none (bus trace from that reset = the golden plain Dragon 32 boot up to
 #           the CC the CPU keeps across a reset, as XRoar);
 #           d32next.cfg keeps dos=none
-#   romnone no firmware ROMs and none on the card: OSD message, menu still works
+#   romnone no ROMs in SRAM, none chosen (blank d32next.cfg) and none on the
+#           card: the menu opens on the ROM page ("Choose your ROM files")
 #   rom64   (M6) firmware ROMs, d32next.cfg machine=d64: the core starts as a
 #           Dragon 64 (bus trace = XRoar dragon64 + DragonDOS 1.0); menu
 #           Machine -> Dragon 32 (= XRoar d32 + DragonDOS 1.0, as romfw);
@@ -488,41 +492,44 @@ rec: $(B)/nce/Vks3_board
 #           names (made here in the card image, never committed): Dragon 32
 #           MYBASIC.ROM (bus = XRoar d32 + DragonDOS 1.0), Dragon 64
 #           ED64_1.ROM + its partner ED64_2.ROM (= XRoar dragon64), Dragon 32
-#           default; d32next.cfg keeps the choices; a second power-on with
+#           d32.rom; d32next.cfg keeps the choices; a second power-on with
 #           machine=d64 loads ED64_1/ED64_2 at once (= XRoar dragon64)
 #   romcoco (tidy) the CoCo ROM page (COCO = 1 DOS_LOAD build, NTSC), the
 #           CoCo ROMs in 0:/machines/coco/ plus copies MYBAS.ROM = bas13.rom,
 #           MYEXT.ROM = extbas11.rom (made here, never committed): Color
 #           BASIC -> MYBAS.ROM, Ext. BASIC -> MYEXT.ROM, Color BASIC ->
-#           default; every boot (power-on and the three menu resets) = XRoar
+#           bas13.rom; every boot (power-on and the three menu resets) = XRoar
 #           cocous + RS-DOS 1.1; d32next.cfg keeps rom=bas13.rom, ext=MYEXT.ROM
-#   romhome (KS3 first hardware) the cards swapped: the one with
-#           machines/dragon/ and the ROMs on CS1, the media card on CS0, no
-#           firmware ROMs: the helper takes CS1 as home ("C: boot card") and
-#           loads the ROMs from it (bus trace from the start = XRoar's, as
-#           romsd); then machines/ deleted: the menu names the cards searched,
-#           and the ROM page picks the BASIC ROM from 1:/ROMS/D32.ROM (another
-#           card and folder: card list, folders; romhome2.script)
+#   romhome (romsimp) a ROM chosen on D:: d32next.cfg rom=1:/ROMS/D32.ROM,
+#           dos=ddos10.rom: loaded from D: and C: (bus trace from the start =
+#           XRoar's, as romsd); the ROM page shows "D:D32.ROM".  Run 2, an fb
+#           build (config path /MACHINES/DRAGONFB/, nothing preloaded): the
+#           helper reads machines/dragon/d32next.cfg from C: (no ROMs chosen),
+#           the menu opens on the ROM page, which picks the BASIC ROM from
+#           D:/ROMS/D32.ROM (card list, folders; romhome2.script), saved as
+#           rom=1:/ROMS/D32.ROM in C:'s machines/dragon/d32next.cfg
 roms: romfw romsd rom12a romnone rom64 romsel romcoco romhome
-ROMRUN = $(B)/dos/Vks3_board --rom $(ROM) --dos $(DOS) --frames 100000 --no-ce --sd1 out/$@/external.img \
-	  --sd0 out/$@/internal.img:sdsc --bus out/$@/bus --out out/$@
+ROMRUN = $(B)/dos/Vks3_board --rom $(ROM) --dos $(DOS) --frames 100000 --no-ce --sd0 out/$@/external.img \
+	  --sd1 out/$@/internal.img:sdsc --res out/$@/d32next.cfg,15 --bus out/$@/bus --out out/$@
 ROMLOG = > out/$@/log.txt || { tail -n 40 out/$@/log.txt; exit 1; }; grep -E "^fw: rom|^rom:|^bus|^rom port|^helper: stack|^clock|^video: [0-9]|RESULT" out/$@/log.txt
 out/x%/bus.txt:
 	$(ROOT)/tools/xroar-ref/run.sh --frames 110 --dos $(ROOT)/roms/ddos$*.rom --no-frames --no-events --out out/x$* > /dev/null 2>&1
 romfw romsd: $(B)/dos/Vks3_board out/x10/bus.txt
 	rm -rf out/$@ && mkdir -p out/$@
 	python3 $(ROOT)/tools/helper/mkcards.py out/$@ --roms $(ROOT)/roms
-	$(ROMRUN) --script roms.script $(if $(filter romsd,$@),--no-fwrom) $(ROMLOG)
+	sed '/^# the menu/,/^wait menu closed/d' roms.script > out/$@/romsd.script
+	$(ROMRUN) --script $(if $(filter romsd,$@),out/$@/romsd.script --no-fwrom,roms.script) $(ROMLOG)
 	$(if $(filter romsd,$@),,!) grep -q "fw: rom: loaded" out/$@/log.txt
+	$(if $(filter romsd,$@),grep -q "^sd0: 0 block reads" out/$@/log.txt && echo "romsd: D: (sd0) never read")
 	$(call same_bus,out/x10/bus.txt,out/$@/bus.0.txt,1800000)
 	test ! -e out/$@/bus.1.txt
 	rm -f out/$@/bus.*.txt out/$@/frames.bin
 rom12a: $(B)/dos/Vks3_board out/x12a/bus.txt
 	rm -rf out/$@ && mkdir -p out/$@
 	python3 $(ROOT)/tools/helper/mkcards.py out/$@ --roms $(ROOT)/roms
-	printf 'rom=d32.rom\ndos=ddos12a.rom\n' > out/$@/cfg
+	printf 'rom=d32.rom\ndos=ddos12a.rom\n' > out/$@/d32next.cfg
 	python3 -c "import sys; sys.stdout.buffer.write(bytes((i * 37 + 11) & 255 for i in range(8192)))" > out/$@/random.rom
-	$(E2E_MT) mcopy -o -i out/$@/internal.img out/$@/cfg ::/machines/dragon/d32next.cfg
+	$(E2E_MT) mcopy -o -i out/$@/internal.img out/$@/d32next.cfg ::/machines/dragon/d32next.cfg
 	$(E2E_MT) mcopy -i out/$@/internal.img out/$@/random.rom ::/machines/dragon/RANDOM.ROM
 	$(ROMRUN) --script rom12a.script $(ROMLOG)
 	$(call same_bus,out/x12a/bus.txt,out/$@/bus.0.txt,1800000)
@@ -541,8 +548,8 @@ out/x64/bus.txt:
 rom64: $(B)/dos/Vks3_board out/x64/bus.txt out/x10/bus.txt
 	rm -rf out/$@ && mkdir -p out/$@
 	python3 $(ROOT)/tools/helper/mkcards.py out/$@ --roms $(ROOT)/roms --d64
-	printf 'machine=d64\nrom=d32.rom\ndos=ddos10.rom\n' > out/$@/cfg
-	$(E2E_MT) mcopy -o -i out/$@/internal.img out/$@/cfg ::/machines/dragon/d32next.cfg
+	printf 'machine=d64\nrom=d32.rom\ndos=ddos10.rom\n' > out/$@/d32next.cfg
+	$(E2E_MT) mcopy -o -i out/$@/internal.img out/$@/d32next.cfg ::/machines/dragon/d32next.cfg
 	$(ROMRUN) --script rom64.script $(ROMLOG)
 	# pkg2: Dragon 64 clocks before the first start, Dragon 32 clocks for the
 	# menu's machine change; the picture re-locks once (after that cold reset)
@@ -569,10 +576,10 @@ romsel: $(B)/dos/Vks3_board out/x64/bus.txt out/x10/bus.txt
 	$(E2E_MT) mtype -i out/$@/internal.img ::/machines/dragon/d32next.cfg | tr -d '\r' > out/$@/d32next.cfg; head -n 5 out/$@/d32next.cfg
 	grep -q '^machine=d32$$' out/$@/d32next.cfg && grep -q '^rom=d32.rom$$' out/$@/d32next.cfg
 	grep -q '^d64rom1=ED64_1.ROM$$' out/$@/d32next.cfg && grep -q '^d64rom2=ED64_2.ROM$$' out/$@/d32next.cfg
-	sed 's/^machine=d32$$/machine=d64/' out/$@/d32next.cfg > out/$@/cfg
-	$(E2E_MT) mcopy -o -i out/$@/internal.img out/$@/cfg ::/machines/dragon/d32next.cfg
+	sed -i 's/^machine=d32$$/machine=d64/' out/$@/d32next.cfg
+	$(E2E_MT) mcopy -o -i out/$@/internal.img out/$@/d32next.cfg ::/machines/dragon/d32next.cfg
 	printf 'wait rom: 0:/machines/dragon/ED64_1.ROM 84f68bf9\nwait rom: 0:/machines/dragon/ED64_2.ROM 17893a42\nwait ready\nsleep 2500\ncrc e6f290da 6db4b13a\nend\n' > out/$@/p2.script
-	$(B)/dos/Vks3_board --rom $(ROM) --dos $(DOS) --frames 100000 --no-ce --sd1 out/$@/external.img --sd0 out/$@/internal.img:sdsc \
+	$(B)/dos/Vks3_board --rom $(ROM) --dos $(DOS) --frames 100000 --no-ce --sd0 out/$@/external.img --sd1 out/$@/internal.img:sdsc --res out/$@/d32next.cfg,15 \
 	  --bus out/$@/p2/bus --out out/$@/p2 --script out/$@/p2.script > out/$@/p2/log.txt || { tail -n 40 out/$@/p2/log.txt; exit 1; }
 	grep -E "^rom:|^helper: stack|RESULT" out/$@/p2/log.txt
 	$(call same_bus,out/x64/bus.txt,out/$@/p2/bus.0.txt,1800000)
@@ -587,8 +594,10 @@ romcoco: $(B)/cocodos/Vks3_board $(COROM) out/xcoco/bus.txt
 	for f in bas13 extbas11 disk11; do $(E2E_MT) mcopy -i out/$@/internal.img $(ROOT)/roms/$$f.rom ::/machines/coco/$$f.rom || exit 1; done
 	$(E2E_MT) mcopy -i out/$@/internal.img $(ROOT)/roms/bas13.rom ::/machines/coco/MYBAS.ROM
 	$(E2E_MT) mcopy -i out/$@/internal.img $(ROOT)/roms/extbas11.rom ::/machines/coco/MYEXT.ROM
-	$(B)/cocodos/Vks3_board --coco --rom $(COROM) --dos $(ROOT)/roms/disk11.rom --frames 100000 --no-ce --sd1 out/$@/external.img \
-	  --sd0 out/$@/internal.img:sdsc --bus out/$@/bus --out out/$@ --script romcoco.script $(ROMLOG)
+	printf 'machine=coco\next=extbas11.rom\nrom=bas13.rom\ndos=disk11.rom\n' > out/$@/d32next.cfg
+	$(E2E_MT) mcopy -i out/$@/internal.img out/$@/d32next.cfg ::/machines/coco/d32next.cfg
+	$(B)/cocodos/Vks3_board --coco --rom $(COROM) --dos $(ROOT)/roms/disk11.rom --frames 100000 --no-ce --sd0 out/$@/external.img \
+	  --sd1 out/$@/internal.img:sdsc --res out/$@/d32next.cfg,15 --bus out/$@/bus --out out/$@ --script romcoco.script $(ROMLOG)
 	$(call same_bus,out/xcoco/bus.txt,out/$@/bus.0.txt,1800000)
 	# bus.1-3 (menu cold resets): the IRQ flags of Color BASIC's first CRA / CRB reads
 	# ($$FF1D, $$FF1F) may be set: XRoar's mc6821_reset keeps irq1_received (HS / FS
@@ -606,20 +615,25 @@ romcoco: $(B)/cocodos/Vks3_board $(COROM) out/xcoco/bus.txt
 romhome: $(B)/dos/Vks3_board out/x10/bus.txt
 	rm -rf out/$@ && mkdir -p out/$@
 	python3 $(ROOT)/tools/helper/mkcards.py out/$@ --roms $(ROOT)/roms
-	$(B)/dos/Vks3_board --rom $(ROM) --dos $(DOS) --frames 100000 --no-ce --sd0 out/$@/external.img \
-	  --sd1 out/$@/internal.img:sdsc --bus out/$@/bus --out out/$@ --script romhome.script --no-fwrom $(ROMLOG)
+	$(E2E_MT) mmd -i out/$@/external.img@@1M ::/ROMS
+	$(E2E_MT) mcopy -i out/$@/external.img@@1M $(ROM) ::/ROMS/D32.ROM
+	printf 'machine=d32\nrom=1:/ROMS/D32.ROM\ndos=ddos10.rom\n' > out/$@/d32next.cfg
+	$(E2E_MT) mcopy -o -i out/$@/internal.img out/$@/d32next.cfg ::/machines/dragon/d32next.cfg
+	$(ROMRUN) --script romhome.script --no-fwrom $(ROMLOG)
 	$(call same_bus,out/x10/bus.txt,out/$@/bus.0.txt,1800000)
 	test ! -e out/$@/bus.1.txt
 	rm -f out/$@/bus.*.txt out/$@/frames.bin
-	$(E2E_MT) mdeltree -i out/$@/internal.img ::/machines
-	$(E2E_MT) mmd -i out/$@/internal.img ::/ROMS
-	$(E2E_MT) mcopy -i out/$@/internal.img $(ROM) ::/ROMS/D32.ROM
+	printf 'machine=d32\nrom=\ndos=\n' > out/$@/d32next.cfg
+	$(E2E_MT) mcopy -o -i out/$@/internal.img out/$@/d32next.cfg ::/machines/dragon/d32next.cfg
 	$(B)/dos/Vks3_board --rom $(ROM) --dos $(DOS) --frames 100000 --no-ce --sd0 out/$@/external.img \
-	  --sd1 out/$@/internal.img:sdsc --out out/$@ --script romhome2.script --no-fwrom $(ROMLOG)
+	  --sd1 out/$@/internal.img:sdsc --cfgpath /MACHINES/DRAGONFB/ --out out/$@ --script romhome2.script --no-fwrom $(ROMLOG)
 	rm -f out/$@/frames.bin
+	$(E2E_MT) mtype -i out/$@/internal.img ::/machines/dragon/d32next.cfg | tr -d '\r' > out/$@/d32next.cfg; head -n 3 out/$@/d32next.cfg
+	grep -q '^rom=1:/ROMS/D32.ROM$$' out/$@/d32next.cfg
 romnone: $(B)/dos/Vks3_board
 	rm -rf out/$@ && mkdir -p out/$@
 	python3 $(ROOT)/tools/helper/mkcards.py out/$@
+	grep -q '^rom=$$' out/$@/d32next.cfg
 	$(ROMRUN) --script romnone.script --no-fwrom $(ROMLOG)
 	test ! -e out/$@/bus.1.txt
 	rm -f out/$@/bus.*.txt out/$@/frames.bin
@@ -693,7 +707,7 @@ lint-coco:
 helper: $(B)/Vks3_board
 	mkdir -p out/helper && rm -f out/helper/*.ppm
 	python3 $(ROOT)/tools/helper/mkcards.py out/helper --roms $(ROOT)/roms
-	$(B)/Vks3_board --rom $(ROM) --frames 100000 --sd0 out/helper/internal.img:sdsc --sd1 out/helper/external.img \
+	$(B)/Vks3_board --rom $(ROM) --frames 100000 --sd1 out/helper/internal.img:sdsc --res out/helper/d32next.cfg,15 --sd0 out/helper/external.img \
 	  --script menu.script --out out/helper
 	python3 -c 'import sys; sys.stdout.buffer.write(b"".join(b"D32Next FatFs write test, #%03d\r\n" % i for i in range(100)))' > out/helper/wrtest.want
 	MTOOLS_SKIP_CHECK=1 mtype -i out/helper/external.img@@1M "::/A long-named directory with spaces/Written by D32Next.txt" > out/helper/wrtest.got
@@ -720,7 +734,7 @@ helper: $(B)/Vks3_board
 turbo: $(B)/Vks3_board
 	rm -rf out/turbo && mkdir -p out/turbo
 	python3 $(ROOT)/tools/helper/mkcards.py out/turbo --roms $(ROOT)/roms
-	$(B)/Vks3_board --rom $(ROM) --frames 100000 --sd0 out/turbo/internal.img:sdsc --sd1 out/turbo/external.img \
+	$(B)/Vks3_board --rom $(ROM) --frames 100000 --sd1 out/turbo/internal.img:sdsc --res out/turbo/d32next.cfg,15 --sd0 out/turbo/external.img \
 	  --script turbo.script --out out/turbo
 	MTOOLS_SKIP_CHECK=1 mtype -i out/turbo/internal.img ::/machines/dragon/d32next.cfg | grep -q '^turbo=0$$'
 	rm -f out/turbo/frames.bin
@@ -729,7 +743,7 @@ turbo: $(B)/Vks3_board
 mmu: $(B)/Vks3_board
 	rm -rf out/mmu && mkdir -p out/mmu
 	python3 $(ROOT)/tools/helper/mkcards.py out/mmu --roms $(ROOT)/roms
-	$(B)/Vks3_board --rom $(ROM) --frames 100000 --sd0 out/mmu/internal.img:sdsc --sd1 out/mmu/external.img \
+	$(B)/Vks3_board --rom $(ROM) --frames 100000 --sd1 out/mmu/internal.img:sdsc --res out/mmu/d32next.cfg,15 --sd0 out/mmu/external.img \
 	  --script mmu.script --out out/mmu
 	MTOOLS_SKIP_CHECK=1 mtype -i out/mmu/internal.img ::/machines/dragon/d32next.cfg | grep -q '^mmu=2$$'
 	rm -f out/mmu/frames.bin
@@ -737,7 +751,7 @@ mmu: $(B)/Vks3_board
 turbo-d1: $(B)/d1/Vks3_board
 	rm -rf out/turbo-d1 && mkdir -p out/turbo-d1
 	python3 $(ROOT)/tools/helper/mkcards.py out/turbo-d1 --roms $(ROOT)/roms
-	$(B)/d1/Vks3_board --rom $(ROM) --frames 100000 --sd0 out/turbo-d1/internal.img:sdsc --sd1 out/turbo-d1/external.img \
+	$(B)/d1/Vks3_board --rom $(ROM) --frames 100000 --sd1 out/turbo-d1/internal.img:sdsc --res out/turbo-d1/d32next.cfg,15 --sd0 out/turbo-d1/external.img \
 	  --script turbo.script --out out/turbo-d1
 	rm -f out/turbo-d1/frames.bin
 
@@ -750,9 +764,9 @@ turbo-d1: $(B)/d1/Vks3_board
 mmu-short: $(B)/Vks3_board
 	rm -rf out/mmu-short && mkdir -p out/mmu-short
 	python3 $(ROOT)/tools/helper/mkcards.py out/mmu-short --roms $(ROOT)/roms
-	printf '# D32Next settings\nmmu=1\n' > out/mmu-short/cfg
-	MTOOLS_SKIP_CHECK=1 mcopy -o -i out/mmu-short/internal.img out/mmu-short/cfg ::/machines/dragon/d32next.cfg
-	$(B)/Vks3_board --rom $(ROM) --frames 100000 --sd0 out/mmu-short/internal.img:sdsc --sd1 out/mmu-short/external.img \
+	printf '# D32Next settings\nmmu=1\n' > out/mmu-short/d32next.cfg
+	MTOOLS_SKIP_CHECK=1 mcopy -o -i out/mmu-short/internal.img out/mmu-short/d32next.cfg ::/machines/dragon/d32next.cfg
+	$(B)/Vks3_board --rom $(ROM) --frames 100000 --sd1 out/mmu-short/internal.img:sdsc --res out/mmu-short/d32next.cfg,15 --sd0 out/mmu-short/external.img \
 	  --script mmus.script --out out/mmu-short
 	MTOOLS_SKIP_CHECK=1 mtype -i out/mmu-short/internal.img ::/machines/dragon/d32next.cfg | grep -q '^mmu=2$$'
 	rm -f out/mmu-short/frames.bin
@@ -772,7 +786,7 @@ dbg: $(B)/Vks3_board
 	python3 $(ROOT)/tools/helper/mkcards.py out/dbg --roms $(ROOT)/roms --mon $(ROOT)/fw/d32mon.bin
 	printf 'START EQU $$3000\nMSG EQU $$0402\n' > out/dbg/T.SYM
 	MTOOLS_SKIP_CHECK=1 mcopy -i out/dbg/external.img@@1M out/dbg/T.SYM ::/T.SYM
-	$(B)/Vks3_board --rom $(ROM) --frames 100000 --sd0 out/dbg/internal.img:sdsc --sd1 out/dbg/external.img \
+	$(B)/Vks3_board --rom $(ROM) --frames 100000 --sd1 out/dbg/internal.img:sdsc --res out/dbg/d32next.cfg,15 --sd0 out/dbg/external.img \
 	  --script dbg.script --out out/dbg
 	for f in MON.BIN MON.S19 MON.CAS MON.RAW; do MTOOLS_SKIP_CHECK=1 mcopy -n -i out/dbg/external.img@@1M ::/$$f out/dbg/$$f || exit 1; done
 	python3 $(ROOT)/tools/helper/dbgfiles.py $(ROM) out/dbg
@@ -784,6 +798,6 @@ dbg: $(B)/Vks3_board
 dbgfb: $(B)/fb/Vks3_board
 	rm -rf out/dbgfb && mkdir -p out/dbgfb
 	python3 $(ROOT)/tools/helper/mkcards.py out/dbgfb --roms $(ROOT)/roms --mon $(ROOT)/fw/d32mon.bin
-	$(B)/fb/Vks3_board --rom $(ROM) --dos $(DOS) --fb --halfs 17582 18519 --frames 100000 --sd0 out/dbgfb/internal.img:sdsc \
-	  --sd1 out/dbgfb/external.img --script dbgfb.script --out out/dbgfb
+	$(B)/fb/Vks3_board --rom $(ROM) --dos $(DOS) --fb --halfs 17582 18519 --frames 100000 --sd1 out/dbgfb/internal.img:sdsc --res out/dbgfb/d32next.cfg,15 \
+	  --sd0 out/dbgfb/external.img --script dbgfb.script --out out/dbgfb
 	rm -f out/dbgfb/frames.bin

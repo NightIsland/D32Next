@@ -7,7 +7,7 @@
 # the card images on the host (mtools, fsck.fat, DragonDOS directory, XRoar).
 # Commands: see menu.script; type <keys> (PS/2, '|' = Enter, '~' = 30 frames),
 # screen <text> (Dragon text screen), ram <text> (ASCII anywhere in RAM), reboot <0/1>, restart (power cycle), diskidle <ms>, timeout <ms> (later screen/ram waits; default 8000).
-wait vol 1 (CS1): mounted
+wait C: mounted
 wait ready
 menu 0
 

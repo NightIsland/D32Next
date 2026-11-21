@@ -1519,3 +1519,69 @@ with the 1.0-RC1 package.
    clk fails).  New sim/board xadc (xadc.script, --xadc 3): menu row 1 and
    the monitor's io page row 17.  The old reader fails it the way the
    hardware did (one DEN at clk 2, dropped, row 1 empty).
+
+## 2026-11-21 — romsimp: fixed home card, preloaded settings, no ROM defaults (branch romsimp, from master 6fcbb43)
+
+User decisions (21 Nov): the core takes its files from the boot card
+without searching and uses the other card only when the user chooses it;
+no "split configuration" that needs two particular cards.
+
+1. **Which card the Next boots from (research).**  The boot ROM in the
+   zxnext core selects only logical SD0: port 0xE7 = 0xFE / 0xFF, one
+   attempt ("Error initializing SD card!"), no fallback to SD1 - in the
+   boot ROM images of the MiSTer port (rtl/rom/bootrom.vhd) and of ZEsarUX
+   (tbblue_loader.rom), and in the C source of fbelavenuto/TBBlue 1.08
+   (ROMs/bootrom ... diskio.c select(): SD_CONTROL = 0xFE; loader mmc.h).
+   TBBLUE.FW does the same (src/firmware of the 2.06H distro image in
+   ZEsarUX: app/src/ff/diskio.c), and reads core.cfg, resources and the
+   core from "/machines/<dir>/" with FatFs, _FS_RPATH 0 (no ".."); a
+   missing resource file stops it ("ERROR", for(;;): cores.c
+   loadResource); the config block's +32 is "/MACHINES/<dir>/".  In
+   zxnext.vhd (pre-3.02.03, MiSTer port) port 0xE7's 0xFE drives
+   o_SPI_SS_SD0_n -> issue 5 top sd_cs0_n_o (pin N1, as our ks3.xdc);
+   core 3.02.03 (local changelog.md): "Add NR 0x0A bit 5 to swap sd0 and
+   sd1" for the issue 5 PCB.  Its source (GitLab) could not be fetched
+   (proxy 403 / robots), and the public NextReg docs still call bit 5
+   reserved, so its reset value is not confirmed in source.  The KS3
+   evidence (item 4 of 2026-11-20: the bootable internal card is CS1)
+   fits the swap being active when the boot ROM runs.  The boot ROM runs
+   at power-on before TBBLUE.FW or config.ini are read, so no user
+   setting can move where TBBLUE.FW comes from; TBBLUE.FW writes NR 0x0A
+   from config.ini (mouse bits only in the 2020 source) and could in
+   principle change bit 5 before it loads a core - not checkable without
+   the current firmware source.  Decision: home = CS1, one constant
+   (fw/board_cfg.h BOARD_VOL_TABLE).
+2. **Firmware.**  FatFs volume 0 = CS1 = C:, volume 1 = CS0 = D:; the
+   search for machines/<family>/ is gone; D: is registered lazily
+   (f_mount opt 0) and mounted when the menu first opens (menu_show), or
+   by opening a saved "1:/" medium.  Settings: core.cfg
+   resource=d32next.cfg,15; main() copies page 15 (up to 4 KiB, to the
+   first non-text byte) to the menu-entry area, clearing page 15 as it
+   goes (the firmware leaves stale bytes after a resource), when the
+   config path equals the family folder; else (fb builds: no resource
+   line, no d32next.cfg in their folder) it reads the family folder's
+   file.  media_init parses that text (both passes: page 15 may get the
+   D64 IC18 ROM in between).  No default ROM names: blank = not chosen
+   ("BASIC: not chosen" etc.; a known ROM already in the page is kept, as
+   for the testbenches without cards); no usable BASIC ROM: the menu opens
+   on the ROM page with "Choose your ROM files".  ROM paths: a bare name =
+   the family folder, "/SFN/SFN" elsewhere on C:, "1:/SFN/SFN" on D:
+   (shown "D:<name>"); the ROM page's "default (...)" entries are gone.
+   Helper stack 3200 -> 3524 bytes (assert 3072 unchanged).
+3. **Package / installer.**  core.cfg / core_coco.cfg: no ROM resource=
+   lines, resource=d32next.cfg,15; package.sh writes d32next.cfg in the
+   family folder (none chosen, or the ROM names in a private package),
+   none in the fb folders (and no resource line there); release.sh
+   refuses ROMs, ROM resource lines or ROM names.  INSTALL.BAS: asks
+   before replacing an existing d32next.cfg, no longer copies one from the
+   ROM folder, and after copying ROMs appends the standard names found on
+   C: to d32next.cfg (the last line wins; it asks first).
+4. **Sims.**  tb.cpp --res FILE,PAGE (firmware resource) and --cfgpath;
+   every SD run has the boot card (internal.img) on CS1 and D: on CS0 with
+   d32next.cfg preloaded in page 15 (mkcards.py writes it with the ROM
+   names when given ROMs).  romsd: D: never read (sd0: 0 block reads);
+   romnone: blank names -> ROM page; romhome: rom=1:/ROMS/D32.ROM loads
+   (bus = XRoar) and shows "D:D32.ROM", run 2 = fb config path (settings
+   read from C:), ROM chosen on D: through the card list and saved.
+5. All four Vivado bitstreams must be rebuilt (helper_fw.hex changed).
+

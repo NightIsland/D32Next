@@ -1,14 +1,18 @@
-# sim/board make romnone (M5d): no ROMs from the firmware and none on the
-# internal card: the helper starts the core anyway (it runs whatever is in its
-# ROM) and opens the menu with a message naming the missing file; the menu
-# still works (Esc closes it, F11 opens it again with the same message).
-wait rom: 0:/machines/dragon/d32.rom missing
+# sim/board make romnone (M5d; romsimp): no ROMs in SRAM, none chosen in the
+# preloaded d32next.cfg and none on the card: the helper starts the core
+# anyway (it runs whatever is in its ROM) and opens the menu on the ROM page
+# with "Choose your ROM files"; Esc closes it, F11 opens it there again.
+wait cfg: preloaded
+wait rom: 0:/machines/dragon/ not chosen
 wait ready
 wait osd ready
 menu 1
-osd 2  No BASIC ROM in 0:/machines/dragon/
-osd 21  d32.rom: missing
-osd 13  ROMs       d32.rom + ddos10.rom
+osd 1  0:/machines/dragon/
+osd 3  Dragon 32   -
+osd 4  Dragon 64   -
+osd 5  DOS ROM     -
+osd 21  BASIC: not chosen
+osd 22  Choose your ROM files
 frame
 ps2 76 f0 76
 wait menu closed
@@ -16,7 +20,13 @@ menu 0
 ps2 78 f0 78
 wait osd ready
 menu 1
-osd 21  d32.rom: missing
+osd 3  Dragon 32   -
+osd 22  Choose your ROM files
+# Backspace: the main screen
+ps2 66 f0 66
+wait osd ready
+osd 13  ROMs       - + -
+osd 21  BASIC: not chosen
 ps2 78 f0 78
 wait menu closed
 end

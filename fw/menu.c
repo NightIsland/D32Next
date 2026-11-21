@@ -222,7 +222,7 @@ static void main_draw(void)
             char b[2 * ROMN + 4];
             strcpy(b, RNAME(r)[0] == '1' ? "D:" : "");   // a ROM on the other card
             strcat(b, basename_(RNAME(r)));
-            if (r == 1 && !coco) strcat(strcat(b, " + "), basename_(d64_name[1]));
+            if (r == 1 && !coco && *d64_name[0]) strcat(strcat(b, " + "), basename_(d64_name[1]));
             osd_text(1, 3 + r, 12, rlab[r + 3 * coco], r == rl ? A_CUR : A_BG);
             osd_text(13, 3 + r, 26, b, r == rl ? A_CUR : A_DIR);
         }

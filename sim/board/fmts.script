@@ -5,7 +5,7 @@
 # side, split layout) -> the firmware writes the grown image back whole after
 # 2 s idle.  The Makefile compares the card's FMT.VDK with XRoar's image after
 # the same ROM on the same blank VDK, and the WD2797 accesses.
-wait vol 1 (CS1): mounted
+wait C: mounted
 wait ready
 menu 0
 

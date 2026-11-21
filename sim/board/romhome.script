@@ -1,21 +1,19 @@
-# sim/board make romhome, run 1 (KS3 first hardware): machines/dragon/ (with
-# the ROMs) only on the CS1 card, CS0 has the media; no firmware ROMs.  The
-# helper takes CS1 as home ("C: boot card") and loads the ROMs from it; the
-# media browser starts on the other card (CS0, "D:").
-wait vol 0 (CS0): mounted
-wait vol 1 (CS1): mounted
-wait home: 1:/machines/dragon/
-wait rom: 1:/machines/dragon/d32.rom e3879310
-wait rom: 1:/machines/dragon/ddos10.rom b44536f6
+# sim/board make romhome, run 1 (romsimp): d32next.cfg chooses the BASIC ROM
+# on the other card, rom=1:/ROMS/D32.ROM (D:, CS0), and dos=ddos10.rom in
+# machines/dragon/ on C: (the boot card, CS1); no ROMs in SRAM.  Both load,
+# the core starts once (bus = XRoar's); the ROM page shows "D:D32.ROM"; the
+# media browser starts on D:.
+wait cfg: preloaded
+wait rom: 1:/ROMS/D32.ROM e3879310
+wait rom: 0:/machines/dragon/ddos10.rom b44536f6
 wait ready
 sleep 2500
 crc e3879310 6db4b13a
 ps2 78 f0 78
 wait osd ready
-osd 13  ROMs       d32.rom + ddos10.rom
-osd 2
+osd 13  ROMs       D32.ROM + ddos10.rom
 osd 21
-# Enter on Drive 1: the other card (CS0, D:); Backspace: the card list
+# Enter on Drive 1: the other card (D:); Backspace: the card list
 ps2 5a f0 5a
 wait osd ready
 osd 1  D:/
@@ -23,8 +21,37 @@ osd 3  A long-named directory with sp~/
 ps2 66 f0 66
 wait osd ready
 osd 1  Cards
-osd 3  D: other card
-osd 4  C: boot card
+osd 3  C: boot card
+osd 4  D: other card
+ps2 66 f0 66
+wait osd ready
+# ten times Down: the ROMs row; Enter: the ROM page
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+attr 13 1 58
+ps2 5a f0 5a
+wait osd ready
+osd 1  0:/machines/dragon/
+osd 3  Dragon 32   D:D32.ROM
+osd 5  DOS ROM     ddos10.rom
 ps2 76 f0 76
 wait menu closed
 end

@@ -81,17 +81,27 @@ Copy your ROM files into the core's folder on the Next's boot card (C:;
 * Dragon: `machines/dragon/`
 * CoCo: `machines/coco/`
 
-The core reads them from there each time it starts. If the Next has two
-SD cards, the core uses the first one that has the core's folder
-(`machines/dragon/` or `machines/coco/`): normally the card the Next boots
-from. The menu calls that card **C: boot card** and the other one **D:
-other card**, as NextZXOS does. Inside the core the cards are drives `0:`
-and `1:` (SD chip select 0 and 1); which of them is your boot card depends
-on the board and the Next's settings, so the core looks on both.
+The core reads them from there each time it starts, always from the card
+the Next boots from. The menu calls that card **C: boot card** and the
+other one **D: other card**, as NextZXOS does. The core never looks for its
+files on D: by itself: a ROM comes from D: only if you choose it there on
+the ROM page (section 10). Inside the core the cards are drives `0:` (C:)
+and `1:` (D:).
 
-These are the standard file names the core looks for. The file name must
-match (upper or lower case does not matter on the SD card), and the size
-must be exact.
+**One card for everything.** Keep the core folders, your ROMs and the
+settings on C:. A setup that needs both cards to be in place is easy to
+break by swapping or removing a card, so the core does not depend on D:
+unless you have chosen something there.
+
+The core starts with no ROMs chosen (the package cannot include them). The
+installer (section 3) copies your ROM files to C: and names them in the
+settings file, so the core starts at once; otherwise, the first time it
+starts it opens its ROM page and asks you to choose your ROM files
+(section 10).
+
+These are the standard file names. The installer and the ROM page work
+with any names; upper or lower case does not matter on the SD card, and
+the size must be exact.
 
 **Dragon core** (`machines/dragon/`)
 
@@ -121,13 +131,13 @@ is still used; the menu just shows a warning.
 
 **One card for the cores: the boot card (C:).** The Next loads the cores
 from the card it boots from, which NextZXOS calls C:. Each core then reads
-its ROM files, its settings file `d32next.cfg` and `d32mon.bin` from the
-first card that has its folder, chip select 0 first, which is normally
-C:. So keep `machines/dragon/` and `machines/coco/` (and the `fb` folders)
-on C: only. A second copy on the other card (D:) is ignored while C: has
-one, but it is easy to put your ROMs or settings there by mistake and
-wonder why they are not used. NextZXOS's Browser cannot copy files from
-one card to the other, so the package includes an installer that does it.
+its ROM files, its settings file `d32next.cfg` and `d32mon.bin` from its
+folder on that same card, and nowhere else. So keep `machines/dragon/` and
+`machines/coco/` (and the `fb` folders) on C:. A copy on the other card
+(D:) is never used, and it is easy to put your ROMs or settings there by
+mistake and wonder why they are not used. NextZXOS's Browser cannot copy
+files from one card to the other, so the package includes an installer
+that does it.
 
 ### With the installer (recommended)
 
@@ -138,16 +148,20 @@ one card to the other, so the package includes an installer that does it.
    * **1 Install the cores on C:** asks for each core in the package
      (`dragon`, `dragonfb`, `coco`, `cocofb`; Enter = yes) and copies its
      folder, with `carts/`, `disks/` and `tapes/`, to `C:/machines/`. Files
-     from an older version are replaced; your own files there are kept.
+     from an older version are replaced; your own files there are kept,
+     and if C: has a `d32next.cfg` already it asks before replacing it
+     (Enter = keep yours).
      Then it carries on with 2 and 3. (If the package is on the root of C:
      already, the cores are in place and it goes straight to 2.)
    * **2 Copy your ROM files to C:** for `machines/dragon/` and
      `machines/coco/` on C: (the `fb` versions use these too), asks for
      the folder holding your ROMs (Enter = the same folder on D:), copies
-     the standard ROM files that are there (section 2) and `d32next.cfg`,
-     and asks before replacing a file that C: has already. Then you can
-     type the names of other files to copy, such as another DOS ROM
-     (Enter alone = done).
+     the standard ROM files that are there (section 2), and asks before
+     replacing a file that C: has already. Then you can type the names of
+     other files to copy, such as another DOS ROM (Enter alone = done).
+     Last, it lists the standard ROMs now on C: and asks whether to set
+     them in the core's `d32next.cfg` (Enter = yes), so the core starts
+     with them straight away. Your other settings are kept.
    * **3 Tidy up old folders on the other card** asks for that card's
      drive letter (Enter = D), then for each core folder found in its
      `machines` folder offers: **R** rename it to `<name>.old` (Enter;
@@ -158,8 +172,9 @@ one card to the other, so the package includes an installer that does it.
 3. Start the core (below).
 
 Instead of copying your ROMs, you can leave them on the other card and
-choose them in the core's ROM page (section 10). Copying them is simpler:
-everything the core needs is then in one place.
+choose them in the core's ROM page (section 10). Copying them is better:
+everything the core needs is then on one card, and the core still starts
+if D: is taken out.
 
 If the package has no `INSTALL.BAS` (only `INSTALL.TXT`), make it on the
 Next with `.txt2bas INSTALL.TXT` in the folder.
@@ -168,8 +183,11 @@ Next with `.txt2bas INSTALL.TXT` in the folder.
 
 1. Copy the `machines` folder from the package onto the root of the boot
    card (C:). It merges with the `machines` folder that is already there.
+   Keep your own `d32next.cfg` if you have one.
 2. Copy your ROM files into `machines/dragon/` and `machines/coco/`
    (section 2).
+3. Start the core: its ROM page opens; choose your ROM files there
+   (section 10). Or name them in `d32next.cfg` first (section 14).
 
 ### Starting the core
 
@@ -200,12 +218,13 @@ configuration (VGA scandoubler on or off, scanlines, HDMI sound) to the
 core when it starts it. Without them the core uses VGA 31 kHz, no
 scanlines and HDMI sound on. (To be confirmed on hardware.)
 
-**About `core.cfg`.** The Dragon core's `core.cfg` may contain two
-`resource=` lines. With them, the Next firmware also loads `d32.rom` and
-`ddos10.rom` itself, so the Dragon starts a fraction of a second sooner;
-both files must then be in the folder. Without them, the core loads the
-ROMs from the card itself. Either way works. The CoCo's `core.cfg` has no
-such lines. Do not change the `config=14,0` line.
+**About `core.cfg`.** `core.cfg` has the line `resource=d32next.cfg,15`:
+the Next firmware loads the core's settings file into the core's memory as
+it starts it, so the core does not have to look for it. The firmware stops
+with `ERROR` if `d32next.cfg` is missing, so do not delete it (the package
+has one with no ROMs chosen). The `fb` folders have no such line and no
+settings file: they use the one in `machines/dragon/` or `machines/coco/`.
+Do not change the `config=14,0` line. The core loads its ROMs itself.
 
 ## 4. First start
 
@@ -220,9 +239,9 @@ screen within a few seconds:
 * CoCo: the Extended Colour BASIC banner, plus Disk Extended Colour BASIC
   if `disk11.rom` is there.
 
-If the BASIC ROM is missing, the media menu opens by itself and tells you
-which folder it looked in, or which cards it searched if neither card has
-the core's folder (section 16).
+If no BASIC ROM is chosen yet (the first start after installing by hand),
+or the chosen file is missing, the media menu opens by itself on the ROM
+page with **Choose your ROM files** (section 10).
 
 **Test files.** The package's `carts`, `disks` and `tapes` folders hold
 small test files we made ourselves:
@@ -491,9 +510,8 @@ three lines, each with the file in use:
 | **Dragon 64**: IC17 + IC18, 16 KiB each | **Ext. BASIC**: 8 KiB  |
 | **DOS ROM**: 8 KiB                      | **DOS ROM**: 8 KiB     |
 
-Enter on a line lists:
+A line with no ROM chosen shows `-`. Enter on a line lists:
 
-* `default (<file>)`: the standard file (for example `default (d32.rom)`);
 * `none` (DOS ROM line only): no DOS at all;
 * the folders, and every file of the right size, in the core's folder
   (`machines/dragon/` or `machines/coco/`).
@@ -505,10 +523,12 @@ ROM page again.
 **ROMs from another folder or card.** Enter on a folder opens it.
 Backspace goes up a folder; from the core's folder it goes to the list of
 cards (C: and D:), and from there back to the ROM page. So you can take a
-ROM from any folder on either card, for example if the core picked the
-wrong card as its boot card. A ROM outside the core's folder is saved with
-its card and path (for example `rom=1:/ROMS/D32.ROM`, up to 39
-characters); the page shows only its file name.
+ROM from any folder on either card. A ROM outside the core's folder is
+saved with its path (`/ROMS/D32.ROM` elsewhere on C:, `1:/ROMS/D32.ROM` on
+D:; up to 39 characters); the page shows its file name, with `D:` in front
+for a ROM on the other card (for example `D:D32.ROM`). A ROM on D: is
+used only because you chose it there, and only while that card is in:
+copying it to the core's folder on C: is better (section 3).
 
 On the Dragon, the line you choose from also sets the machine: choosing a
 file on the **Dragon 32** line makes the machine a Dragon 32, and choosing
@@ -525,9 +545,8 @@ After a choice, the page shows the card's short (8.3) file name, which is
 what is saved (with the card and folders when it is not in the core's
 folder). The Dragon 64's IC18 file is looked for in the same folder.
 
-Choose `default` to go back to the standard ROMs. (The Next firmware's
-early ROM loading, if `core.cfg` has the `resource=` lines, only applies to
-the standard names.)
+There are no built-in default names: to go back to the standard ROMs,
+choose them (for example `d32.rom`) from the list.
 
 ### Other ROMs
 
@@ -682,18 +701,20 @@ The core keeps its settings in a plain text file on the boot card (C:):
 * CoCo core: `machines/coco/d32next.cfg`
 
 The menu writes it each time you change something; you do not need to edit
-it. It is read when the core starts. If it is missing, the core uses the
-standard settings and makes a new file the first time you change something.
+it. The Next firmware loads it for the core as it starts it (`core.cfg`,
+section 3), so it must be there: the package and the installer put one in
+place, with no ROMs chosen. The `fb` versions read the same file from
+`machines/dragon/` or `machines/coco/`.
 
 You can edit it by hand on a computer. One setting per line:
 
 | key                                                  | values                                                                        | menu              |                |
 |------------------------------------------------------|-------------------------------------------------------------------------------|-------------------|----------------|
 | `machine=`                                           | `d32`, `d64` (Dragon core) or `coco`                                          | Machine           |                |
-| `rom=`                                               | Dragon 32 BASIC, or the CoCo's Colour BASIC (default `d32.rom` / `bas13.rom`) | ROM page          |                |
-| `d64rom1=`, `d64rom2=`                               | Dragon 64 IC17 and IC18 (default `d64_1.rom`, `d64_2.rom`)                    | ROM page          |                |
-| `ext=`                                               | CoCo Extended Colour BASIC (default `extbas11.rom`)                           | ROM page          |                |
-| `dos=`                                               | the DOS ROM, or `none` (default `ddos10.rom` / `disk11.rom`)                  | ROM page          |                |
+| `rom=`                                               | Dragon 32 BASIC, or the CoCo's Colour BASIC (e.g. `d32.rom` / `bas13.rom`)    | ROM page          |                |
+| `d64rom1=`, `d64rom2=`                               | Dragon 64 IC17 and IC18 (e.g. `d64_1.rom`, `d64_2.rom`)                       | ROM page          |                |
+| `ext=`                                               | CoCo Extended Colour BASIC (e.g. `extbas11.rom`)                              | ROM page          |                |
+| `dos=`                                               | the DOS ROM (e.g. `ddos10.rom` / `disk11.rom`), or `none`                     | ROM page          |                |
 | `artefact=`                                          | CoCo: `0` off, `1` KBRW, `2` KRBW                                             | Artefacts         |                |
 | `turbo=`                                             | `0` to `4` (1x, 2x, 4x, 8x, 16x)                                              | Turbo             |                |
 | `fastdisk=`                                          | `0` off, `1` on                                                               | Fast disk         |                |
@@ -702,9 +723,11 @@ You can edit it by hand on a computer. One setting per line:
 | `drive1=` ... `drive4=`, `tape=`, `cart=`, `record=` | `<path>                                                                       | <name>`, or empty | the media rows |
 
 ROM names are the files' short 8.3 names (up to 12 characters) in the
-core's folder, or a card and path such as `1:/ROMS/D32.ROM` (up to 39
-characters) for a ROM elsewhere. Media paths start with `0:/` (the card on SD chip select 0)
-or `1:/` (chip select 1), whichever is C: or D:, for example `drive1=1:/GAMES/CHUCKIE.VDK|Chuckie.vdk`.
+core's folder, a path such as `/ROMS/D32.ROM` elsewhere on C:, or
+`1:/ROMS/D32.ROM` on D: (up to 39 characters). Empty (`rom=`): not chosen
+yet. If the same key is there twice, the last one counts. Media paths start
+with `0:/` (C:) or `1:/` (D:), for example
+`drive1=1:/GAMES/CHUCKIE.VDK|Chuckie.vdk`.
 
 At start-up, every disk, tape and cartridge listed is loaded again. A
 cartridge listed there restarts the machine once more after start-up.
@@ -787,8 +810,8 @@ the line, Up brings back the last command. F11 opens the media menu from
 inside the monitor (for example to put in a disk before a `load`), and
 returns to the monitor.
 
-**save / load** write and read files on card `1:` (SD chip select 1), or
-on card `0:` if the name starts with `0:/`. Formats: `raw` (plain
+**save / load** write and read files on card `1:` (D:, the other card), or
+on card `0:` (C:) if the name starts with `0:/`. Formats: `raw` (plain
 bytes, the default), `bin` (a DragonDOS binary file; on the CoCo a Disk
 BASIC binary), `s19` (Motorola S-records) or `cas` (a tape file that
 `CLOADM` can load). The monitor saves to files on the SD card, not into a
@@ -841,12 +864,12 @@ ROM page.
 
 | message                                                | meaning                                                             | what to do                                                                        |
 |--------------------------------------------------------|---------------------------------------------------------------------|-----------------------------------------------------------------------------------|
-| `No BASIC ROM in 0:/machines/dragon/` (or `1:/`, `.../coco/`) | the BASIC ROM file is missing or unusable; the menu opens by itself | copy the ROM into that folder (section 2), or choose another file on the ROM page |
-| `No machines/dragon/ on SD: CS0 CS1` (or `.../coco/`)  | no card has the core's folder; the cards listed were found and searched (`no card`: none found) | copy the `machines` folder to the root of the boot card (section 3) |
-| `<file>: missing`                                      | the chosen file is not in the folder                                | check the name, or choose `default`                                               |
+| `Choose your ROM files` (the menu opens on the ROM page) | no usable BASIC ROM: none chosen yet, or the file is missing or unusable | choose your ROM files (section 10), or let `INSTALL.BAS` copy and set them (section 3) |
+| `BASIC: not chosen`, `DOS: not chosen, no DOS`, `D64 ROM: not chosen, D32` | nothing chosen on that line yet                     | choose a file on the ROM page (`none` for no DOS)                                 |
+| `<file>: missing`                                      | the chosen file is not there (or its card, D:, is not in)           | check the name, or choose another file                                            |
 | `<file>: wrong size`                                   | the file is not 16 KiB (Dragon BASIC) or 8 KiB (DOS, CoCo ROMs)     | use a correct ROM dump                                                            |
 | `<file>: read error`                                   | the card could not be read                                          | check the card                                                                    |
-| `..., firmware's kept` (after one of the above)        | the core is using the copy the Next firmware loaded instead         | fix the file when convenient                                                      |
+| `..., loaded one kept` (after one of the above)        | the core keeps the known ROM it already had in memory               | fix the file when convenient                                                      |
 | `..., no DOS`                                          | the DOS ROM could not be loaded; the machine runs without one       | as above                                                                          |
 | `<file>: missing, D32`                                 | a Dragon 64 ROM is missing, so the machine stays a Dragon 32        | add both Dragon 64 ROM files                                                      |
 | `<file>: unknown CRC 1234ABCD`                         | the ROM is not one the core knows; it is used anyway                | nothing, if it is the ROM you meant (for example another BASIC)                   |
@@ -877,10 +900,9 @@ ROM page.
 * **The core does not appear or will not start:** check that the folder
   is `machines/dragon` (or `machines/coco`) on the Next's SD card and has
   `core3.bit` and `core.bit` in it.
-* **The Next firmware complains about a missing file when starting the
-  Dragon core:** `core.cfg` has `resource=` lines and `d32.rom` or
-  `ddos10.rom` is not in the folder. Add them, or delete the two
-  `resource=` lines (section 3).
+* **The Next firmware shows `ERROR` when starting the core:** the core's
+  `d32next.cfg` is missing from its folder (`core.cfg` loads it, section
+  3). Copy the one from the package back (or any text file of that name).
 * **No picture on HDMI:** try the VGA output, or press F10 to see whether
   the diagnostics screen appears. If the core is running but your screen
   will not show the HDMI picture, use the fallback version (section 12).
@@ -894,11 +916,11 @@ ROM page.
 * **Disk changes are not saved:** the file is read-only (`RO` in the
   menu) or the VDK is write-protected. Give the core 2 seconds after the
   disk stops, or eject the disk, before switching off.
-* **Which card is which:** the core takes as boot card (C:) the first
-  card, chip select 0 then 1, that has `machines/dragon/` (or
-  `machines/coco/`). If both cards have it, it is the one on chip select 0;
-  keep the core's folder on one card only to be sure (`INSTALL.BAS`, menu
-  3, renames the copies on the other card; section 3).
+* **Which card is which:** the boot card (C:) is the card the Next boots
+  from, the one with `TBBLUE.FW`; the core reads its folder, ROMs and
+  settings from that card only (on the KS3, SD chip select 1). A copy of
+  `machines/dragon/` on the other card is never used (`INSTALL.BAS`, menu
+  3, renames such copies; section 3).
 
 ## 17. Known limitations
 

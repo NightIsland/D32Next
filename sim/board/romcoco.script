@@ -1,10 +1,10 @@
 # sim/board make romcoco (tidy, 15 Nov): the CoCo ROM page (COCO = 1
 # DOS_LOAD build).  The internal card's 0:/machines/coco/ has the CoCo ROMs
 # plus copies under other names (made by the Makefile, never committed):
-# MYBAS.ROM = bas13.rom, MYEXT.ROM = extbas11.rom.  No d32next.cfg: the
-# defaults (bus.0 = XRoar cocous + RS-DOS 1.1).  ROMs row -> the page; Color
+# MYBAS.ROM = bas13.rom, MYEXT.ROM = extbas11.rom.  d32next.cfg (preloaded in
+# page 15) names the standard ones (bus.0 = XRoar cocous + RS-DOS 1.1).  ROMs row -> the page; Color
 # BASIC -> MYBAS.ROM (bus.1), Ext. BASIC -> MYEXT.ROM (bus.2), Color BASIC ->
-# default (bus.3): each loaded, cold reset, the same boot.  The Makefile
+# bas13.rom (bus.3): each loaded, cold reset, the same boot.  The Makefile
 # checks the bus traces and d32next.cfg.
 wait rom: 0:/machines/coco/extbas11.rom a82a6254
 wait rom: 0:/machines/coco/bas13.rom d8f4d15e
@@ -46,20 +46,17 @@ osd 5  DOS ROM     disk11.rom
 osd 6
 osd 23  Enter choose  Bksp back  Esc close
 attr 3 1 58
-# Enter: the Color BASIC chooser (default + the 8 KiB files, sorted)
+# Enter: the Color BASIC chooser (the 8 KiB files, sorted)
 ps2 5a f0 5a
 wait osd ready
 osd 1  C:/machines/coco/
-osd 3  default (bas13.rom)
-osd 4  bas13.rom                        8192B
-osd 5  disk11.rom                       8192B
-osd 6  extbas11.rom                     8192B
-osd 7  MYBAS.ROM                        8192B
-osd 8  MYEXT.ROM                        8192B
-osd 9
-# Down x4, Enter: MYBAS.ROM, saved, reloaded, cold reset; back on the page
-ps2 e0 72 e0 f0 72
-wait osd ready
+osd 3  bas13.rom                        8192B
+osd 4  disk11.rom                       8192B
+osd 5  extbas11.rom                     8192B
+osd 6  MYBAS.ROM                        8192B
+osd 7  MYEXT.ROM                        8192B
+osd 8
+# Down x3, Enter: MYBAS.ROM, saved, reloaded, cold reset; back on the page
 ps2 e0 72 e0 f0 72
 wait osd ready
 ps2 e0 72 e0 f0 72
@@ -76,7 +73,7 @@ ps2 76 f0 76
 wait menu closed
 sleep 2500
 screen OK
-# the page again; Down: Ext. BASIC; Enter; Down x5: MYEXT.ROM
+# the page again; Down: Ext. BASIC; Enter; Down x4: MYEXT.ROM
 ps2 78 f0 78
 wait osd ready
 osd 13  ROMs       MYBAS.ROM + disk11.rom
@@ -87,9 +84,7 @@ wait osd ready
 attr 4 1 58
 ps2 5a f0 5a
 wait osd ready
-osd 3  default (extbas11.rom)
-ps2 e0 72 e0 f0 72
-wait osd ready
+osd 3  bas13.rom                        8192B
 ps2 e0 72 e0 f0 72
 wait osd ready
 ps2 e0 72 e0 f0 72
@@ -108,7 +103,7 @@ ps2 76 f0 76
 wait menu closed
 sleep 2500
 screen OK
-# the page, Up: Color BASIC, Enter, Enter on default: bas13.rom
+# the page, Up: Color BASIC, Enter, Enter on the first file: bas13.rom
 ps2 78 f0 78
 wait osd ready
 ps2 5a f0 5a

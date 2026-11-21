@@ -5,13 +5,15 @@ with dosfstools + mtools (D32Next, GPLv3).
     mkcards.py <outdir> [--roms DIR [--d64]]
 
 internal.img  36 MiB, no partition table ("superfloppy"), used as an SDSC
-              card in the test: /machines/dragon/ with d32next.cfg and, with
+              card in the test (the boot card C:, CS1): /machines/dragon/
+              with d32next.cfg (naming the ROMs with --roms; also written as
+              <outdir>/d32next.cfg for tb.cpp --res) and, with
               --roms, d32.rom, ddos10.rom and ddos12a.rom copied from DIR
               (with --d64 also d64_1.rom and d64_2.rom, M6)
               (those present; the helper loads the ROMs from here, M5d; ROMs
               are never in git, the test copies them in at run time).
 external.img  41 MiB, MBR with one FAT32 partition (type 0x0C) at 1 MiB,
-              used as an SDHC card: /disks (TEST.DSK = tools/dos/mkdisk.py
+              used as an SDHC card (D:, CS0): /disks (TEST.DSK = tools/dos/mkdisk.py
               --test, a random-content .vdk that is no disk image), /tapes
               (TEST.CAS = tools/next/mkcas.py), /carts (TESTAUTO.ROM =
               tools/cart/mkcart.py auto), a long-named directory, README.TXT.
@@ -47,7 +49,13 @@ def main(od, roms=None, d64=False, mon=None):
     for n in ('d32.rom', 'ddos10.rom', 'ddos12a.rom') + (('d64_1.rom', 'd64_2.rom') if d64 else ()):
         if roms and os.path.exists(os.path.join(roms, n)):
             run('mcopy', '-i', i, os.path.join(roms, n), '::/machines/dragon/' + n)
-    put(i, '/machines/dragon/d32next.cfg', b'# D32Next settings\n', tmp)
+    # the settings, also as <outdir>/d32next.cfg: the copy the Next firmware
+    # preloads (core.cfg resource=d32next.cfg,15; tb.cpp --res); ROM names
+    # only with --roms (romsimp: no default names)
+    cfg = ('machine=d32\nrom=d32.rom\ndos=ddos10.rom\n' + ('d64rom1=d64_1.rom\nd64rom2=d64_2.rom\n' if d64 else '')
+           if roms else 'machine=d32\nrom=\ndos=\nd64rom1=\nd64rom2=\n').encode()
+    with open(os.path.join(od, 'd32next.cfg'), 'wb') as f: f.write(cfg)
+    put(i, '/machines/dragon/d32next.cfg', cfg, tmp)
     put(i, '/machines/dragon/core.bit', blob(3000, 3), tmp)
     if mon:                                     # M11: the debug monitor overlay
         run('mcopy', '-i', i, mon, '::/machines/dragon/d32mon.bin')

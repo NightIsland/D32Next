@@ -5,7 +5,7 @@
 # a short motor pulse, CLS, CLOAD"A", RUN prints HI.  The Makefile compares
 # the card's REC.CAS with the file XRoar writes (-tape-write) for the same
 # commands, and the playback (M5g: CUE silences and timing) with XRoar's.
-wait vol 1 (CS1): mounted
+wait C: mounted
 wait ready
 menu 0
 screen OK

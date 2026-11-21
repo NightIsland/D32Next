@@ -58,25 +58,24 @@ Pi Zero   |  (later) pi_spi --+  same block protocol as SD back end       |
 
 ## SD slots
 
-The KS3 has two SD card chip selects (assumed at first: **internal** for cores and ROMs,
-**external** for user content). Pins: `sd_cs0_n_o`, `sd_cs1_n_o` with shared
-SCLK/MOSI/MISO (issue 5 xdc). Which CS is which slot is **not yet known**
-(the Next core can swap them via NR 0x0A bit 5). Therefore:
+The KS3 has two SD card chip selects. Pins: `sd_cs0_n_o`, `sd_cs1_n_o` with
+shared SCLK/MOSI/MISO (issue 5 xdc).
 
-* firmware mounts both as FatFs volumes `0:` (CS0) and `1:` (CS1)
-  (`fw/board_cfg.h`);
-* KS3 first hardware (20 Nov, ISSUES): which physical card is CS0 depends on
-  the board and on NR 0x0A bit 5 (zxnext.vhd: port_e7 swaps the two CS
-  lines), and the firmware's boot card (NextZXOS C:) may be either.  So the
-  **home volume** is the first card (0, then 1) on which
-  `machines/<dragon|coco>/` exists (fw/main.c; `bd_list(dir, 0, 0)`):
-  ROMs, d32next.cfg and d32mon.bin come from it (`rom_dir`, `ROM_DIR`).
-  The menu labels it "C: boot card", the other "D: other card"; the
-  browser header shows the letter ("C:/disks").  The browser starts on, and
-  New disk / New tape write to, the other card if mounted, else home
-  (`other`).  No card with the folder: home stays 0, the ROMs fail and
-  the menu's line 20 says "No machines/dragon/ on SD: CS0 CS1" (the cards
-  found and searched; "no card" if none);
+* romsimp (21 Nov): the home card is the Next's boot card, a fixed chip
+  select. The boot ROM and TBBLUE.FW only ever read the zxnext core's
+  logical SD0 (port 0xE7 = 0xFE, no fallback), which the issue 5 core maps
+  to CS1 on the KS3 (NR 0x0A bit 5 swap, core 3.02.03; first hardware,
+  ISSUES 2026-11-20). `fw/board_cfg.h`: FatFs volume `0:` = CS1 = "C: boot
+  card", `1:` = CS0 = "D: other card". Nothing is searched: ROMs,
+  d32next.cfg and d32mon.bin come from `0:/machines/<dragon|coco>/`
+  (`rom_dir`, `ROM_DIR`; also the fb builds). The settings come preloaded in
+  SRAM page 15 (core.cfg `resource=d32next.cfg,15`; docs/BOARD.md "Home card
+  and settings"). D: is mounted when the menu first opens, or when a saved
+  medium on it is opened; a ROM comes from D: only when chosen there on the
+  ROM page (saved as `1:/...`). The browser starts on, and New disk / New
+  tape write to, D: if it is mounted, else C: (`other`).
+* the cards were labelled by detection before (hwfix, 20 Nov: the first card
+  with the folder, CS0 first); that search is gone.
 * a missing or unreadable card is not an error; the menu shows only what
   mounted.
 
@@ -84,7 +83,7 @@ M11: the CPU debug monitor's overlay `d32mon.bin` is on the home card
 too (`/machines/dragon/`, CoCo `/machines/coco/`; in the SD package), loaded
 at start-up into SRAM 0x114000-0x11FFFF (pages 69-71, free in every build;
 fw/media.c's map). The monitor's `save` / `load` use the same blockdev
-calls: volume 1 (external) unless the name starts `0:/`; the media menu (F11)
+calls: volume 1 (D:, the other card) unless the name starts `0:/`; the media menu (F11)
 opens from inside the monitor to mount a disk first. Writing into a
 DragonDOS disk image's directory is not done.
 

@@ -47,7 +47,7 @@ extern uint8_t other;
 // a ROM setting: a file name in ROM_DIR, "/SFN/SFN" elsewhere on C:, "1:/SFN/SFN" on D:
 // (only chosen on the ROM page)
 #define ROMN 40                        // "1:/" + two 8.3 folders + an 8.3 name
-char *basename_(const char *n);        // the file name of a ROM setting (after the last '/')
+char *basename_(const char *n);        // the file name of a ROM setting (after the last '/'; "-" if blank)
 extern char rom_name[ROMN], dos_name[ROMN], ext_name[ROMN], d64_name[2][ROMN];   // d64_name: settings d64rom1=, d64rom2= (romsel)
 extern uint8_t turbo;                  // CPU turbo 0..4 (settings turbo=, HW_TURBO; M10.2)
 extern char scratch[176];              // shared scratch: media_init's line, then menu.c's path (see media.c)

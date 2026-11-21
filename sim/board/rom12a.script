@@ -4,7 +4,7 @@
 # cleared, XRoar's hard reset); the Makefile compares the bus trace from that
 # start (bus.0) with XRoar's d32 + DragonDOS 1.2a boot.
 # Then the menu: the ROMs row, the ROM page's DOS line, its chooser
-# (default, none + the 8 KiB files), RANDOM.ROM (unknown CRC: warning, used),
+# (none + the 8 KiB files), RANDOM.ROM (unknown CRC: warning, used),
 # then none (bus.2 = the golden plain Dragon 32 boot); the choice is saved in
 # d32next.cfg.
 wait rom: 0:/machines/dragon/d32.rom e3879310
@@ -51,16 +51,13 @@ ps2 5a f0 5a
 wait osd ready
 dump chooser
 osd 1  C:/machines/dragon/
-osd 3  default (ddos10.rom)
-osd 4  none
-osd 5  ddos10.rom                       8192B
-osd 6  ddos12a.rom                      8192B
-osd 7  RANDOM.ROM                       8192B
-osd 8
+osd 3  none
+osd 4  ddos10.rom                       8192B
+osd 5  ddos12a.rom                      8192B
+osd 6  RANDOM.ROM                       8192B
+osd 7
 frame
-# Down x4, Enter: RANDOM.ROM (unknown CRC: used, with a warning), cold reset
-ps2 e0 72 e0 f0 72
-wait osd ready
+# Down x3, Enter: RANDOM.ROM (unknown CRC: used, with a warning), cold reset
 ps2 e0 72 e0 f0 72
 wait osd ready
 ps2 e0 72 e0 f0 72
@@ -75,12 +72,10 @@ osd 5  DOS ROM     RANDOM.ROM
 osd 21  RANDOM.ROM: unknown CRC AA0B10C2
 osd 22  RANDOM.ROM: unknown CRC AA0B10C2
 crc e3879310 9c8359a0
-# Enter: the chooser again (cursor on default), Down, Enter: none, cold reset
+# Enter: the chooser again (cursor on none), Enter: none, cold reset
 ps2 5a f0 5a
 wait osd ready
-osd 4  none
-ps2 e0 72 e0 f0 72
-wait osd ready
+osd 3  none
 ps2 5a f0 5a
 wait rom: loaded, reset
 wait osd ready

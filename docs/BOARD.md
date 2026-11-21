@@ -148,7 +148,7 @@ player, ROM cartridges, EAR/MIC.
 
 | variant | how | output | use |
 |---|---|---|---|
-| **default** (firmware, genlock) | `vivado -mode batch -source tools/vivado/build.tcl` | `build/ks3/` | First choice. The helper loads `d32.rom` and the DOS from the internal SD card (M5d); core.cfg's `resource=` lines are optional (with them the Next firmware loads the ROMs too, a fallback if the card is slow). 576p with 624 lines. |
+| **default** (firmware, genlock) | `vivado -mode batch -source tools/vivado/build.tcl` | `build/ks3/` | First choice. The helper loads the ROMs named in d32next.cfg from the boot card C: (M5d; romsimp: no default names, core.cfg has only `resource=d32next.cfg,15`). 576p with 624 lines. |
 | **HDMI fallback** | `D32_FB=1 vivado ...` | `build/ks3-fb/` | If the screen shows nothing or "unsupported" with the default on HDMI. Standard 625-line 576p50 at 27.000 MHz. |
 | **standalone** | `D32_ROM=/path/d32.rom [D32_DOS=/path/ddos10.rom] vivado ...` | `build/ks3-sa/` | If the firmware can't start third-party cores, or loads it without the ROM (JTAG, other firmware). BASIC (and DragonDOS) are in the bitstream. |
 | **standalone + fallback** | `D32_FB=1 D32_ROM=... vivado ...` | `build/ks3-fb-sa/` | Both problems at once. |
@@ -194,7 +194,7 @@ parameter COCO = 1 (docs/ISSUES.md M7).  Options: `D32_COCO_PAL=1` (PAL CoCo),
 Output directories: build/coco, build/coco-fb, build/cocopal, build/cocot1...
 SD card: `MACHINE=coco tools/next/package.sh build/coco/ks3_top.bit <romdir>
 <out>` makes `machines/coco/` (extbas11.rom, bas13.rom, disk11.rom; core.cfg
-without resource= lines; d32next.cfg there).
+with `resource=d32next.cfg,15`; d32next.cfg there).
 
 | | NTSC CoCo (default) | PAL CoCo (option) |
 |---|---|---|
@@ -571,10 +571,34 @@ The issue 5 top drives `ram_addr_o = S[21:1]`, with even S on D7:0 (LB) and
 odd S on D15:8 (UB). `sram_ctl.v` uses the same mapping. The PCB's A10/A18
 swap is in the wiring, and both cores drive the same pins, so it is invisible.
 
-The firmware loads only the ROMs and the config block, into pages 12–14 of
-the first 256 KiB block (the only one guaranteed to survive a core reboot,
-see below). The ROM `resource=` lines are optional since M5d: the helper
-loads the ROMs from the internal SD card into the same pages (below). Disks, tapes and cartridges are **not** firmware userfiles any
+The firmware loads only the settings file and the config block, into pages
+14–15 of the first 256 KiB block (the only one guaranteed to survive a core
+reboot, see below): `config=14,0` and `resource=d32next.cfg,15` (romsimp,
+21 Nov). The helper loads the ROMs named there from the boot card into
+pages 12, 13 (and 15 for a Dragon 64, below).
+
+**Home card and settings (romsimp, 21 Nov).** The boot card is a fixed chip
+select: the Next's boot ROM and TBBLUE.FW only ever select the zxnext core's
+logical SD0 (port 0xE7 = 0xFE, no fallback: boot ROM images of the MiSTer
+port and ZEsarUX, fbelavenuto/TBBlue diskio.c, the 2.06H distro's
+src/firmware), and the issue 5 core (3.02.03, "NR 0x0A bit 5 to swap sd0
+and sd1") maps that to the KS3's CS1 (first hardware, ISSUES 2026-11-20;
+the 3.02.03 source was not reachable to see the bit's reset value).
+`fw/board_cfg.h`: FatFs volume 0 = CS1 = C:, volume 1 = CS0 = D:. Nothing is
+searched: the family folder `0:/machines/dragon/` (CoCo `.../coco/`, also
+the fb builds) holds the ROMs, d32next.cfg and d32mon.bin; D: is mounted
+when the menu first opens (or a saved medium on it is opened). At start-up
+the helper compares the config block's core path (+32, `"/MACHINES/<DIR>/"`,
+case-insensitive, trailing `/` optional) with the family folder: equal ->
+the settings text is the firmware's copy in page 15, else (an fb build,
+whose core.cfg has no resource= line) it reads d32next.cfg from the family
+folder. The text (up to 4 KiB, ending at the first byte that is not text)
+is copied to the menu-entry area (0x039000) for media_init's two passes,
+and page 15 is cleared as it is copied, so a shorter file next time ends
+at a 0 (the firmware clears nothing after a resource). Writes go to the
+family folder's d32next.cfg as before. The firmware stops with "ERROR" if a
+resource file is missing (tbblue cores.c loadResource), so the package ships
+a d32next.cfg with no ROMs chosen. Disks, tapes and cartridges are **not** firmware userfiles any
 more (M5c): the helper SoC loads them from either SD card into the SRAM
 regions below while the Dragon runs ("Helper SoC and OSD menu").
 
@@ -583,10 +607,10 @@ regions below while the Dragon runs ("Helper SoC and OSD menu").
 | 0–2 | tape recorder ring (48 KiB, 4-byte records) | helper (`fw/media.c`) | written by the core's recorder (`med_*`), drained by the helper (M5f) |
 | 3 | recorder work area: CUE list (512 entries), pulse buffers | helper | `fw/caswr.c` |
 | 4–11 | the .CAS file being recorded (≤ 128 KiB) | helper | `fw/caswr.c`, written back to the SD card |
-| 12 | Dragon 32 ROM `d32.rom` (16 KiB, BASIC at $8000) | `resource=d32.rom,12` (optional), or the helper (`rom=`) | the core's ROM port (read in place, M5h); loader CRC (STANDALONE: none, BRAM) |
-| 13 | DragonDOS ROM `ddos10.rom` (8 KiB) | `resource=ddos10.rom,13` (optional), or the helper (`dos=`) | the core's ROM port (mirrored) when no cartridge is loaded (`DOS_LOAD`); loader CRC |
+| 12 | Dragon 32 ROM `d32.rom` (16 KiB, BASIC at $8000) | the helper (`rom=`) | the core's ROM port (read in place, M5h); loader CRC (STANDALONE: none, BRAM) |
+| 13 | DragonDOS ROM `ddos10.rom` (8 KiB) | the helper (`dos=`) | the core's ROM port (mirrored) when no cartridge is loaded (`DOS_LOAD`); loader CRC |
 | 14 | config block (256 B at offset 0); from 0x800 the helper's buffers (M5h: transfer buffer 2 KiB at 0x038800, menu entries at 0x039000-0x03BFFF) | `config=14,0`; helper (`fw/media.h`) | loader (power-on only); helper |
-| 15 | Dragon 64 IC18 ROM `d64_2.rom` (16 KiB, M6; IC17 `d64_1.rom` goes to page 12) | the helper (`machine=d64`) | the core's ROM port (ROM 1); loader CRC |
+| 15 | at start-up `d32next.cfg` (`resource=d32next.cfg,15`; read and cleared by the helper before any ROM load), then the Dragon 64 IC18 ROM `d64_2.rom` (16 KiB, M6; IC17 `d64_1.rom` goes to page 12) | firmware, then the helper (`machine=d64`) | helper (`fw/main.c`); the core's ROM port (ROM 1, only once the helper has loaded it); loader CRC |
 | 22–46 | tape image (.CAS) + its CUE table (M5g), ≤ 400 KiB | helper (`fw/media.c`) | the core's tape player (`med_*`) |
 | 47 | cartridge image (16 KiB; 8 KiB images written twice) | helper | the core's ROM port (CART register); loader CRC |
 | 48–71 | frame buffer (VIDEO_FB builds; the third buffer uses only 0x100000-0x111FFF) | ks3_board | video |
@@ -655,21 +679,24 @@ the ROMs (`rom_go`: BASIC from page 12, then DOS from page 13 unless
 `rom_nodos`, or the ROM cartridge, with a cold reset), traps, or 2^27 clks
 (4.7 s) pass, so a dead helper never stops a core that used to boot. The
 loader's CRC-32s of what it copied (the diagnostics values) are readable
-(ROMCRC, CARTCRC), so the helper can tell a known firmware ROM from none,
-and whether the files on the card differ from it. The helper holds the core
-until it has read d32next.cfg: the defaults (d32, d32.rom, ddos10.rom) with a
-known firmware ROM release it at once; another choice is loaded first and
-started by `rom_go` (one cold start). A known firmware ROM caps the wait at
-1.5 s after the helper starts (`fw/sd.c` HOLD_CAP, checked on every SPI
-byte): a slow card starts the firmware's ROMs and reloads later (one
-restart, as before). The STANDALONE build has no hold and ignores the ROM choice.
+(ROMCRC, CARTCRC), so the helper can tell a known ROM already in the page
+(SRAM kept over a core reboot) from none, and whether the files on the card
+differ from it. The helper holds the core until it has read d32next.cfg:
+nothing chosen with a known ROM in the page releases it at once; a choice
+is loaded first and started by `rom_go` (one cold start), or released
+without a reset if the pages already hold it. A known ROM in the page caps
+the wait at 1.5 s after the helper starts (`fw/sd.c` HOLD_CAP, checked on
+every SPI byte): a slow card starts that ROM and reloads later (one
+restart, as before). With no ROM chosen and none known the core is
+released running whatever is in the page, and the menu opens on the ROM
+page (romsimp). The STANDALONE build has no hold and ignores the ROM choice.
 **Dragon 64 (M6).** `machine=d64` (d32next.cfg, menu row "Machine") makes the
 helper load `d64_1.rom` (IC17; `d64rom1=`, romsel) into page 12 and
 `d64_2.rom` (IC18; `d64rom2=`) into page 15 and write ROM with bit 3 set along with the reload: the board's `m64`
 (dragon_core `d64`) is set, the ROM step copies 32 KiB (page 12, then
 ROM2_PAGE 15), ROMCRC is the CRC-32 of both, the cold reset lasts >= 66 559
 clks (64K RAM clear); ROM bit 5 reads it back.  Power-on is always a Dragon 32
-(the firmware's resource ROM); a Dragon 64 choice is a reload, as a DOS
+(the loader reads page 15 only with m64 set); a Dragon 64 choice is a reload, as a DOS
 choice is.  STANDALONE: dragon_core D64 = 0.
 
 **Cartridge.** `dragon_core` reads the cartridge (S=3, $C000–$FEFF, A13..0)
@@ -724,7 +751,8 @@ is committed and read by `$readmemh`; build.tcl passes it as `D32_FW_HEX`).
   edge straight from the pin, CS0/CS1 from SPICTL. Reading the data register
   stalls the CPU until the byte is done. Pins `sd_*` of ks3_top are now
   driven (false paths in ks3_timing.xdc). Volume/CS/label table:
-  `fw/board_cfg.h` (CS0 = "Internal", CS1 = "External", to be confirmed).
+  `fw/board_cfg.h` (volume 0 = CS1 = "C: boot card", volume 1 = CS0 = "D:
+  other card"; romsimp, above).
 * **Keys**: **F11** or **NMI + M** toggles the menu (M is masked from the
   Dragon while NMI is held). While open: the OSD is shown, the Dragon gets no
   keys, `pause` is requested, and a 16-entry FIFO queues raw PS/2 bytes and
@@ -785,18 +813,19 @@ is committed and read by `$readmemh`; build.tcl passes it as `D32_FW_HEX`).
   (16 KiB, `rom=`, makes the machine a Dragon 32), `Dragon 64` (IC17 + IC18,
   16 KiB each, `d64rom1=` / `d64rom2=`, makes it a Dragon 64), `DOS ROM`
   (8 KiB, `dos=`); CoCo `Color BASIC` (`rom=`), `Ext. BASIC` (`ext=`), `DOS
-  ROM` (`dos=`), 8 KiB each. Enter on a line lists `default (<standard
-  name>)` (DOS: also `none`) and the files of that size in the family's ROM
+  ROM` (`dos=`), 8 KiB each. Enter on a line lists (DOS: `none` and) the
+  files of that size in the family's ROM
   directory; Enter on one saves it in d32next.cfg, reloads the ROMs with a
   cold reset and returns to the page; Back returns to the main screen. The
   IC18 file is the chosen IC17 name with its last `1` made `2` (`d64_1.rom`
   -> `d64_2.rom`, `ED64_1.ROM` -> `ED64_2.ROM`; a name without a `1` has no
   partner: "missing", the Dragon stays a Dragon 32; another pair can be set
-  by hand in d32next.cfg). Names are the card's 8.3 names; choose `default`
-  for the standard ROM, so the Next firmware's preloaded ROMs (`resource=`)
-  are used as they are (that fast path needs the default names). Row 21 shows the ROM status (a
-  file missing / of the wrong size / with an unknown CRC), row 20 "No BASIC
-  ROM" when the Dragon has none (the menu then opens by itself). **New blank disk**
+  by hand in d32next.cfg). Names are the card's 8.3 names: a bare name in the
+  family folder, "/SFN/SFN" elsewhere on C:, "1:/SFN/SFN" on D: (shown as
+  "D:<name>"). There are no default names (romsimp): blank = not chosen. Row
+  21 shows the ROM status (not chosen / missing / wrong size / unknown CRC);
+  with no usable BASIC ROM the menu opens by itself on the ROM page with
+  "Choose your ROM files". **New blank disk**
   (M5e): a form (name typed A-Z/0-9 on PS/2 or the membrane, Back deletes;
   Enter cycles tracks 40/80, sides 1/2, drive 1-4; Create) writes
   `<NAME>.VDK` (XRoar's VDK header, all data 0) to the external card's root
@@ -1105,29 +1134,31 @@ docs/investigations/pi-storage-network.md).
      keeps Vivado's part/date/time fields and the configuration data byte for
      byte (sync word at ~395), and fails if any core in the package has the
      sync word past byte 512, a missing or duplicate name, or changed data;
-   * `tools/next/core.cfg`, a `README.txt` (build, keys);
+   * `tools/next/core.cfg`, `d32next.cfg` (the ROM names when the package
+     has the ROMs, else none chosen; only in the family folder: the fb
+     folders get neither it nor the resource= line), a `README.txt`;
    * `d32.rom` (16 KiB, CRC-32 E3879310) and `ddos10.rom` (8 KiB, B44536F6)
      from `<romdir>` (`roms/` is not in git; sizes and CRCs are checked), and
-     `ddos12a.rom` (D4041F0A) if it is there; `RESOURCES=0` writes core.cfg
-     without the `resource=` lines (the helper loads the ROMs, M5d);
+     `ddos12a.rom` (D4041F0A) if it is there;
    * `carts/`, `disks/`, `tapes/` with our test media: `TESTAUTO.ROM`,
      `TESTEXEC.ROM`, `TEST.DSK`, `TEST.CAS` (docs/TESTPLAN.md). Any
      directory on either card works: the media menu browses both.
    Copy `<outdir>/machines` to the card's root.
 3. **Flash and run:** hold **C** during a hard reset (F1) to enter the
    firmware's extra-cores menu. Pick a slot 8–31, press SPACE to choose
-   "Dragon 32" and flash it, then ENTER to run. The firmware loads `d32.rom`
-   and `ddos10.rom` (if core.cfg has the `resource=` lines; else the core's
-   helper reads them from the card), writes the config page and reboots into the core
+   "Dragon 32" and flash it, then ENTER to run. The firmware loads `d32next.cfg`
+   into page 15 (the core's helper then loads the ROMs from the card),
+   writes the config page and reboots into the core
    (core.cfg has no userfiles: media come from the core's menu, F11). From
    NextBASIC, `.CORE DRAGON` starts it.
 4. **Back to the Next:** F1, NMI+1, or hold RESET for a second (pending disk
    writes are saved to the card first).
 
 For bench testing without the firmware, load `ks3_top.bit` over JTAG.
-The helper then loads the ROMs from the card with machines/dragon/ (M5d), or the ROM
-left in SRAM page 12 by an earlier launch is used (pages 0–15 survive a
-core reboot); or use a standalone build.
+The helper then reads d32next.cfg from C:'s machines/dragon/ (no config
+block: not the family folder) and loads the ROMs named there, or the ROM
+left in SRAM page 12 by an earlier launch is used when none is chosen
+(pages 0–15 survive a core reboot); or use a standalone build.
 
 ### Power estimate
 

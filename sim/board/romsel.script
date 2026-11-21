@@ -1,11 +1,11 @@
 # sim/board make romsel (romsel, 14 Nov): the menu's ROM page.  The internal
 # card has the default ROMs plus copies under other names (made by the
 # Makefile, never committed): MYBASIC.ROM = d32.rom, ED64_1.ROM / ED64_2.ROM
-# = d64_1.rom / d64_2.rom.  No d32next.cfg: the defaults (bus.0 = XRoar d32 +
-# DragonDOS 1.0).  ROMs row -> the page; Dragon 32 -> MYBASIC.ROM: loaded
+# = d64_1.rom / d64_2.rom.  d32next.cfg (preloaded in page 15) names d32.rom,
+# ddos10.rom, d64_1.rom, d64_2.rom (bus.0 = XRoar d32 + DragonDOS 1.0).  ROMs row -> the page; Dragon 32 -> MYBASIC.ROM: loaded
 # from that file, cold reset (bus.1 = the same golden boot); Dragon 64 ->
 # ED64_1.ROM, its IC18 partner ED64_2.ROM by the naming rule: a Dragon 64
-# (bus.2 = XRoar dragon64); Dragon 32 -> default: d32.rom, a Dragon 32 again.
+# (bus.2 = XRoar dragon64); Dragon 32 -> d32.rom, a Dragon 32 again.
 # Then Power cycle: a cold reset, nothing changed (bus.4 = the golden boot).
 # The Makefile checks d32next.cfg and powers on again with machine=d64.
 wait rom: 0:/machines/dragon/d32.rom e3879310
@@ -47,22 +47,19 @@ osd 5  DOS ROM     ddos10.rom
 osd 6
 osd 23  Enter choose  Bksp back  Esc close
 attr 3 1 58
-# Enter: the Dragon 32 chooser (default + the 16 KiB files, sorted)
+# Enter: the Dragon 32 chooser (the 16 KiB files, sorted)
 ps2 5a f0 5a
 wait osd ready
 dump chooser
 osd 1  C:/machines/dragon/
-osd 3  default (d32.rom)
-osd 4  d32.rom                            16K
-osd 5  d64_1.rom                          16K
-osd 6  d64_2.rom                          16K
-osd 7  ED64_1.ROM                         16K
-osd 8  ED64_2.ROM                         16K
-osd 9  MYBASIC.ROM                        16K
-osd 10
-# Down x6, Enter: MYBASIC.ROM, saved, reloaded, cold reset; back on the page
-ps2 e0 72 e0 f0 72
-wait osd ready
+osd 3  d32.rom                            16K
+osd 4  d64_1.rom                          16K
+osd 5  d64_2.rom                          16K
+osd 6  ED64_1.ROM                         16K
+osd 7  ED64_2.ROM                         16K
+osd 8  MYBASIC.ROM                        16K
+osd 9
+# Down x5, Enter: MYBASIC.ROM, saved, reloaded, cold reset; back on the page
 ps2 e0 72 e0 f0 72
 wait osd ready
 ps2 e0 72 e0 f0 72
@@ -91,15 +88,13 @@ wait osd ready
 osd 13  ROMs       MYBASIC.ROM + ddos10.rom
 ps2 5a f0 5a
 wait osd ready
-# Down: Dragon 64; Enter: the chooser; Down x4: ED64_1.ROM -> + ED64_2.ROM, a Dragon 64
+# Down: Dragon 64; Enter: the chooser; Down x3: ED64_1.ROM -> + ED64_2.ROM, a Dragon 64
 ps2 e0 72 e0 f0 72
 wait osd ready
 attr 4 1 58
 ps2 5a f0 5a
 wait osd ready
-osd 3  default (d64_1.rom)
-ps2 e0 72 e0 f0 72
-wait osd ready
+osd 3  d32.rom                            16K
 ps2 e0 72 e0 f0 72
 wait osd ready
 ps2 e0 72 e0 f0 72
@@ -127,7 +122,7 @@ ps2 66 f0 66
 wait osd ready
 osd 13  ROMs       ED64_1.ROM + ddos10.rom
 osd 14  Machine    Dragon 64
-# the page, Up: Dragon 32, Enter, Enter on default: d32.rom, a Dragon 32
+# the page, Up: Dragon 32, Enter, Enter on the first file: d32.rom, a Dragon 32
 ps2 5a f0 5a
 wait osd ready
 ps2 e0 75 e0 f0 75

@@ -3,7 +3,7 @@
 # of OS-9's boot (DragonDOS loads the boot track, the OS-9 driver starts
 # reading OS9Boot) -> end.  No write-back: the Makefile compares the WD2797
 # accesses with the start of XRoar's (status reads aside).
-wait vol 1 (CS1): mounted
+wait C: mounted
 wait ready
 menu 0
 

@@ -46,7 +46,7 @@
 #include "mon.h"
 #include <string.h>
 
-char *basename_(const char *n) { const char *s = strrchr(n, '/'); return (char *)(s ? s + 1 : n); }
+char *basename_(const char *n) { const char *s = strrchr(n, '/'); return (char *)(s ? s + 1 : *n ? n : "-"); }   // "" (not chosen): "-"
 static char path[ROMN + 24];                  // ROM_DIR d32next.cfg (the settings file; KS3: on the home card)
                                               // in media_save/media_init, a ROM file's path in media_roms
                                               // (which calls media_save before it uses it)

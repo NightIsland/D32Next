@@ -1,13 +1,17 @@
-# sim/board make romfw / romsd (M5d): the helper checks the machine ROMs on the
-# internal card (d32.rom, ddos10.rom: the defaults, no d32next.cfg choice).
-# romfw: the firmware loaded the same files (pages 12/13) and there is no
-# d32next.cfg, so the helper starts the core as soon as it has seen that (no
-# reload); romsd: no firmware ROMs, the core waits for the helper, which
-# loads both and starts it.  The Makefile compares the bus
-# trace from that start with XRoar's d32 + DragonDOS 1.0 boot.
+# sim/board make romfw / romsd (M5d; romsimp): d32next.cfg, preloaded by the
+# Next firmware in page 15 (core.cfg resource=d32next.cfg,15), names d32.rom
+# and ddos10.rom on C: (the boot card, CS1).  romfw: the same ROMs are in
+# pages 12/13 already (SRAM kept over a core reboot), so the helper starts
+# the core as soon as it has seen that (no reload); romsd: no ROMs in SRAM,
+# the core waits for the helper, which loads both and starts it; romsd runs
+# without the menu part (out/romsd/romsd.script) and must not read D:.  The
+# Makefile compares the bus trace from that start with XRoar's d32 +
+# DragonDOS 1.0 boot.  The helper clears page 15 as it copies the settings.
+wait cfg: preloaded
 wait rom: 0:/machines/dragon/d32.rom e3879310
 wait rom: 0:/machines/dragon/ddos10.rom b44536f6
 wait ready
+sram 03c000 00
 sleep 2500
 crc e3879310 6db4b13a
 # the menu shows the ROMs (no warnings)
