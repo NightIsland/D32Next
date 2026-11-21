@@ -60,6 +60,10 @@ as `machines/cocofb/`. Use it only if your screen will not show the normal
 version over HDMI (section 12). It uses the same ROM files and settings as the
 normal version, in `machines/dragon/` or `machines/coco/`.
 
+Next to the `machines` folder the package has `INSTALL.BAS`, a NextBASIC
+program that installs the cores on the right card (section 3), and its
+text, `INSTALL.TXT`.
+
 **Not included:** no ROMs and no disk images. The Dragon and CoCo BASIC
 ROMs and the disk operating systems (DragonDOS, RS-DOS) are still under
 copyright, so you need your own copies (section 2). The core will not
@@ -70,7 +74,8 @@ The core is free software under the GNU General Public License version 3
 
 ## 2. ROM files you need to supply
 
-Copy your ROM files into the core's folder on the Next's SD card:
+Copy your ROM files into the core's folder on the Next's boot card (C:;
+`INSTALL.BAS` can do it, section 3):
 
 * Dragon: `machines/dragon/`
 * CoCo: `machines/coco/`
@@ -113,11 +118,61 @@ is still used; the menu just shows a warning.
 
 ## 3. Installing on the Next
 
-1. Copy the `machines` folder from the package onto the root of the Next's
-   SD card. It merges with the `machines` folder that is already there.
+**One card for the cores: the boot card (C:).** The Next loads the cores
+from the card it boots from, which NextZXOS calls C:. Each core then reads
+its ROM files, its settings file `d32next.cfg` and `d32mon.bin` from the
+first card that has its folder, chip select 0 first, which is normally
+C:. So keep `machines/dragon/` and `machines/coco/` (and the `fb` folders)
+on C: only. A second copy on the other card (D:) is ignored while C: has
+one, but it is easy to put your ROMs or settings there by mistake and
+wonder why they are not used. NextZXOS's Browser cannot copy files from
+one card to the other, so the package includes an installer that does it.
+
+### With the installer (recommended)
+
+1. Unzip the package onto either card: into a folder (for example
+   `D:/D32Next/`) or onto the root.
+2. On the Next, open the Browser, go to that folder and press Enter on
+   `INSTALL.BAS`. It shows where it was started from and a menu:
+   * **1 Install the cores on C:** asks for each core in the package
+     (`dragon`, `dragonfb`, `coco`, `cocofb`; Enter = yes) and copies its
+     folder, with `carts/`, `disks/` and `tapes/`, to `C:/machines/`. Files
+     from an older version are replaced; your own files there are kept.
+     Then it carries on with 2 and 3. (If the package is on the root of C:
+     already, the cores are in place and it goes straight to 2.)
+   * **2 Copy your ROM files to C:** for `machines/dragon/` and
+     `machines/coco/` on C: (the `fb` versions use these too), asks for
+     the folder holding your ROMs (Enter = the same folder on D:), copies
+     the standard ROM files that are there (section 2) and `d32next.cfg`,
+     and asks before replacing a file that C: has already. Then you can
+     type the names of other files to copy, such as another DOS ROM
+     (Enter alone = done).
+   * **3 Tidy up old folders on the other card** asks for that card's
+     drive letter (Enter = D), then for each core folder found in its
+     `machines` folder offers: **R** rename it to `<name>.old` (Enter;
+     nothing is lost), **D** delete it with everything in it (it asks
+     first; then answer Y to NextZXOS's "Erase ...?" questions), **L**
+     leave it. A folder that is not on C: yet is left alone.
+   * **0 Quit.**
+3. Start the core (below).
+
+Instead of copying your ROMs, you can leave them on the other card and
+choose them in the core's ROM page (section 10). Copying them is simpler:
+everything the core needs is then in one place.
+
+If the package has no `INSTALL.BAS` (only `INSTALL.TXT`), make it on the
+Next with `.txt2bas INSTALL.TXT` in the folder.
+
+### By hand
+
+1. Copy the `machines` folder from the package onto the root of the boot
+   card (C:). It merges with the `machines` folder that is already there.
 2. Copy your ROM files into `machines/dragon/` and `machines/coco/`
    (section 2).
-3. Start the core from the Next:
+
+### Starting the core
+
+Start the core from the Next:
    * **System/Next 26.11 firmware:** the cores appear in the core browser
      as "Dragon 32/64" (maker Dragon Data, 1982) and "Tandy CoCo 1/2"
      (maker Tandy, 1980), with their picture and licence. The firmware
@@ -902,7 +957,8 @@ ROM page.
 * **Which card is which:** the core takes as boot card (C:) the first
   card, chip select 0 then 1, that has `machines/dragon/` (or
   `machines/coco/`). If both cards have it, it is the one on chip select 0;
-  keep the core's folder on one card only to be sure.
+  keep the core's folder on one card only to be sure (`INSTALL.BAS`, menu
+  3, renames the copies on the other card; section 3).
 
 ## 17. Known limitations
 

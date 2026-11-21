@@ -108,6 +108,13 @@ there is hardware evidence otherwise.
 * **ROMs from any folder or card.** The ROM page's file list now shows
   folders, and Backspace leads to the list of cards, so each ROM can be
   taken from anywhere on either card (saved with its path).
+* **An installer, `INSTALL.BAS`,** in the package's root. Run it from the
+  NextZXOS Browser on either card: it copies the cores to the boot card
+  (C:), can copy your ROM files and `d32next.cfg` there too, and offers to
+  rename (or delete) old copies of the core folders on the other card, so
+  the cores, ROMs and settings all end up on one card (GUIDE.md section
+  3). Tested on NextZXOS 2.06H in the ZEsarUX emulator with two cards;
+  to be confirmed on a real Next.
 * **FPGA temperature and supplies on the menu**, for example `FPGA 43.2 C,
   VCCINT 1.00 V, AUX 1.80 V`, from the FPGA's built-in XADC; also on the
   debug monitor's `io` page.  Vivado estimates the core at about 0.8 W.
