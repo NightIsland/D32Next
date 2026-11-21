@@ -27,13 +27,26 @@
 - ROM names blank by default; bare = family folder, "/X/Y" = C:, "1:/X" = D:.
 
 ## Done
-- (start) baseline helper stack 3200 B (0xC80) on master 6fcbb43.
+- baseline helper stack 3200 B (0xC80) on master 6fcbb43; now 3524 (0xDC4).
+- fw (board_cfg, main, media, menu, blockdev), tb --res/--cfgpath, mkcards
+  writes d32next.cfg, Makefile (sd swap, --res, rom targets), scripts.
+- core.cfg x2, package.sh (cfgs()), release.sh check, install.txt
+  (read+rewrite cfg: no "a>" in 2.06H), test_install.sh PASS.
+- ZEsarUX: install kept an existing d32next.cfg (Enter = keep), ROMs set
+  appended (dragon + coco), fb folder without cfg/resource. Harness: my
+  scratchpad mkpkg.sh / prep.sh (package in scratchpad/pkg).
+- docs: GUIDE, BOARD, MEDIA, RELEASE-NOTES, ISSUES 2026-11-21.
+- direct sims PASS: romnone, romfw, romsd (sd0 0 reads), rom12a.
 
 ## In progress / next
-- fw changes, tb --res/--cfgpath, scripts, installer, docs.
+- rom64 re-run (cfg lacked d64 names, fixed), romsel/romcoco/romhome running.
+- then rebase, gates (below), smoke.
 
 ## Re-run
-- (to fill)
+- `cd sim/board && make romfw romsd rom12a romnone rom64 romsel romcoco romhome`
+- gates: GATES='sim/board:all-short sim/board:cocoall sim/board:roms sim/board:os9-short sim/board:becker sim/board:ce-mutant sim/board:mmu-short sim/board:dbg' LANES=1 sh tools/gates.sh
+  + `TXT2BAS=/home/claude/ref/tools/txt2bas/node_modules/.bin/txt2bas sh tools/next/test_install.sh`
+  + `LANES=1 sh tools/gates.sh smoke`
 
 ## Gates passed
 - (none yet)
