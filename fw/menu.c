@@ -220,7 +220,7 @@ static void main_draw(void)
         osd_text(1, 1, 38, ROM_DIR, A_BG);
         for (int r = 0; r < 3; r++) {
             char b[2 * ROMN + 4];
-            strcpy(b, RNAME(r)[0] == '1' ? "D:" : "");   // a ROM on the other card
+            strcpy(b, !strncmp(RNAME(r), "1:", 2) ? "D:" : "");   // a ROM on the other card ("1:/..")
             strcat(b, basename_(RNAME(r)));
             if (r == 1 && !coco && *d64_name[0]) strcat(strcat(b, " + "), basename_(d64_name[1]));
             osd_text(1, 3 + r, 12, rlab[r + 3 * coco], r == rl ? A_CUR : A_BG);
@@ -318,7 +318,7 @@ static void enter(void)
         strcpy(path, f);
         strcat(disp, "/");
         strcat(disp, e->name);
-    } else if (slot == S_ROM) {              // a ROM (default, none): saved, ROMs reloaded, cold reset
+    } else if (slot == S_ROM) {              // a ROM (or none): saved, ROMs reloaded, cold reset
         // in ROM_DIR its name, elsewhere on C: "/SFN/SFN", on D: "1:/SFN/SFN"
         const char *n = !e->sfn[0] ? "none" : strcmp(path, ROM_DIR) ? f + 2 * (*f == '0') : e->sfn;
         char *d = RNAME(rl), *o;
