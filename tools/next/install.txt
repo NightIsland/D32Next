@@ -40,7 +40,7 @@
 2170 LET f$=a$+"/"+b$:LET g$="C:/machines/"+n$+"/"+b$:GO SUB 2500:GO TO 2150
 2500 REM copy f$ to g$ (name b$); q=1: ask before replacing; x counts failures
 2510 PRINT b$;": ";:LET h$=g$:LET g$=f$:LET k=5:GO SUB 8000:LET g$=h$:IF e THEN PRINT "not there":RETURN
-2520 GO SUB 8000:IF q AND NOT e THEN PRINT "already on C:. Replace";:LET y=0:GO SUB 7000:IF NOT y THEN RETURN
+2520 GO SUB 8000:IF q AND NOT e THEN PRINT "already on C:."'"  Replace it";:LET y=0:GO SUB 7000:IF NOT y THEN RETURN
 2530 LET k=1:GO SUB 8000:IF e THEN PRINT "COPY FAILED (error ";e;")":LET x=x+1
 2540 RETURN
 3000 REM 3: old machines/<core> folders on the other card
@@ -57,10 +57,10 @@
 3110 IF k$="l" OR k$="L" THEN PRINT "Left alone. C: still wins while"'"it is the boot card.":GO TO 3040
 3120 IF k$<>"d" AND k$<>"D" THEN GO TO 3090
 3130 PRINT "Delete it with all its files,"'"your own disks and tapes too";:LET y=0:GO SUB 7000:IF NOT y THEN GO TO 3080
-3140 PRINT "Answer Y to each Erase question.":LET h$=o$+":/machines/"+n$:LET x$="/carts/disks/tapes"
-3150 FOR i=1 TO 4:LET b$=h$:IF i<4 THEN LET b$=h$+x$(6*i-5 TO 6*i)
-3160 LET g$=b$+"/*.*":LET k=2:GO SUB 8000:LET g$=b$:LET k=4:GO SUB 8000:NEXT i
-3170 PRINT "Deleted" AND NOT e;("Not all deleted (error "+STR$ e+"): see "+h$) AND e:GO TO 3040
+3140 PRINT "Answer Y to each Erase question.":LET x$="carts disks tapes "
+3150 FOR i=1 TO 4:LET h$=o$+":/machines":LET b$=n$:IF i<4 THEN LET h$=h$+"/"+n$:LET b$=x$(6*i-5 TO 6*i-1)
+3160 LET g$=h$+"/"+b$:LET k=6:GO SUB 8000:IF NOT e THEN LET g$="*.*":LET k=2:GO SUB 8000:LET g$=h$:LET k=6:GO SUB 8000:LET g$=b$:LET k=4:GO SUB 8000
+3170 NEXT i:PRINT ("Deleted" AND NOT e);("Not all deleted (error "+STR$ e+"): see "+h$+"/"+b$) AND e:GO TO 3040
 7000 REM y/n question; y = the default (Enter)
 7010 PRINT " (";"Y/n" AND y;"y/N" AND NOT y;")? ";
 7020 GO SUB 7100:IF k$="y" OR k$="Y" THEN LET y=1
@@ -80,6 +80,7 @@
 8060 IF k=5 THEN OPEN #4,"i>"+g$:CLOSE #4
 8070 IF k=6 THEN CD g$
 8080 IF k=7 THEN CD g$:MOVE f$ TO h$
+8085 REM (MOVE and ERASE "*.*" with a drive letter fail or misbehave in NextZXOS 2.06H: CD there first)
 8090 RETURN
 8500 DATA "d32.rom","ddos10.rom","ddos12a.rom","d64_1.rom","d64_2.rom","d32next.cfg",""
 8510 DATA "extbas11.rom","bas13.rom","disk11.rom","d32next.cfg",""
