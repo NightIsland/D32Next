@@ -43,8 +43,8 @@
 - COPY overwrites silently; COPY onto itself = "In use" (file kept).
 - ZEsarUX: sometimes interrupts stay off after copies, so PAUSE/INPUT hang
   at PC 0db5 (IFF--), and the first key typed into an INPUT is often lost.
-  The program reads keys with INKEY$ (no PAUSE) and BEEPs before INPUT (no
-  visible effect); auto.py forces IFF1/2 on. Real Next: to be confirmed.
+  The program reads keys with INKEY$ (no PAUSE; a BEEP before INPUT did
+  not help, removed); auto.py forces IFF1/2 on. Real Next: to be confirmed.
 - auto.py steps are WAIT|KEYS (the wait text must be in the last 3 lines).
 - remy's txt2bas -t barely validates; the real check is NextZXOS itself.
 - Firmware warning "found on both cards": ~56 bytes (measured in a scratch

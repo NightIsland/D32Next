@@ -31,12 +31,12 @@
 2010 LET n$="dragon":RESTORE 8500:GO SUB 2100:LET n$="coco":RESTORE 8510
 2100 LET g$="C:/machines/"+n$:LET k=6:GO SUB 8000:IF e THEN PRINT '"No ";g$;" yet: install"'"its core first.":RETURN
 2110 PRINT '"Copy your ";n$;" ROM files"'"to C:";:LET y=1:GO SUB 7000:IF NOT y THEN RETURN
-2120 BEEP .001,0:LET a$=o$+":/machines/"+n$:PRINT "Folder with the ROM files?"'"(Enter = ";a$;")":INPUT LINE b$:IF b$<>"" THEN LET a$=b$
+2120 LET a$=o$+":/machines/"+n$:PRINT "Folder with the ROM files?"'"(Enter = ";a$;")":INPUT LINE b$:IF b$<>"" THEN LET a$=b$
 2130 IF a$(LEN a$)="/" THEN LET a$=a$( TO LEN a$-1)
 2135 PRINT "From ";a$
 2140 LET q=1:LET r=1:LET x=0
 2150 LET b$="":IF r THEN READ b$
-2160 IF b$="" THEN LET r=0:BEEP .001,0:INPUT "Other file to copy (Enter=none)? ";LINE b$:IF b$="" THEN PRINT "ROMs: ";x;" failure(s).":RETURN
+2160 IF b$="" THEN LET r=0:INPUT "Other file to copy (Enter=none)? ";LINE b$:IF b$="" THEN PRINT "ROMs: ";x;" failure(s).":RETURN
 2170 LET f$=a$+"/"+b$:LET g$="C:/machines/"+n$+"/"+b$:GO SUB 2500:GO TO 2150
 2500 REM copy f$ to g$ (name b$); q=1: ask before replacing; x counts failures
 2510 PRINT b$;": ";:LET h$=g$:LET g$=f$:LET k=5:GO SUB 8000:LET g$=h$:IF e THEN PRINT "not there":RETURN
@@ -44,7 +44,7 @@
 2530 LET k=1:GO SUB 8000:IF e THEN PRINT "COPY FAILED (error ";e;")":LET x=x+1
 2540 RETURN
 3000 REM 3: old machines/<core> folders on the other card
-3010 BEEP .001,0:INPUT ("Other card's drive (Enter = "+o$+")? ");LINE b$:IF b$<>"" THEN LET o$=b$(1):IF o$>="a" THEN LET o$=CHR$ (CODE o$-32)
+3010 INPUT ("Other card's drive (Enter = "+o$+")? ");LINE b$:IF b$<>"" THEN LET o$=b$(1):IF o$>="a" THEN LET o$=CHR$ (CODE o$-32)
 3020 IF o$="C" THEN PRINT "C: is the boot card.":RETURN
 3030 RESTORE 8600:LET t=0
 3040 READ n$:IF n$="" THEN PRINT '"Old folders on ";o$;": ";t:RETURN
@@ -67,7 +67,7 @@
 7030 IF k$="n" OR k$="N" THEN LET y=0
 7040 IF k$<>"y" AND k$<>"Y" AND k$<>"n" AND k$<>"N" AND k$<>CHR$ 13 THEN GO TO 7020
 7050 PRINT ("Yes" AND y);("No" AND NOT y):RETURN
-7100 REM k$ = the next key (INKEY$, not PAUSE: NextZXOS 2.06H under ZEsarUX sometimes leaves interrupts off after COPY; BEEP turns them on again before INPUT)
+7100 REM k$ = the next key (INKEY$, not PAUSE 0: NextZXOS 2.06H under ZEsarUX sometimes leaves interrupts off after COPY, and PAUSE 0 then waits for ever)
 7110 IF INKEY$<>"" THEN GO TO 7110
 7120 LET k$=INKEY$:IF k$="" THEN GO TO 7120
 7130 RETURN
