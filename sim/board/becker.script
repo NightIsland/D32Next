@@ -5,7 +5,7 @@
 # drive 1; BOOT loads the kernel track from it, boot_dw then reads OS9Boot
 # from x0 over the UART; at the shell COPY /DD/STARTUP /DD/X writes over it.
 # The Makefile checks x0 afterwards (X = STARTUP).
-wait vol 1 (External, CS1): mounted
+wait vol 1 (CS1): mounted
 wait ready
 timeout 8000
 screen OK
