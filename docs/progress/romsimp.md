@@ -43,7 +43,7 @@
 
 ## In progress / next
 - gates running: `setsid nohup sh sim/gates/run_romsimp.sh` (pid in
-  sim/gates/run.pid; gates.log then smoke.log; sim/gates/romsimp.done at the end).
+  sim/gates/run.pgid (kill -- -PGID); gates.log then smoke.log; sim/gates/romsimp.done at the end).
   Restart: rm -rf sim/*/build, rerun the script (PASS lines are skipped).
 
 ## Re-run
@@ -57,3 +57,5 @@
 
 ## Pitfalls
 - 2 cores: J=1/LANES=1, never two gate runs at once.
+- Two gate runs once raced in this dir (kill used $! = subshell, not the
+  pgid): kill with `kill -- -$(cat sim/gates/run.pgid)`; check `ps` first.
