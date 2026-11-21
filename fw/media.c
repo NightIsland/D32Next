@@ -45,7 +45,9 @@
 #include <string.h>
 
 char *basename_(const char *n) { const char *s = strrchr(n, '/'); return (char *)(s ? s + 1 : n); }
-static char cfg_path[36];                     // ROM_DIR d32next.cfg: the settings file (KS3: on the home card)
+static char path[ROMN + 24];                  // ROM_DIR d32next.cfg (the settings file; KS3: on the home card)
+                                              // in media_save/media_init, a ROM file's path in media_roms
+                                              // (which calls media_save before it uses it)
 
 #define SLOT_DRV(d)  (0x120000u + (uint32_t)(d) * 0xB8000u)
 // M11: the monitor overlay sits between the frame buffer's used lines and drive 1
@@ -113,29 +115,30 @@ void media_save(void)
         if (mslot[s].path[0]) { p = cpy(p, mslot[s].path); *p++ = '|'; p = cpy(p, mslot[s].name); }
         *p++ = '\n';
     }
-    int h = bd_open(strcat(strcpy(cfg_path, ROM_DIR), "d32next.cfg"), BD_WRITE | BD_CREATE);
+    int h = bd_open(strcat(strcpy(path, ROM_DIR), "d32next.cfg"), BD_WRITE | BD_CREATE);
     if (h < 0) { con_puts("cfg: cannot write settings\n"); return; }
     bd_write(h, 0, t, p - t);
     bd_close(h);
     con_puts("cfg: saved\n");
 }
 
+char scratch[176];                            // media_init's settings line (<= 167 bytes; boot only), then
+                                              // menu.c enter()'s path (they never overlap)
 void media_init(int pass)                      // 0: machine=, rom=, dos= (the ROMs), 1: the media
 {
-    static char l[176];                        // one settings line (<= 167 bytes)
     for (uint32_t o = 0;;) {
-        int h = bd_open(strcat(strcpy(cfg_path, ROM_DIR), "d32next.cfg"), BD_READ), n = h < 0 ? 0 : bd_read(h, o, l, sizeof l - 1);
+        int h = bd_open(strcat(strcpy(path, ROM_DIR), "d32next.cfg"), BD_READ), n = h < 0 ? 0 : bd_read(h, o, scratch, sizeof scratch - 1);
         if (h >= 0) bd_close(h);
         if (n <= 0) break;
-        l[n] = 0;
-        char *e = strchr(l, '\n'), *v = strchr(l, '='), *bar;
+        scratch[n] = 0;
+        char *e = strchr(scratch, '\n'), *v = strchr(scratch, '='), *bar;
         if (e) *e = 0;
-        o += e ? (uint32_t)(e - l) + 1 : (uint32_t)n;
+        o += e ? (uint32_t)(e - scratch) + 1 : (uint32_t)n;
         if (!v) continue;
         *v++ = 0;
-        if (!pass && !strcmp(l, "machine")) machine64 = !coco && !strncmp(v, "d64", 3);
+        if (!pass && !strcmp(scratch, "machine")) machine64 = !coco && !strncmp(v, "d64", 3);
         for (int k = 0; k < 10 && !pass; k++)
-            if (!strcmp(l, key[k])) {
+            if (!strcmp(scratch, key[k])) {
                 char *d = set[k];
                 int i = 0;
                 if (k > 4) { if (*v >= '0' && *v <= "24121"[k - 5]) *d = *v - '0'; continue; }   // a digit 0..max
@@ -145,10 +148,10 @@ void media_init(int pass)                      // 0: machine=, rom=, dos= (the R
         if (!pass || !(bar = strchr(v, '|'))) continue;
         *bar++ = 0;
         for (int s = 0; s < M_SLOTS; s++)
-            if (!strcmp(l, slot_key[s])) {
+            if (!strcmp(scratch, slot_key[s])) {
                 int r = media_mount(s, v, bar, 0);
                 con_puts("cfg: remount ");
-                con_puts(l);
+                con_puts(scratch);
                 con_puts(r ? " failed\n" : " ok\n");
             }
     }
@@ -536,7 +539,6 @@ int media_roms(int force)                      // force: the menu changed the ch
     static const uint32_t nt[16] = { 0x00000000, 0x1db71064, 0x3b6e20c8, 0x26d930ac, 0x76dc4190, 0x6b6b51f4,
         0x4db26158, 0x5005713c, 0xedb88320, 0xf00f9344, 0xd6d6a3e8, 0xcb61b38c, 0x9b64c2b0, 0x86d3d2d4,
         0xa00ae278, 0xbdbdf21c };             // CRC-32 (zlib), a nibble at a time
-    static char path[ROMN + 24];
     uint32_t st = HW_ROM, lcrc[2] = { HW_ROMCRC, HW_CARTCRC }, c = ~0u, cc = 0, pz = 2;
     if (st & ROM_SA) return 0;                 // standalone: the ROMs are in the bitstream
     if (force) {

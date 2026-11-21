@@ -1054,7 +1054,7 @@ docs/investigations/pi-storage-network.md).
   RS-DOS $FF41/$FF42, A3 = 0); two 1 KiB byte queues in one RAMB18; the
   latch then decodes A1..0 = 0 only, as XRoar. Off (the default) = the
   machine exactly as before.
-* **Helper**: register BECKER (0x48): [0] on, [3:1] UART rate (0..6 =
+* **Helper**: register BECKER (0x50): [0] on, [3:1] UART rate (0..6 =
   115200, 230400, 460800, 921600, 1M, 1.5M, 2M; power-on 921600 off). Menu
   row "Becker" off / Pi (`becker=` in d32next.cfg), at once, no reset.
 * **Pi UART** (`ks3_board` "Pi UART"): 8N1 on the Pi header, while on:

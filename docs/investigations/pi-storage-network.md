@@ -496,9 +496,14 @@ is dropped (XRoar drops beyond its 16-byte buffer the same way; never seen:
 the largest DW transfer is 263 bytes). `becker` = 0 holds both queues empty
 and leaves every decode as before, so all existing gates are unchanged.
 Menu: a row "Becker: off / Pi" before "Power cycle" (`fw/menu.c`, helper
-register BECKER 0x48 [0], saved as `becker=`, any time, no reset). Note:
-on the CoCo the menu now reaches row 20, which the "No BASIC ROM" warning
-shares (shown only without a ROM).
+register BECKER 0x50 [0], saved as `becker=`, any time, no reset). On the CoCo the list then reaches row 20,
+so the ROM warning bar ("No BASIC ROM in", "No machines/... on SD") moved from
+row 20 to row 2, above the list. Helper RAM (rebased on hwfix, which left
+3079 bytes of stack against the 3072-byte assert): the row and setting cost
+88 bytes; two static buffers are now shared to make room (media.c `path`:
+the settings file name and media_roms' ROM path; `scratch`: media_init's
+line, boot only, and menu.c enter()'s path), leaving 3200 bytes of stack.
+The register is BECKER 0x50 (hwfix took 0x48/0x4C for the XADC).
 
 **P2 Pi UART** (`rtl/board/ks3_board.v` "Pi UART", `ks3_top.v`): 8N1 between
 the core's queues and the Pi's PL011 on GPIO 14 (Pi TXD, in) / 15 (Pi RXD,

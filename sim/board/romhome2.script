@@ -9,7 +9,7 @@ wait rom: 0:/machines/dragon/d32.rom missing
 wait ready
 wait osd ready
 menu 1
-osd 20  No machines/dragon/ on SD: CS0 CS1
+osd 2  No machines/dragon/ on SD: CS0 CS1
 osd 21  d32.rom: missing
 ps2 e0 72 e0 f0 72
 wait osd ready
@@ -63,7 +63,7 @@ wait rom: 1:/ROMS/D32.ROM e3879310
 wait rom: loaded, reset
 wait osd ready
 osd 3  Dragon 32   D32.ROM
-osd 20  No machines/dragon/ on SD: CS0 CS1
+osd 2  No machines/dragon/ on SD: CS0 CS1
 osd 21  ddos10.rom: missing, no DOS
 ps2 76 f0 76
 wait menu closed

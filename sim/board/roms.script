@@ -14,7 +14,7 @@ crc e3879310 6db4b13a
 ps2 78 f0 78
 wait osd ready
 osd 13  ROMs       d32.rom + ddos10.rom
-osd 20
+osd 2
 osd 21
 ps2 78 f0 78
 wait menu closed

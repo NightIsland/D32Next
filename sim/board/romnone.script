@@ -6,7 +6,7 @@ wait rom: 0:/machines/dragon/d32.rom missing
 wait ready
 wait osd ready
 menu 1
-osd 20  No BASIC ROM in 0:/machines/dragon/
+osd 2  No BASIC ROM in 0:/machines/dragon/
 osd 21  d32.rom: missing
 osd 13  ROMs       d32.rom + ddos10.rom
 frame

@@ -10,8 +10,8 @@
 // recorded to: Enter picks a file to append to, Back stops and writes it
 // back) and "New tape" (the same form with the name only: <name>.CAS on the
 // other card, recorded to).  M5d: "ROMs" shows the BASIC and DOS ROMs
-// (media.c "Machine ROMs"); the ROM status (warnings, a missing BASIC ROM)
-// is on rows 20-21.  romsel (14 Nov): Enter opens the ROM page, three lines
+// (media.c "Machine ROMs"); the ROM status: warnings on row 21, a missing
+// BASIC ROM or no machines/ folder on row 2 (above the list).  romsel (14 Nov): Enter opens the ROM page, three lines
 // with the chosen files: Dragon "Dragon 32" (16 KiB, rom=), "Dragon 64" (IC17
 // + IC18, 16 KiB each, d64rom1= d64rom2=), "DOS ROM" (8 KiB, dos=); CoCo
 // "Color BASIC" (rom=), "Ext. BASIC" (ext=), "DOS ROM" (dos=), 8 KiB each.
@@ -62,6 +62,7 @@ struct ent { char name[NAME_W + 1]; char sfn[13]; uint8_t dir; uint32_t size; };
 static uint8_t ord[MAX_ENT];                 // the list order (sorted): ents[ord[i]]
 #define ENT(i) (&ents[ord[i]])
 _Static_assert(MAX_ENT * sizeof(struct ent) <= 0x3000, "menu entries exceed their SRAM area");
+_Static_assert(MAX_PATH + 14 <= sizeof scratch, "enter(): the path does not fit media.c's scratch");
 static int n_ent, sel, top, more;
 static int vol = -1;                         // -1: card list
 static char path[MAX_PATH];                  // "<vol>:/SFN/SFN" (opens)
@@ -87,8 +88,9 @@ static int rl, nfix;                         // ROM page line 0-2; list entries 
 static const char *rlab[6] = { "Dragon 32", "Dragon 64", "DOS ROM", "Color BASIC", "Ext. BASIC", "DOS ROM" },
                   *rdef[6] = { "d32.rom", "d64_1.rom", "ddos10.rom", "bas13.rom", "extbas11.rom", "disk11.rom" };
 #define RNAME(l) ((l) == 2 ? dos_name : !(l) ? rom_name : coco ? ext_name : d64_name[0])   // the setting of line l
-static const char *mlabel[M_SLOTS + 6] = { "Drive 1", "Drive 2", "Drive 3", "Drive 4", "Tape", "Cart", "Rewind tape",
-                                           "New disk", "Record", "New tape", "ROMs", "Machine", "Artefacts" };
+static const char *mlabel[M_SLOTS + 11] = { "Drive 1", "Drive 2", "Drive 3", "Drive 4", "Tape", "Cart", "Rewind tape",
+                                            "New disk", "Record", "New tape", "ROMs", "Machine", "Artefacts",
+                                            "Turbo", "MMU", "Fast disk", "Becker", "Power cycle" };
 static const char *art_txt[3] = { "off", "on, blue/red (KBRW)", "on, red/blue (KRBW)" };
 static const char *mmu_txt[3] = { "off", "i-MMU-nity, 512K", "i-MMU-nity, 2 MB" };
 static const char *turbo_txt[5] = { "1x (0.9 MHz)", "2x (1.8 MHz)", "4x (3.6 MHz)", "8x (7.1 MHz)", "16x (14.2 MHz)" };
@@ -230,7 +232,7 @@ static void main_draw(void)
         uint8_t a = r == msel ? A_CUR : A_BG;
         char b[2 * ROMN + 4];
         const char *v = "";
-        osd_text(1, 3 + r, 11, r == R_TURBO ? "Turbo" : r == R_MMU ? "MMU" : r == R_FAST ? "Fast disk" : r == R_BECK ? "Becker" : r == R_PWR ? "Power cycle" : mlabel[r], a);
+        osd_text(1, 3 + r, 11, mlabel[r + (!coco && r >= R_ART)], a);   // (the Dragon has no Artefacts row)
         if (ROW_SLOT(r) >= 0) v = mslot[ROW_SLOT(r)].path[0] ? mslot[ROW_SLOT(r)].name : "-";
         else if (r == R_MACH)
             v = coco ? (HW_ROM & ROM_COCOPAL ? "Tandy CoCo 2, 64K (PAL)" : "Tandy CoCo 2, 64K (NTSC)") :
@@ -245,8 +247,9 @@ static void main_draw(void)
         osd_text(12, 3 + r, 27, v, *v || ROW_SLOT(r) >= 0 ? (r == msel ? A_CUR : A_DIR) : a);
         if (r < 4 && mslot[r].path[0] && mslot[r].ro) osd_text(36, 3 + r, 3, "RO", r == msel ? A_CUR : A_INFO);
     }
-    if (rom_cards[0]) osd_text(1, 20, 38, rom_cards, A_BAR);   // no card has machines/<dragon|coco>/
-    else if (rom_err) { osd_text(1, 20, 16, "No BASIC ROM in ", A_BAR); osd_text(17, 20, 22, ROM_DIR, A_BAR); }
+    // row 2 (P1: was 20, which the CoCo's list now reaches with the Becker row)
+    if (rom_cards[0]) osd_text(1, 2, 38, rom_cards, A_BAR);   // no card has machines/<dragon|coco>/
+    else if (rom_err) { osd_text(1, 2, 16, "No BASIC ROM in ", A_BAR); osd_text(17, 2, 22, ROM_DIR, A_BAR); }
     osd_text(1, 21, 38, rom_msg, A_INFO);
     if (status[0]) osd_text(1, 22, 38, status, A_INFO);
     osd_text(1, 23, 38, slot == S_ROMS ? "Enter choose  Bksp back  Esc close" : "Enter choose  Bksp eject  Esc close", A_INFO);
@@ -292,7 +295,7 @@ static void enter(void)
 {
     if (sel >= n_ent) return;
     struct ent *e = ENT(sel);
-    static char f[MAX_PATH + 14];            // path/sfn (a directory's or a file's)
+    char *f = scratch;                       // path/sfn (a directory's or a file's; MAX_PATH + 14 <= 176)
     strcpy(f, path);
     if (*f && f[strlen(f) - 1] != '/') strcat(f, "/");
     strcat(f, e->sfn);
@@ -368,13 +371,10 @@ static void main_key(int k)
             media_save();
             break;
         }
-        if (msel == R_FAST) {                // fast media (M10.3; saved)
-            HW_TURBO = turbo | (fastdisk ^= 1) << 3;
-            media_save();
-            break;
-        }
-        if (msel == R_BECK) {                // Becker port off / Pi (P1; saved)
-            HW_BECKER = (becker ^= 1) | BK_RATE;
+        if (msel == R_FAST || msel == R_BECK) {   // fast media (M10.3), Becker port off / Pi (P1): saved
+            if (msel == R_FAST) fastdisk ^= 1; else becker ^= 1;
+            HW_TURBO = turbo | fastdisk << 3;
+            HW_BECKER = becker | BK_RATE;
             media_save();
             break;
         }
