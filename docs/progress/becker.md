@@ -17,10 +17,10 @@
 - Manual: XRoar + RTL D64 NitrOS-9 boot over Becker OK (same DW transactions); XRoar CoCo OK.
 
 ## In progress / next
-- system becker gate scenarios all equal to XRoar; board becker PASS; synth deltas in the plan doc
-  (Dragon +97 LUT, CoCo +250 LUT, +144 FF, +1 RAMB18 each).
-- Rebased on master 210c45a (os9dw + tmgtest merged; os9dw GUIDE subsection moved under section 18).
-- Final gates done (below); report sent, no merge.
+- 21 Nov: rebased on a215675 (hwfix): BECKER 0x48 -> 0x50 (XADC took 0x48/0x4C); ROM warning bar row 20 -> 2
+  (CoCo list reaches row 20); fw trimmed to stack 3200 bytes (assert 3072 kept).
+- Running: sim/gates/becker_run.sh (targeted incl. board roms dbg, then smoke; log sim/gates/becker_run.log),
+  then sim/gates/becker_synth.sh (base a215675). Then report (no merge).
 
 ## Re-run
 - `cd sim/system && sh ../../tools/dw/gate.sh out_becker/g build dec cdec d64 coco` (restart-safe)
