@@ -120,7 +120,7 @@ osd 1  C:/machines/dragon
 osd 3  ..
 osd 4  core.bit                         3000B
 osd 5  d32.rom                            16K
-osd 6  d32next.cfg                        19B
+osd 6  d32next.cfg                        39B
 osd 7  ddos10.rom                       8192B
 dump int_dragon
 frame
