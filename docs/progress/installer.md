@@ -32,10 +32,13 @@
   .txt2bas turns INSTALL.TXT into a file byte-identical to INSTALL.BAS
   (so it parses on the Next).
 
-## In progress
-- Smoke gates (LANES=1). First attempt failed: the worktree had no roms/
-  symlink (ln -s /home/claude/d32next/roms roms). Killing the orphaned
-  turbo-short of that attempt was denied (permission): waited for it.
+- Gates (at c4c9bd6, master a215675 unchanged): tools/next/test_install.sh
+  PASS; smoke PASS (LANES=1: 0 FAIL, 12 cached; board lint, lint-coco,
+  synth, depth, fmt-short ran, since sim/board's inputs include tools/next/).
+  The worktree needs the untracked roms -> /home/claude/d32next/roms link.
+
+## Next
+- Done; report to the coordinator. Not merged.
 
 ## Pitfalls
 - NextZXOS 2.06H: MOVE "D:/a" TO "D:/b" = "No rename between drives";
