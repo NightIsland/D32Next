@@ -34,9 +34,7 @@
 - yosys vs master: LUT +22, FF +53, INV +17, XADC +1 (ISSUES item 6).
 
 ## In progress / next
-- Final gates running since rebase on de16022 (setsid chain pid 9652; logs
-  sim/gates/hwfix-gates.log then hwfix-smoke.log, ALLDONE at the end).
-  If interrupted: rm -rf sim/*/build, restart the same chain (summaries keep PASS).
+- Nothing running.
 
 ## Re-run
 - package: `sh tools/next/release.sh test /home/claude/rc1-bits <scratch>/pkg`
@@ -46,7 +44,10 @@
 
 ## Gates passed (final run, tree 1906e0a on de16022)
 - targeted: board all-short, cocoall, roms (incl. romhome), os9-short, rec,
-  e2e, ce-mutant, mmu-short, dbg: all PASS (0 FAIL). Smoke running.
+  e2e, ce-mutant, mmu-short, dbg: all PASS (0 FAIL).
+- smoke: PASS (0 FAIL). Rebased on master f509739 (docs only): both re-runs
+  fully cached. Package check on RC1 bits: 8/8 identical to HF2.
+- DONE: ready for merge (not merged; main session decides).
 
 ## Pitfalls
 - .claude/ is untracked here: never add it.
