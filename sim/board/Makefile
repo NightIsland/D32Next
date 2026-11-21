@@ -375,7 +375,7 @@ fmt-short: $(B)/dos/Vks3_board
 os9-short: $(B)/dos/Vks3_board
 	rm -rf out/os9s && mkdir -p out/os9s
 	python3 $(ROOT)/tools/helper/mkcards.py out/os9s --roms $(ROOT)/roms --d64
-	printf 'machine=d64\nrom=d32.rom\ndos=ddos10.rom\n' > out/os9s/d32next.cfg
+	printf 'machine=d64\nrom=d32.rom\ndos=ddos10.rom\nd64rom1=d64_1.rom\nd64rom2=d64_2.rom\n' > out/os9s/d32next.cfg
 	$(E2E_MT) mcopy -o -i out/os9s/internal.img out/os9s/d32next.cfg ::/machines/dragon/d32next.cfg
 	cp $(OS9D)/OS9-1.DSK out/os9s/os9.dsk && chmod 644 out/os9s/os9.dsk
 	$(E2E_MT) mcopy -o -i out/os9s/external.img@@1M out/os9s/os9.dsk ::/disks/TEST.DSK
@@ -399,7 +399,7 @@ becker: $(B)/dos/Vks3_board
 	rm -rf out/becker && mkdir -p out/becker
 	sh $(ROOT)/tools/dw/build.sh d64 out/becker/n9 > out/becker/n9.log 2>&1 || { tail -5 out/becker/n9.log; exit 1; }
 	python3 $(ROOT)/tools/helper/mkcards.py out/becker --roms $(ROOT)/roms --d64
-	printf 'machine=d64\nrom=d32.rom\ndos=ddos10.rom\nbecker=1\ndrive1=1:/DISKS/TEST.DSK|TEST.DSK\n' > out/becker/d32next.cfg
+	printf 'machine=d64\nrom=d32.rom\ndos=ddos10.rom\nd64rom1=d64_1.rom\nd64rom2=d64_2.rom\nbecker=1\ndrive1=1:/DISKS/TEST.DSK|TEST.DSK\n' > out/becker/d32next.cfg
 	$(E2E_MT) mcopy -o -i out/becker/internal.img out/becker/d32next.cfg ::/machines/dragon/d32next.cfg
 	$(E2E_MT) mcopy -o -i out/becker/external.img@@1M out/becker/n9/boot.dsk ::/disks/TEST.DSK
 	$(B)/dos/Vks3_board --rom $(ROM) --dos $(DOS) --frames 100000 --sd1 out/becker/internal.img:sdsc --res out/becker/d32next.cfg,15 \
@@ -418,7 +418,7 @@ OS9_KEYS := 130:BOOT\n;1089:86/10/31 12:00:00\n;1224:COPY STARTUP X\n;2000:DIR\n
 os9: $(B)/dos/Vks3_board
 	rm -rf out/os9 && mkdir -p out/os9
 	python3 $(ROOT)/tools/helper/mkcards.py out/os9 --roms $(ROOT)/roms --d64
-	printf 'machine=d64\nrom=d32.rom\ndos=ddos10.rom\n' > out/os9/d32next.cfg
+	printf 'machine=d64\nrom=d32.rom\ndos=ddos10.rom\nd64rom1=d64_1.rom\nd64rom2=d64_2.rom\n' > out/os9/d32next.cfg
 	$(E2E_MT) mcopy -o -i out/os9/internal.img out/os9/d32next.cfg ::/machines/dragon/d32next.cfg
 	cp $(OS9D)/OS9-1.DSK out/os9/os9.dsk && chmod 644 out/os9/os9.dsk
 	$(E2E_MT) mcopy -o -i out/os9/external.img@@1M out/os9/os9.dsk ::/disks/TEST.DSK
@@ -548,7 +548,7 @@ out/x64/bus.txt:
 rom64: $(B)/dos/Vks3_board out/x64/bus.txt out/x10/bus.txt
 	rm -rf out/$@ && mkdir -p out/$@
 	python3 $(ROOT)/tools/helper/mkcards.py out/$@ --roms $(ROOT)/roms --d64
-	printf 'machine=d64\nrom=d32.rom\ndos=ddos10.rom\n' > out/$@/d32next.cfg
+	printf 'machine=d64\nrom=d32.rom\ndos=ddos10.rom\nd64rom1=d64_1.rom\nd64rom2=d64_2.rom\n' > out/$@/d32next.cfg
 	$(E2E_MT) mcopy -o -i out/$@/internal.img out/$@/d32next.cfg ::/machines/dragon/d32next.cfg
 	$(ROMRUN) --script rom64.script $(ROMLOG)
 	# pkg2: Dragon 64 clocks before the first start, Dragon 32 clocks for the

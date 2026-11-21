@@ -43,14 +43,14 @@
 2520 GO SUB 8000:IF q AND NOT e THEN PRINT "already on C:."'"  Replace it";:LET y=0:GO SUB 7000:IF NOT y THEN RETURN
 2530 LET k=1:GO SUB 8000:IF e THEN PRINT "COPY FAILED (error ";e;")":LET x=x+1
 2540 RETURN
-2600 REM the standard ROMs on C: into d32next.cfg (appended lines win; the core rewrites the file)
+2600 REM the standard ROMs on C: into d32next.cfg: the file is read, then written back with the new lines at its end (the last line of a key wins; the core rewrites the file)
 2610 LET w$="":RESTORE z
 2620 READ b$:IF b$="" THEN GO TO 2650
 2630 READ f$:LET g$="C:/machines/"+n$+"/"+f$:LET k=5:GO SUB 8000:IF NOT e THEN LET w$=w$+b$+"="+f$+CHR$ 10:PRINT b$;"=";f$
 2640 GO TO 2620
 2650 IF w$="" THEN PRINT "No standard ROMs on C: to set.":RETURN
 2660 PRINT "Set these in d32next.cfg";:LET y=1:GO SUB 7000:IF NOT y THEN RETURN
-2670 LET g$="C:/machines/"+n$+"/d32next.cfg":LET k=8:GO SUB 8000:PRINT ("ROMs set: the core starts with them." AND NOT e);("d32next.cfg NOT written (error "+STR$ e+")") AND e:RETURN
+2670 LET g$="C:/machines/"+n$+"/d32next.cfg":LET r$="":LET k=9:GO SUB 8000:LET k=10:GO SUB 8000:LET k=8:GO SUB 8000:PRINT ("ROMs set: the core starts with them." AND NOT e);("d32next.cfg NOT written (error "+STR$ e+")") AND e:RETURN
 3000 REM 3: old machines/<core> folders on the other card
 3010 INPUT ("Other card's drive (Enter = "+o$+")? ");LINE b$:IF b$<>"" THEN LET o$=b$(1):IF o$>="a" THEN LET o$=CHR$ (CODE o$-32)
 3020 IF o$="C" THEN PRINT "C: is the boot card.":RETURN
@@ -88,8 +88,11 @@
 8060 IF k=5 THEN OPEN #4,"i>"+g$:CLOSE #4
 8070 IF k=6 THEN CD g$
 8080 IF k=7 THEN CD g$:MOVE f$ TO h$
-8082 IF k=8 THEN OPEN #4,"a>"+g$:PRINT #4;CHR$ 10;w$;:CLOSE #4
+8082 IF k=8 THEN OPEN #4,"o>"+g$:PRINT #4;r$;CHR$ 10;w$;:CLOSE #4
+8083 IF k=9 THEN OPEN #4,"i>"+g$:FOR i=1 TO 4096:LET c$=INKEY$ #4:IF c$<>"" THEN LET r$=r$+c$:NEXT i
+8084 IF k=10 THEN CLOSE #4
 8085 REM (MOVE and ERASE "*.*" with a drive letter fail or misbehave in NextZXOS 2.06H: CD there first)
+8087 REM (k=9 ends with "End of file", error 19, leaving #4 open: k=10 closes it; NextZXOS 2.06H has no "a>" append stream)
 8090 RETURN
 8500 DATA "d32.rom","ddos10.rom","ddos12a.rom","d64_1.rom","d64_2.rom",""
 8510 DATA "extbas11.rom","bas13.rom","disk11.rom",""
