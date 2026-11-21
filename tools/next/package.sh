@@ -33,7 +33,13 @@
 # The core's media menu (F11) reads media from either card; these are on the
 # card with machines/DIR/ (the core's boot card C:; the menu starts on the other, D:).
 #
-# Copy OUTDIR/machines onto the root of the Next SD card.
+# OUTDIR/INSTALL.TXT + INSTALL.BAS: the NextBASIC installer (tools/next/install.txt
+# + a DATA line per folder and file of every OUTDIR/machines/*/, so it is rewritten
+# by each call), tokenised by txt2bas (MIT, npm txt2bas@1.22.3; TXT2BAS=path, default
+# txt2bas on PATH; without it only INSTALL.TXT, with a warning).
+#
+# Copy OUTDIR/machines onto the root of the Next SD card, or run INSTALL.BAS
+# on the Next (GUIDE.md section 3).
 set -e
 [ $# -ge 3 ] && [ $# -le 5 ] || { sed -n '2,30p' "$0"; exit 2; }
 bit=$1; roms=$2; out=$3
@@ -73,6 +79,19 @@ for c in sorted(glob.glob(os.path.join(os.path.dirname(os.path.abspath(d)), '*',
     assert os.path.realpath(here) != os.path.realpath(d) or p == data, c + ': payload differs from ' + src
 PY
 }
+installer() {
+    { cat "$here/install.txt"
+      for m in "$out"/machines/*/; do
+          basename "$m"
+          (cd "$m" && { find . -mindepth 1 -type d | sed 's|$|/|'; find . -type f; } | sed 's|^\./||' | LC_ALL=C sort)
+          echo
+      done | awk '{ printf "%d DATA \"%s\"\n", 9000 + NR, $0 }'
+      echo '9989 DATA "*"'; } > "$out/INSTALL.TXT"
+    [ "$(grep -c '^9[0-9]* DATA' "$out/INSTALL.TXT")" -le 989 ] || { echo "INSTALL.TXT: too many files" >&2; exit 1; }
+    t=${TXT2BAS:-txt2bas}
+    if command -v "$t" > /dev/null; then "$t" -i "$out/INSTALL.TXT" -o "$out/INSTALL.BAS"
+    else echo "warning: no txt2bas (TXT2BAS=...): INSTALL.BAS not made" >&2; fi
+}
 if [ "${MACHINE:-dragon}" = coco ]; then           # M7: the CoCo bitstream
     dir=${4:-coco}; name=${5:-Tandy CoCo 1/2}; d=$out/machines/$dir
     [ -f "$bit" ] || { echo "no bitstream: $bit" >&2; exit 1; }
@@ -108,6 +127,7 @@ tapes/  TESTMC.CAS: CLOADM then EXEC (prints MC LOADED OK)
 Keys: as the Dragon core (F1 back to the Next, F4/F12 reset, F2 VGA 15/31
 kHz, F7 scanlines, F10 diagnostics).  BREAK = Esc, CLEAR = Home.
 EOF
+    installer
     echo "SD tree in $d:"; ls -lR "$d"; exit 0
 fi
 dir=${4:-dragon}; name=${5:-Dragon 32/64}
@@ -190,5 +210,6 @@ RESET short = Dragon reset.  F2 / NMI+2 = VGA 15/31 kHz.  F7 / NMI+7 =
 scanlines.  Hold NMI while the core starts, or press NMI+D or F10, for the
 diagnostics screen.  Test checklist: docs/TESTPLAN.md in the source.
 EOF
+installer
 echo "SD tree in $d:"
 ls -lR "$d"

@@ -1,0 +1,85 @@
+#autostart 10
+10 REM D32Next installer: cores and ROMs onto the boot card C:. GPLv3, Claude Opus and Ian Wellock. Source: tools/next/install.txt; package.sh adds the DATA lines 9000+ (one per core folder: name, folders, files, "")
+20 DIM p$(128):OPEN #4,"v>p$":PWD #4:CLOSE #4:LET n=128
+30 IF n>1 AND p$(n)<=" " THEN LET n=n-1:GO TO 30
+40 LET s$=p$( TO n)
+50 IF LEN s$<3 THEN LET s$="?:"
+60 LET d$=s$(1):IF d$>="a" THEN LET d$=CHR$ (CODE d$-32)
+70 LET s$=d$+s$(2 TO ):IF s$(LEN s$)<>"/" THEN LET s$=s$+"/"
+80 LET g$=s$+"INSTALL.BAS":LET k=5:GO SUB 8000:IF e THEN INPUT "Folder holding INSTALL.BAS (eg D:/)? ";LINE s$:GO TO 50
+90 LET o$="D":IF d$<>"C" THEN LET o$=d$
+100 CLS:PRINT "D32Next installer"'"Running from ";s$''"The cores must be on C:, the"'"card the Next boots from. A"'"core uses the first card with"'"machines/dragon (or coco):"'"C: first, so keep them on C:."
+110 PRINT '"1 Install the cores on C:"'"2 Copy your ROM files to C:"'"3 Tidy up old folders on the"'"  other card"'"0 Quit"
+120 GO SUB 7100:IF k$<"0" OR k$>"3" THEN GO TO 120
+130 IF k$="0" THEN LET g$=s$:LET k=6:GO SUB 8000:CLS:GO TO 9990
+140 CLS:GO SUB 1000*VAL k$:PRINT '"Press a key for the menu.":GO SUB 7100:GO TO 100
+1000 REM 1: install the cores, then offer 2 and 3
+1010 LET c=0:LET x=0:LET q=0:RESTORE 9000
+1020 IF s$="C:/" THEN PRINT "This package is on C: already:"'"the cores are in place.":GO TO 1100
+1030 READ n$:IF n$="*" THEN PRINT '"Installed ";c;" core(s), ";x;" failure(s).":GO TO 1100
+1040 LET g$=s$+"machines/"+n$+"/core.cfg":LET k=5:GO SUB 8000:LET y=NOT e
+1050 IF y THEN PRINT 'n$;:IF n$(LEN n$)="b" THEN PRINT " (fallback HDMI version)";
+1055 IF y THEN PRINT '"Install it on C:";:GO SUB 7000
+1060 IF y THEN LET m$="coco":IF n$(1)="d" THEN LET m$="dragon"
+1070 IF y THEN LET c=c+1:LET k=3:LET g$="C:/machines":GO SUB 8000:LET g$=g$+"/"+m$:GO SUB 8000:LET g$="C:/machines/"+n$:GO SUB 8000
+1080 READ b$:IF b$="" THEN GO TO 1030
+1090 IF y THEN LET g$="C:/machines/"+n$+"/"+b$:LET f$=s$+"machines/"+n$+"/"+b$:LET k=3:IF b$(LEN b$)="/" THEN LET g$=g$( TO LEN g$-1):GO SUB 8000:GO TO 1080
+1095 IF y THEN GO SUB 2500
+1097 GO TO 1080
+1100 GO SUB 2000:GO TO 3000
+2000 REM 2: copy the ROMs (and d32next.cfg) into C:/machines/dragon and coco
+2010 LET n$="dragon":RESTORE 8500:GO SUB 2100:LET n$="coco":RESTORE 8510
+2100 LET g$="C:/machines/"+n$:LET k=6:GO SUB 8000:IF e THEN PRINT '"No ";g$;" yet: install"'"its core first.":RETURN
+2110 PRINT '"Copy your ";n$;" ROM files"'"to C:";:LET y=1:GO SUB 7000:IF NOT y THEN RETURN
+2120 LET a$=o$+":/machines/"+n$:PRINT "Folder with the ROM files?"'"(Enter = ";a$;")":INPUT LINE b$:IF b$<>"" THEN LET a$=b$
+2130 IF a$(LEN a$)="/" THEN LET a$=a$( TO LEN a$-1)
+2140 LET q=1:LET r=1:LET x=0
+2150 LET b$="":IF r THEN READ b$
+2160 IF b$="" THEN LET r=0:INPUT "Other file to copy (Enter=none)? ";LINE b$:IF b$="" THEN PRINT "ROMs: ";x;" failure(s).":RETURN
+2170 LET f$=a$+"/"+b$:LET g$="C:/machines/"+n$+"/"+b$:GO SUB 2500:GO TO 2150
+2500 REM copy f$ to g$ (name b$); q=1: ask before replacing; x counts failures
+2510 PRINT b$;": ";:LET h$=g$:LET g$=f$:LET k=5:GO SUB 8000:LET g$=h$:IF e THEN PRINT "not there":RETURN
+2520 GO SUB 8000:IF q AND NOT e THEN PRINT "already on C:. Replace";:LET y=0:GO SUB 7000:IF NOT y THEN RETURN
+2530 LET k=1:GO SUB 8000:IF e THEN PRINT "COPY FAILED (error ";e;")":LET x=x+1
+2540 RETURN
+3000 REM 3: old machines/<core> folders on the other card
+3010 INPUT ("Other card's drive (Enter = "+o$+")? ");LINE b$:IF b$<>"" THEN LET o$=b$(1):IF o$>="a" THEN LET o$=CHR$ (CODE o$-32)
+3020 IF o$="C" THEN PRINT "C: is the boot card.":RETURN
+3030 RESTORE 8600:LET t=0
+3040 READ n$:IF n$="" THEN PRINT '"Old folders on ";o$;": ";t:RETURN
+3050 LET g$=o$+":/machines/"+n$:LET k=6:GO SUB 8000:IF e THEN GO TO 3040
+3060 LET t=t+1:LET g$="C:/machines/"+n$:GO SUB 8000:IF e THEN PRINT '"machines/";n$;" is on ";o$;": but"'"not on C: - install it first."'"Left alone.":GO TO 3040
+3070 PRINT '"machines/";n$;" is on ";o$;": too."'"The core uses the one on C:;"'"the copy on ";o$;": only confuses."
+3080 PRINT "R  rename it ";n$;".old (Enter)"'"D  delete it"'"L  leave it"
+3090 GO SUB 7100:IF k$=CHR$ 13 THEN LET k$="r"
+3100 IF k$="r" OR k$="R" THEN LET g$=o$+":/machines":LET f$=n$:LET h$=n$+".old":LET k=7:GO SUB 8000:PRINT ("Renamed "+h$) AND NOT e;("Not renamed (error "+STR$ e+"): is there a "+h$+"?") AND e:GO TO 3040
+3110 IF k$="l" OR k$="L" THEN PRINT "Left alone. C: still wins while"'"it is the boot card.":GO TO 3040
+3120 IF k$<>"d" AND k$<>"D" THEN GO TO 3090
+3130 PRINT "Delete it with all its files,"'"your own disks and tapes too";:LET y=0:GO SUB 7000:IF NOT y THEN GO TO 3080
+3140 PRINT "Answer Y to each Erase question.":LET h$=o$+":/machines/"+n$:LET x$="/carts/disks/tapes"
+3150 FOR i=1 TO 4:LET b$=h$:IF i<4 THEN LET b$=h$+x$(6*i-5 TO 6*i)
+3160 LET g$=b$+"/*.*":LET k=2:GO SUB 8000:LET g$=b$:LET k=4:GO SUB 8000:NEXT i
+3170 PRINT "Deleted" AND NOT e;("Not all deleted (error "+STR$ e+"): see "+h$) AND e:GO TO 3040
+7000 REM y/n question; y = the default (Enter)
+7010 PRINT " (";"Y/n" AND y;"y/N" AND NOT y;")? ";
+7020 GO SUB 7100:IF k$="y" OR k$="Y" THEN LET y=1
+7030 IF k$="n" OR k$="N" THEN LET y=0
+7040 IF k$<>"y" AND k$<>"Y" AND k$<>"n" AND k$<>"N" AND k$<>CHR$ 13 THEN GO TO 7020
+7050 PRINT ("Yes" AND y);("No" AND NOT y):RETURN
+7100 REM k$ = the next key pressed (INKEY$, no PAUSE: works with interrupts off)
+7110 IF INKEY$<>"" THEN GO TO 7110
+7120 LET k$=INKEY$:IF k$="" THEN GO TO 7120
+7130 RETURN
+8000 REM file operation k on g$ (and f$, h$); e = error code, 0 = done
+8010 POKE 23692,255:LET e=0:ON ERROR ERROR TO e:RETURN
+8020 IF k=1 THEN COPY f$ TO g$
+8030 IF k=2 THEN ERASE g$
+8040 IF k=3 THEN MKDIR g$
+8050 IF k=4 THEN RMDIR g$
+8060 IF k=5 THEN OPEN #4,"i>"+g$:CLOSE #4
+8070 IF k=6 THEN CD g$
+8080 IF k=7 THEN CD g$:MOVE f$ TO h$
+8090 RETURN
+8500 DATA "d32.rom","ddos10.rom","ddos12a.rom","d64_1.rom","d64_2.rom","d32next.cfg",""
+8510 DATA "extbas11.rom","bas13.rom","disk11.rom","d32next.cfg",""
+8600 DATA "dragon","dragonfb","coco","cocofb",""
