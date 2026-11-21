@@ -206,6 +206,8 @@ int main(int argc, char **argv) {
 	const char *tape_fn = nullptr;               // --tapelog: tape player MOTOR/TAPE events (see below)
 	const char *bus_fn = nullptr;                // --bus: bus trace since the last cold reset
 	bool no_ce = false, fwrom = true;
+	std::vector<std::string> res;                 // --res FILE,PAGE
+	const char *cfg_path = nullptr;
 	int coco = 0;
 	std::string type_str; long type_frame = 66;
 	DwServer dw;                                  // --becker (P2)
@@ -249,8 +251,10 @@ int main(int argc, char **argv) {
 		else if (a == "--tapelog") tape_fn = argv[++i];
 		else if (a == "--no-ce") no_ce = true;           // skip the ce check (speed: long runs)
 		else if (a == "--bus") bus_fn = argv[++i];
-		else if (a == "--no-fwrom") fwrom = false;       // no resource= ROMs in pages 12/13
+		else if (a == "--no-fwrom") fwrom = false;       // no ROMs in pages 12/13 (kept in SRAM, or the old resource= lines)
 		else if (a == "--xadc") xd_drop = atoi(argv[++i]);
+		else if (a == "--res") res.push_back(argv[++i]); // romsimp: resource=FILE,PAGE (e.g. d32next.cfg,15)
+		else if (a == "--cfgpath") cfg_path = argv[++i]; // the config block's core path (default /MACHINES/DRAGON/ or COCO)
 		else if (a == "--becker") becker = argv[++i];
 		else if (a == "--becker-out") becker_out = argv[++i];
 		else if (a == "--becker-log") dw.log = fopen(argv[++i], "w");
@@ -285,10 +289,15 @@ int main(int argc, char **argv) {
 	std::vector<uint8_t> img(12 * 16384);
 	{ uint32_t r = 12345; for (auto &b : img) { r = r * 1103515245 + 12345; b = r >> 16; } }
 	if (media_n) fw_load(MPAGE, img);
+	for (auto &r : res) {                          // as tbblue cores.c loadResource: 16 KiB pages from PAGE, nothing cleared after the file
+		size_t c = r.rfind(',');
+		if (c == std::string::npos) { fprintf(stderr, "--res FILE,PAGE\n"); return 2; }
+		fw_load(atoi(r.c_str() + c + 1), readfile(r.substr(0, c).c_str()));
+	}
 	if (cfg) {                                     // config=14,0 (cores.c layout)
 		for (int i = 0; i < 256; i++) fw_poke(14, i, 0);
 		fw_poke(14, 1, cfg_sd); fw_poke(14, 2, 0); fw_poke(14, 4, cfg_scan); fw_poke(14, 6, cfg_hsnd);
-		const char *path = coco ? "/MACHINES/COCO/" : "/MACHINES/DRAGON/";
+		const char *path = cfg_path ? cfg_path : coco ? "/MACHINES/COCO/" : "/MACHINES/DRAGON/";
 		for (int i = 0; path[i]; i++) fw_poke(14, 32 + i, path[i]);
 	}
 	bool keytest = !strcmp(test, "keys"), btntest = !strcmp(test, "buttons"), diagtest = !strcmp(test, "diag");

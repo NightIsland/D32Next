@@ -7,8 +7,9 @@
 
 static uint8_t sec[512];
 
-int bd_mount(int vol)
+int bd_mount(int vol, int now)
 {
+    (void)now;
     int cs = board_vols[vol].cs;
     return sd_init(cs) == 0 && sd_read(cs, 0, sec, 1) == 0 && sec[510] == 0x55 && sec[511] == 0xaa ? 0 : -1;
 }

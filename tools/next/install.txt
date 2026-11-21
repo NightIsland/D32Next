@@ -8,7 +8,7 @@
 70 LET s$=d$+s$(2 TO ):IF s$(LEN s$)<>"/" THEN LET s$=s$+"/"
 80 LET g$=s$+"INSTALL.BAS":LET k=5:GO SUB 8000:IF e THEN INPUT "Folder holding INSTALL.BAS (eg D:/)? ";LINE s$:GO TO 50
 90 LET o$="D":IF d$<>"C" THEN LET o$=d$
-100 CLS:PRINT "D32Next installer"'"Running from ";s$''"The cores must be on C:, the"'"card the Next boots from. A"'"core uses the first card with"'"machines/dragon (or coco):"'"C: first, so keep them on C:."
+100 CLS:PRINT "D32Next installer"'"Running from ";s$''"The cores must be on C:, the"'"card the Next boots from. A"'"core reads its ROMs and"'"settings from C: only."
 110 PRINT '"1 Install the cores on C:"'"2 Copy your ROM files to C:"'"3 Tidy up old folders on the"'"  other card"'"0 Quit"
 120 GO SUB 7100:IF k$<"0" OR k$>"3" THEN GO TO 120
 130 IF k$="0" THEN LET g$=s$:LET k=6:GO SUB 8000:CLS:GO TO 9990
@@ -24,11 +24,11 @@
 1070 IF y THEN LET c=c+1:LET k=3:LET g$="C:/machines":GO SUB 8000:LET g$=g$+"/"+m$:GO SUB 8000:LET g$="C:/machines/"+n$:GO SUB 8000
 1080 READ b$:IF b$="" THEN GO TO 1030
 1090 IF y THEN LET g$="C:/machines/"+n$+"/"+b$:LET f$=s$+"machines/"+n$+"/"+b$:LET k=3:IF b$(LEN b$)="/" THEN LET g$=g$( TO LEN g$-1):GO SUB 8000:GO TO 1080
-1095 IF y THEN GO SUB 2500
+1095 IF y THEN LET q=b$="d32next.cfg":GO SUB 2500
 1097 GO TO 1080
 1100 GO SUB 2000:GO TO 3000
-2000 REM 2: copy the ROMs (and d32next.cfg) into C:/machines/dragon and coco
-2010 LET n$="dragon":RESTORE 8500:GO SUB 2100:LET n$="coco":RESTORE 8510
+2000 REM 2: copy the ROMs into C:/machines/dragon and coco, then name them in its d32next.cfg
+2010 LET n$="dragon":LET z=8520:RESTORE 8500:GO SUB 2100:LET n$="coco":LET z=8530:RESTORE 8510
 2100 LET g$="C:/machines/"+n$:LET k=6:GO SUB 8000:IF e THEN PRINT '"No ";g$;" yet: install"'"its core first.":RETURN
 2110 PRINT '"Copy your ";n$;" ROM files"'"to C:";:LET y=1:GO SUB 7000:IF NOT y THEN RETURN
 2120 LET a$=o$+":/machines/"+n$:PRINT "Folder with the ROM files?"'"(Enter = ";a$;")":INPUT LINE b$:IF b$<>"" THEN LET a$=b$
@@ -36,13 +36,21 @@
 2135 PRINT "From ";a$
 2140 LET q=1:LET r=1:LET x=0
 2150 LET b$="":IF r THEN READ b$
-2160 IF b$="" THEN LET r=0:INPUT "Other file to copy (Enter=none)? ";LINE b$:IF b$="" THEN PRINT "ROMs: ";x;" failure(s).":RETURN
+2160 IF b$="" THEN LET r=0:INPUT "Other file to copy (Enter=none)? ";LINE b$:IF b$="" THEN PRINT "ROMs: ";x;" failure(s).":GO TO 2600
 2170 LET f$=a$+"/"+b$:LET g$="C:/machines/"+n$+"/"+b$:GO SUB 2500:GO TO 2150
 2500 REM copy f$ to g$ (name b$); q=1: ask before replacing; x counts failures
 2510 PRINT b$;": ";:LET h$=g$:LET g$=f$:LET k=5:GO SUB 8000:LET g$=h$:IF e THEN PRINT "not there":RETURN
 2520 GO SUB 8000:IF q AND NOT e THEN PRINT "already on C:."'"  Replace it";:LET y=0:GO SUB 7000:IF NOT y THEN RETURN
 2530 LET k=1:GO SUB 8000:IF e THEN PRINT "COPY FAILED (error ";e;")":LET x=x+1
 2540 RETURN
+2600 REM the standard ROMs on C: into d32next.cfg (appended lines win; the core rewrites the file)
+2610 LET w$="":RESTORE z
+2620 READ b$:IF b$="" THEN GO TO 2650
+2630 READ f$:LET g$="C:/machines/"+n$+"/"+f$:LET k=5:GO SUB 8000:IF NOT e THEN LET w$=w$+b$+"="+f$+CHR$ 10:PRINT b$;"=";f$
+2640 GO TO 2620
+2650 IF w$="" THEN PRINT "No standard ROMs on C: to set.":RETURN
+2660 PRINT "Set these in d32next.cfg";:LET y=1:GO SUB 7000:IF NOT y THEN RETURN
+2670 LET g$="C:/machines/"+n$+"/d32next.cfg":LET k=8:GO SUB 8000:PRINT ("ROMs set: the core starts with them." AND NOT e);("d32next.cfg NOT written (error "+STR$ e+")") AND e:RETURN
 3000 REM 3: old machines/<core> folders on the other card
 3010 INPUT ("Other card's drive (Enter = "+o$+")? ");LINE b$:IF b$<>"" THEN LET o$=b$(1):IF o$>="a" THEN LET o$=CHR$ (CODE o$-32)
 3020 IF o$="C" THEN PRINT "C: is the boot card.":RETURN
@@ -80,8 +88,11 @@
 8060 IF k=5 THEN OPEN #4,"i>"+g$:CLOSE #4
 8070 IF k=6 THEN CD g$
 8080 IF k=7 THEN CD g$:MOVE f$ TO h$
+8082 IF k=8 THEN OPEN #4,"a>"+g$:PRINT #4;CHR$ 10;w$;:CLOSE #4
 8085 REM (MOVE and ERASE "*.*" with a drive letter fail or misbehave in NextZXOS 2.06H: CD there first)
 8090 RETURN
-8500 DATA "d32.rom","ddos10.rom","ddos12a.rom","d64_1.rom","d64_2.rom","d32next.cfg",""
-8510 DATA "extbas11.rom","bas13.rom","disk11.rom","d32next.cfg",""
+8500 DATA "d32.rom","ddos10.rom","ddos12a.rom","d64_1.rom","d64_2.rom",""
+8510 DATA "extbas11.rom","bas13.rom","disk11.rom",""
+8520 DATA "rom","d32.rom","dos","ddos10.rom","d64rom1","d64_1.rom","d64rom2","d64_2.rom",""
+8530 DATA "ext","extbas11.rom","rom","bas13.rom","dos","disk11.rom",""
 8600 DATA "dragon","dragonfb","coco","cocofb",""

@@ -11,14 +11,17 @@
 // back) and "New tape" (the same form with the name only: <name>.CAS on the
 // other card, recorded to).  M5d: "ROMs" shows the BASIC and DOS ROMs
 // (media.c "Machine ROMs"); the ROM status: warnings on row 21, a missing
-// BASIC ROM or no machines/ folder on row 2 (above the list).  romsel (14 Nov): Enter opens the ROM page, three lines
+// BASIC ROM opens the ROM page (below).  romsel (14 Nov): Enter opens the ROM page, three lines
 // with the chosen files: Dragon "Dragon 32" (16 KiB, rom=), "Dragon 64" (IC17
 // + IC18, 16 KiB each, d64rom1= d64rom2=), "DOS ROM" (8 KiB, dos=); CoCo
 // "Color BASIC" (rom=), "Ext. BASIC" (ext=), "DOS ROM" (dos=), 8 KiB each.
-// Enter on a line lists "default (<standard name>)" (DOS: also "none") and
-// the folders and the files of that size in ROM_DIR; Backspace goes on to
-// the card list (then the page), so a ROM can come from any folder of either
-// card (hwfix: saved as "<vol>:/SFN/SFN", in ROM_DIR as its name).  Enter on
+// Enter on a line lists (DOS: "none" and) the folders and the files of that
+// size in ROM_DIR; Backspace goes on to the card list (then the page), so a
+// ROM can come from any folder of either card (romsimp: saved as its name
+// in ROM_DIR, "/SFN/SFN" elsewhere on C:, "1:/SFN/SFN" on D:; the page shows
+// "D:" before a ROM on the other card).  No ROM entries are set at first:
+// without a BASIC ROM the menu opens on this page ("Choose your ROM files",
+// menu_show; it mounts D: too, the first time the menu opens).  Enter on
 // one saves it, reloads the ROMs with a cold reset (as a DOS choice did) and
 // returns to the page.  Dragon:
 // the Dragon 32 line makes the machine a Dragon 32, the Dragon 64 line a D64;
@@ -85,8 +88,7 @@ static int msel;                             // main screen row
 #define S_ROM  M_SLOTS                       // browsing for ROM page line rl (from ROM_DIR)
 #define S_ROMS (M_SLOTS + 1)                 // the ROM page
 static int rl, nfix;                         // ROM page line 0-2; list entries kept first
-static const char *rlab[6] = { "Dragon 32", "Dragon 64", "DOS ROM", "Color BASIC", "Ext. BASIC", "DOS ROM" },
-                  *rdef[6] = { "d32.rom", "d64_1.rom", "ddos10.rom", "bas13.rom", "extbas11.rom", "disk11.rom" };
+static const char *rlab[6] = { "Dragon 32", "Dragon 64", "DOS ROM", "Color BASIC", "Ext. BASIC", "DOS ROM" };
 #define RNAME(l) ((l) == 2 ? dos_name : !(l) ? rom_name : coco ? ext_name : d64_name[0])   // the setting of line l
 static const char *mlabel[M_SLOTS + 11] = { "Drive 1", "Drive 2", "Drive 3", "Drive 4", "Tape", "Cart", "Rewind tape",
                                             "New disk", "Record", "New tape", "ROMs", "Machine", "Artefacts",
@@ -146,14 +148,13 @@ static void load(void)
             }
         return;
     }
-    for (int i = 0; i < (depth ? 1 : slot == S_ROM ? 1 + (rl == 2) : 0); i++) {   // parent entry / default, none: kept first
-        struct ent *e = &ents[i];
-        strcpy(e->name, depth ? ".." : i ? "none" : "default (");
-        if (!depth && !i) strcat(strcat(e->name, rdef[rl + 3 * coco]), ")");
+    if (depth || (slot == S_ROM && rl == 2)) {   // parent entry / DOS "none": kept first
+        struct ent *e = &ents[0];
+        strcpy(e->name, depth ? ".." : "none");
         e->dir = depth != 0;
         e->sfn[0] = 0;
         e->size = 0;
-        ord[i] = i;
+        ord[0] = 0;
         n_ent++;
     }
     nfix = n_ent;
@@ -219,7 +220,8 @@ static void main_draw(void)
         osd_text(1, 1, 38, ROM_DIR, A_BG);
         for (int r = 0; r < 3; r++) {
             char b[2 * ROMN + 4];
-            strcpy(b, basename_(RNAME(r)));
+            strcpy(b, RNAME(r)[0] == '1' ? "D:" : "");   // a ROM on the other card
+            strcat(b, basename_(RNAME(r)));
             if (r == 1 && !coco) strcat(strcat(b, " + "), basename_(d64_name[1]));
             osd_text(1, 3 + r, 12, rlab[r + 3 * coco], r == rl ? A_CUR : A_BG);
             osd_text(13, 3 + r, 26, b, r == rl ? A_CUR : A_DIR);
@@ -247,9 +249,6 @@ static void main_draw(void)
         osd_text(12, 3 + r, 27, v, *v || ROW_SLOT(r) >= 0 ? (r == msel ? A_CUR : A_DIR) : a);
         if (r < 4 && mslot[r].path[0] && mslot[r].ro) osd_text(36, 3 + r, 3, "RO", r == msel ? A_CUR : A_INFO);
     }
-    // row 2 (P1: was 20, which the CoCo's list now reaches with the Becker row)
-    if (rom_cards[0]) osd_text(1, 2, 38, rom_cards, A_BAR);   // no card has machines/<dragon|coco>/
-    else if (rom_err) { osd_text(1, 2, 16, "No BASIC ROM in ", A_BAR); osd_text(17, 2, 22, ROM_DIR, A_BAR); }
     osd_text(1, 21, 38, rom_msg, A_INFO);
     if (status[0]) osd_text(1, 22, 38, status, A_INFO);
     osd_text(1, 23, 38, slot == S_ROMS ? "Enter choose  Bksp back  Esc close" : "Enter choose  Bksp eject  Esc close", A_INFO);
@@ -320,8 +319,8 @@ static void enter(void)
         strcat(disp, "/");
         strcat(disp, e->name);
     } else if (slot == S_ROM) {              // a ROM (default, none): saved, ROMs reloaded, cold reset
-        // in ROM_DIR its name, elsewhere (another folder or card) its path
-        const char *n = !e->sfn[0] ? (e->name[0] == 'n' ? "none" : rdef[rl + 3 * coco]) : strcmp(path, ROM_DIR) ? f : e->sfn;
+        // in ROM_DIR its name, elsewhere on C: "/SFN/SFN", on D: "1:/SFN/SFN"
+        const char *n = !e->sfn[0] ? "none" : strcmp(path, ROM_DIR) ? f + 2 * (*f == '0') : e->sfn;
         char *d = RNAME(rl), *o;
         if (strlen(n) >= ROMN) { status = "Path too long"; menu_draw(); return; }
         strcpy(d, n);
@@ -466,10 +465,8 @@ void menu_key(int k)
 void menu_open(void)
 {
     if (slot < 0) { main_draw(); return; }
-    for (int v = 0; v < BOARD_VOLUMES; v++)
-        if (!mounted[v]) mounted[v] = bd_mount(v) == 0;
-    if (slot == S_ROM) {                     // ROM_DIR on the home card
-        vol = home;
+    if (slot == S_ROM) {                     // ROM_DIR on C:
+        vol = 0;
         depth = stack[0].sel = stack[0].top = 0;
         strcpy(path, ROM_DIR);
         strcpy(disp, ROM_DIR + 2);
@@ -494,10 +491,13 @@ void menu_open(void)
 
 void menu_set_mounted(int v, int m) { mounted[v] = m; }
 
-void menu_show(void)
+void menu_show(void)                         // the menu opens: D: is mounted now (romsimp)
 {
-    slot = -1;
+    for (int v = 0; v < BOARD_VOLUMES; v++)
+        if (!mounted[v]) mounted[v] = bd_mount(v, 1) == 0;
+    other = mounted[1];
+    slot = rom_err ? S_ROMS : -1;            // no BASIC ROM (first start): the ROM page
     nf = 0;
-    status = "";
+    status = rom_err ? "Choose your ROM files" : "";
     main_draw();
 }

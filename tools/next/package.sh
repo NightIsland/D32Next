@@ -10,21 +10,23 @@
 #              copied if both are there)
 #              (ROMs are never in git; a standalone bitstream already holds
 #              them, the files are copied anyway); ROMDIR "none" = the public
-#              package: no ROMs are checked or copied and RESOURCES=0
+#              package: no ROMs are checked or copied, d32next.cfg names none
 #   OUTDIR     created: OUTDIR/machines/DIR/{core.bit, core3.bit, core.cfg,
-#              README.txt, d32.rom, ddos10.rom, carts/, disks/, tapes/}
+#              d32next.cfg, README.txt, d32.rom, ddos10.rom, carts/, disks/, tapes/}
 #   DIR, NAME  optional: core directory (default dragon) and menu name
 #              (default "Dragon 32/64"), e.g. dragonfb "Dragon HDMI-FB" to
-#              keep a second build on the same card
+#              keep a second build on the same card.  romsimp: d32next.cfg
+#              (the settings, core.cfg resource=d32next.cfg,15) only in the
+#              family folder (dragon, coco); another DIR (the fb builds) uses
+#              the family folder's ROMs and settings: no d32next.cfg and no
+#              resource= line there
 #   NXI_IMAGE=pic.png  (environment) splash for the 26.11 core browser
 #              (core.nxi via tools/next/mknxi.py); default: the user's own machine,
 #              tools/next/splash/dragon.png or coco.png
-#   RESOURCES=0  (environment) core.cfg without the resource= lines: the
-#              core's helper loads the ROMs from the card (M5d; README.txt)
 #   MACHINE=coco (environment, M7) a CoCo bitstream (D32_MACHINE=coco):
 #              DIR default coco, NAME "Tandy CoCo 1/2", ROMDIR must hold
 #              extbas11.rom, bas13.rom and disk11.rom (8 KiB each), core.cfg
-#              from tools/next/core_coco.cfg (no resource= lines), media:
+#              from tools/next/core_coco.cfg, media:
 #              carts/TESTAUTO.ROM, TESTEXEC.ROM, tapes/TESTMC.CAS
 #
 # The media directories get our own test files (docs/TESTPLAN.md):
@@ -79,6 +81,16 @@ for c in sorted(glob.glob(os.path.join(os.path.dirname(os.path.abspath(d)), '*',
     assert os.path.realpath(here) != os.path.realpath(d) or p == data, c + ': payload differs from ' + src
 PY
 }
+# core.cfg (template $1) and, in the family folder, d32next.cfg with the
+# lines $2...: ROM names when the package has the ROMs, else blank
+cfgs() {
+    t=$1; shift
+    if [ "$dir" = "${MACHINE:-dragon}" ]; then
+        sed "s|^name=.*|name=$name|" "$t" > "$d/core.cfg"
+        printf '%s\n' "$@" > "$d/d32next.cfg"
+    else sed "s|^name=.*|name=$name|; /^resource=d32next.cfg/d" "$t" > "$d/core.cfg"; fi
+    grep -q "^name=$name\$" "$d/core.cfg" || { echo "core.cfg: name line missing" >&2; exit 1; }
+}
 installer() {
     { cat "$here/install.txt"
       for m in "$out"/machines/*/; do
@@ -103,7 +115,8 @@ if [ "${MACHINE:-dragon}" = coco ]; then           # M7: the CoCo bitstream
     mkdir -p "$d/carts" "$d/disks" "$d/tapes"
     cores
     cp "$root/fw/d32mon.bin" "$d/"              # M11: the CPU debug monitor (F9)
-    sed "s|^name=.*|name=$name|" "$here/core_coco.cfg" > "$d/core.cfg"
+    if [ -n "$pub" ]; then cfgs "$here/core_coco.cfg" machine=coco ext= rom= dos=
+    else cfgs "$here/core_coco.cfg" machine=coco ext=extbas11.rom rom=bas13.rom dos=disk11.rom; fi
     python3 "$here/mknxi.py" "${NXI_IMAGE:-$here/splash/coco.png}" "$d/core.nxi"
     python3 "$root/tools/cart/mkcart.py" auto "$d/carts/TESTAUTO.ROM"
     python3 "$root/tools/cart/mkcart.py" exec "$d/carts/TESTEXEC.ROM"
@@ -115,10 +128,14 @@ Built $(date -u +%Y-%m-%d) from $(cd "$here/../.." && git describe --always --di
 Bitstream: $(basename "$bit"), $(size "$bit") bytes
 
 A 64K CoCo 2 (XRoar's "cocous": NTSC, 720x480p60 on HDMI; or a PAL build).
-ROMs, loaded by the core from machines/coco/ (also the fb build): extbas11.rom (Extended Colour
-BASIC 1.1), bas13.rom (Colour BASIC 1.3), disk11.rom (RS-DOS / Disk Extended
-Colour BASIC 1.1); others may be named in d32next.cfg (ext=, rom=, dos=), the
-DOS also in the media menu's "ROMs" row.$([ -n "$pub" ] && printf '\nNo ROMs are included: copy your own into machines/coco/ (GUIDE.md section 2).')
+ROMs: the core loads the files named in machines/coco/d32next.cfg (also the
+fb build; ext=, rom=, dos=), usually extbas11.rom (Extended Colour BASIC 1.1),
+bas13.rom (Colour BASIC 1.3) and disk11.rom (RS-DOS 1.1) in machines/coco/.
+Choose them on the media menu's ROM page, which opens by itself while no
+BASIC ROM is chosen, or let INSTALL.BAS copy them and fill them in.$([ -n "$pub" ] && printf '\nNo ROMs are included: copy your own into machines/coco/ (GUIDE.md section 2).')
+Keep this folder on the Next's boot card (C:): the core reads its ROMs and
+settings from there only; a ROM on the other card is used only if you choose
+it on the ROM page.
 Media menu: F11 or NMI+M, as on the Dragon core.  "New disk" makes a blank
 .DSK (35/40/80 tracks); DSKINI0 formats it.  "Artefacts" switches the PMODE 4
 artefact colours (off, blue/red, red/blue).
@@ -148,9 +165,11 @@ done
 mkdir -p "$d/carts" "$d/disks" "$d/tapes"
 cores                               # core.bit, core3.bit (26.11 firmware: issue 5 loads core3.bit)
 cp "$root/fw/d32mon.bin" "$d/"       # M11: the CPU debug monitor overlay (F9; fw/Makefile)
-res=${RESOURCES:-1}; [ -n "$pub" ] && res=0
-sed "s|^name=.*|name=$name|" "$here/core.cfg" | { [ "$res" = 0 ] && grep -v '^resource=' || cat; } > "$d/core.cfg"
-grep -q "^name=$name\$" "$d/core.cfg" || { echo "core.cfg: name line missing" >&2; exit 1; }
+if [ -n "$pub" ]; then cfgs "$here/core.cfg" machine=d32 rom= dos= d64rom1= d64rom2=
+else case "$opt" in
+    *d64_1*) cfgs "$here/core.cfg" machine=d32 rom=d32.rom dos=ddos10.rom d64rom1=d64_1.rom d64rom2=d64_2.rom ;;
+    *) cfgs "$here/core.cfg" machine=d32 rom=d32.rom dos=ddos10.rom d64rom1= d64rom2= ;;
+esac; fi
 python3 "$here/mknxi.py" "${NXI_IMAGE:-$here/splash/dragon.png}" "$d/core.nxi"
 python3 "$root/tools/cart/mkcart.py" auto "$d/carts/TESTAUTO.ROM"
 python3 "$root/tools/cart/mkcart.py" exec "$d/carts/TESTEXEC.ROM"
@@ -163,30 +182,27 @@ Built $(date -u +%Y-%m-%d) from $(cd "$here/../.." && git describe --always --di
 Bitstream: $(basename "$bit"), $(size "$bit") bytes
 
 Files: core3.bit (System/Next 26.11 firmware on KS3), core.bit (same, for older firmware),
-core.cfg, $([ -n "$pub" ] && echo "core.nxi, d32mon.bin.  No ROMs are included: copy your own into
+core.cfg, d32next.cfg (settings), $([ -n "$pub" ] && echo "core.nxi, d32mon.bin.  No ROMs are included: copy your own into
 machines/dragon/ (GUIDE.md section 2): ")d32.rom (Dragon 32 BASIC, CRC-32 E3879310), ddos10.rom
 (DragonDOS 1.0, CRC-32 B44536F6)$(case "$opt" in *ddos12a*) echo ", ddos12a.rom (DragonDOS 1.2a, D4041F0A)";; esac)$(case "$opt" in *d64_1*) echo ", d64_1.rom + d64_2.rom (Dragon 64 BASIC)";; esac).
-core.cfg $( [ "$res" = 0 ] && echo "has no resource= lines" || echo "has the resource= lines").
 
-ROMs: the core loads its BASIC and DOS ROM from machines/dragon/ itself (also
-the fb build; d32next.cfg is there too): d32.rom
-and the DOS chosen in the media menu's "ROMs" row (none, or any 8 KiB file
-there), saved in d32next.cfg as rom=... and dos=... (default d32.rom and
-ddos10.rom; dos=none: no DOS).  Changing the DOS restarts the Dragon (cold
-reset, memory cleared).  Known ROMs are checked by CRC-32; another file is
-used with a warning on the menu.  If the BASIC ROM is missing, the menu opens
-and names the file.
+ROMs: the core loads the files named in machines/dragon/d32next.cfg (also the
+fb build): rom= (Dragon 32 BASIC), dos= (none: no DOS), d64rom1=/d64rom2=
+(Dragon 64).  A name alone is a file in machines/dragon/.  Choose them on the
+media menu's ROM page (F11, "ROMs"), which opens by itself while no BASIC ROM
+is chosen, or let INSTALL.BAS copy your ROMs and fill the names in.
+Changing a ROM restarts the Dragon (cold reset, memory cleared).  Known ROMs
+are checked by CRC-32; another file is used with a warning on the menu.
+Keep this folder on the Next's boot card (C:): the core reads its ROMs and
+settings from there only; a ROM on the other card (D:) is used only if you
+choose it on the ROM page (shown there as "D:...").
 Dragon 64: the menu's "Machine" row switches between Dragon 32 and Dragon 64
-(saved as machine=d32 / machine=d64; cold reset).  The Dragon 64 needs
-d64_1.rom (IC17, 32K-mode BASIC) and d64_2.rom (IC18, 64K-mode BASIC) there;
+(saved as machine=d32 / machine=d64; cold reset).  The Dragon 64 needs its
+two ROMs (IC17, 32K-mode BASIC and IC18, 64K-mode BASIC; chosen on the ROM
+page's Dragon 64 line, e.g. d64_1.rom, which takes d64_2.rom with it);
 without them it stays a Dragon 32 and the menu says so.  EXEC (no address)
 starts the Dragon 64's 64K mode.
-core.cfg's two resource= lines are optional.  With them the Next firmware
-loads d32.rom and ddos10.rom as well and the Dragon starts at once; if you
-chose another DOS, the Dragon restarts once more a moment after starting.
-Without them (delete the lines, or package with RESOURCES=0) the Dragon
-starts when the core has read the ROMs from the card, a fraction of a second
-later, with your choice straight away.
+$([ "$dir" = dragon ] && printf '%s\n' 'core.cfg loads d32next.cfg for the core (resource=d32next.cfg,15): the Next' 'firmware stops with "ERROR" if that file is missing, so keep it.')
 carts/  8 or 16 KiB cartridge ROMs
         TESTAUTO.ROM starts by itself; TESTEXEC.ROM: EXEC 49152
 disks/  DragonDOS images: VDK, or raw 180/360/720 KiB

@@ -7,7 +7,9 @@
 # bitstream with package.sh into a temporary directory and checks INSTALL.TXT:
 # one DATA list per folder, each file and folder of the tree exactly once,
 # folders before their files, the "*" end marker, line numbers below 9990
-# (the program's end); INSTALL.BAS exists and bas2txt gives the same lines.
+# (the program's end); core.cfg has resource=d32next.cfg,15 and the folder a
+# d32next.cfg with no ROMs chosen in dragon and coco only (romsimp); INSTALL.BAS
+# exists and bas2txt gives the same lines.
 # The installer itself was run in the ZEsarUX emulator (NextZXOS 2.06H, two
 # SD cards): docs/progress/installer.md.
 set -e
@@ -54,7 +56,16 @@ for n in got:
     for k, f in enumerate(got[n]):
         if '/' in f.rstrip('/'):
             assert f[:f.rindex('/') + 1] in got[n][:k], (n, f, 'folder first')
-print('INSTALL.TXT: %d folders, %d entries OK' % (len(got), sum(map(len, got.values()))))
+for n in got:   # romsimp: settings preloaded by the firmware in the family folders only
+    cfg = open(os.path.join(o, 'machines', n, 'core.cfg')).read().split('\n')
+    res = [l for l in cfg if l.startswith('resource=')]
+    fam = n in ('dragon', 'coco')
+    assert res == (['resource=d32next.cfg,15'] if fam else []), (n, res)
+    assert ('d32next.cfg' in got[n]) == fam, (n, 'd32next.cfg')
+    if fam:
+        d = open(os.path.join(o, 'machines', n, 'd32next.cfg')).read()
+        assert d == ('machine=d32\nrom=\ndos=\nd64rom1=\nd64rom2=\n' if n == 'dragon' else 'machine=coco\next=\nrom=\ndos=\n'), (n, d)
+print('INSTALL.TXT: %d folders, %d entries OK; core.cfg resource= and d32next.cfg OK' % (len(got), sum(map(len, got.values()))))
 PY
 [ -f "$o/INSTALL.BAS" ] || { echo "no INSTALL.BAS (TXT2BAS?)" >&2; exit 1; }
 b=$(dirname "$(command -v "${TXT2BAS:-txt2bas}")")/bas2txt

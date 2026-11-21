@@ -6,11 +6,13 @@
 //   pages    0-2   tape recorder ring (dragon_core)    0x000000-0x00BFFF
 //   page     3     recorder work: CUE list, pulses     0x00C000-0x00FFFF
 //   pages   4-11   the .CAS being recorded, <= 128 KiB 0x010000-0x02FFFF
-//   pages  12-13   machine ROMs: the firmware's resources, or loaded here (M5d)
+//   pages  12-13   machine ROMs, loaded here (M5d)
 //   page   14      Next firmware config page (256 B at 0, read by the board at
 //                  power-on); from 0x800 the helper's buffers (M5h, media.h):
 //                  transfer buffer 0x038800, menu entries 0x039000-0x03BFFF
-//   page   15      Dragon 64 IC18 ROM (M6; page 12: IC17)
+//   page   15      d32next.cfg as the Next firmware loaded it (core.cfg
+//                  resource=, romsimp; main.c copies it), then the Dragon
+//                  64 IC18 ROM (M6; page 12: IC17)
 //   pages  16-21   Next firmware pages - not used
 //   pages  22-46   tape image + its CUE table, <= 400 KiB  0x058000-0x0BBFFF
 //   page   47      cartridge image, 16 KiB             0x0BC000-0x0BFFFF
@@ -126,14 +128,12 @@ char scratch[176];                            // media_init's settings line (<= 
                                               // menu.c enter()'s path (they never overlap)
 void media_init(int pass)                      // 0: machine=, rom=, dos= (the ROMs), 1: the media
 {
-    for (uint32_t o = 0;;) {
-        int h = bd_open(strcat(strcpy(path, ROM_DIR), "d32next.cfg"), BD_READ), n = h < 0 ? 0 : bd_read(h, o, scratch, sizeof scratch - 1);
-        if (h >= 0) bd_close(h);
-        if (n <= 0) break;
+    for (const char *s = (const char *)(SRAM + SLOT_CFGT); *s; ) {   // the settings text (main.c)
+        int n = 0;
+        while (*s && *s != '\n' && n < (int)sizeof scratch - 1) scratch[n++] = *s++;
+        if (*s == '\n') s++;
         scratch[n] = 0;
-        char *e = strchr(scratch, '\n'), *v = strchr(scratch, '='), *bar;
-        if (e) *e = 0;
-        o += e ? (uint32_t)(e - scratch) + 1 : (uint32_t)n;
+        char *v = strchr(scratch, '='), *bar;
         if (!v) continue;
         *v++ = 0;
         if (!pass && !strcmp(scratch, "machine")) machine64 = !coco && !strncmp(v, "d64", 3);
@@ -486,34 +486,35 @@ int media_mount(int s, const char *path, const char *name, int save)
 
 // ---- machine ROMs (M5d) -----------------------------------------------------------
 //
-// The Next firmware may have loaded d32.rom / ddos10.rom into the ROM pages
-// already (core.cfg resource=).  The core runs the ROMs in place from the
-// pages (M5h; the board reads them at power-on for the CRCs) and is held
-// until main() has looked at the BASIC ROM's CRC: a known one starts the
-// Dragon at once, as fast as before.  media_init then loads the chosen files
-// (settings rom=, dos=) from ROM_DIR into the pages; when they differ from
-// what the core runs, the core is paused before the first changed word is
-// written and then cold-reset (a hard reset with the RAM cleared, as XRoar's
-// after a ROM change: one more reset ~0.2 s after boot).  Without firmware ROMs
-// the core is still held, so that is its first start.  A file that is
-// missing or has the wrong size: the loaded ROM is kept if it is a known
-// one, else BASIC -> error message on the OSD (the core runs whatever is in
-// its ROM), DOS -> none.  Unknown CRCs are used, with a warning.
+// romsimp (21 Nov): core.cfg has no ROM resource= lines and there are no
+// default names: the ROMs are what d32next.cfg names (blank until chosen on
+// the ROM page, or by the installer).  The ROM pages may still hold a known
+// ROM (SRAM kept over a core reboot; the testbench's firmware ROMs).  The
+// core runs the ROMs in place from the pages (M5h; the board reads them at
+// power-on for the CRCs) and is held until main() has looked at the BASIC
+// ROM's CRC.  media_init then loads the chosen files into the pages; when
+// they differ from what the core runs, the core is paused before the first
+// changed word is written and then cold-reset (a hard reset with the RAM
+// cleared, as XRoar's after a ROM change).  Nothing chosen and a known ROM
+// in the page: the core starts with it at once.  A file that is not
+// chosen, missing or the wrong size: a known loaded ROM is kept, else BASIC
+// -> rom_err (the menu opens on the ROM page, menu.c), DOS -> none.
+// Unknown CRCs are used, with a warning.
 // M6: machine=d64 (settings, menu row "Machine") makes the Dragon a Dragon
-// 64: d64rom1= (IC17, 32K-mode BASIC; default d64_1.rom) to page 12 and
-// d64rom2= (IC18, 64K-mode BASIC; default d64_2.rom) to page 15, the board
-// loads both (HW_ROM [3]).  If either is missing or has the wrong size, the
-// Dragon stays (or becomes) a Dragon 32 with rom= and the menu says why.
+// 64: d64rom1= (IC17, 32K-mode BASIC) to page 12 and d64rom2= (IC18, 64K-mode
+// BASIC) to page 15, the board loads both (HW_ROM [3]).  If either is not
+// there, the Dragon stays (or becomes) a Dragon 32 with rom= and the menu
+// says why.
 // romsel: the menu's ROM page sets rom=, d64rom1=/d64rom2=, ext=, dos= to any
-// file of the right size in ROM_DIR; the firmware's preloaded ROMs are used
-// as they are only when the names are the defaults (below).
+// file of the right size: its name in ROM_DIR, "/SFN/SFN" elsewhere on C:,
+// "1:/SFN/SFN" on D: (the only way a ROM comes from D:).
 
 #define PG_ROM  0x030000u                      // page 12 (ks3_board ROM_PAGE)
 #define PG_DOS  0x034000u                      // page 13 (DOS_PAGE), 8 KiB
 #define PG_ROM2 0x03C000u                      // page 15 (ROM2_PAGE): Dragon 64 IC18
-char rom_name[ROMN] = "d32.rom", dos_name[ROMN] = "ddos10.rom", ext_name[ROMN] = "extbas11.rom", d64_name[2][ROMN] = { "d64_1.rom", "d64_2.rom" };
-char rom_msg[48], rom_dir[24], rom_cards[40];
-uint8_t rom_err, machine64, coco, art_mode, turbo, mmu, fastdisk, home, other, becker;
+char rom_name[ROMN], dos_name[ROMN], ext_name[ROMN], d64_name[2][ROMN];   // blank: not chosen (romsimp)
+char rom_msg[48], rom_dir[24];
+uint8_t rom_err, machine64, coco, art_mode, turbo, mmu, fastdisk, other, becker;
 
 int rom_known(uint32_t crc, int kind)
 {
@@ -547,16 +548,15 @@ int media_roms(int force)                      // force: the menu changed the ch
     }
     int fw = (st & ROM_D64) || rom_known(lcrc[0], coco ? 7 : 0), dos = (st & ROM_DOS) && strcmp(dos_name, "none"), reload = force;
     int d64 = machine64 && !coco, two = d64 || coco;   // CoCo (M7): ext + bas in the ROM page, as the D64's two ROMs
-    if (fw && !d64 && !strcmp(rom_name, coco ? "bas13.rom" : "d32.rom") && (!coco || !strcmp(ext_name, "extbas11.rom")) &&
-        (!(st & ROM_DOS) || !strcmp(dos_name, coco ? "disk11.rom" : "ddos10.rom")))
-        HW_ROM = 1;                            // the firmware's defaults: start the core now (a changed file reloads below)
+    if (fw && !d64 && !*rom_name && (!coco || !*ext_name) && (!(st & ROM_DOS) || !*dos_name))
+        HW_ROM = 1;                            // nothing chosen, a known ROM in the page: start the core with it now
     rom_msg[0] = 0;
     rom_err = 0;
     for (int k = 0; d64 && k < 2; k++) {       // both Dragon 64 ROMs there? else a Dragon 32
-        cpy(strchr(d64_name[k], ':') ? path : cpy(path, ROM_DIR), d64_name[k]);   // a name in ROM_DIR, or a path
-        int h = bd_open(path, BD_READ), bad = h < 0 || bd_size(h) != 16384;
+        cpy(strchr(d64_name[k], '/') ? path : cpy(path, ROM_DIR), d64_name[k]);   // a name in ROM_DIR, or a path
+        int h = *d64_name[k] ? bd_open(path, BD_READ) : -1, bad = h < 0 || bd_size(h) != 16384;
         if (h >= 0) bd_close(h);
-        if (bad) { cpy(cpy(cpy(rom_msg, basename_(path)), h < 0 ? ": missing" : ": wrong size"), ", D32"); d64 = 0; two = 0; }
+        if (bad) { cpy(cpy(cpy(rom_msg, *d64_name[k] ? basename_(path) : "D64 ROM"), h < 0 ? *d64_name[k] ? ": missing" : ": not chosen" : ": wrong size"), ", D32"); d64 = 0; two = 0; }
     }
     for (int k = 0; k < 3; k++) {              // BASIC (D64: IC17; CoCo: Extended BASIC), D64 IC18 (CoCo: Colour BASIC), DOS
         if ((k == 1 && !two) || (k == 2 && !dos)) continue;
@@ -564,9 +564,9 @@ int media_roms(int force)                      // force: the menu changed the ch
         uint32_t n = k == 2 || coco ? 8192 : 16384, base = k == 2 ? PG_DOS : !k ? PG_ROM : coco ? PG_ROM + 8192 : PG_ROM2, fc = 0;
         cc = c;                                // D64 IC18 / CoCo BASIC: cc goes on over both (the board's ROMCRC)
         c = ~0u;
-        cpy(strchr(nm, ':') ? path : cpy(path, ROM_DIR), nm);
-        int h = bd_open(path, BD_READ);
-        if (h < 0) why = "missing";
+        cpy(strchr(nm, '/') ? path : cpy(path, ROM_DIR), nm);   // a name in ROM_DIR, or a path ("/.." C:, "1:/.." D:)
+        int h = *nm ? bd_open(path, BD_READ) : -1;
+        if (h < 0) why = *nm ? "missing" : "not chosen";
         else if (bd_size(h) != n) why = "wrong size";
         for (int ps = 0; ps <= (k == 2) && !why; ps++)  // a DOS twice: its CRC as loaded (mirrored)
             for (uint32_t o = 0; o < n; o += HBUF_SIZE) {
@@ -587,7 +587,7 @@ int media_roms(int force)                      // force: the menu changed the ch
         con_putc('\n');
         char *p = rom_msg[0] ? 0 : rom_msg;    // the first issue is shown
         if (why) {
-            if (p) cpy(cpy(cpy(cpy(p, basename_(nm)), ": "), why), fw ? ", firmware's kept" : k == 2 ? ", no DOS" : "");
+            if (p) cpy(cpy(cpy(cpy(p, *nm ? basename_(nm) : k == 2 ? "DOS" : "BASIC"), ": "), why), fw ? ", loaded one kept" : k == 2 ? ", no DOS" : "");
             if (!fw) { if (k == 2) dos = 0; else rom_err = 1; }
             else if (why[0] == 'r') reload = -1;       // a page is half written: no reload now
             if (k == 0) { d64 = 0; if (!coco) two = 0; }

@@ -11,7 +11,7 @@
 
 typedef int (*bd_list_cb)(void *ctx, const char *name, const char *sfn, uint32_t size, int isdir);
 
-int      bd_mount(int vol);                                     // 0 = mounted
+int      bd_mount(int vol, int now);                            // 0 = mounted (now 0: on first use)
 int      bd_open(const char *path, int mode);                   // handle >= 0, or -1
 int      bd_read(int h, uint32_t ofs, void *buf, uint32_t n);   // bytes read, or -1
 int      bd_write(int h, uint32_t ofs, const void *buf, uint32_t n);

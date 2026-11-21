@@ -3,7 +3,8 @@
 // images live whole in SRAM (region map in media.c and docs/BOARD.md), the
 // core reads/writes them there (dragon_core mr_* registers); disk writes go
 // back to the image file on the SD card (write-back), the last mounts are
-// kept in the settings file (ROM_DIR d32next.cfg).
+// kept in the settings file (ROM_DIR d32next.cfg; read at start-up from
+// the copy the Next firmware preloads into SRAM page 15, main.c).
 #pragma once
 #include <stdint.h>
 
@@ -21,6 +22,8 @@ extern struct mslot mslot[M_SLOTS];
 #define SLOT_HBUF   0x038800u          // media transfer buffer, 2 KiB
 #define HBUF_SIZE   2048u
 #define SLOT_ENTS   0x039000u          // menu entry list (menu.c), < 7 KiB
+#define SLOT_CFGT   SLOT_ENTS          // at start-up: the settings text (main.c -> media_init)
+#define CFG_MAX     4096
 extern const char *media_msg;          // result of the last mount/eject (for the menu)
 
 void media_init(int pass);             // settings file: 0 the machine ROMs (starts the core), 1 remount the media
@@ -32,17 +35,17 @@ void media_poll(void);                 // write-back, deferred tape insertion, r
 // d = M_REC: an empty "<other>:/<name>.CAS", recorded to
 int  media_new(int d, const char *name, int tracks, int sides);   // 0 = ok
 
-// machine ROMs (M5d): files in ROM_DIR on the home card, chosen in the
-// settings file (rom=, dos=; dos=none: no DOS; Dragon 64: d64rom1=, d64rom2=); see media.c "Machine ROMs"
-// M7: the CoCo bitstream uses <home>:/machines/coco/ (BASIC = ext= Extended Colour
+// machine ROMs (M5d): files chosen in the settings file (rom=, dos=; dos=none:
+// no DOS; Dragon 64: d64rom1=, d64rom2=; blank: not chosen yet); see media.c "Machine ROMs"
+// M7: the CoCo bitstream uses 0:/machines/coco/ (BASIC = ext= Extended Colour
 // BASIC 8K at $8000 + rom= Colour BASIC 8K at $A000, dos= the RS-DOS ROM)
-// home: the first card (volume 0, then 1) with machines/<dragon|coco>/ (main.c);
-// other: the second card if mounted, else home (menu start, new disks/tapes)
-extern char rom_dir[24];               // "<home>:/machines/dragon/" or .../coco/
-extern char rom_cards[40];             // "" or, no card had the folder: which cards were searched (menu)
-extern uint8_t home, other;
+// romsimp: the family folder is on C: (volume 0, the boot card; board_cfg.h);
+// other: D: once the menu has mounted it, else C: (menu start, new disks/tapes)
+extern char rom_dir[24];               // "0:/machines/dragon/" or .../coco/ (also the fb builds)
+extern uint8_t other;
 #define ROM_DIR rom_dir
-// a ROM setting: a file name in ROM_DIR, or (ROM page, from any card or folder) "<vol>:/SFN/SFN"
+// a ROM setting: a file name in ROM_DIR, "/SFN/SFN" elsewhere on C:, "1:/SFN/SFN" on D:
+// (only chosen on the ROM page)
 #define ROMN 40                        // "1:/" + two 8.3 folders + an 8.3 name
 char *basename_(const char *n);        // the file name of a ROM setting (after the last '/')
 extern char rom_name[ROMN], dos_name[ROMN], ext_name[ROMN], d64_name[2][ROMN];   // d64_name: settings d64rom1=, d64rom2= (romsel)

@@ -1,5 +1,5 @@
-// main.c - D32Next helper firmware: mounts both SD cards, remounts the last
-// media (settings file), runs the OSD media menu while it is open (hotkey F11
+// main.c - D32Next helper firmware: mounts the boot card (C:), reads the
+// settings (preloaded by the Next firmware), remounts the last media, runs the OSD media menu while it is open (hotkey F11
 // / NMI+M in hardware) and the media manager's write-back at all times; on
 // testbench request (HW_TEST) a FatFs write test and an SRAM window test.
 // M11: loads the CPU debug monitor overlay (d32mon.bin, mon.h) into SRAM and
@@ -15,7 +15,7 @@
 #include "build_id.h"
 #include <string.h>
 
-struct board_vol board_vols[BOARD_VOLUMES] = BOARD_VOL_TABLE;
+const struct board_vol board_vols[BOARD_VOLUMES] = BOARD_VOL_TABLE;
 
 // PS/2 set 2 (E0 prefix in bit 8) and membrane key index -> menu key
 static int ps2_key(int c)
@@ -151,12 +151,13 @@ static void sram_test(void)
     con_putc('\n');
 }
 
-// raw block write/read on the external card (CS1), LBA 80000 (free space of
+// raw block write/read on the other card (D:), LBA 80000 (free space of
 // the test image): the SD driver's CMD24/CMD17 path without FatFs
 static void raw_test(void)
 {
     uint8_t b[512];
     int bad = 0;
+    bd_mount(1, 1);
     for (int i = 0; i < 512; i++) b[i] = (uint8_t)(i ^ 0x5a);
     if (sd_write(board_vols[1].cs, 80000, b, 1)) bad = -1;
     for (int i = 0; i < 512; i++) b[i] = 0;
@@ -168,40 +169,41 @@ static void raw_test(void)
 int main(void)
 {
     // M5d: the core waits after the power-on load until media_init(0) has
-    // read the ROM choice (d32next.cfg) from the internal card and loaded it:
-    // one cold start, already in that configuration.  With a known BASIC ROM
-    // (the firmware's resource) sd.c starts the core anyway HOLD_CAP from
+    // read the ROM choice (d32next.cfg) and loaded the ROMs from C: one cold
+    // start, already in that configuration.  With a known BASIC ROM already
+    // in its page (kept in SRAM) sd.c starts the core anyway HOLD_CAP from
     // here (card slow: media_roms reloads later, docs/MEDIA.md M5d)
     while (HW_ROM & ROM_BUSY) ;
-    if ((coco = HW_ROM >> 6 & 1)) {           // M7: CoCo bitstream, its own ROM directory and settings
-        strcpy(rom_name, "bas13.rom"); strcpy(dos_name, "disk11.rom");
-        art_mode = HW_VIDEO & 3;               // the board's default (NTSC: on)
-    }
+    if ((coco = HW_ROM >> 6 & 1)) art_mode = HW_VIDEO & 3;   // M7: CoCo bitstream; the board's default artefacts (NTSC: on)
     if (rom_known(HW_ROMCRC, coco ? 7 : 0)) hold_t0 = HW_TIMER | 1;
     con_puts("D32Next helper firmware\n");
-    // home volume (KS3 first hardware): the first card with machines/<dragon|coco>/
+    // romsimp: C: (volume 0) is the boot card, nothing is searched; D: is
+    // mounted when it is first used (the menu, a saved medium on it)
+    int m = bd_mount(0, 1) == 0;
+    menu_set_mounted(0, m);
+    bd_mount(1, 0);
+    con_puts(m ? "C: mounted\n" : "C: no card\n");
     strcpy(rom_dir, coco ? "0:/machines/coco/" : "0:/machines/dragon/");
-    strcat(strcat(strcpy(rom_cards, "No "), rom_dir + 3), " on SD:");
-    int found = 0, m[BOARD_VOLUMES];
-    for (int v = 0; v < BOARD_VOLUMES; v++) {
-        menu_set_mounted(v, m[v] = bd_mount(v) == 0);
-        con_puts("vol ");
-        con_dec(v);
-        con_puts(" (CS");
-        con_dec(board_vols[v].cs);
-        con_puts(m[v] ? "): mounted\n" : "): no card\n");
-        rom_dir[0] = '0' + v;
-        if (m[v] && !found && bd_list(rom_dir, 0, 0) >= 0) { found = 1; home = v; }
-        if (m[v]) strcat(rom_cards, v ? " CS1" : " CS0");
+    // the settings text for media_init, at SLOT_CFGT: the firmware's copy in
+    // page 15 (core.cfg resource=d32next.cfg,15) if the config block's core
+    // path (+32, "/MACHINES/<DIR>/") is this family's folder, else (the fb
+    // builds) the file in that folder.  Page 15 is cleared as it is copied,
+    // so a shorter file next time ends at a 0 (the text ends at any non-text byte)
+    const char *c = (const char *)(SRAM + 0x038020), *f = rom_dir + 2;
+    char *tx = (char *)(SRAM + SLOT_CFGT);
+    while (*f && (*c | 0x20) == *f) c++, f++;
+    int n = 0, pre = !*c && (!*f || !strcmp(f, "/"));
+    if (pre)
+        for (volatile uint8_t *p = SRAM + 0x03C000; n < CFG_MAX - 1 && (p[n] == '\n' || p[n] == '\r' || (p[n] >= ' ' && p[n] < 127)); n++)
+            tx[n] = p[n], p[n] = 0;
+    else {
+        int h = bd_open(strcat(strcpy(scratch, rom_dir), "d32next.cfg"), BD_READ);
+        if (h >= 0) { n = bd_read(h, 0, tx, CFG_MAX - 1); bd_close(h); }
+        if (n < 0) n = 0;
     }
-    if (found) rom_cards[0] = 0;
-    else if (!m[0] && !m[1]) strcat(rom_cards, " no card");
-    rom_dir[0] = '0' + home;
-    other = m[!home] ? !home : home;
-    board_vols[home].label = "C: boot card";
-    board_vols[!home].label = "D: other card";
-    con_puts("home: ");
-    con_puts(found ? rom_dir : rom_cards);
+    tx[n] = 0;
+    con_puts(pre ? "cfg: preloaded " : "cfg: read ");
+    con_dec(n);
     con_putc('\n');
     media_init(0); hold_t0 = 0;                // the ROM choice first (the core waits)
     uint32_t t = HW_TEST;

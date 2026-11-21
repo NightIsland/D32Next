@@ -8,10 +8,10 @@ static FATFS fs[BOARD_VOLUMES];
 static FIL   files[BD_FILES];
 static uint8_t used[BD_FILES];
 
-int bd_mount(int vol)
+int bd_mount(int vol, int now)
 {
     char p[3] = { (char)('0' + vol), ':', 0 };
-    return f_mount(&fs[vol], p, 1) == FR_OK ? 0 : -1;
+    return f_mount(&fs[vol], p, now) == FR_OK ? 0 : -1;
 }
 
 int bd_open(const char *path, int mode)

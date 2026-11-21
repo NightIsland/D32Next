@@ -11,7 +11,7 @@
 #   OUTDIR    gets D32Next-VERSION-KS3.zip (machines/ for the SD card's root,
 #             INSTALL.BAS + INSTALL.TXT (the installer, run on the Next; needs txt2bas,
 #             see package.sh), README.txt, GUIDE.md, RELEASE-NOTES.md, COPYING; tools/next/package.sh
-#             with ROMDIR "none": core.cfg without resource= lines) and
+#             with ROMDIR "none": no ROMs, d32next.cfg with none chosen) and
 #             D32Next-VERSION-src.zip (git archive of HEAD as core-<hash>/, without
 #             the ROM-derived golden traces and the private chat/e-mail archives)
 #
@@ -53,7 +53,9 @@ $(ls "$s/machines" | grep -q fb && echo "The folders ending in fb are the fallba
 What is new and what is known: RELEASE-NOTES.md.
 Source code: D32Next-$ver-src.zip (core-$h/).
 EOF
-bad=$(find "$s" -name '*.rom'; grep -l '^resource=' "$s"/machines/*/core.cfg || true)
-[ -z "$bad" ] || { echo "ROMs or resource= lines in the package: $bad" >&2; exit 1; }
+bad=$(find "$s" -name '*.rom'; grep -l '^resource=' "$s"/machines/*/core.cfg | while read -r c; do
+    grep '^resource=' "$c" | grep -qv '^resource=d32next.cfg,15$' && echo "$c"; done
+    grep -lE '^(rom|dos|ext|d64rom1|d64rom2)=.' "$s"/machines/*/d32next.cfg; true)
+[ -z "$bad" ] || { echo "ROMs, ROM resource= lines or ROM names in the package: $bad" >&2; exit 1; }
 (cd "$s" && zip -qr "$s.zip" .)
 echo "SD package: $s.zip"; (cd "$s" && find . -type f | sort)
