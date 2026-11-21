@@ -54,8 +54,8 @@ What is new and what is known: RELEASE-NOTES.md.
 Source code: D32Next-$ver-src.zip (core-$h/).
 EOF
 bad=$(find "$s" -name '*.rom'; grep -l '^resource=' "$s"/machines/*/core.cfg | while read -r c; do
-    grep '^resource=' "$c" | grep -qv '^resource=d32next.cfg,15$' && echo "$c"; done
-    grep -lE '^(rom|dos|ext|d64rom1|d64rom2)=.' "$s"/machines/*/d32next.cfg; true)
+    grep '^resource=' "$c" | grep -qv '^resource=d32next.cfg,15$' && echo "$c" || :; done
+    grep -lE '^(rom|dos|ext|d64rom1|d64rom2)=.' "$s"/machines/*/d32next.cfg || true)
 [ -z "$bad" ] || { echo "ROMs, ROM resource= lines or ROM names in the package: $bad" >&2; exit 1; }
 (cd "$s" && zip -qr "$s.zip" .)
 echo "SD package: $s.zip"; (cd "$s" && find . -type f | sort)
