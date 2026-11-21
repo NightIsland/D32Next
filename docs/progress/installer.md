@@ -24,16 +24,28 @@
   auto.py WAIT=KEYS...); package from /home/claude/chernandezba/pkg/mk.sh.
   card0 = C: (distro), card1 = D: (package at root + D:/roms fake ROMs).
 
+- Emulator results (two cards, package on D: root, fake ROMs in D:/roms):
+  install 3 of 4 cores (C:/machines/dragon byte-identical to the package),
+  ROM copy dragon + coco incl. d32next.cfg and the replace questions
+  (y / n / Enter = keep), tidy: rename to .old, leave, delete (CD +
+  ERASE "*.*" + RMDIR), not-on-C: folders left alone. NextZXOS's own
+  .txt2bas turns INSTALL.TXT into a file byte-identical to INSTALL.BAS
+  (so it parses on the Next).
+
 ## In progress
-- Full emulator scenario (run7.log), then smoke gates (LANES=1).
+- Smoke gates (LANES=1). First attempt failed: the worktree had no roms/
+  symlink (ln -s /home/claude/d32next/roms roms). Killing the orphaned
+  turbo-short of that attempt was denied (permission): waited for it.
 
 ## Pitfalls
 - NextZXOS 2.06H: MOVE "D:/a" TO "D:/b" = "No rename between drives";
   CD there first, then MOVE "a" TO "b" (renames folders too).
 - COPY overwrites silently; COPY onto itself = "In use" (file kept).
 - ZEsarUX: sometimes interrupts stay off after copies, so PAUSE/INPUT hang
-  at PC 0db5 (IFF--). The program reads keys with INKEY$ (no PAUSE) and
-  BEEPs before INPUT; auto.py forces IFF1/2 on if it still happens.
+  at PC 0db5 (IFF--), and the first key typed into an INPUT is often lost.
+  The program reads keys with INKEY$ (no PAUSE) and BEEPs before INPUT (no
+  visible effect); auto.py forces IFF1/2 on. Real Next: to be confirmed.
+- auto.py steps are WAIT|KEYS (the wait text must be in the last 3 lines).
 - remy's txt2bas -t barely validates; the real check is NextZXOS itself.
 - Firmware warning "found on both cards": ~56 bytes (measured in a scratch
   build), helper RAM is full: not done (brief: no firmware changes).
