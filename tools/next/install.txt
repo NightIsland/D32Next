@@ -33,6 +33,7 @@
 2110 PRINT '"Copy your ";n$;" ROM files"'"to C:";:LET y=1:GO SUB 7000:IF NOT y THEN RETURN
 2120 BEEP .001,0:LET a$=o$+":/machines/"+n$:PRINT "Folder with the ROM files?"'"(Enter = ";a$;")":INPUT LINE b$:IF b$<>"" THEN LET a$=b$
 2130 IF a$(LEN a$)="/" THEN LET a$=a$( TO LEN a$-1)
+2135 PRINT "From ";a$
 2140 LET q=1:LET r=1:LET x=0
 2150 LET b$="":IF r THEN READ b$
 2160 IF b$="" THEN LET r=0:BEEP .001,0:INPUT "Other file to copy (Enter=none)? ";LINE b$:IF b$="" THEN PRINT "ROMs: ";x;" failure(s).":RETURN
@@ -50,7 +51,7 @@
 3050 LET g$=o$+":/machines/"+n$:LET k=6:GO SUB 8000:IF e THEN GO TO 3040
 3060 LET t=t+1:LET g$="C:/machines/"+n$:GO SUB 8000:IF e THEN PRINT '"machines/";n$;" is on ";o$;": but"'"not on C: - install it first."'"Left alone.":GO TO 3040
 3070 PRINT '"machines/";n$;" is on ";o$;": too."'"The core uses the one on C:;"'"the copy on ";o$;": only confuses."
-3080 PRINT "R  rename it ";n$;".old (Enter)"'"D  delete it"'"L  leave it"
+3080 PRINT "R  rename it to ";n$;".old"'"D  delete it"'"L  leave it"'"(Enter = R)"
 3090 GO SUB 7100:IF k$=CHR$ 13 THEN LET k$="r"
 3100 IF k$="r" OR k$="R" THEN LET g$=o$+":/machines":LET f$=n$:LET h$=n$+".old":LET k=7:GO SUB 8000:PRINT ("Renamed "+h$) AND NOT e;("Not renamed (error "+STR$ e+"): is there a "+h$+"?") AND e:GO TO 3040
 3110 IF k$="l" OR k$="L" THEN PRINT "Left alone. C: still wins while"'"it is the boot card.":GO TO 3040
