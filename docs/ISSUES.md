@@ -1584,4 +1584,11 @@ no "split configuration" that needs two particular cards.
    (bus = XRoar) and shows "D:D32.ROM", run 2 = fb config path (settings
    read from C:), ROM chosen on D: through the card list and saved.
 5. All four Vivado bitstreams must be rebuilt (helper_fw.hex changed).
+6. **Only core3.bit (user decision, 21 Nov 16:24).**  package.sh writes the
+   bitstream only as core3.bit (no core.bit copy for older firmware) and
+   fails if a core folder holds core.bit or core2.bit, so an issue 2/3/4
+   board is never offered a KS3 bitstream (as with core2.bit before).
+   Consequence: System/Next 26.11 or later is required on the KS3 (older
+   firmware looks for core.bit).  test_install.sh checks it; GUIDE, BOARD,
+   README, RELEASE-NOTES updated.
 

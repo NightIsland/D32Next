@@ -49,7 +49,6 @@ There are two cores, each in its own folder:
 Each folder contains:
 
 * `core3.bit`: the core itself, for System/Next 26.11 firmware on a KS3;
-* `core.bit`: the same core again, for older firmware;
 * `core.cfg`: tells the Next firmware how to start the core;
 * `core.nxi`: the picture shown by the 26.11 core browser;
 * `d32mon.bin`: the CPU debug monitor (F9);
@@ -196,10 +195,13 @@ Start the core from the Next:
      as "Dragon 32/64" (maker Dragon Data, 1982) and "Tandy CoCo 1/2"
      (maker Tandy, 1980), with their picture and licence. The firmware
      loads `core3.bit` on a KS3.
-   * **Older firmware:** hold **C** during a hard reset to open the extra
-     cores menu, pick a free slot (8 to 31), press SPACE to choose the core
-     and flash it, then ENTER to run it. Once a core is flashed, NextBASIC's
-     `.CORE` command can start it (for example `.CORE DRAGON`).
+   * **Older firmware** is not supported: it looks for `core.bit`, which
+     the package does not include, so that a board other than the KS3 is
+     never offered a KS3 bitstream. Update the Next to System/Next 26.11
+     first. In the 26.11 extra cores menu (hold **C** during a hard reset)
+     you can also pick a free slot (8 to 31), press SPACE to choose the
+     core and flash it, then ENTER to run it. Once a core is flashed,
+     NextBASIC's `.CORE` command can start it (for example `.CORE DRAGON`).
 
    The firmware knows a flashed core by the name inside its bitstream:
    `d32_dragon`, `d32_dragonfb`, `d32_coco` and `d32_cocofb` (one per
@@ -207,7 +209,8 @@ Start the core from the Next:
 
 **Updating from 1.0-RC1.** The RC1 bitstreams had a long header that the
 Next firmware does not accept, and all four were called `ks3_top`, so they
-did not survive flashing. Copy the new `machines` folders over the old ones,
+did not survive flashing. Copy the new `machines` folders over the old ones
+(the old `core.bit` files are no longer used and can be deleted),
 then flash each core again into its slot (in the cores menu: the slot,
 SPACE, the core, flash) instead of starting the old slot: the core's name
 has changed, so the firmware sees it as a new core. A slot that still
@@ -899,7 +902,8 @@ ROM page.
 
 * **The core does not appear or will not start:** check that the folder
   is `machines/dragon` (or `machines/coco`) on the Next's SD card and has
-  `core3.bit` and `core.bit` in it.
+  `core3.bit` in it, and that the Next runs System/Next 26.11 firmware
+  or later (older firmware looks for `core.bit`, which is not supplied).
 * **The Next firmware shows `ERROR` when starting the core:** the core's
   `d32next.cfg` is missing from its folder (`core.cfg` loads it, section
   3). Copy the one from the package back (or any text file of that name).

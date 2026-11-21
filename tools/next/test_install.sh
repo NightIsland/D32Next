@@ -8,7 +8,8 @@
 # one DATA list per folder, each file and folder of the tree exactly once,
 # folders before their files, the "*" end marker, line numbers below 9990
 # (the program's end); core.cfg has resource=d32next.cfg,15 and the folder a
-# d32next.cfg with no ROMs chosen in dragon and coco only (romsimp); INSTALL.BAS
+# d32next.cfg with no ROMs chosen in dragon and coco only (romsimp), and the
+# bitstream only as core3.bit (user, 21 Nov); INSTALL.BAS
 # exists and bas2txt gives the same lines.
 # The installer itself was run in the ZEsarUX emulator (NextZXOS 2.06H, two
 # SD cards): docs/progress/installer.md.
@@ -62,6 +63,7 @@ for n in got:   # romsimp: settings preloaded by the firmware in the family fold
     fam = n in ('dragon', 'coco')
     assert res == (['resource=d32next.cfg,15'] if fam else []), (n, res)
     assert ('d32next.cfg' in got[n]) == fam, (n, 'd32next.cfg')
+    assert 'core3.bit' in got[n] and 'core.bit' not in got[n] and 'core2.bit' not in got[n], (n, 'core3.bit only')
     if fam:
         d = open(os.path.join(o, 'machines', n, 'd32next.cfg')).read()
         assert d == ('machine=d32\nrom=\ndos=\nd64rom1=\nd64rom2=\n' if n == 'dragon' else 'machine=coco\next=\nrom=\ndos=\n'), (n, d)

@@ -80,9 +80,10 @@ there is hardware evidence otherwise.
 ## Requirements
 
 * A ZX Spectrum Next **KS3** (PCB issue 5). KS3 only for now.
-* Next firmware that can start extra cores. For System/Next 26.11 the core
-  is supplied as `core3.bit`; `core.bit` is the same core for older
-  firmware.
+* System/Next 26.11 firmware (or later): the core is supplied only as
+  `core3.bit`, the file that firmware loads on a KS3. There is no
+  `core.bit` for older firmware, so that no other board is ever offered a
+  KS3 bitstream.
 * Your own ROM files, which are not included: Dragon 32 BASIC (and Dragon
   64 BASIC for a Dragon 64), Colour BASIC and Extended Colour BASIC for the
   CoCo, and a DOS ROM for disk use. Names, sizes and checksums are in
@@ -110,6 +111,10 @@ there is hardware evidence otherwise.
   firmware stops with `ERROR` without it). Media paths saved by RC1 or the
   first hardware fix (`0:/`, `1:/`) may now point at the other card:
   choose those disks again.
+* **Only `core3.bit`.** The package no longer has a `core.bit` copy, so a
+  board other than the KS3 is never offered a KS3 bitstream; System/Next
+  26.11 firmware (which loads `core3.bit` on a KS3) is needed. Old
+  `core.bit` files on your card can be deleted.
 * **No built-in ROM names.** The ROM entries start empty; on its first
   start the core opens its ROM page with "Choose your ROM files", or the
   installer sets them for you. `core.cfg` no longer loads any ROM.

@@ -1123,8 +1123,10 @@ docs/investigations/pi-storage-network.md).
    makes `<outdir>/machines/dragon/` with:
    * the bitstream with a short .bit header as `core3.bit` (System/Next 26.11 firmware picks the file
      by board: issue 2/3 `core.bit`, issue 4 `core2.bit`, issue 5 `core3.bit`,
-     and refuses a bitstream for another FPGA) and again as `core.bit` for
-     older firmware. No `core2.bit`: an issue 4 board (A15T) must not get it.
+     and refuses a bitstream for another FPGA). Only `core3.bit` (user, 21
+     Nov): no `core.bit` and no `core2.bit`, so an issue 2/3 or issue 4
+     board running older or newer firmware is never offered a KS3 bitstream;
+     package.sh fails if either is in a core folder.
      The header (KS3 first hardware, ISSUES 2026-11-20): Vivado 2026.1's
      field a ("ks3_top;UserID=...;Version=...;SW_CRC=...;SW_HDR_SHA256=...")
      puts the sync word at byte 502, which the Next firmware does not take,

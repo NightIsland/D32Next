@@ -11,7 +11,7 @@
 #              (ROMs are never in git; a standalone bitstream already holds
 #              them, the files are copied anyway); ROMDIR "none" = the public
 #              package: no ROMs are checked or copied, d32next.cfg names none
-#   OUTDIR     created: OUTDIR/machines/DIR/{core.bit, core3.bit, core.cfg,
+#   OUTDIR     created: OUTDIR/machines/DIR/{core3.bit, core.cfg,
 #              d32next.cfg, README.txt, d32.rom, ddos10.rom, carts/, disks/, tapes/}
 #   DIR, NAME  optional: core directory (default dragon) and menu name
 #              (default "Dragon 32/64"), e.g. dragonfb "Dragon HDMI-FB" to
@@ -53,7 +53,8 @@ crc() { python3 -c 'import sys, zlib; print("%08X" % zlib.crc32(open(sys.argv[1]
 # Vivado 2026.1 writes a ~200-byte .bit header (field a "ks3_top;...;SW_HDR_SHA256=..."),
 # the sync word lands past byte 500, and the Next firmware (tbblue cores.c) needs
 # a short header and files a core under the design name in field a.  cores()
-# writes $d/core.bit and core3.bit (26.11 firmware, KS3) with the short header:
+# writes $d/core3.bit (26.11 firmware, KS3; no core.bit or core2.bit: an older
+# board, issue 2/3/4, must never be offered a KS3 bitstream) with the short header:
 # a = "d32_DIR;UserID=0XFFFFFFFF", Vivado's b/c/d, the payload unchanged; then
 # checks every core in OUTDIR: sync word in the first 512 bytes, a unique
 # d32_ name per folder, the new payload identical to Vivado's.
@@ -71,9 +72,9 @@ src, d = sys.argv[1:]
 f, data = parse(open(src, 'rb').read())
 f['a'] = b'd32_%s;UserID=0XFFFFFFFF\0' % os.path.basename(d).encode()
 hdr = pre + b''.join(k.encode() + len(v).to_bytes(2, 'big') + v for k, v in sorted(f.items()))
-for n in 'core.bit', 'core3.bit':
-    open(os.path.join(d, n), 'wb').write(hdr + b'e' + len(data).to_bytes(4, 'big') + data)
+open(os.path.join(d, 'core3.bit'), 'wb').write(hdr + b'e' + len(data).to_bytes(4, 'big') + data)
 seen = {}
+assert not glob.glob(os.path.join(d, 'core.bit')) and not glob.glob(os.path.join(d, 'core2.bit')), d + ': core.bit / core2.bit must not be shipped'
 for c in sorted(glob.glob(os.path.join(os.path.dirname(os.path.abspath(d)), '*', 'core*.bit'))):
     b = open(c, 'rb').read(); g, p = parse(b); n = g['a'].split(b';')[0].decode(); here = os.path.dirname(c)
     assert 0 <= b.find(sync) < 512, '%s: sync word at %d' % (c, b.find(sync))
@@ -163,7 +164,7 @@ opt=
 done
 
 mkdir -p "$d/carts" "$d/disks" "$d/tapes"
-cores                               # core.bit, core3.bit (26.11 firmware: issue 5 loads core3.bit)
+cores                               # core3.bit (26.11 firmware: issue 5 loads core3.bit)
 cp "$root/fw/d32mon.bin" "$d/"       # M11: the CPU debug monitor overlay (F9; fw/Makefile)
 if [ -n "$pub" ]; then cfgs "$here/core.cfg" machine=d32 rom= dos= d64rom1= d64rom2=
 else case "$opt" in
@@ -181,7 +182,7 @@ D32Next - Dragon 32 core for the ZX Spectrum Next (KS3), GPLv3
 Built $(date -u +%Y-%m-%d) from $(cd "$here/../.." && git describe --always --dirty 2>/dev/null || echo unknown)
 Bitstream: $(basename "$bit"), $(size "$bit") bytes
 
-Files: core3.bit (System/Next 26.11 firmware on KS3), core.bit (same, for older firmware),
+Files: core3.bit (System/Next 26.11 firmware on KS3),
 core.cfg, d32next.cfg (settings), $([ -n "$pub" ] && echo "core.nxi, d32mon.bin.  No ROMs are included: copy your own into
 machines/dragon/ (GUIDE.md section 2): ")d32.rom (Dragon 32 BASIC, CRC-32 E3879310), ddos10.rom
 (DragonDOS 1.0, CRC-32 B44536F6)$(case "$opt" in *ddos12a*) echo ", ddos12a.rom (DragonDOS 1.2a, D4041F0A)";; esac)$(case "$opt" in *d64_1*) echo ", d64_1.rom + d64_2.rom (Dragon 64 BASIC)";; esac).
