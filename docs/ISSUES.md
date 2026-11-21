@@ -1485,3 +1485,37 @@ with the 1.0-RC1 package.
    build) vs master de16022: LUT 17424 -> 17446 (+22), FF +53 (FDRE +52,
    FDSE +1), INV +17, XADC +1, BRAM and DSP unchanged.
 
+
+## 2026-11-21 — XADC readings never shown on the KS3 (branch xadcfix, from master 6fcbb43)
+
+1. **Symptom (user, bitstream from 1906e0a).** Menu row 1 empty, so XADC1
+   [31] never became 1; Vivado placed the XADC.  Cause: the helper issued
+   its first DRP read (DEN) at the first clk_sys edge after configuration,
+   with no reset, timeout or retry; a DEN with no DRDY left it waiting for
+   ever.  UG480 (v1.9) gives that first DEN no chance: the DRP is locked
+   (JTAGLOCKED, "no read or write access ... when JTAGLOCKED is High") for
+   up to 10 DCLKs after DCLK becomes active (p. 52), DCLK needs 20 DCLKs to
+   resynchronise after configuration (p. 72), and the XADC runs on its own
+   oscillator while DCLK is missing (p. 52); clk_sys comes from MMCMs that
+   had not locked yet.  The sim tied DRDY low, so it never ran that path.
+2. **Fix.** helper.v: the first read 4096 clks after por (locked + 255),
+   one read every 4096 clks, a read with no DRDY in 4096 clks is re-issued;
+   XADC1 [31] = the last pass read all three non-zero (the status
+   registers are 0 until the first averaged conversions).  ks3_top: XADC
+   RESET = por (ks3_board xadc_rst; "asynchronous reset of the control
+   logic", UG480 table 1-2), so it restarts on a running clk_sys.
+   Attributes stay default: default mode monitors the on-chip sensors with
+   calibration and 16-sample averaging whatever the other registers say,
+   also during configuration (UG480 "Sequencer Modes"); INIT_42's default
+   0800h gives ADCCLK = 28.4 / 8 = 3.55 MHz (DS181 table 65: 1-26 MHz;
+   the old comment's "/ 2" was wrong).  A JTAG lock (write 0001h to DRP
+   address 00h over JTAG) blocks the fabric DRP until unlocked; nothing in
+   the Next's IPROG path does that.  The Next's own core (zxnext_top_issue5)
+   sets INIT_41 = 00F0h (default mode, all calibration bits) and drives
+   RESET/CONVST from its zxnext entity, whose source is not in our copy.
+3. **Sim.** tb --xadc N models the DRP (one-clk DEN, DRDY 4 clks later,
+   fixed codes A0B0h/5550h/99A0h = 43.2 C/1.00 V/1.80 V; the first N DENs
+   dropped; DEN in the 20 clks after por, while pending or longer than one
+   clk fails).  New sim/board xadc (xadc.script, --xadc 3): menu row 1 and
+   the monitor's io page row 17.  The old reader fails it the way the
+   hardware did (one DEN at clk 2, dropped, row 1 empty).

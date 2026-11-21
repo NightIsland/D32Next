@@ -1164,7 +1164,8 @@ tools/vivado/power.tcl` in the Tcl console). Read:
    implausible activity.
 
 On the hardware the menu shows the XADC's die temperature and supplies
-(helper.v registers XADC0/1, 0x48/0x4C; formulas there and in fw/hw.h).
+(helper.v registers XADC0/1, 0x48/0x4C; formulas there and in fw/hw.h;
+sim: `make xadc`, the testbench's DRP model, tb.cpp --xadc).
 
 ## Verification
 

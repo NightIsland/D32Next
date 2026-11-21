@@ -806,7 +806,7 @@ int main(int argc, char **argv) {
 					if (top->xadc_en) {
 						if (xd_prev) FAIL("xadc: DEN high for more than one clk");
 						if (!xd_den++) xd_first = sys_clks;
-						if (sys_clks < 40 + 2 + 255 + 20) FAIL("xadc: DEN %llu clks after locked (por + 20 DCLKs: 277)", (unsigned long long)(sys_clks - 40));
+						if (sys_clks < 40 + 2 + 255 + 20) FAIL("xadc: DEN at clk %llu, before por + 20 DCLKs (clk 317)", (unsigned long long)sys_clks);
 						if (xd_due || top->xadc_rdy) FAIL("xadc: DEN while a read is pending");
 						if (xd_drop) xd_drop--; else { xd_due = 4; xd_a = top->xadc_addr; }
 					}
