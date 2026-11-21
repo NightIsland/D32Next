@@ -19,9 +19,8 @@
 ## In progress / next
 - 21-22 Nov: rebased on a215675 (hwfix), then 719708b (installer): BECKER 0x48 -> 0x50 (XADC took 0x48/0x4C); ROM warning bar row 20 -> 2
   (CoCo list reaches row 20); fw trimmed to stack 3200 bytes (assert 3072 kept).
-- On a215675 all PASS except board becker (fixed: hwfix's 'vol 1 (CS1)' message). Running on 719708b:
-  sim/gates/becker_run.sh (targeted incl. board roms dbg, then smoke; log sim/gates/becker_run.log),
-  then sim/gates/becker_synth.sh (base a215675). Then report (no merge).
+- On a215675 all PASS except board becker (fixed: hwfix's 'vol 1 (CS1)' message). Final run on 719708b
+  done (below). Report sent; no merge.
 
 ## Re-run
 - `cd sim/system && sh ../../tools/dw/gate.sh out_becker/g build dec cdec d64 coco` (restart-safe)
@@ -31,9 +30,9 @@
   os9-short romsel ce-mutant mmu-short; LANES=1; then smoke)
 
 ## Gates passed
-Rebased on de16022 (re-run 21 Nov: system cached, board re-run, all PASS; smoke PASS). Before, on 210c45a: targeted 18-20 Nov: all PASS (system becker dos-short d64-short coco-short cart;
-board becker all-short cocoall os9-short romsel ce-mutant mmu-short). Smoke 20 Nov: PASS (0 FAIL, 4 cached).
-DONE; not merged (report to the caller).
+On 719708b (22 Nov): targeted all PASS (system becker dos-short d64-short coco-short cart, cached;
+board becker all-short cocoall os9-short romsel roms ce-mutant mmu-short dbg); smoke PASS (0 FAIL, 12 cached).
+yosys vs 719708b: Dragon +117 LUT +144 FF +1 RAMB18; CoCo +153 LUT +144 FF +1 RAMB18. DONE, not merged.
 
 ## Pitfalls
 - 2 cores shared: J=1, one heavy sim at a time. Gate runs rewrite fw/d32mon.bin, fw/helper_fw.hex:

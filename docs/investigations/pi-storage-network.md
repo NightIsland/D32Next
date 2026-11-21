@@ -534,11 +534,11 @@ OS9Boot with rbdw + Becker dwio + ddx0/x1, clock2_dw, on a 2.3 MB x0; Becker
 base $FF49 / $FF41). The other agent's OS-9 DriveWire recipes (P3) may
 replace it.
 
-**Resources** (yosys synth_xilinx of ks3_top, master 6b2e97d -> this branch,
-sim/gates/becker_synth.sh): Dragon +97 LUT, +144 FF, +29 CARRY4, +1 RAMB18
-(7 -> 8); CoCo +250 LUT, +144 FF, +30 CARRY4, +1 RAMB18 (the same RTL:
-the CoCo figure includes yosys mapping the rest differently, LUT4 -131,
-LUT5 +176). Budget P1+P2: ~250 LUT + 1 RAMB18. No Vivado build yet (planned after P2 in section 9).
+**Resources** (yosys synth_xilinx of ks3_top, master 719708b -> this branch,
+22 Nov): Dragon +117 LUT, +144 FF, +32 CARRY4, +1 RAMB18 (7 -> 8); CoCo
++153 LUT, +144 FF, +35 CARRY4, +1 RAMB18 (the same RTL in both; the LUT
+mix shifts between sizes in yosys' mapping). Budget P1+P2: ~250 LUT + 1
+RAMB18. No Vivado build yet (planned after P2 in section 9).
 
 **P0.** `tools/pi/pi-check.sh` (POSIX sh, busybox ash, read-only): model,
 OS (NextPi/DietPi or AlpineNext: `/etc/alpine-release`), apk/apt, init
