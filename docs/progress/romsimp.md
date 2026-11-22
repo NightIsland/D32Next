@@ -62,3 +62,6 @@
 - 22 Nov: rebased on master f36e4cf (xadcfix: tb.cpp conflict resolved,
   xadc target moved to the new card layout); ROM page header "C:/...";
   only core3.bit shipped. Final gates (+ board:xadc) and smoke restarted.
+- 22 Nov: e2e failed at the power cycle (page 15 not reloaded): tb --res ->
+  --fwcfg (reads the card's d32next.cfg at power-on and each restart).
+  All board gates restarted from scratch (e2e, rec first), then smoke.
