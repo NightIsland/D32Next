@@ -7,7 +7,8 @@ with dosfstools + mtools (D32Next, GPLv3).
 internal.img  36 MiB, no partition table ("superfloppy"), used as an SDSC
               card in the test (the boot card C:, CS1): /machines/dragon/
               with d32next.cfg (naming the ROMs with --roms; also written as
-              <outdir>/d32next.cfg for tb.cpp --res) and, with
+              <outdir>/d32next.cfg for the Makefile; tb.cpp --fwcfg preloads the
+              card's copy) and, with
               --roms, d32.rom, ddos10.rom and ddos12a.rom copied from DIR
               (with --d64 also d64_1.rom and d64_2.rom, M6)
               (those present; the helper loads the ROMs from here, M5d; ROMs
@@ -50,7 +51,7 @@ def main(od, roms=None, d64=False, mon=None):
         if roms and os.path.exists(os.path.join(roms, n)):
             run('mcopy', '-i', i, os.path.join(roms, n), '::/machines/dragon/' + n)
     # the settings, also as <outdir>/d32next.cfg: the copy the Next firmware
-    # preloads (core.cfg resource=d32next.cfg,15; tb.cpp --res); ROM names
+    # preloads (core.cfg resource=d32next.cfg,15; tb.cpp --fwcfg); ROM names
     # only with --roms (romsimp: no default names)
     cfg = ('machine=d32\nrom=d32.rom\ndos=ddos10.rom\n' + ('d64rom1=d64_1.rom\nd64rom2=d64_2.rom\n' if d64 else '')
            if roms else 'machine=d32\nrom=\ndos=\nd64rom1=\nd64rom2=\n').encode()

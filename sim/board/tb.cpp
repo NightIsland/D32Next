@@ -206,7 +206,7 @@ int main(int argc, char **argv) {
 	const char *tape_fn = nullptr;               // --tapelog: tape player MOTOR/TAPE events (see below)
 	const char *bus_fn = nullptr;                // --bus: bus trace since the last cold reset
 	bool no_ce = false, fwrom = true;
-	std::vector<std::string> res;                 // --res FILE,PAGE
+	bool fwcfg = false;                           // --fwcfg
 	const char *cfg_path = nullptr;
 	int coco = 0;
 	std::string type_str; long type_frame = 66;
@@ -253,7 +253,7 @@ int main(int argc, char **argv) {
 		else if (a == "--bus") bus_fn = argv[++i];
 		else if (a == "--no-fwrom") fwrom = false;       // no ROMs in pages 12/13 (kept in SRAM, or the old resource= lines)
 		else if (a == "--xadc") xd_drop = atoi(argv[++i]);
-		else if (a == "--res") res.push_back(argv[++i]); // romsimp: resource=FILE,PAGE (e.g. d32next.cfg,15)
+		else if (a == "--fwcfg") fwcfg = true;           // romsimp: core.cfg resource=d32next.cfg,15 from the --sd1 card
 		else if (a == "--cfgpath") cfg_path = argv[++i]; // the config block's core path (default /MACHINES/DRAGON/ or COCO)
 		else if (a == "--becker") becker = argv[++i];
 		else if (a == "--becker-out") becker_out = argv[++i];
@@ -289,11 +289,25 @@ int main(int argc, char **argv) {
 	std::vector<uint8_t> img(12 * 16384);
 	{ uint32_t r = 12345; for (auto &b : img) { r = r * 1103515245 + 12345; b = r >> 16; } }
 	if (media_n) fw_load(MPAGE, img);
-	for (auto &r : res) {                          // as tbblue cores.c loadResource: 16 KiB pages from PAGE, nothing cleared after the file
-		size_t c = r.rfind(',');
-		if (c == std::string::npos) { fprintf(stderr, "--res FILE,PAGE\n"); return 2; }
-		fw_load(atoi(r.c_str() + c + 1), readfile(r.substr(0, c).c_str()));
-	}
+	// romsimp --fwcfg: the Next firmware's resource=d32next.cfg,15 (tbblue cores.c
+	// loadResource: 16 KiB pages from 15, nothing cleared after the file), read
+	// from the boot card (--sd1, machines/<dragon|coco>/) at power-on and again
+	// at each "restart" (the firmware runs again; the helper may have saved it)
+	auto fw_cfg = [&]() -> bool {
+		std::string t = out + "/fwcfg.img";
+		FILE *fp = fopen(t.c_str(), "wb");
+		if (!fp || fwrite(sdc[1].img.data(), 1, sdc[1].img.size(), fp) != sdc[1].img.size()) { if (fp) fclose(fp); return false; }
+		fclose(fp);
+		std::string c = "MTOOLS_SKIP_CHECK=1 mtype -i " + t + (coco ? " ::/machines/coco/d32next.cfg" : " ::/machines/dragon/d32next.cfg") + " 2>/dev/null";
+		FILE *pp = popen(c.c_str(), "r");
+		std::vector<uint8_t> d;
+		for (int ch; pp && (ch = fgetc(pp)) != EOF; ) d.push_back(ch);
+		bool ok = pp && pclose(pp) == 0;
+		remove(t.c_str());
+		if (ok) fw_load(15, d);
+		return ok;
+	};
+	if (fwcfg && (!sdc[1].present || !fw_cfg())) { fprintf(stderr, "--fwcfg: no d32next.cfg on the --sd1 card (the firmware stops: ERROR)\n"); return 2; }
 	if (cfg) {                                     // config=14,0 (cores.c layout)
 		for (int i = 0; i < 256; i++) fw_poke(14, i, 0);
 		fw_poke(14, 1, cfg_sd); fw_poke(14, 2, 0); fw_poke(14, 4, cfg_scan); fw_poke(14, 6, cfg_hsnd);
@@ -1145,7 +1159,7 @@ int main(int argc, char **argv) {
 				else if (c == "reboot") {           // reboot <0/1>: the board's reboot output
 					if ((int)top->reboot != atoi(arg.c_str())) FAIL("script line %zu: reboot %d", sp + 1, top->reboot);
 				} else if (c == "restart") {          // power cycle (clocks unlocked for 100 clks): firmware restarts
-					if (!restart_t) { restart_t = sys_clks; top->locked = 0; restarts++; }
+					if (!restart_t) { restart_t = sys_clks; top->locked = 0; restarts++; if (fwcfg && !fw_cfg()) FAIL("restart: --fwcfg: no d32next.cfg"); }
 					if (sys_clks - restart_t < 100) break;
 					top->locked = 1; restart_t = 0;
 				} else if (c == "end") { s_end = true; frames = in_frame + 2; }

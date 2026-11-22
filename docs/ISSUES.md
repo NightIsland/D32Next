@@ -1576,7 +1576,9 @@ no "split configuration" that needs two particular cards.
    before replacing an existing d32next.cfg, no longer copies one from the
    ROM folder, and after copying ROMs appends the standard names found on
    C: to d32next.cfg (the last line wins; it asks first).
-4. **Sims.**  tb.cpp --res FILE,PAGE (firmware resource) and --cfgpath;
+4. **Sims.**  tb.cpp --fwcfg (the firmware's resource: the boot card's
+   d32next.cfg into page 15 at power-on and at each restart, via mtools) and
+   --cfgpath;
    every SD run has the boot card (internal.img) on CS1 and D: on CS0 with
    d32next.cfg preloaded in page 15 (mkcards.py writes it with the ROM
    names when given ROMs).  romsd: D: never read (sd0: 0 block reads);
