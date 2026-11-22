@@ -59,3 +59,6 @@
 - 2 cores: J=1/LANES=1, never two gate runs at once.
 - Two gate runs once raced in this dir (kill used $! = subshell, not the
   pgid): kill with `kill -- -$(cat sim/gates/run.pgid)`; check `ps` first.
+- 22 Nov: rebased on master f36e4cf (xadcfix: tb.cpp conflict resolved,
+  xadc target moved to the new card layout); ROM page header "C:/...";
+  only core3.bit shipped. Final gates (+ board:xadc) and smoke restarted.
