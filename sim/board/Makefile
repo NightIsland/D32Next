@@ -776,7 +776,7 @@ all-short: video keys buttons media helper dac
 xadc: $(B)/Vks3_board
 	rm -rf out/xadc && mkdir -p out/xadc
 	python3 $(ROOT)/tools/helper/mkcards.py out/xadc --roms $(ROOT)/roms --mon $(ROOT)/fw/d32mon.bin
-	$(B)/Vks3_board --rom $(ROM) --frames 100000 --sd0 out/xadc/internal.img:sdsc --sd1 out/xadc/external.img \
+	$(B)/Vks3_board --rom $(ROM) --frames 100000 --sd1 out/xadc/internal.img:sdsc --res out/xadc/d32next.cfg,15 --sd0 out/xadc/external.img \
 	  --script xadc.script --xadc 3 --out out/xadc > out/xadc/log.txt || { tail -n 40 out/xadc/log.txt; exit 1; }
 	grep -E "^xadc:|^helper: stack|RESULT" out/xadc/log.txt
 	rm -f out/xadc/frames.bin out/xadc/*.img
