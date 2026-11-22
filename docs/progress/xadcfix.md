@@ -29,3 +29,6 @@
 ## Pitfalls
 - 2 cores shared with romsimp (/home/claude/romsimp): J=1, one heavy sim at a time.
 - romsimp edits fw/media.c, fw/menu.c ROM page, tools/next: stay out of them.
+
+## Final (Architect, 22 Nov)
+All targeted gates PASS (xadc, all-short, ce-mutant, mmu-short, os9-short, cocoall, becker, dbg); smoke PASS 0 FAIL. Yosys: a few LUTs, +13 FF, +3 CARRY4. Rebased on 436c277 (docs-only). Merged.
