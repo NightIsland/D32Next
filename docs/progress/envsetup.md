@@ -1,0 +1,18 @@
+# envsetup: rebuild the workspace after a reclaim (27 Nov)
+
+## Resume after interruption
+1. `cd /home/claude/d32next && rm -rf sim/*/build`
+2. Check `sim/gates/smoke.txt` (PASS lines are kept) and `git -C /home/claude/envsetup log -3`.
+3. Re-run `sh /home/claude/envsetup/tools/setup-env.sh /home/claude/resources`
+   (idempotent) if /home/claude/ref is incomplete, then restart smoke (below)
+   with a run_in_background waiter.
+
+## Done
+- apt: verilator 5.020, yosys 0.33 (Ubuntu 24.04 = the versions of the gate logs).
+- Mac Resources staged (tarball, Mac copy removed) to /home/claude/resources.
+
+## In progress / next
+- tools/setup-env.sh, $D32_REF layout, roms, smoke on master.
+
+## Re-run
+`cd /home/claude/d32next && setsid nohup sh -c 'LANES=1 J=1 sh tools/gates.sh smoke' > sim/gates/smoke.log 2>&1 &`
