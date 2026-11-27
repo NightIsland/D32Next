@@ -16,8 +16,8 @@
 #   ZX_Spectrum_Next_FPGA-master, QL Core, BBC B and Master Core,
 #   vccplusoss, DriveWire-main   reading only           -> $D32_REF/next, nextcores, dw
 # From the network: apt (Ubuntu 24.04: verilator 5.020, yosys 0.33 + its ghdl
-# plugin and ghdl-gcc 4.1 (the VHDL libraries), as the gate logs; mtools, dosfstools; gcc-riscv64-unknown-elf 13.2 +
-# picolibc for fw/), GitHub (lwtools, ToolShed, NitrOS-9 at the commits that
+# plugin and ghdl-gcc 4.1 (VHDL libraries), as the gate logs; mtools,
+# dosfstools; gcc-riscv64-unknown-elf 13.2 + picolibc for fw/), GitHub (lwtools, ToolShed, NitrOS-9 at the commits that
 # tools/os9l2/build.sh names), npm (txt2bas 1.22.3).
 # Idempotent: what exists is kept (delete a directory to rebuild it).
 #   sh tools/setup-env.sh snapshot OUTDIR
