@@ -1,4 +1,5 @@
 # D32Next
+Dragon 32/64, and Color Computer 1/2 FPGA core for the ZX Spectrum Next (KS3 currently)
 
 A cycle-exact Dragon 32 (later 64 and CoCo 1/2) FPGA core for the ZX Spectrum
 Next KS3 (PCB issue 5, Artix-7 xc7a35t-2), verified against the XRoar 1.12.1
