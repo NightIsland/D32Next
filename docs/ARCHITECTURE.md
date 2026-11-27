@@ -85,7 +85,8 @@ tools/setup-env.sh snapshot DIR` after a rebuild or a toolchain change):
    `/home/claude/d32next`.
 2. `device_stage_files` with paths
    `/Users/IanW/Desktop/Projects/D32Next/workspace/SHA256SUMS` and every
-   `.../workspace/ws.tgz.NN` (list them with `device_list_dir`); they land in
+   `.../workspace/ws.tgz.NN` (list them with `device_list_dir`; at most 50 files /
+   500 MB per call: 27 Nov = 25 files, 466 MB, so split it in two calls if it grows); they land in
    `/mnt/user-data/uploads/Projects/D32Next/workspace/`.
 3. `sh tools/setup-env.sh restore /mnt/user-data/uploads/Projects/D32Next/workspace`:
    checks SHA256SUMS, unpacks `ref/`, `gatecache.txt` and `d32next/roms`

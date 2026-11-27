@@ -16,9 +16,15 @@
 - smoke run 1: all PASS up to board synth, which FAILed: yosys -m ghdl needs yosys-plugin-ghdl (now installed, in setup-env.sh).
 - restore mode tested in scratch: XRoar bus = golden M1 window, debs install (simulated).
 
-## In progress / next
-- Snapshot to Mac D32Next/workspace (setup-env.sh snapshot/restore) after smoke DONE; test restore in scratch.
-- smoke on master (started 27 Nov ~20:30), then ARCHITECTURE section.
+- smoke on master f36e4cf: 17/17 PASS, 0 cached (after adding yosys-plugin-ghdl,
+  ghdl-gcc, mtools, dosfstools; synth + board fmt-short re-run).
+- fw/ builds byte-identical helper_fw.hex with the apt RISC-V gcc 13.2 + picolibc.
+- Snapshot (ref/ incl. debs, gatecache.txt, d32next/roms): 24 x 20 MiB ws.tgz.NN +
+  SHA256SUMS in /mnt/user-data/outputs/workspace and on the Mac
+  D32Next/workspace (checksums verified there); restore tested in scratch
+  (XRoar = golden M1 bus, lwasm, asm6809, verilator/yosys from the debs).
 
-## Re-run
-`cd /home/claude/d32next && setsid nohup sh -c 'LANES=1 J=1 sh tools/gates.sh smoke' > sim/gates/smoke.log 2>&1 &`
+## Not restored
+- ZEsarUX + emu harness (/home/claude/chernandezba): installer emulator test only.
+- Old private XRoar variants (xroar-build-os9, -dbg, -m9b, -dos-only): no
+  Makefile uses them; xroar-build has 0001-0009.

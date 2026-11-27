@@ -17,11 +17,12 @@
 #   vccplusoss, DriveWire-main   reading only           -> $D32_REF/next, nextcores, dw
 # From the network: apt (Ubuntu 24.04: verilator 5.020, yosys 0.33 + its ghdl
 # plugin and ghdl-gcc 4.1 (VHDL libraries), as the gate logs; mtools,
-# dosfstools; gcc-riscv64-unknown-elf 13.2 + picolibc for fw/), GitHub (lwtools, ToolShed, NitrOS-9 at the commits that
-# tools/os9l2/build.sh names), npm (txt2bas 1.22.3).
+# dosfstools; gcc-riscv64-unknown-elf 13.2 + picolibc for fw/), GitHub
+# (lwtools, ToolShed, NitrOS-9 at the commits tools/os9l2/build.sh names), npm (txt2bas 1.22.3).
 # Idempotent: what exists is kept (delete a directory to rebuild it).
 #   sh tools/setup-env.sh snapshot OUTDIR
-# writes OUTDIR/ws.tgz.00, .01, ... (< 350 MB each) + SHA256SUMS: a tar of
+# writes OUTDIR/ws.tgz.00, .01, ... (20 MiB each: device_commit_files takes
+# at most 25 MB per staged file) + SHA256SUMS: a tar of
 # ref/ (with ref/debs, the apt packages verilator/yosys came from),
 # gatecache.txt and d32next/roms, relative to /home/claude.  It is private
 # (ROMs, disks): it goes to the Mac's D32Next/workspace, never to git.
@@ -36,7 +37,7 @@ export D32_REF=$REF
 case $1 in
 snapshot)
 	O=$(mkdir -p "$2" && cd "$2" && pwd); rm -f "$O"/ws.tgz.* "$O/SHA256SUMS"
-	tar -C /home/claude -czf - ref gatecache.txt d32next/roms | split -b 340M -d - "$O/ws.tgz."
+	tar -C /home/claude -czf - ref gatecache.txt d32next/roms | split -b 20M -d - "$O/ws.tgz."
 	(cd "$O" && sha256sum ws.tgz.* > SHA256SUMS); ls -l "$O"; exit 0 ;;
 restore)
 	P=$(cd "$2" && pwd); ROOT=${ROOT:-/home/claude}
