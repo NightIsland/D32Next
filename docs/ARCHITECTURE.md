@@ -76,8 +76,27 @@ Each feature agent owns only its files; shared files are edited by the Architect
 ### Rebuilding the workspace (after a container reclaim)
 
 Everything outside the repo lives in `$D32_REF` (default `/home/claude/ref`)
-and in the untracked `roms/`; a reclaim wipes both.  To rebuild (~10 min):
-1. Restore the repo from `D32Next/backup/d32next.bundle` (Mac).
+and in the untracked `roms/`; a reclaim wipes both.
+
+Fast path: the snapshot on the Mac, `Projects/D32Next/workspace/` (`ws.tgz.00`,
+`.01`, ... + `SHA256SUMS`; private: ROMs and disks; made by `sh
+tools/setup-env.sh snapshot DIR` after a rebuild or a toolchain change):
+1. Restore the repo from `D32Next/backup/d32next.bundle` (Mac) to
+   `/home/claude/d32next`.
+2. `device_stage_files` with paths
+   `/Users/IanW/Desktop/Projects/D32Next/workspace/SHA256SUMS` and every
+   `.../workspace/ws.tgz.NN` (list them with `device_list_dir`); they land in
+   `/mnt/user-data/uploads/Projects/D32Next/workspace/`.
+3. `sh tools/setup-env.sh restore /mnt/user-data/uploads/Projects/D32Next/workspace`:
+   checks SHA256SUMS, unpacks `ref/`, `gatecache.txt` and `d32next/roms`
+   into /home/claude and installs the saved `ref/debs` (verilator, yosys and
+   their dependencies; no network needed).  Add the Resources directory as a
+   third argument to rebuild anything the snapshot lacks; without a valid
+   snapshot that argument makes it the full rebuild below.
+4. `rm -rf sim/*/build`; the restored gate cache makes the first smoke mostly cached.
+
+Full rebuild (~15 min plus the first uncached smoke):
+1. Restore the repo as above.
 2. Copy the Mac's `Projects/D32Next/Resources` into the container (one
    tarball, `device_stage_files`; then delete the tarball on the Mac), e.g. to
    `/home/claude/resources`.  `Resources/OS-9/TandyOS9` (= `~/mnt/TandyOS9`)
@@ -90,8 +109,9 @@ and in the untracked `roms/`; a reclaim wipes both.  To rebuild (~10 min):
    84F68BF9).  The script's header lists the source of every item; it is
    idempotent (delete a directory to rebuild it).  Worktrees: `ln -s
    /home/claude/d32next/roms roms`.
-4. `rm -rf sim/*/build`, then `sh tools/gates.sh smoke`.  The gate cache
-   (`/home/claude/gatecache.txt`) is gone, so the first smoke runs every gate.
+4. `rm -rf sim/*/build`, then `sh tools/gates.sh smoke`.  Without a snapshot
+   the gate cache (`/home/claude/gatecache.txt`) is gone, so the first smoke
+   runs every gate (27 Nov: see docs/progress/envsetup.md for the time).
 Not rebuilt: ZEsarUX (`/home/claude/chernandezba`, installer emulator test only).
 
 ## 3. The 6809 (`rtl/mc6809i.v`)

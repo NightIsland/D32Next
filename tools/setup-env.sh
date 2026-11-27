@@ -19,18 +19,43 @@
 # gate logs), GitHub (lwtools, ToolShed, NitrOS-9 at the commits that
 # tools/os9l2/build.sh names), npm (txt2bas 1.22.3).
 # Idempotent: what exists is kept (delete a directory to rebuild it).
+#   sh tools/setup-env.sh snapshot OUTDIR
+# writes OUTDIR/ws.tgz.00, .01, ... (< 350 MB each) + SHA256SUMS: a tar of
+# ref/ (with ref/debs, the apt packages verilator/yosys came from),
+# gatecache.txt and d32next/roms, relative to /home/claude.  It is private
+# (ROMs, disks): it goes to the Mac's D32Next/workspace, never to git.
+#   sh tools/setup-env.sh restore PARTS [RESOURCES]
+# checks PARTS/SHA256SUMS, unpacks into ${ROOT:-/home/claude} and installs
+# ref/debs; then rebuilds anything still missing from RESOURCES (if given).
+# A missing or bad snapshot falls back to the full rebuild from RESOURCES.
 set -eu
-RES=$(cd "$1" && pwd)
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 REF=${D32_REF:-/home/claude/ref}
 export D32_REF=$REF
+case $1 in
+snapshot)
+	O=$(mkdir -p "$2" && cd "$2" && pwd); rm -f "$O"/ws.tgz.* "$O/SHA256SUMS"
+	tar -C /home/claude -czf - ref gatecache.txt d32next/roms | split -b 340M -d - "$O/ws.tgz."
+	(cd "$O" && sha256sum ws.tgz.* > SHA256SUMS); ls -l "$O"; exit 0 ;;
+restore)
+	P=$(cd "$2" && pwd); ROOT=${ROOT:-/home/claude}
+	if [ -f "$P/SHA256SUMS" ] && (cd "$P" && sha256sum -c --quiet SHA256SUMS); then
+		mkdir -p "$ROOT"; cat "$P"/ws.tgz.* | tar -C "$ROOT" -xzf -
+		[ "$ROOT" = /home/claude ] && { command -v verilator > /dev/null || DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "$REF"/debs/*.deb; }
+		echo "setup-env: snapshot restored into $ROOT"
+		[ $# -ge 3 ] || exit 0
+	else echo "setup-env: no valid snapshot in $P: full rebuild" >&2; fi
+	[ $# -ge 3 ] || exit 1
+	shift 2 ;;
+esac
+RES=$(cd "$1" && pwd)
 B=$REF/tools/bin; S=$REF/tools/src
 mkdir -p "$B" "$S" "$REF/os9" "$REF/os9-tandy" "$REF/next" "$REF/nextcores" "$REF/dw" "$REPO/roms"
 
 # toolchains (no Vivado here; iverilog is not used)
 command -v verilator > /dev/null && command -v yosys > /dev/null && command -v markdown > /dev/null || {
-	apt-get update -qq
-	DEBIAN_FRONTEND=noninteractive apt-get install -y -qq verilator yosys build-essential git unzip zlib1g-dev libpng-dev markdown; }
+	apt-get update -qq; mkdir -p "$REF/debs/partial"   # the .debs are kept there for the snapshot
+	DEBIAN_FRONTEND=noninteractive apt-get install -y -qq -o Dir::Cache::Archives="$REF/debs/" verilator yosys build-essential git unzip zlib1g-dev libpng-dev markdown; }
 python3 -c 'import PIL' 2> /dev/null || pip install -q --break-system-packages pillow   # tools/next/mknxi.py
 
 # reference material from the Mac
