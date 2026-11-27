@@ -15,8 +15,9 @@
 #                                the ROM set            -> REPO/roms (worktrees: a symlink to it)
 #   ZX_Spectrum_Next_FPGA-master, QL Core, BBC B and Master Core,
 #   vccplusoss, DriveWire-main   reading only           -> $D32_REF/next, nextcores, dw
-# From the network: apt (Ubuntu 24.04: verilator 5.020, yosys 0.33 + its ghdl plugin, as the
-# gate logs), GitHub (lwtools, ToolShed, NitrOS-9 at the commits that
+# From the network: apt (Ubuntu 24.04: verilator 5.020, yosys 0.33 + its ghdl
+# plugin, as the gate logs; mtools, dosfstools; gcc-riscv64-unknown-elf 13.2 +
+# picolibc for fw/), GitHub (lwtools, ToolShed, NitrOS-9 at the commits that
 # tools/os9l2/build.sh names), npm (txt2bas 1.22.3).
 # Idempotent: what exists is kept (delete a directory to rebuild it).
 #   sh tools/setup-env.sh snapshot OUTDIR
@@ -53,9 +54,10 @@ B=$REF/tools/bin; S=$REF/tools/src
 mkdir -p "$B" "$S" "$REF/os9" "$REF/os9-tandy" "$REF/next" "$REF/nextcores" "$REF/dw" "$REPO/roms"
 
 # toolchains (no Vivado here; iverilog is not used; sim/board synth/depth read the VHDL with yosys -m ghdl)
-command -v verilator > /dev/null && [ -f /usr/lib/yosys/plugins/ghdl.so ] && command -v markdown > /dev/null || {
+command -v verilator > /dev/null && [ -f /usr/lib/yosys/plugins/ghdl.so ] && command -v mcopy > /dev/null && command -v riscv64-unknown-elf-gcc > /dev/null || {
 	apt-get update -qq; mkdir -p "$REF/debs/partial"   # the .debs are kept there for the snapshot
-	DEBIAN_FRONTEND=noninteractive apt-get install -y -qq -o Dir::Cache::Archives="$REF/debs/" verilator yosys yosys-plugin-ghdl build-essential git unzip zlib1g-dev libpng-dev markdown; }
+	DEBIAN_FRONTEND=noninteractive apt-get install -y -qq -o Dir::Cache::Archives="$REF/debs/" verilator yosys yosys-plugin-ghdl build-essential git unzip zlib1g-dev libpng-dev markdown \
+		dosfstools mtools gcc-riscv64-unknown-elf picolibc-riscv64-unknown-elf; }   # mkcards.py; fw/Makefile
 python3 -c 'import PIL' 2> /dev/null || pip install -q --break-system-packages pillow   # tools/next/mknxi.py
 
 # reference material from the Mac
