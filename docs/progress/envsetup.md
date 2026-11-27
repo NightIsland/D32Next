@@ -11,8 +11,10 @@
 - apt: verilator 5.020, yosys 0.33 (Ubuntu 24.04 = the versions of the gate logs).
 - Mac Resources staged (tarball, Mac copy removed) to /home/claude/resources.
 
+- tools/setup-env.sh written and run (idempotent re-run OK); ref + roms laid out.
+
 ## In progress / next
-- tools/setup-env.sh, $D32_REF layout, roms, smoke on master.
+- smoke on master (started 27 Nov ~20:30), then ARCHITECTURE section.
 
 ## Re-run
 `cd /home/claude/d32next && setsid nohup sh -c 'LANES=1 J=1 sh tools/gates.sh smoke' > sim/gates/smoke.log 2>&1 &`
