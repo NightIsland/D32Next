@@ -73,6 +73,27 @@ roms/            local ROM images (git-ignored)
 ```
 Each feature agent owns only its files; shared files are edited by the Architect.
 
+### Rebuilding the workspace (after a container reclaim)
+
+Everything outside the repo lives in `$D32_REF` (default `/home/claude/ref`)
+and in the untracked `roms/`; a reclaim wipes both.  To rebuild (~10 min):
+1. Restore the repo from `D32Next/backup/d32next.bundle` (Mac).
+2. Copy the Mac's `Projects/D32Next/Resources` into the container (one
+   tarball, `device_stage_files`; then delete the tarball on the Mac), e.g. to
+   `/home/claude/resources`.  `Resources/OS-9/TandyOS9` (= `~/mnt/TandyOS9`)
+   must be at `RESOURCES/TandyOS9`.
+3. `sh tools/setup-env.sh /home/claude/resources`: apt verilator 5.020 + yosys
+   0.33; `$D32_REF/xroar-1.12.1`, `xroar-build` (0001-0009), `xroar-build-m12`;
+   `os9`, `os9-tandy/l1-v*`, `tmgtest`, `nitros9-src/nitros9` (ded6a14),
+   `tools/bin` (lwtools 25681f7, ToolShed 8b8d608 os9/decb, asm6809 2.17),
+   `tools/txt2bas` (1.22.3), `next`, `nextcores`, `dw`; and `roms/` (d64_1 =
+   84F68BF9).  The script's header lists the source of every item; it is
+   idempotent (delete a directory to rebuild it).  Worktrees: `ln -s
+   /home/claude/d32next/roms roms`.
+4. `rm -rf sim/*/build`, then `sh tools/gates.sh smoke`.  The gate cache
+   (`/home/claude/gatecache.txt`) is gone, so the first smoke runs every gate.
+Not rebuilt: ZEsarUX (`/home/claude/chernandezba`, installer emulator test only).
+
 ## 3. The 6809 (`rtl/mc6809i.v`)
 
 Greg Miller's core with the three edge-triggered blocks converted to clock enables:
