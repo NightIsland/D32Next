@@ -1,7 +1,7 @@
 # D32Next roadmap — future steps (rewritten 31 Oct 2026)
 
 Completed work, with its results and history, is in
-`docs/archive/ROADMAP-to-2026-10-31.md`. This file lists only what is still to do.
+`ROADMAP-to-2026-10-31.md` in the private chat archive. This file lists only what is still to do.
 
 ## Order
 

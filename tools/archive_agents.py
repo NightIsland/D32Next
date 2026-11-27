@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Extract each sub-agent's brief and final report(s) from the agent
-transcripts (JSONL) into docs/archive/agent-reports.md.
+transcripts (JSONL) into the chat archive's agent-reports.md.
 usage: archive_agents.py TASKDIR OUT.md   (re-run any time; rewrites OUT)"""
 import json, os, sys, glob
 taskdir, out = sys.argv[1], sys.argv[2]

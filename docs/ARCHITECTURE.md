@@ -358,8 +358,9 @@ write-back, 4 drives, run-time OSD menu with core pause, Pi back end later.
   The Architect also adds the agent to the watchdog prompt (name, ID,
   worktree, progress note) and runs `tools/backup.sh` + copies the bundle to
   the Mac when the agent starts and at each milestone.
-* Chat archive: `docs/archive/` (procedure in `docs/archive/HOWTO.md`,
-  position in `STATE`). Append new turns at each milestone and at least daily,
+* Chat archive: a separate, private git repository in
+  `/home/claude/d32next-archive` (procedure in its `HOWTO.md`, position in
+  `STATE`), never pushed to GitHub; `tools/backup.sh` bundles it for the Mac. Append new turns at each milestone and at least daily,
   via a short-lived agent; copy the archive to the Mac with the backup.
 * Concurrency capped at 2 agents; agents keep tool output small.
 * Tape branch merged into master (f29d911); integration complete at ff62f01:
@@ -423,7 +424,7 @@ no Vivado build of M5e/M5f yet (user builds on Fri 30 Oct). Mac `core/` holds
 exactly this source; previous build output kept as `build/ks3-m5c-d31dc64`.
 Next steps and the Friday procedure: docs/ROADMAP.md "Checkpoint and Friday
 plan". To resume after an interruption: read ROADMAP, `git tag -n`, the newest
-docs/progress/*.md, and docs/archive/STATE.
+docs/progress/*.md, and the chat archive's STATE.
 
 ## Resume point (2026-10-26, paused by weekly usage limit until 2026-10-30 20:00)
 

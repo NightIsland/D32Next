@@ -21,3 +21,10 @@ done
 out=/mnt/user-data/outputs/d32next.bundle
 git bundle create "$out" --all >/dev/null 2>&1
 echo "bundle: $out ($(du -h "$out" | cut -f1)), HEAD $(git log --oneline -1)"
+# the private chat archive (never pushed) and the gate cache go to the Mac too
+git -C /home/claude/d32next-archive bundle create /mnt/user-data/outputs/d32next-archive.bundle --all >/dev/null 2>&1
+cp /home/claude/gatecache.txt /mnt/user-data/outputs/gatecache.txt
+# GitHub (NightIsland/D32Next) is the off-site copy: main, then every other branch
+git push -q origin main 2>&1 | grep -v 'moved' || true
+git for-each-ref --format='%(refname:short)' refs/heads | grep -vx main |
+  xargs -r -n1 git push -q -f origin 2>&1 | grep -v 'moved' || true
