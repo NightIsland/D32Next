@@ -102,7 +102,7 @@ Full rebuild (~15 min plus the first uncached smoke):
    `/home/claude/resources`.  `Resources/OS-9/TandyOS9` (= `~/mnt/TandyOS9`)
    must be at `RESOURCES/TandyOS9`.
 3. `sh tools/setup-env.sh /home/claude/resources`: apt verilator 5.020 + yosys
-   0.33; `$D32_REF/xroar-1.12.1`, `xroar-build` (0001-0009), `xroar-build-m12`;
+   0.33 + yosys-plugin-ghdl (sim/board synth/depth); `$D32_REF/xroar-1.12.1`, `xroar-build` (0001-0009), `xroar-build-m12`;
    `os9`, `os9-tandy/l1-v*`, `tmgtest`, `nitros9-src/nitros9` (ded6a14),
    `tools/bin` (lwtools 25681f7, ToolShed 8b8d608 os9/decb, asm6809 2.17),
    `tools/txt2bas` (1.22.3), `next`, `nextcores`, `dw`; and `roms/` (d64_1 =
