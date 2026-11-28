@@ -2,6 +2,8 @@
 """Build the D32Next test cartridge ROMs (16 KiB images for $C000-$FFFF).
 
 usage: mkcart.py auto OUT.rom     autostart cart (run by BASIC's CART FIRQ)
+       mkcart.py auto4k OUT.rom   auto as a 4 KiB image that starts with JMP $E003
+                                  (runs only if the image repeats over $C000-$FEFF)
        mkcart.py exec OUT.rom     plain cart, started with EXEC 49152
        mkcart.py midrow OUT.rom   plain cart (EXEC 49152): VDG text-row write test
        mkcart.py wtrack OUT.rom   DragonDOS-slot ROM ("DK" autostart): Write Track
@@ -389,11 +391,13 @@ def main():
         b = open(sys.argv.pop(2), 'rb').read()   # $55 type load(2) len(2) exec(2) $AA data
         ld, n, ex = (int.from_bytes(b[k:k + 2], 'big') for k in (2, 4, 6))
         code = assemble(BIN % (ld, 0xC020 + n, ex), 0xC000).ljust(0x20, b'\xff') + b[9:9 + n]
-    elif len(sys.argv) != 3 or sys.argv[1] not in ('auto', 'exec', 'midrow', 'wtrack'):
+    elif len(sys.argv) != 3 or sys.argv[1] not in ('auto', 'auto4k', 'exec', 'midrow', 'wtrack'):
         sys.exit(__doc__)
+    elif sys.argv[1] == 'auto4k':
+        code = b'\x7e\xe0\x03' + assemble(AUTO, 0xC003)
     else:
         code = assemble({'auto': AUTO, 'exec': EXEC, 'midrow': MIDROW, 'wtrack': WTRACK}[sys.argv[1]], 0xC000)
-    rom = bytearray([0xFF] * (0x2000 if sys.argv[1] == 'wtrack' else 0x4000))   # wtrack: a DOS ROM's 8K
+    rom = bytearray([0xFF] * {'wtrack': 0x2000, 'auto4k': 0x1000}.get(sys.argv[1], 0x4000))   # wtrack: a DOS ROM's 8K
     rom[:len(code)] = code
     open(sys.argv[2], 'wb').write(rom)
 

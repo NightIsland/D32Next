@@ -16,7 +16,8 @@ use it: [GUIDE.md](GUIDE.md).
   * four disk drives, with changes saved back to the image files;
   * cassette playback from `.CAS` files, including XRoar's timing data;
   * cassette recording (`CSAVE`, `CSAVEM`) to `.CAS` files;
-  * ROM cartridges (8 or 16 KiB);
+  * ROM cartridges (up to 16 KiB; 4 KiB and 8 KiB images repeat, as on a
+    real cartridge);
   * new blank disks and tapes;
   * Power cycle (a cold reset, memory cleared).
   Files come from either SD card, and the last disks, tape and cartridge

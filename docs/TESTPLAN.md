@@ -234,7 +234,7 @@ Menu, `Cart`, Enter, choose `carts/TESTAUTO.ROM`.
 * Then `carts/TESTEXEC.ROM` the same way: BASIC starts normally;
   `EXEC 49152` prints a message and returns to `OK`.
 * Backspace on `Cart` removes it: the Dragon resets with DragonDOS again.
-* If you have real Dragon cartridge images (8 or 16 KiB), try one and note
+* If you have real Dragon cartridge images (4, 8 or 16 KiB), try one and note
   the result.
 
 ## 12. DragonDOS disk

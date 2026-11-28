@@ -490,7 +490,9 @@ save to one. (To be confirmed on hardware.)
 
 ## 9. Cartridges
 
-Choose an 8 KiB or 16 KiB ROM cartridge file on the **Cart** row. The
+Choose a ROM cartridge file of up to 16 KiB (4, 8 and 16 KiB are the usual
+sizes) on the **Cart** row. A smaller image repeats through the cartridge
+area ($C000-$FEFF), as a smaller ROM chip does on a real cartridge. The
 machine restarts with the cartridge in place (a cold reset, so memory is
 cleared), and a cartridge that starts itself does so.
 
@@ -888,7 +890,7 @@ ROM page.
 | Disk image too large / Tape image too large / Tape file too large                                              | over 720 KiB (disk), 400 KiB (tape) or 128 KiB (record)                                  |
 | Not a loadable disk image                                                                                      | the image header is not valid                                                            |
 | Drive off: SRAM used by the MMU                                                                                | that drive is not available with the MMU setting (section 11)                            |
-| Cartridge: 8 or 16 KiB only                                                                                    | not a cartridge size the core supports                                                   |
+| Cartridge: 16 KiB at most                                                                                      | the file is larger than the cartridge area                                               |
 | Read-only file                                                                                                 | a read-only file cannot be recorded to                                                   |
 | File in the other tape slot                                                                                    | the same file cannot be on Tape and Record at once                                       |
 | Empty file                                                                                                     | the file is empty                                                                        |

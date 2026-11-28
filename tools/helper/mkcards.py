@@ -17,7 +17,7 @@ external.img  41 MiB, MBR with one FAT32 partition (type 0x0C) at 1 MiB,
               used as an SDHC card (D:, CS0): /disks (TEST.DSK = tools/dos/mkdisk.py
               --test, a random-content .vdk that is no disk image), /tapes
               (TEST.CAS = tools/next/mkcas.py), /carts (TESTAUTO.ROM =
-              tools/cart/mkcart.py auto), a long-named directory, README.TXT.
+              tools/cart/mkcart.py auto4k: a 4 KiB cartridge), a long-named directory, README.TXT.
 FAT32 needs >= 65525 clusters (FatFs decides the type from the count), so the
 images use 512-byte clusters.  File contents are deterministic.
 """
@@ -74,7 +74,7 @@ def main(od, roms=None, d64=False, mon=None):
     run('mmd', '-i', p, '::/disks', '::/tapes', '::/carts', '::/A long-named directory with spaces')
     for tool, name in (('dos/mkdisk.py', 'TEST.DSK'), ('next/mkcas.py', 'TEST.CAS'), ('cart/mkcart.py', 'TESTAUTO.ROM')):
         f = os.path.join(od, name)
-        a = [f, '--test'] if name == 'TEST.DSK' else ['auto', f] if name == 'TESTAUTO.ROM' else [f]
+        a = [f, '--test'] if name == 'TEST.DSK' else ['auto4k', f] if name == 'TESTAUTO.ROM' else [f]
         subprocess.run([sys.executable, os.path.join(TOOLS, tool)] + a, check=True, stdout=subprocess.DEVNULL)
         run('mcopy', '-i', p, f, '::/%s/%s' % ({'DSK': 'disks', 'CAS': 'tapes', 'ROM': 'carts'}[name[-3:]], name))
     put(p, '/disks/Long Named Disk Image.vdk', blob(184332, 5), tmp)

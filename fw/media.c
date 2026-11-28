@@ -409,7 +409,7 @@ int media_mount(int s, const char *path, const char *name, int save)
     } else if (s == M_REC) {
         if (ro) err = "Read-only file";
         if (n > REC_MAX) err = "Tape file too large";
-    } else if (n != 8192 && n != 16384) err = "Cartridge: 8 or 16 KiB only";
+    } else if (n > 16384) err = "Cartridge: 16 KiB at most";
     if ((s == M_TAPE || s == M_REC) && !strcmp(path, mslot[s == M_TAPE ? M_REC : M_TAPE].path))
         err = "File in the other tape slot";
     if (!n && !err && s != M_REC) err = "Empty file";
@@ -418,7 +418,12 @@ int media_mount(int s, const char *path, const char *name, int save)
     if (s != M_CART) media_eject(s, 0);         // (a cartridge is simply replaced)
     uint32_t base = s < 4 ? SLOT_DRV(s) : s == M_TAPE ? SLOT_TAPE : s == M_REC ? SLOT_RIMG : SLOT_CART;
     uint32_t pz = s == M_CART && mslot[M_CART].path[0] ? core_stop() : 2;   // the core runs the old one from there
-    if (load(h, base, n) || (s == M_CART && n == 8192 && load(h, base + 8192, n))) err = "Read error";
+    if (load(h, base, n)) err = "Read error";
+    else if (s == M_CART) {                     // as XRoar: the image padded with $FF to a power of two p and
+        uint32_t p = 1;                         // repeated over the 16 KiB (a 4K ROM chip ignores A12-A13)
+        while (p < n) p <<= 1;
+        for (uint32_t a = n; a < 16384; a++) SRAM[base + a] = a < p ? 0xFF : SRAM[base + a - p];
+    }
     bd_close(h);
     if (err) { if (pz < 2) HW_PAUSE = pz; media_msg = err; return -1; }
     if (s < 4) {                                // the rest of the slot 0 (room to grow)
