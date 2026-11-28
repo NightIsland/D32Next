@@ -40,12 +40,12 @@ attr 13 1 58
 ps2 5a f0 5a
 wait osd ready
 osd 1  C:/machines/coco/
-osd 4  Color BASIC bas13.rom
-osd 5  Ext. BASIC  extbas11.rom
-osd 6  DOS ROM     disk11.rom
-osd 7
+osd 3  Color BASIC bas13.rom
+osd 4  Ext. BASIC  extbas11.rom
+osd 5  DOS ROM     disk11.rom
+osd 6
 osd 23  Enter choose  Bksp back  Esc close
-attr 4 1 58
+attr 3 1 58
 # Enter: the Color BASIC chooser (the 8 KiB files, sorted)
 ps2 5a f0 5a
 wait osd ready

@@ -8,10 +8,10 @@ wait ready
 wait osd ready
 menu 1
 osd 1  C:/machines/dragon/
-osd 4  Dragon 32   -
-osd 5  Dragon 64   -
-osd 6  DOS ROM     -
-osd 22  BASIC: not chosen
+osd 3  Dragon 32   -
+osd 4  Dragon 64   -
+osd 5  DOS ROM     -
+osd 21  BASIC: not chosen
 osd 22  Choose your ROM files
 frame
 ps2 76 f0 76

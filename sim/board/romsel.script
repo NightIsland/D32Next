@@ -41,12 +41,12 @@ ps2 5a f0 5a
 wait osd ready
 dump page
 osd 1  C:/machines/dragon/
-osd 4  Dragon 32   d32.rom
-osd 5  Dragon 64   d64_1.rom + d64_2.rom
-osd 6  DOS ROM     ddos10.rom
-osd 7
+osd 3  Dragon 32   d32.rom
+osd 4  Dragon 64   d64_1.rom + d64_2.rom
+osd 5  DOS ROM     ddos10.rom
+osd 6
 osd 23  Enter choose  Bksp back  Esc close
-attr 4 1 58
+attr 3 1 58
 # Enter: the Dragon 32 chooser (the 16 KiB files, sorted)
 ps2 5a f0 5a
 wait osd ready
