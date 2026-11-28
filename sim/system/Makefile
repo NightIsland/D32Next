@@ -918,10 +918,11 @@ tmgtest: $(B)/Vdragon_core
 	  [ -n "$(TMGKEEP)" ] || rm -f $(TG)/[xr]$$n/bus.txt $(TG)/[xr]$$n/events.txt $(TG)/[xr]$$n/frames.bin; \
 	done; exit $$fail
 
-# per-branch: menus 1 (sync and frame timing), 2 (IRQ 3 & 6 phase) and 4
-# (HSYNC IRQ count, D32) on the Dragon 32
+# per-branch: menus 1 (sync and frame timing), 2 (IRQ 3 & 6 phase), 3 (IRQ
+# 19 phase with the flag read in the stream: 8.7 / 9.7 caught piafix's first
+# version, 28 Nov) and 4 (HSYNC IRQ count, D32) on the Dragon 32
 tmgtest-short:
-	$(MAKE) tmgtest TMGS=d32 TMGM='1:5 2:9 4:3'
+	$(MAKE) tmgtest TMGS=d32 TMGM='1:5 2:9 3:38 4:3'
 
 # P1 Becker port (tools/dw/gate.sh; DriveWire server tools/dw/dwserver.h, in
 # the tb and as tools/dw/dwsrv for XRoar): dec / cdec = the port's decode on

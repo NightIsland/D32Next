@@ -39,11 +39,13 @@
 //   is already queued.  irqx is then high from tick t+14 (combinational, so
 //   a CPU cycle ending at t+14 sees it).  The flag bit (CRx bit 7/6) is set
 //   at tick t itself.  piafix (28 Nov, hardware over XRoar): at t+14 irqx
-//   follows the flag and its enable, as the MC6821's IRQ output does; XRoar
-//   1.12.1 sets it unconditionally, so a flag read or an interrupt disabled
-//   between t and t+14 left irqx stuck high (DragonDOS disables PIA0's FS
-//   IRQ in the cycle of the FS edge: SYNC then never waits for a whole sector,
-//   Julian Brown's overrun report).  XRoar reference patch 0010 does the same.
+//   rises only if the interrupt is still enabled; XRoar 1.12.1 raises it
+//   unconditionally, so a disable between t and t+14 left irqx stuck high
+//   (DragonDOS disables PIA0's FS IRQ in the cycle of the FS edge: SYNC then
+//   never waits for a whole sector, Julian Brown's overrun report).  A flag
+//   cleared by a port read in that window still gives the IRQ, as on the
+//   hardware (Stewart Orchard's tmgtest 8.7 / 9.7, FS IRQ phase 7/19).
+//   XRoar reference patch 0010 does the same.
 `default_nettype none
 
 module pia6821 (
@@ -217,8 +219,8 @@ module pia6821_side #(parameter IS_B = 0) (
 
         // 2. internal events due now (queued on an earlier tick)
         if (irq_q) begin
-            if (irq_cnt == 4'd0) begin   // piafix: only a still-set, still-enabled flag (MC6821: IRQ = flag & enable)
-                n_irq = (n_irq1 & cr[0]) | (n_irq2 & cr[3] & ~cr[5]); n_irq_q = 1'b0;
+            if (irq_cnt == 4'd0) begin   // piafix: only if still enabled (XRoar IRQ1/IRQ2_ENABLED)
+                n_irq = cr[0] | (cr[3] & ~cr[5]); n_irq_q = 1'b0;
             end
             else n_irq_cnt = irq_cnt - 4'd1;
         end
