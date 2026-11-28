@@ -8,7 +8,8 @@
 * After a container restart: `rm -rf sim/*/build`, then resume from
   docs/progress/*.md.
 * Testing (user, 1 Nov; revised 13 Nov: cache, rebase-then-gate, short forms;
-  28 Nov: firmware tier, narrow keys, re-run only what changed):
+  28 Nov: firmware tier, narrow keys, test what the change touches; the full
+  suite no longer gates builds or packages):
   - Per feature branch: the short targeted gates of the areas the change can
     affect (area table at the top of tools/gates.sh; GATES='dir:target ...'
     sh tools/gates.sh), plus `sh tools/gates.sh smoke`. Pick only gates that
@@ -32,12 +33,12 @@
     any worktree (sim/gates/cache.txt + /home/claude/gatecache.txt), so
     unchanged code is never re-proved. NOCACHE=1 forces a run.
   - Full suite (long forms, `sh tools/gates.sh full`; cached gates are
-    skipped, `full force` re-runs all; add FWSCOPE when only firmware changed
-    since the gates' last PASS): before a Vivado build, tester package or
-    release only if rtl/ changed since the last fully green suite; otherwise
-    it runs alongside the user's hardware test, and about weekly in the
-    background. Tag a fully green main `green-<date>`; a failure is bisected
-    between green tags.
+    skipped, `full force` re-runs all; FWSCOPE when only firmware changed):
+    not a precondition for anything (user, 28 Nov). Vivado builds, tester
+    packages and releases follow the merged branch's targeted gates; the full
+    suite runs alongside the user's hardware test of that build, and about
+    weekly in the background. Tag a fully green main `green-<date>`; a failure
+    is bisected between green tags.
   Put this in every agent brief.
 * Idle containers are reclaimed (1 Nov: two lost gate runs). A detached
   `setsid nohup` run dies unless something in the session stays active, so
