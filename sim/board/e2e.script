@@ -21,7 +21,7 @@ osd 3  Drive 1    -
 ps2 5a f0 5a
 wait osd ready
 osd 1  D:/
-osd 5  disks/
+osd 6  disks/
 ps2 e0 72 e0 f0 72
 wait osd ready
 ps2 e0 72 e0 f0 72

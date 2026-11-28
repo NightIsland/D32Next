@@ -17,7 +17,7 @@ osd 21
 ps2 5a f0 5a
 wait osd ready
 osd 1  D:/
-osd 3  A long-named directory with sp~/
+osd 4  A long-named directory with sp~/
 ps2 66 f0 66
 wait osd ready
 osd 1  Cards

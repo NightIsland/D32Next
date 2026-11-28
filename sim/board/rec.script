@@ -91,7 +91,7 @@ attr 7 1 58
 ps2 5a f0 5a
 wait osd ready
 osd 1  D:/
-osd 8  REC.CAS                           525B
+osd 9  REC.CAS                           525B
 ps2 e0 72 e0 f0 72
 wait osd ready
 ps2 e0 72 e0 f0 72

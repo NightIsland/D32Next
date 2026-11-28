@@ -35,27 +35,29 @@ ps2 5a f0 5a
 wait osd ready
 osd 0  D32Next media                F11 close
 osd 1  D:/
-osd 3  A long-named directory with sp~/
-osd 4  carts/
-osd 5  disks/
-osd 6  tapes/
-osd 7  README.TXT                         18B
-osd 8
-osd 23  Up/Down  Enter open  Bksp back  Esc
-attr 3 1 58
-attr 4 1 21
-attr 7 1 24
+osd 3  <C: boot card>
+osd 4  A long-named directory with sp~/
+osd 5  carts/
+osd 6  disks/
+osd 7  tapes/
+osd 8  README.TXT                         18B
+osd 9
+osd 23  Enter open  Bksp back  Tab card  Esc
+attr 3 1 21
+attr 4 1 58
+attr 5 1 21
+attr 8 1 24
 dump ext_root
 frame
 
 # PS/2 Down, Down, Enter: into disks
 ps2 e0 72 e0 f0 72
 wait osd ready
-attr 4 1 58
+attr 5 1 58
 ps2 e0 72 e0 f0 72
 wait osd ready
-osd 5  disks/
-attr 5 1 58
+osd 6  disks/
+attr 6 1 58
 ps2 5a f0 5a
 wait osd ready
 osd 1  D:/disks
@@ -77,7 +79,7 @@ osd 22  Unknown disk image size
 ps2 66 f0 66
 wait osd ready
 osd 1  D:/
-attr 5 1 58
+attr 6 1 58
 # Up Up Enter: the long-named directory (with the file the write test made)
 ps2 e0 75 e0 f0 75
 wait osd ready
@@ -107,7 +109,8 @@ wait osd ready
 ps2 5a f0 5a
 wait osd ready
 osd 1  C:/
-osd 3  machines/
+osd 3  <D: other card>
+osd 4  machines/
 ps2 5a f0 5a
 wait osd ready
 osd 3  ..
@@ -142,6 +145,23 @@ ps2 5a f0 5a
 wait osd ready
 osd 1  C:/machines/dragon
 frame
+# cardsw: Tab (PS/2 0d) goes to the other card's root, the cursor on its first
+# entry; Up, Enter on "<C: boot card>": back to C:'s root
+ps2 0d f0 0d
+wait osd ready
+osd 1  D:/
+osd 3  <C: boot card>
+osd 23  Enter open  Bksp back  Tab card  Esc
+attr 4 1 58
+ps2 e0 75 e0 f0 75
+wait osd ready
+attr 3 1 58
+ps2 5a f0 5a
+wait osd ready
+osd 1  C:/
+osd 3  <D: other card>
+osd 4  machines/
+attr 4 1 58
 ps2 78 f0 78
 wait menu closed
 menu 0

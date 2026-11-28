@@ -4,6 +4,9 @@
 // volumes, "C: boot card" / "D: other card": main.c), then directories and files on a card;
 // up/down, page up/down, enter (open; a file is mounted on the slot), back
 // (parent; from the card list to the main screen).  Escape closes the menu.
+// cardsw (28 Nov): with both cards mounted, a card's root (and the ROM folder) lists "<D: other card>"
+// (or "<C: boot card>") first, and Tab in any folder of a card goes to the
+// other card's root (the footer says "Tab card").
 // "New blank disk" (M5e): a form (name typed A-Z 0-9, Back deletes; tracks
 // 40/80, sides 1/2, drive 1-4: Enter cycles; Create) makes <name>.VDK on the
 // other card (D:; C: without one) and mounts it.  M5f: "Record" (a .CAS that tape output is
@@ -148,17 +151,26 @@ static void load(void)
             }
         return;
     }
-    if (depth || (slot == S_ROM && rl == 2)) {   // parent entry / DOS "none": kept first
+    if (!depth && mounted[1 - vol]) {        // a card's root: "<D: other card>" first (Enter, or Tab anywhere)
         struct ent *e = &ents[0];
+        strcat(strcat(strcpy(e->name, "<"), board_vols[1 - vol].label), ">");
+        e->sfn[0] = '1' - vol; e->sfn[1] = 0;
+        e->dir = 1; e->size = 0;
+        ord[0] = 0;
+        n_ent++;
+    }
+    if (depth || (slot == S_ROM && rl == 2)) {   // parent entry / DOS "none": kept first
+        struct ent *e = &ents[n_ent];
         strcpy(e->name, depth ? ".." : "none");
         e->dir = depth != 0;
         e->sfn[0] = 0;
         e->size = 0;
-        ord[0] = 0;
+        ord[n_ent] = n_ent;
         n_ent++;
     }
     nfix = n_ent;
     if (bd_list(path, add, 0) < 0) status = "Cannot read directory";
+    if (!sel && n_ent > 1 && ENT(0)->name[0] == '<') sel = 1;   // a root opened: the cursor on its first entry
 }
 
 static void head(void)                       // the title bar on a cleared screen
@@ -279,7 +291,7 @@ void menu_draw(void)
         uint8_t a = i == sel ? A_CUR : e->dir ? A_DIR : A_BG;
         char b[NAME_W + 2];
         strcpy(b, e->name);
-        if (e->dir && vol >= 0 && strcmp(e->name, "..")) strcat(b, "/");
+        if (e->dir && vol >= 0 && strcmp(e->name, "..") && e->name[0] != '<') strcat(b, "/");
         osd_text(1, 3 + r, 32, b, a);
         if (!e->dir && vol >= 0 && e->sfn[0]) { size_str(b, e->size); osd_rtext(33, 3 + r, 6, b, a); }
         else osd_text(33, 3 + r, 6, "", a);
@@ -287,7 +299,7 @@ void menu_draw(void)
     if (!n_ent) osd_text(2, 3, 30, "(empty)", A_INFO);
     if (more) osd_text(2, 22, 36, "(more files not shown)", A_INFO);
     if (status[0]) osd_text(1, 22, 38, status, A_INFO);
-    osd_text(1, 23, 38, "Up/Down  Enter open  Bksp back  Esc", A_INFO);
+    osd_text(1, 23, 38, vol >= 0 && mounted[1 - vol] ? "Enter open  Bksp back  Tab card  Esc" : "Up/Down  Enter open  Bksp back  Esc", A_INFO);
     con_puts("osd ready\n");
 }
 
@@ -300,8 +312,8 @@ static void enter(void)
     if (*f && f[strlen(f) - 1] != '/') strcat(f, "/");
     strcat(f, e->sfn);
     status = "";
-    if (vol < 0) {                           // a card
-        stack[0].sel = sel; stack[0].top = top;
+    if (vol < 0 || e->name[0] == '<') {      // a card (the card list, or "<D: other card>": its root)
+        stack[0].sel = vol < 0 ? sel : e->sfn[0] - '0'; stack[0].top = vol < 0 ? top : 0;   // (two cards: list row = volume)
         vol = e->sfn[0] - '0';
         path[0] = e->sfn[0]; path[1] = ':'; path[2] = '/'; path[3] = 0;
         disp[0] = 0;
@@ -440,6 +452,13 @@ void menu_key(int k)
     case K_PGUP:  sel = sel > ROWS ? sel - ROWS : 0; break;
     case K_PGDN:  sel = sel + ROWS < n_ent ? sel + ROWS : n_ent - 1; break;
     case K_ENTER: enter(); return;
+    case K_TAB:                              // the other card's root, from any folder
+        if (vol < 0 || !mounted[1 - vol]) return;
+        path[3] = 0; depth = 0;              // its own root first: "<..>" is row 0 there
+        load();
+        sel = 0;
+        enter();
+        return;
     case K_BACK:
         status = "";
         if (slot == S_ROM && vol < 0) { path[0] = 0; slot = S_ROMS; break; }   // ROMs: folder, card list, page

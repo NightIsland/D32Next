@@ -26,11 +26,11 @@ wait osd ready
 ps2 5a f0 5a
 wait osd ready
 osd 1  D:/
-osd 3  A long-named directory with sp~/
-osd 4  carts/
-osd 5  disks/
-osd 6  ROMS/
-osd 7  tapes/
+osd 4  A long-named directory with sp~/
+osd 5  carts/
+osd 6  disks/
+osd 7  ROMS/
+osd 8  tapes/
 ps2 e0 72 e0 f0 72
 wait osd ready
 ps2 e0 72 e0 f0 72
