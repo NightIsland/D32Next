@@ -1,0 +1,18 @@
+--- a/src/mc6821.c
++++ b/src/mc6821.c
+@@ -385,9 +385,14 @@
+ 	}
+ }
+ 
++// D32Next 0010: the delayed IRQ follows the flag and its enable when it falls
++// due, as the MC6821's IRQ output does; stock XRoar sets it unconditionally,
++// so a flag read or an interrupt disabled within the 1 us left IRQ stuck
++// (DragonDOS disables PIA0's FS IRQ in the cycle of the FS edge; SYNC then
++// stops waiting for a whole sector: Julian Brown's report, 28 Nov 2026).
+ static void do_irq(void *sptr) {
+ 	struct MC6821_side *side = sptr;
+-	side->irq = 1;
++	side->irq = (IRQ1_ENABLED(side) && side->irq1_received) || (IRQ2_ENABLED(side) && side->irq2_received);
+ }
+ 
+ static void do_strobe_cx2(void *sptr) {
