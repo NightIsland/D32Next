@@ -1,7 +1,7 @@
 # D32Next release notes
 
-**Version:** 1.0 RC1
-**Date:** TBD
+**Version:** 1.0 RC3
+**Date:** 28 November 2026
 
 D32Next is a Dragon 32, Dragon 64 and Tandy CoCo 2 core for the ZX
 Spectrum Next KS3. This is its first public release. How to install and
@@ -91,7 +91,33 @@ there is hardware evidence otherwise.
 * An SD card formatted FAT12, FAT16 or FAT32. A second card in the External
   slot is optional (needed for New disk and New tape).
 
-## Changes since 1.0 RC1 (first tests on a real KS3)
+## Changes in 1.0 RC3
+
+* **DragonDOS sector reads fixed** (found by Julian Brown in XRoar, which
+  the core follows). When DragonDOS turned off the field-sync interrupt in
+  the very cycle of the field-sync pulse, the PIA still raised that
+  interrupt 1 µs later and kept it raised; the 6809's `SYNC` then stopped
+  waiting, and the read loop ran on through the sector, storing 351 bytes
+  instead of 256. Rare, but any disk read could hit it and overwrite the
+  95 bytes after its buffer.
+  The delayed interrupt is now dropped if it was turned off within that
+  1 µs; an interrupt whose flag was read in that time still happens, as on
+  a real Dragon (Stewart Orchard's timing tests 8.7 and 9.7, which
+  give the same pictures as stock XRoar 1.12.1 on the Dragon 32 and 64).
+  The XRoar reference patch is in `tools/xroar-ref/0010-*.patch`.
+* **Switch cards from any folder.** The file browser's first row is now the
+  other card (`<D: other card>` or `<C: boot card>`), and Tab also switches
+  cards.
+* **FPGA temperature and supplies now shown on the KS3.** The XADC is read
+  only once the clocks have settled, and a read that gets no answer is
+  retried (the menu's row stayed empty before).
+* **The ROM page's header shows the card letter** (`C:/machines/dragon/`)
+  instead of the volume number.
+* **Installer:** asks before replacing an existing `d32next.cfg`, and no
+  longer copies one from the ROM folder.
+* **Becker port** (in development, off by default): see Known issues.
+
+## Changes in 1.0 RC2 (first tests on a real KS3)
 
 * **The cores now survive flashing.** The RC1 bitstreams had a long header
   (Vivado 2026.1) that the Next firmware does not accept, and all four had
