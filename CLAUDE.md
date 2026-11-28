@@ -7,26 +7,37 @@
   code only. Minimalist style: no single-use helper functions.
 * After a container restart: `rm -rf sim/*/build`, then resume from
   docs/progress/*.md.
-* Testing (user, 1 Nov; revised 13 Nov: cache, rebase-then-gate, short forms):
-  - Per feature branch (~1-1.5 h): the short targeted gates of the areas the
-    change can affect (area table at the top of tools/gates.sh; GATES='dir:target
-    ...' sh tools/gates.sh), plus `sh tools/gates.sh smoke`. E.g. an FDC
+* Testing (user, 1 Nov; revised 13 Nov: cache, rebase-then-gate, short forms;
+  28 Nov: firmware tier, narrow keys, re-run only what changed):
+  - Per feature branch: the short targeted gates of the areas the change can
+    affect (area table at the top of tools/gates.sh; GATES='dir:target ...'
+    sh tools/gates.sh), plus `sh tools/gates.sh smoke`. Pick only gates that
+    exercise the change, not ones with a fringe link to it. E.g. an FDC
     change: system dos-short d64-short, board os9-short (+ smoke's fmt/os9/
     media-short); not tape/rec/cue/rate.
-  - Rebase-then-gate: rebase onto current master before the final targeted
-    gates + smoke; the merge is then a fast-forward of the tested tree and
-    needs no re-run. If the merged tree differs from the gated one only in
-    docs, the branch's gates stand (the cache enforces this by itself).
+  - Firmware-only branch (fw/ and test scripts, no rtl/): `sh tools/gates.sh
+    fw` (firmware build with its stack check + the helper menu test, ~5 min)
+    plus only the board gates whose scripts show the changed screens or use
+    the changed code, with FWSCOPE naming them (e.g. FWSCOPE='helper roms'
+    GATES='sim/board:roms' sh tools/gates.sh fw); no smoke. Every other board
+    gate keeps its result through its narrow cache key (fingerprint without
+    fw/ and other targets' scripts; gates.sh header).
+  - Rebase-then-gate: rebase onto current main before the final gates; the
+    merge is then a fast-forward of the tested tree and needs no re-run.
+  - No re-run when, after a branch's gates passed, only docs or test-script
+    expectations changed (no rtl/, fw/, tools or Makefile change); say so in
+    the merge commit.
   - Gate cache: tools/gates.sh skips a gate whose input fingerprint (sha256
     over every file and setting it reads; gates.sh header) already PASSed in
     any worktree (sim/gates/cache.txt + /home/claude/gatecache.txt), so
-    unchanged code is never re-proved and a re-run after a docs-only or
-    already-gated merge takes minutes. NOCACHE=1 forces a run.
-  - Full suite (long forms): periodic, not per merge: before any tester
-    package, Vivado build for hardware or release, and otherwise about weekly,
-    run in the background while work continues (`sh tools/gates.sh full`;
-    cached gates are skipped, `full force` re-runs all). Tag a fully green
-    master `green-<date>`; a failure is bisected between green tags.
+    unchanged code is never re-proved. NOCACHE=1 forces a run.
+  - Full suite (long forms, `sh tools/gates.sh full`; cached gates are
+    skipped, `full force` re-runs all; add FWSCOPE when only firmware changed
+    since the gates' last PASS): before a Vivado build, tester package or
+    release only if rtl/ changed since the last fully green suite; otherwise
+    it runs alongside the user's hardware test, and about weekly in the
+    background. Tag a fully green main `green-<date>`; a failure is bisected
+    between green tags.
   Put this in every agent brief.
 * Idle containers are reclaimed (1 Nov: two lost gate runs). A detached
   `setsid nohup` run dies unless something in the session stays active, so

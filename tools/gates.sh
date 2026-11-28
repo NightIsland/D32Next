@@ -7,6 +7,12 @@
 #   sh tools/gates.sh full force   the same, ignoring the cache (= NOCACHE=1)
 #   GATES='sim/system:dos-short sim/board:mmu-short' sh tools/gates.sh
 #                               targeted gates (pick them from the table)
+#   sh tools/gates.sh fw        firmware tier: the firmware build (stack check)
+#                               and the helper menu test (~5 min); with GATES,
+#                               those gates too
+#   FWSCOPE='helper roms' ...   firmware-only change: the sim/board gates not
+#                               named are looked up by their fingerprint
+#                               without the firmware (below)
 # Lane A: the sim/system gates; lane B: the rest (smoke: balanced by hand).
 # LANES=2 (default) runs both in parallel, J=1 each; LANES=1 runs A then B.
 # Results: one line per gate in sim/gates/<smoke|full|gates>.txt as soon as
@@ -45,6 +51,14 @@
 # its own) is not re-run elsewhere on the same inputs.  A FAIL is never
 # cached; neither is a PASS whose inputs changed during the run.
 # NOCACHE=1 (or "full force") runs every gate (PASSes are still recorded).
+# Narrow keys (28 Nov): a sim/board PASS also records "<target>@nofw" with
+# the fingerprint taken without fw/ (the firmware: image, sources, headers)
+# and with only the target's own test scripts (the *.script names in
+# "make -n <target>"), not every script in sim/board.  With FWSCOPE set, a
+# sim/board gate whose target is not in it is looked up by that key, so a
+# firmware change re-runs only the board gates that show what it changed.
+# A hit by the full key adds the narrow key if it is missing.
+# The firmware build's own checks (stack >= 3 KiB) are in the fw tier.
 #
 # Rebase-then-gate: a branch rebases onto current master before its final
 # targeted gates + smoke, so the merge is a fast-forward of the tested tree
@@ -70,7 +84,9 @@
 # PIA, keyboard                    pia:test, system:ghost m2 cart tmgtest-short,
 #                                  board:all-short
 # CoCo (COCO = 1)                  system:coco-short, board:cocoall
-# board glue, helper, firmware     board:all-short os9-short ce-mutant mmu-short
+# board glue, helper RTL           board:all-short os9-short ce-mutant mmu-short
+# firmware only (fw/, no rtl/)     the fw tier + the board gates whose scripts show
+#                                  the change, named in FWSCOPE; no smoke
 # XADC reader (helper XADC0/1)     board:xadc all-short ce-mutant synth
 # debug unit, monitor (M11)        system:dbgbp dbgstep dbgedit dbgbrk dbgmut
 #                                  dbgwp dbghist, board:dbg (OSD / frame
@@ -103,8 +119,9 @@ smoke) A="sim/system:cmp sim/system:m2 sim/system:dbgbp sim/system:fmt-short sim
        B="sim/board:lint sim/board:lint-coco sim/board:synth sim/board:depth sim/board:fmt-short sim/system:coco-short" ;;
 full)  A=$(for t in cmp m2 cart warm ghost cputest dbgbp dbgstep dbgedit dbgbrk dbgmut dbgwp dbghist tape dos media rec cue rate d64 coco fmt os9 turbo turbo-d1 os9fast mmu mmuoff os9l2 tmgtest; do printf 'sim/system:%s ' $t; done)
        B="$(for t in lint lint-coco all cocoall roms e2e rec ce-mutant xadc dbg dbgfb turbo turbo-d1 synth synth-coco depth depth-coco os9 fmt mmu; do printf 'sim/board:%s ' $t; done)$U tools/os9dw:all" ;;
-gates) [ -n "$GATES" ] || { sed -n '2,10p' "$0"; exit 2; }
-       A=; B=; for g in $GATES; do case $g in sim/system:*) A="$A $g" ;; *) B="$B $g" ;; esac; done ;;
+gates|fw) [ -n "$GATES" ] || [ $T = fw ] || { sed -n '2,10p' "$0"; exit 2; }
+       A=; B=; [ $T = fw ] && B=sim/board:helper
+       for g in $GATES; do case $g in sim/system:*) A="$A $g" ;; *) B="$B $g" ;; esac; done ;;
 *)     sed -n '2,10p' "$0"; exit 2 ;;
 esac
 S=$G/$T.txt
@@ -127,8 +144,12 @@ fp() { (cd "$R" || exit 1; L=$G/fp_$(basename "$d")_$t; : > $L.all
             done
             grep -IohE '[A-Za-z0-9_][A-Za-z0-9_.-]*\.(v|sv|vh|vlt|h|c|cpp|S|py|sh|script|ys|xdc|ld|tcl)' "$f" | sort -u | while read -r n; do
                 [ -f "${f%/*}/$n" ] && echo "${f%/*}/$n"; done
-        done < $L.todo | grep -Ev '^sim/[^/]+/(out|build|obj)|^tools/gates.sh$' > $L.new
+        done < $L.todo | grep -Ev "^sim/[^/]+/(out|build|obj)|^tools/gates.sh\$${NOFW:+|^fw/}" > $L.new
     done
+    if [ -n "$NOFW" ]; then                  # the narrow key: no firmware, only the target's own scripts
+        make -s -n -C "$d" "$t" 2> /dev/null | grep -oE '[A-Za-z0-9_.-]+\.script' | sort -u | while read -r x; do
+            [ -f "$d/$x" ] && echo "$d/$x"; done > $L.new
+        grep -Ev '^fw/|\.script$' $L.all | sort -u - $L.new -o $L.all; fi
     echo "$d $t J=1"; verilator --version; yosys -V 2> /dev/null; python3 --version; cc --version | head -1
     for n in $(grep -IohE '^[A-Z_][A-Z0-9_]* *\?=|\$\{[A-Z_][A-Z0-9_]*:?[-=]' $(cat $L.all) | tr -dc 'A-Z0-9_\n' | sort -u) D32_REF XROAR XMMU XDBG OS9D NITROS9DIR; do
         printenv $n > /dev/null && echo "env $n=$(printenv $n)"; done | sort -u
@@ -146,8 +167,14 @@ fp() { (cd "$R" || exit 1; L=$G/fp_$(basename "$d")_$t; : > $L.all
 lane() { for g; do d=${g%%:*}; t=${g#*:}; l=$G/$(basename $d)_$t.log; s=$(date +%s)
     grep -q "^PASS $d $t " "$S" && continue
     f=$(case $d in sim/system|sim/board) ;; *) unset XROAR ;; esac; fp)
-    if [ -z "$NOCACHE" ] && h=$(cat "$C" "$SC" 2> /dev/null | grep -m1 "^$d $t $f PASS "); then
-        echo "PASS $d $t 0s (cached $(echo $h | cut -d" " -f7))" >> "$S"; continue; fi
+    n=; [ $d = sim/board ] && n=$(NOFW=1 fp)   # the narrow key (header)
+    k="$t $f"; [ -n "$FWSCOPE" ] && [ -n "$n" ] && ! echo " $FWSCOPE " | grep -q " $t " && k="$t@nofw $n"
+    if [ -z "$NOCACHE" ] && h=$(cat "$C" "$SC" 2> /dev/null | grep -m1 "^$d $k PASS "); then
+        echo "PASS $d $t 0s (cached $(echo $h | cut -d" " -f7))" >> "$S"
+        # a hit by the full key records the narrow key too (so older PASSes gain one)
+        if [ -n "$n" ] && ! cat "$C" "$SC" | grep -q "^$d $t@nofw $n PASS "; then
+            c="$d $t@nofw $n $(echo $h | cut -d" " -f4-)"; echo "$c" >> "$C"; (flock 9; echo "$c" >&9) 9>> "$SC"; fi
+        continue; fi
     # a gate's own outputs only (coco-short runs in lane B in the smoke tier);
     # cleared before the run too, so a stale summary line is never read
     case $d:$t in sim/system:cmp) o=out ;; sim/system:cputest) o=out_cpu ;; sim/system:dbg*) o=out_dbg ;; sim/system:*) o=out_${t%-short} ;; *) o= ;; esac
@@ -157,7 +184,9 @@ lane() { for g; do d=${g%%:*}; t=${g#*:}; l=$G/$(basename $d)_$t.log; s=$(date +
     then r=PASS; else r=FAIL; fi
     e=$(( $(date +%s) - s ))
     if [ $r = PASS ] && [ "$f" = "$(case $d in sim/system|sim/board) ;; *) unset XROAR ;; esac; fp)" ]; then
-        c="$d $t $f PASS $e $(date +%F) $(git -C "$R" rev-parse --short HEAD)$(git -C "$R" diff --quiet HEAD || echo +)"
+        c="PASS $e $(date +%F) $(git -C "$R" rev-parse --short HEAD)$(git -C "$R" diff --quiet HEAD || echo +)"
+        c="$d $t $f $c${n:+
+$d $t@nofw $n $c}"
         echo "$c" >> "$C"; (flock 9; echo "$c" >&9) 9>> "$SC"
     elif [ $r = PASS ]; then r="PASS (inputs changed during the run: not cached)"; fi
     echo "$r $d $t ${e}s" | sed 's/^\(PASS\) (\(.*\)) \(.*\)/\1 \3 (\2)/' >> "$S"
