@@ -51,11 +51,11 @@ ps2 5a f0 5a
 wait osd ready
 dump chooser
 osd 1  C:/machines/dragon/
-osd 3  none
-osd 4  ddos10.rom                       8192B
-osd 5  ddos12a.rom                      8192B
-osd 6  RANDOM.ROM                       8192B
-osd 7
+osd 4  none
+osd 5  ddos10.rom                       8192B
+osd 6  ddos12a.rom                      8192B
+osd 7  RANDOM.ROM                       8192B
+osd 8
 frame
 # Down x3, Enter: RANDOM.ROM (unknown CRC: used, with a warning), cold reset
 ps2 e0 72 e0 f0 72
@@ -75,7 +75,7 @@ crc e3879310 9c8359a0
 # Enter: the chooser again (cursor on none), Enter: none, cold reset
 ps2 5a f0 5a
 wait osd ready
-osd 3  none
+osd 4  none
 ps2 5a f0 5a
 wait rom: loaded, reset
 wait osd ready

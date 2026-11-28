@@ -15,7 +15,7 @@ attr 3 1 58
 ps2 5a f0 5a
 wait osd ready
 osd 1  C:/machines/dragon/
-osd 3  d32.rom                            16K
+osd 4  d32.rom                            16K
 ps2 66 f0 66
 wait osd ready
 osd 1  Cards
