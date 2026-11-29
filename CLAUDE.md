@@ -44,3 +44,7 @@
   `setsid nohup` run dies unless something in the session stays active, so
   whoever owns a long run keeps a run_in_background waiter on it (re-armed
   until DONE). Never tell an agent to drop its waiters while its run is going.
+  A waiter's 2 h limit is no reason to stop (user, 29 Nov: three reclaims,
+  each ~2 h after an expired waiter was left down): the watchdog runs every
+  105 min and replaces the waiter before it expires. Keeping each test under
+  2 h is the user's other accepted option.
