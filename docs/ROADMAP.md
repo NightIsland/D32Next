@@ -76,9 +76,10 @@ Post-v1.0 extras, in order (user, 7 Nov, after M12; docs/investigations/hotspot-
    exceptions.rpt = the default build's; tools/vivado/dead1real.tcl kept
    for older checkpoints). DEAD1 stays off until a Vivado -d1 build
    confirms it.
-   **turbo-d1 known failure (16 Nov):** the DEAD1 build is slower at 1x
-   after 16x (pinned test prints T 19, the release build T 18; same at
-   8ce77c2, so old). Find and fix before DEAD1 is ever enabled.
+   **turbo-d1 T 19 vs T 18 (16 Nov): frame phase, not speed.** On 29 Nov
+   the cart4k firmware's boot timing swapped them (release T 19, DEAD1
+   T 18): the 1x loop takes ~55.5 frames, so TIMER 55 or 56 by phase.
+   turbo.script now prints INT((TIMER+3)/4), 14 for TIMER 53-56.
    **M10.2c done (m103, 14 Nov)**: a 4-entry posted-write buffer: 16x
    PRINT 12.67 -> 13.96 (model 15.59; the rest of the gap: BASIC's other
    I/O accesses, which wait for the buffer to drain); for/arith/fp/str/gfx/
