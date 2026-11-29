@@ -97,8 +97,8 @@ CoCos that disagree with XRoar are very welcome (see docs/ISSUES.md).
 
 Authors: Claude Opus and Ian Wellock. Reference: XRoar by Ciaran Anscomb.
 Includes Greg Miller's 6809 core (BSD, modified), official ZX Next board
-files (GPLv3), PicoRV32 (ISC) and ChaN's FatFs (BSD-style). Full credits
-are in docs/RELEASE-NOTES.md.
+files (GPLv3), PicoRV32 (ISC) and ChaN's FatFs (BSD-style). Beta testing:
+James Williams. Full credits are in docs/RELEASE-NOTES.md.
 
 Licence: GNU GPL version 3 (`LICENSE`, `COPYING`). ROM images are not part
 of D32Next and are not covered by this licence.
