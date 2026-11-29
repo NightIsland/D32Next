@@ -228,10 +228,13 @@ run, from the ROMs in `roms/`.
   for the helper (ISC licence) and ChaN's FatFs (BSD-style licence).
 * **Test software:** Stewart Orchard's tmgtest v1.3 (PAL Dragon video
   timing tests, 2014), run in simulation against XRoar.
-* **Beta testing:** James Williams, on a KS3: found the cartridge size
-  problem (4 KiB cartridges refused), and confirmed loading original tapes
-  through EAR and the border colour changes (which the MiSTer core gets
-  wrong), among other checks.
+* **Beta testing:**
+  * James Williams, on a KS3: found the cartridge size problem (4 KiB
+    cartridges refused), and confirmed loading original tapes through EAR
+    and the border colour changes (which the MiSTer core gets wrong), among
+    other checks.
+  * Julian Brown: found the DragonDOS disk controller bug (sector reads
+    overrunning their buffer; fixed in RC3).
 * **Thanks:** Marco Kühnel aka EISENSEIL, for diagnosing the bitstream
   header problem on the KS3.
 
