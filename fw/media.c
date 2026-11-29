@@ -348,12 +348,6 @@ void media_poll(void)
 
 // ---- mount / eject -------------------------------------------------------------
 
-// copy n bytes of file h to SRAM at a (word aligned)
-static int load(int h, uint32_t a, uint32_t n)   // straight into SRAM
-{
-    return bd_read(h, 0, (uint8_t *)(SRAM + a), n) == (int)n ? 0 : -1;
-}
-
 void media_eject(int s, int save)
 {
     if (!mslot[s].path[0]) return;
@@ -409,7 +403,7 @@ int media_mount(int s, const char *path, const char *name, int save)
     } else if (s == M_REC) {
         if (ro) err = "Read-only file";
         if (n > REC_MAX) err = "Tape file too large";
-    } else if (n > 16384) err = "Cartridge: 16 KiB at most";
+    } else if (n > 16384) err = "Cartridge: 16 KiB at most";   // no header (XRoar's size % 256 guess fits no known dump)
     if ((s == M_TAPE || s == M_REC) && !strcmp(path, mslot[s == M_TAPE ? M_REC : M_TAPE].path))
         err = "File in the other tape slot";
     if (!n && !err && s != M_REC) err = "Empty file";
@@ -418,7 +412,7 @@ int media_mount(int s, const char *path, const char *name, int save)
     if (s != M_CART) media_eject(s, 0);         // (a cartridge is simply replaced)
     uint32_t base = s < 4 ? SLOT_DRV(s) : s == M_TAPE ? SLOT_TAPE : s == M_REC ? SLOT_RIMG : SLOT_CART;
     uint32_t pz = s == M_CART && mslot[M_CART].path[0] ? core_stop() : 2;   // the core runs the old one from there
-    if (load(h, base, n)) err = "Read error";
+    if (bd_read(h, 0, (uint8_t *)(SRAM + base), n) != (int)n) err = "Read error";   // straight into SRAM
     else if (s == M_CART) {                     // as XRoar: the image padded with $FF to a power of two p and
         uint32_t p = 1;                         // repeated over the 16 KiB (a 4K ROM chip ignores A12-A13)
         while (p < n) p <<= 1;
