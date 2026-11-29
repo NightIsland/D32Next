@@ -1,7 +1,7 @@
 # D32Next release notes
 
-**Version:** 1.0 RC3
-**Date:** 28 November 2026
+**Version:** 1.0 RC3a
+**Date:** 29 November 2026
 
 D32Next is a Dragon 32, Dragon 64 and Tandy CoCo 2 core for the ZX
 Spectrum Next KS3. This is its first public release. How to install and
@@ -91,6 +91,15 @@ there is hardware evidence otherwise.
   GUIDE.md section 2.
 * An SD card formatted FAT12, FAT16 or FAT32. A second card in the External
   slot is optional (needed for New disk and New tape).
+
+## Changes in 1.0 RC3a
+
+* **4 KiB and 2 KiB cartridges load** (reported by a tester: Meteoroids
+  and Cave Hunter were refused). The Cart row now takes any image of up to
+  16 KiB; a smaller one repeats through the cartridge area, as a smaller
+  ROM chip does on a real cartridge. Images load from their first byte (no
+  header is assumed). Checked against XRoar on 50 Dragon and 34 CoCo
+  cartridges, all identical in simulation.
 
 ## Changes in 1.0 RC3
 
