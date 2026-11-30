@@ -668,7 +668,12 @@ Next's clock and the machine's differ slightly), and no 15 kHz VGA.
 The VGA output carries a 31 kHz picture by default. Press **F2** (or NMI +
 2) to switch to 15 kHz RGB for a TV or monitor that needs it, and again to
 go back. The starting setting comes from the Next's own scandoubler
-setting. HDMI is unaffected. (To be confirmed on hardware.)
+setting. HDMI is unaffected. (15 kHz is to be confirmed on hardware.)
+
+The 31 kHz picture is the standard 720 x 576 at 50 Hz for the Dragon (and
+a PAL CoCo) and 720 x 480 at 60 Hz for the NTSC CoCo. Some cheap PC
+monitors have no preset for the 50 Hz mode and show the Dragon's picture
+shifted to the right or cut off (section 16).
 
 ### Scanlines
 
@@ -910,6 +915,14 @@ ROM page.
 * **The Next firmware shows `ERROR` when starting the core:** the core's
   `d32next.cfg` is missing from its folder (`core.cfg` loads it, section
   3). Copy the one from the package back (or any text file of that name).
+* **VGA: the Dragon's picture is shifted to the right or cut off** (the
+  CoCo's is fine): the monitor has no preset for 720 x 576 at 50 Hz, a TV
+  mode, and guesses where the picture starts. Press the monitor's Auto (or
+  Auto-adjust) button while a picture that fills the whole width is shown,
+  for example `10 PMODE4,1:SCREEN1,1:GOTO10` then `RUN` (the buff border
+  then lights all 720 pixels); in text mode the black border leaves it
+  nothing to measure. Or use its H-position setting, or HDMI. A monitor
+  with no such controls (seen on an 11-inch one) cannot be corrected.
 * **No picture on HDMI:** try the VGA output, or press F10 to see whether
   the diagnostics screen appears. If the core is running but your screen
   will not show the HDMI picture, use the fallback version (section 12).
@@ -952,6 +965,8 @@ ROM page.
 * The PS/2 keyboard's lights are not set.
 * Still to be confirmed on a real KS3 (designed and tested in
   simulation): 15 kHz VGA, artefact colours and saving through MIC.
+* VGA 31 kHz: some PC monitors place the Dragon's 50 Hz picture wrongly
+  (section 16).
 
 Planned after v1.0: faster floating-point maths in turbo, the debug monitor
 on the Next's Raspberry Pi Zero, and support for the Pi Zero in general.

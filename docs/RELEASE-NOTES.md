@@ -189,7 +189,9 @@ there is hardware evidence otherwise.
   HDMI signal (624 / 524 lines instead of 625 / 525) on every screen tried,
   so far with no need for the fallback version; the Next firmware's video
   settings; loading original tapes through EAR; the cores' entries in the
-  26.11 core browser (details and picture in the list and card views).
+  26.11 core browser (details and picture in the list and card views);
+  31 kHz VGA (on one cheap PC monitor with no controls the Dragon's 50 Hz
+  picture sits too far right; the CoCo's is fine: GUIDE.md section 16).
   Still to be confirmed: VGA 15 kHz, CoCo artefact colours and saving
   through MIC.
 * No ROMs or DOS are included.
