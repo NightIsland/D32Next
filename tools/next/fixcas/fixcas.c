@@ -35,9 +35,9 @@ int main(int argc, char **argv)
     if (brw) {
         if (esx_ide_browser(ESX_BROWSERCAP_NONE, types, "D32Next tape fixer: choose a .CAS\rENTER fixes it, SPACE cancels", sfn, lfn)) return 0;
         name = lfn[0] ? lfn : sfn;
-        putchar(12);                                    // clear the browser's screen
-        printf("D32Next tape fixer\n\n");
     }
+    putchar(12);                                        // clear the screen: the console prints from the top
+    printf("D32Next tape fixer\n\n");
     unsigned char h = esx_f_open(name, ESX_MODE_OPEN_EXIST | ESX_MODE_R);
     if (errno) { printf("Cannot open %s\n", name); goto done; }
 
