@@ -1,4 +1,3 @@
-# experiment: the red reset button (short press) while the debug monitor is open
 wait monitor: loaded
 wait ready
 screen OK
@@ -6,5 +5,9 @@ ps2 01 f0 01
 wait monitor: BREAK
 sleep 200
 rstbtn 1530
+sleep 1000
+dump inmon
+ps2 76 f0 76
 sleep 3000
 dump after
+end
