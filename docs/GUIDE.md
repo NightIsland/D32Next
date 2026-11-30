@@ -511,8 +511,9 @@ the Tape row.
 
 You can also use the Next's EAR socket to load from a real cassette player
 (or a phone or computer playing a tape recording), and the MIC socket to
-save to one. Loading original tapes through EAR works on a KS3; saving
-through MIC is still to be confirmed on hardware.
+save to one. Both work on a KS3: original tapes load through EAR, and
+programs saved through MIC (to a cassette recorder, or recorded on a PC)
+load back.
 
 ## 9. Cartridges
 
@@ -990,7 +991,7 @@ ROM page.
   first picture), the picture rolls once more when it carries on.
 * The PS/2 keyboard's lights are not set.
 * Still to be confirmed on a real KS3 (designed and tested in
-  simulation): 15 kHz VGA and saving through MIC.
+  simulation): 15 kHz VGA.
 * VGA 31 kHz: some PC monitors place the Dragon's 50 Hz picture wrongly
   (section 16).
 

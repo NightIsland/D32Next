@@ -338,7 +338,9 @@ CLOADM "BYTES"
 * MIC: `CSAVE "T"` with a recorder on MIC, then CLOAD it back through EAR
   (or check the recording in Audacity: a 1200/2400 Hz square wave).
 * **Result (tester, 29 Nov, RC3a):** original Dragon tapes load perfectly
-  through the Next's EAR socket. MIC not yet reported.
+  through the Next's EAR socket. MIC (tester, 30 Nov): saved to a cassette
+  recorder and recorded on a Linux PC; both loaded back, from a two-line
+  program to a long typed-in game.
 
 ## 15. Reset
 

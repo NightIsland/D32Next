@@ -198,12 +198,13 @@ there is hardware evidence otherwise.
 * **Hardware testing.** Confirmed on real KS3s by the testers: the default
   HDMI signal (624 / 524 lines instead of 625 / 525) on every screen tried,
   so far with no need for the fallback version; the Next firmware's video
-  settings; loading original tapes through EAR; the cores' entries in the
+  settings; loading original tapes through EAR and saving through MIC (to a
+  cassette recorder and to a PC, both loaded back); the cores' entries in the
   26.11 core browser (details and picture in the list and card views);
   31 kHz VGA (on one cheap PC monitor with no controls the Dragon's 50 Hz
   picture sits too far right; the CoCo's is fine: GUIDE.md section 16);
   CoCo artefact colours (off and both on settings). Still to be confirmed:
-  VGA 15 kHz and saving through MIC.
+  VGA 15 kHz.
 * No ROMs or DOS are included.
 * The Dragon is PAL only; the CoCo core is a 64K NTSC CoCo 2 (no other RAM
   sizes, no CoCo 3).
