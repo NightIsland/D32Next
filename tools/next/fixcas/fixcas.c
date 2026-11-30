@@ -17,6 +17,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 
 #define MAXFIX 200
 
@@ -28,14 +29,17 @@ static unsigned char types[] = { 4, 'C', 'A', 'S', ':', 0xff };
 
 int main(int argc, char **argv)
 {
-    char *name = argc > 1 ? argv[1] : 0;
-    if (!name) {
-        printf("D32Next tape fixer\n");
-        if (esx_ide_browser(ESX_BROWSERCAP_NONE, types, "Choose a .CAS tape image to fix ENTER: fix it   SPACE: cancel", sfn, lfn)) return 0;
+    char *name = argc > 1 ? argv[argc - 1] : 0;         // from the Browser the argument is our own path (../FIXCAS.DOT)
+    if (name && strlen(name) > 3 && !strcasecmp(name + strlen(name) - 4, ".dot")) name = 0;
+    unsigned char brw = !name;                         // browser.cfg's DOT entry waits for a key after us
+    if (brw) {
+        if (esx_ide_browser(ESX_BROWSERCAP_NONE, types, "D32Next tape fixer: choose a .CAS\rENTER fixes it, SPACE cancels", sfn, lfn)) return 0;
         name = lfn[0] ? lfn : sfn;
+        putchar(12);                                    // clear the browser's screen
+        printf("D32Next tape fixer\n\n");
     }
     unsigned char h = esx_f_open(name, ESX_MODE_OPEN_EXIST | ESX_MODE_R);
-    if (errno) { printf("Cannot open %s\n", name); return 0; }
+    if (errno) { printf("Cannot open %s\n", name); goto done; }
 
     // scan: rn = $55 bytes in a row, skip = block bytes still to pass over
     uint32_t x = 0;
@@ -57,10 +61,10 @@ int main(int argc, char **argv)
         }
     }
     cut = skip || st;
-    if (!any) { esx_f_close(h); printf("Not a tape image (no $55 bytes)\n"); return 0; }
+    if (!any) { esx_f_close(h); printf("Not a tape image (no $55 bytes)\n"); goto done; }
     unsigned char z = last != 0x55 && !cut;
     if (cut) printf("(the last block is cut short)\n");
-    if (!nfix && !z) { esx_f_close(h); printf("Nothing to fix: %s\nshould load as it is.\n", name); return 0; }
+    if (!nfix && !z) { esx_f_close(h); printf("Nothing to fix: %s\nshould load as it is.\n", name); goto done; }
     printf("Leaders to lengthen: %u\nEnd byte to add: %s\n", nfix, z ? "yes" : "no");
 
     // NAME-fix.cas beside the original
@@ -69,7 +73,7 @@ int main(int argc, char **argv)
     if (dot && (!sl || dot > sl)) *dot = 0;
     strcat(out, "-fix.cas");
     unsigned char o = esx_f_open(out, ESX_MODE_OPEN_CREAT_TRUNC | ESX_MODE_W);
-    if (errno) { esx_f_close(h); printf("Cannot create %s\n", out); return 0; }
+    if (errno) { esx_f_close(h); printf("Cannot create %s\n", out); goto done; }
 
     // copy, padding before each fix point
     esx_f_seek(h, 0, ESX_SEEK_SET);
@@ -93,9 +97,11 @@ int main(int argc, char **argv)
     if (z) { buf[0] = 0x55; if (esx_f_write(o, buf, 1) != 1) goto werr; }
     esx_f_close(o); esx_f_close(h);
     printf("Written: %s\nLoad it with the media menu's\nTape row, as the original.\n", out);
-    return 0;
+    goto done;
 werr:
     esx_f_close(o); esx_f_close(h);
     printf("Write failed: %s\n", out);
+done:
+    if (brw) printf("\nPress a key for the Browser.\n");
     return 0;
 }

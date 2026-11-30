@@ -98,13 +98,16 @@ there is hardware evidence otherwise.
   (`core.nxi`: the browser's 258 x 108 layout and palette; found with the
   testers' working pictures and confirmed on a KS3). The cores themselves
   are the RC3a builds.
-* **`FIXCAS.BAS`, a tape fixer that runs on the Next** (in the package's
-  root): many archived `.CAS` files (TOSEC's among them) have leaders too
+* **`FIXCAS.DOT`, a tape fixer that runs on the Next** (in the package's
+  root; `INSTALL.BAS` offers it as the dot command `.fixcas`): many archived `.CAS` files (TOSEC's among them) have leaders too
   short for loading at real speed and no byte after the last block, so they
   give `?IO ERROR` or never finish loading, on a real machine and on the
   core alike. It writes a fixed copy (GUIDE.md section 8). Tested on a KS3:
   Donkey King (would not start) and Android Attack (hung at the end) both
-  load and run after fixing.
+  load and run after fixing (with its first version, a BASIC program; the
+  dot command applies the same rule and gives the same bytes, ZEsarUX).
+* `INSTALL.BAS`'s Quit clears it away (`NEW`) and returns to the NextZXOS
+  main menu, not the NextBASIC editor (no reset).
 * Credits: beta testers James Williams and Julian Brown.
 * The source holds no ROM-derived data: the tests make their XRoar
   references, the cold-boot one included, from your own ROMs.

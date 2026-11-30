@@ -60,8 +60,8 @@ version over HDMI (section 12). It uses the same ROM files and settings as the
 normal version, in `machines/dragon/` or `machines/coco/`.
 
 Next to the `machines` folder the package has `INSTALL.BAS`, a NextBASIC
-program that installs the cores on the right card (section 3), and its
-text, `INSTALL.TXT`.
+program that installs the cores on the right card (section 3), its text,
+`INSTALL.TXT`, and `FIXCAS.DOT`, a tape fixer (section 8).
 
 **Not included:** no ROMs and no disk images. The Dragon and CoCo BASIC
 ROMs and the disk operating systems (DragonDOS, RS-DOS) are still under
@@ -149,8 +149,10 @@ that does it.
      from an older version are replaced; your own files there are kept,
      and if C: has a `d32next.cfg` already it asks before replacing it
      (Enter = keep yours).
-     Then it carries on with 2 and 3. (If the package is on the root of C:
-     already, the cores are in place and it goes straight to 2.)
+     Then it offers to install the tape fixer as `C:/dot/FIXCAS` (Enter =
+     yes; section 8), and carries on with 2 and 3. (If the package is on
+     the root of C: already, the cores are in place and it goes straight to
+     the tape fixer and 2.)
    * **2 Copy your ROM files to C:** for `machines/dragon/` and
      `machines/coco/` on C: (the `fb` versions use these too), asks for
      the folder holding your ROMs (Enter = the same folder on D:), copies
@@ -166,7 +168,8 @@ that does it.
      nothing is lost), **D** delete it with everything in it (it asks
      first; then answer Y to NextZXOS's "Erase ...?" questions), **L**
      leave it. A folder that is not on C: yet is left alone.
-   * **0 Quit.**
+   * **0 Quit:** the installer clears itself away (`NEW`) and you are back
+     at the NextZXOS main menu (no reset).
 3. Start the core (below).
 
 Instead of copying your ROMs, you can leave them on the other card and
@@ -460,7 +463,7 @@ with their original gaps and timing.
 * The tape position is not remembered: after a restart the tape is back
   at the start.
 
-### Tape images that will not load (FIXCAS.BAS)
+### Tape images that will not load (FIXCAS.DOT)
 
 Many `.CAS` files from archives (TOSEC, for example) were made for
 emulators that load tapes instantly. Played at real speed, as on a real
@@ -472,11 +475,11 @@ because two things a real recording has are missing:
 * there is no byte after the last block, which the computer needs to
   finish reading it.
 
-`FIXCAS.BAS`, in the root of the package, makes a copy that loads: open it
-in the Browser and type the tape's name (for example
-`C:/machines/coco/tapes/GAME.CAS`, or just `GAME.CAS` when it is in the same
-folder as `FIXCAS.BAS`). It writes `GAME-fix.cas` next to the original,
-which it leaves alone: leaders shorter than 256 sync bytes are lengthened
+`FIXCAS.DOT`, in the root of the package, makes a copy that loads. Open it
+in the Browser: the Browser's file list appears; choose the tape and press
+Enter (Space cancels). Or, once `INSTALL.BAS` has put it in `C:/dot`
+(section 3), type `.fixcas GAME.CAS` in the folder holding the tape. It
+writes `GAME-fix.cas` next to the original, which it leaves alone: leaders shorter than 256 sync bytes are lengthened
 to 256 (a real `CSAVE` writes about 230), an end byte is added, and every
 block is copied unchanged. A tape that needs nothing gets "Nothing to fix".
 It works for Dragon and CoCo tapes alike (tested on a KS3 with two
@@ -947,7 +950,7 @@ ROM page.
   the diagnostics screen appears. If the core is running but your screen
   will not show the HDMI picture, use the fallback version (section 12).
 * **A tape gives `?IO ERROR` at once, or never finishes loading:** make
-  a fixed copy with `FIXCAS.BAS` (section 8, "Tape images that will not
+  a fixed copy with `FIXCAS.DOT` (section 8, "Tape images that will not
   load").
 * **New disk / New tape fail, or the browser shows only one card:** the
   core sees only cards with a FAT file system; new files go to D:, or to
