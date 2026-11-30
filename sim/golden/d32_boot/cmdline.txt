@@ -1,3 +1,0 @@
-# xroar-ref run.sh
-machine=dragon32 rom_md5=3420b96031078a4ef408cad7bf21a33f frames=70 ticks= ram_init=pattern keys= hold=3 gap=3
-xroar -ui null -ao null -no-ratelimit -q -default-machine dragon32 -machine dragon32 -tv-type pal -extbas <repo>/roms/d32.rom -rompath <tmp> -no-machine-cart -ram-init pattern -ram 32

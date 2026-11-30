@@ -210,12 +210,10 @@ there is hardware evidence otherwise.
 ## Source
 
 The source code is in `D32Next-<version>-src.zip`, with the Vivado build
-steps in its `README.md`. It leaves out the test suite's cold-boot reference
-from XRoar (`sim/golden/d32_boot`: bus trace, events, frames and screen),
-because that holds ROM bytes; the README's "Getting started" makes it again
-from your own `d32.rom` (`tools/xroar-ref/run.sh --frames 70 --gzip --out
-sim/golden/d32_boot`). The other tests make their XRoar references as they
-run, from the ROMs in `roms/`.
+steps in its `README.md`. It holds no ROM-derived data: the tests make
+their XRoar references as they run, from your own ROMs in `roms/`
+(including the cold-boot reference in `sim/golden/d32_boot`, checked
+against its committed checksums).
 
 ## Credits
 

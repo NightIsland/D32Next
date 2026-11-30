@@ -12,8 +12,9 @@
 #             INSTALL.BAS + INSTALL.TXT (the installer, run on the Next; needs txt2bas,
 #             see package.sh), README.txt, GUIDE.md, RELEASE-NOTES.md, COPYING; tools/next/package.sh
 #             with ROMDIR "none": no ROMs, d32next.cfg with none chosen) and
-#             D32Next-VERSION-src.zip (git archive of HEAD as core-<hash>/, without
-#             the ROM-derived golden traces and the private chat/e-mail archives)
+#             D32Next-VERSION-src.zip (git archive of HEAD as core-<hash>/; the
+#             repo holds no ROM-derived data: the sim Makefiles make XRoar's golden
+#             traces from roms/ on first use)
 #
 # A private tester package with ROMs is still tools/next/package.sh with a ROMDIR.
 set -e
@@ -24,11 +25,7 @@ h=$(git -C "$root" rev-parse --short HEAD)
 git -C "$root" diff --quiet HEAD || echo "warning: uncommitted changes are not in the source zip (HEAD $h)" >&2
 
 rm -f "$out/D32Next-$ver-src.zip"
-# sim/golden/d32_boot: XRoar's Dragon 32 cold boot (bus cycles, events, frames)
-# holds ROM bytes and ROM screen output; RELEASE-NOTES "Source" says how to make it
-git -C "$root" archive --format=zip --prefix="core-$h/" -o "$out/D32Next-$ver-src.zip" HEAD -- . \
-    ':(exclude)sim/golden/d32_boot/bus.txt.gz' ':(exclude)sim/golden/d32_boot/events.txt.gz' \
-    ':(exclude)sim/golden/d32_boot/frames.bin.gz' ':(exclude)sim/golden/d32_boot/last_frame.ppm'
+git -C "$root" archive --format=zip --prefix="core-$h/" -o "$out/D32Next-$ver-src.zip" HEAD
 echo "source: $out/D32Next-$ver-src.zip (core-$h/)"
 [ "$bld" = none ] && exit 0
 

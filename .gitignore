@@ -12,3 +12,8 @@ tools/m12/out/*.bin
 tools/m12/out/*.log
 tools/m12/out/*.tmp
 /out/
+# ROM-derived XRoar traces, made on first use (sim/board, sim/system Makefiles)
+sim/golden/d32_boot/*.gz
+sim/golden/d32_boot/last_frame.ppm
+sim/golden/d32_boot/md5.new
+sim/golden/d32_boot/cmdline.txt

@@ -218,7 +218,14 @@ cocopal: $(B)/cocopal/Vks3_board $(COROM)
 	rm -f out/cocopal/bus.*.txt out/cocopal/x/bus.txt out/cocopal/x/events.txt out/cocopal/x/frames.bin
 cocoall: coco cocoscan cocoart cocofb cocopal
 
-video: $(B)/Vks3_board
+# XRoar's Dragon 32 cold boot (ROM-derived, so not committed): made from roms/ on
+# first use and checked against the committed md5sums.txt
+$(GOLDEN)/bus.txt.gz:
+	$(ROOT)/tools/xroar-ref/run.sh --frames 70 --gzip --out $(GOLDEN) > /dev/null 2>&1
+	cd $(GOLDEN) && for f in bus.txt events.txt frames.bin; do zcat $$f.gz | md5sum | sed "s/-$$/$$f/"; done > md5.new && \
+	  md5sum ram_init.bin >> md5.new && cmp md5.new md5sums.txt && rm md5.new
+
+video: $(B)/Vks3_board $(GOLDEN)/bus.txt.gz
 	mkdir -p out/video && rm -f out/video/*.ppm
 	$(B)/Vks3_board --rom $(ROM) --frames $(FRAMES) --out out/video --ppm -1 --bus out/video/bus
 	python3 $(ROOT)/tools/tracediff --frames $(GOLDEN)/frames.bin.gz out/video/frames.bin \
@@ -288,7 +295,7 @@ fbrate: $(B)/fb/Vks3_board
 	  --frames 230 --halfs 17582 18519 --out out/fbrate > out/fbrate/log.txt || { tail -n 40 out/fbrate/log.txt; exit 1; }
 	grep -E "^(fb|rom port|sam|media|RESULT)" out/fbrate/log.txt; grep -q "^sam: R1 R0 = 10" out/fbrate/log.txt
 
-standalone: $(B)/sa/Vks3_board
+standalone: $(B)/sa/Vks3_board $(GOLDEN)/bus.txt.gz
 	mkdir -p out/standalone
 	$(B)/sa/Vks3_board --rom $(ROM) --standalone --frames $(FRAMES) --out out/standalone
 	python3 $(ROOT)/tools/tracediff --frames $(GOLDEN)/frames.bin.gz out/standalone/frames.bin \
@@ -525,7 +532,7 @@ romfw romsd: $(B)/dos/Vks3_board out/x10/bus.txt
 	$(call same_bus,out/x10/bus.txt,out/$@/bus.0.txt,1800000)
 	test ! -e out/$@/bus.1.txt
 	rm -f out/$@/bus.*.txt out/$@/frames.bin
-rom12a: $(B)/dos/Vks3_board out/x12a/bus.txt
+rom12a: $(B)/dos/Vks3_board out/x12a/bus.txt $(GOLDEN)/bus.txt.gz
 	rm -rf out/$@ && mkdir -p out/$@
 	python3 $(ROOT)/tools/helper/mkcards.py out/$@ --roms $(ROOT)/roms
 	printf 'rom=d32.rom\ndos=ddos12a.rom\n' > out/$@/d32next.cfg

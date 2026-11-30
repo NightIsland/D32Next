@@ -88,7 +88,14 @@ run: $(B)/Vdragon_core
 	python3 $(ROOT)/tools/xroar-ref/frame2ppm.py $(OUT)/frames.bin $(OUT)/last --last --crop --ydouble > /dev/null
 	mv $(OUT)/last_f*.ppm $(OUT)/last_frame.ppm
 
-cmp: run
+# XRoar's Dragon 32 cold boot (ROM-derived, so not committed): made from roms/ on
+# first use and checked against the committed md5sums.txt
+$(GOLDEN)/bus.txt.gz:
+	$(ROOT)/tools/xroar-ref/run.sh --frames 70 --gzip --out $(GOLDEN) > /dev/null 2>&1
+	cd $(GOLDEN) && for f in bus.txt events.txt frames.bin; do zcat $$f.gz | md5sum | sed "s/-$$/$$f/"; done > md5.new && \
+	  md5sum ram_init.bin >> md5.new && cmp md5.new md5sums.txt && rm md5.new
+
+cmp: run $(GOLDEN)/bus.txt.gz
 	python3 $(ROOT)/tools/tracediff --bus $(GOLDEN)/bus.txt.gz $(OUT)/bus.txt \
 	  --frames $(GOLDEN)/frames.bin.gz $(OUT)/frames.bin --events $(GOLDEN)/events.txt.gz
 
