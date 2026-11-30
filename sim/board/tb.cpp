@@ -669,7 +669,7 @@ int main(int argc, char **argv) {
 	int restarts = 0, cold_resets = 0, relock_ok = 0, dbg_early = 0;   // dbg_early: debug stops before the first frame (M11)
 	uint64_t last_dwrite = 0;                    // last core disk write (script diskidle)
 	bool s_end = false, h_trap = false;
-	uint64_t mem_hold = 0, mem_rel_t = 0;
+	uint64_t mem_hold = 0, mem_rel_t = 0, rst_rel_t = 0;
 	auto show_screen = [&]() {                    // the Dragon's text screen, for the log
 		const uint8_t *ram = &R->ks3_board__DOT__core__DOT__ram[0];
 		for (int y = 0; y < 16; y++) {
@@ -1035,6 +1035,7 @@ int main(int argc, char **argv) {
 
 			// ---- helper script (one command at a time; see menu.script)
 			if (mem_hold && sys_clks >= mem_rel_t) { top->mem_keys = 0; top->mem_ext = 0; mem_hold = 0; }
+			if (rst_rel_t && sys_clks >= rst_rel_t) { top->btn_reset_n = 1; rst_rel_t = 0; }
 			while (sp < scr.size() && !s_end && ps2_idle && !mem_hold && sys_clks >= s_until) {
 				const std::string &l = scr[sp];
 				size_t k = l.find(' ');
@@ -1073,6 +1074,7 @@ int main(int argc, char **argv) {
 					if (i < 40) top->mem_keys = 1ull << i; else top->mem_ext = 1u << (i - 40);
 					mem_hold = 1; mem_rel_t = sys_clks + 3 * MS;
 				} else if (c == "nmi") top->btn_mf_n = !atoi(arg.c_str());
+				else if (c == "rstbtn") { top->btn_reset_n = 0; rst_rel_t = sys_clks + atol(arg.c_str()); }   // red reset button held <arg> clk_sys clks
 				else if (c == "sleep") s_until = sys_clks + atol(arg.c_str()) * MS;
 				else if (c == "tick") {                // tick <n>: until the machine has run n ticks since the
 					uint64_t n = strtoull(arg.c_str(), nullptr, 0);   // last cold reset: pins the Dragon-side phase of
