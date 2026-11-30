@@ -1,7 +1,7 @@
 # D32Next release notes
 
-**Version:** 1.0 RC3a
-**Date:** 29 November 2026
+**Version:** 1.0
+**Date:** 30 November 2026
 
 D32Next is a Dragon 32, Dragon 64 and Tandy CoCo 2 core for the ZX
 Spectrum Next KS3. This is its first public release. How to install and
@@ -91,6 +91,16 @@ there is hardware evidence otherwise.
   GUIDE.md section 2.
 * An SD card formatted FAT12, FAT16 or FAT32. A second card in the External
   slot is optional (needed for New disk and New tape).
+
+## Changes in 1.0
+
+* **The cores' pictures show in the System/Next 26.11 core browser**
+  (`core.nxi`: the browser's 258 x 108 layout and palette; found with the
+  testers' working pictures and confirmed on a KS3). The cores themselves
+  are the RC3a builds.
+* Credits: beta testers James Williams and Julian Brown.
+* The source holds no ROM-derived data: the tests make their XRoar
+  references, the cold-boot one included, from your own ROMs.
 
 ## Changes in 1.0 RC3a
 
