@@ -766,9 +766,17 @@ int main(int argc, char **argv) {
 						printf("pause %d at clk %llu: wx %d wl %d pz %d/%d\n", cp, (unsigned long long)sys_clks,
 						       R->ks3_board__DOT__wx, R->ks3_board__DOT__wl, R->ks3_board__DOT__pz_x, R->ks3_board__DOT__pz_l);
 					pp = cp;
+					if (getenv("TB_PAUSELOG") && R->ks3_board__DOT__core__DOT__warm)
+						printf("warm at clk %llu: wx %d wl %d pause %d hold %d\n", (unsigned long long)sys_clks,
+						       R->ks3_board__DOT__wx, R->ks3_board__DOT__wl, cp, R->ks3_board__DOT__core__DOT__dbg_hold);
 					static uint64_t fs_t = 0; static int fs_l = 0;
 					if (getenv("TB_PAUSELOG") && R->ks3_board__DOT__wr) {
 						if (R->ks3_board__DOT__e_ls) fs_l++;
+						static int after = 99, pcp = 0;
+						if (pcp && !cp) after = 0;
+						pcp = cp;
+						if (R->ks3_board__DOT__e_ls && after < 12)
+							printf("ls at clk %llu: wx %d wl %d\n", (unsigned long long)sys_clks, R->ks3_board__DOT__wx, R->ks3_board__DOT__wl), after++;
 						if (R->ks3_board__DOT__e_ls && R->ks3_board__DOT__e_fs) {
 							printf("fs at clk %llu: +%llu clks, %d lines, pause %d\n", (unsigned long long)sys_clks,
 							       (unsigned long long)(sys_clks - fs_t), fs_l, cp);
