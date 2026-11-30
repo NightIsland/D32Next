@@ -192,8 +192,10 @@ Next with `.txt2bas INSTALL.TXT` in the folder.
 Start the core from the Next:
    * **System/Next 26.11 firmware:** the cores appear in the core browser
      as "Dragon 32/64" (maker Dragon Data, 1982) and "Tandy CoCo 1/2"
-     (maker Tandy, 1980), with their picture and licence. The firmware
-     loads `core3.bit` on a KS3.
+     (maker Tandy, 1980), with their details, in both the list and the
+     card view. The firmware loads `core3.bit` on a KS3. (The picture,
+     `core.nxi`, is not shown yet; nor are the official cores' pictures,
+     so this is the firmware, not the core.)
    * **Older firmware** is not supported: it looks for `core.bit`, which
      the package does not include, so that a board other than the KS3 is
      never offered a KS3 bitstream. Update the Next to System/Next 26.11
@@ -950,8 +952,7 @@ ROM page.
   first picture), the picture rolls once more when it carries on.
 * The PS/2 keyboard's lights are not set.
 * Still to be confirmed on a real KS3 (designed and tested in
-  simulation): 15 kHz VGA, artefact colours, saving through MIC and the
-  26.11 core browser.
+  simulation): 15 kHz VGA, artefact colours and saving through MIC.
 
 Planned after v1.0: faster floating-point maths in turbo, the debug monitor
 on the Next's Raspberry Pi Zero, and support for the Pi Zero in general.
