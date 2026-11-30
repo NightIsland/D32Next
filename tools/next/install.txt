@@ -11,7 +11,7 @@
 100 CLS:PRINT "D32Next installer"'"Running from ";s$''"The cores must be on C:, the"'"card the Next boots from. A"'"core reads its ROMs and"'"settings from C: only."
 110 PRINT '"1 Install the cores on C:"'"2 Copy your ROM files to C:"'"3 Tidy up old folders on the"'"  other card"'"0 Quit"
 120 GO SUB 7100:IF k$<"0" OR k$>"3" THEN GO TO 120
-130 IF k$="0" THEN LET g$=s$:LET k=6:GO SUB 8000:CLS:GO TO 9990
+130 IF k$="0" THEN LET g$=s$:LET k=6:GO SUB 8000:CLS:NEW
 140 CLS:GO SUB 1000*VAL k$:PRINT '"Press a key for the menu.":GO SUB 7100:GO TO 100
 1000 REM 1: install the cores, then offer 2 and 3
 1010 LET c=0:LET x=0:LET q=0:RESTORE 9000
