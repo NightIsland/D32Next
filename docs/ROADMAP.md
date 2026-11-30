@@ -186,6 +186,20 @@ Post-v1.0 extras, in order (user, 7 Nov, after M12; docs/investigations/hotspot-
    build, if wanted; investigations **M14** serial, **M15** network, **M16**
    Dragon Beta, **M17** NextDOS, **M18** hard disks (below). Research
    write-ups for M14, M15, M17 and M18 done 15 Nov (docs/investigations/).
+6. **Dual CoCo 2 / CoCo 3 cartridge files** (user, 30 Nov; not for v1.0).
+   `Silpheed (1988) (26-3054) (Tandy) (Coco 1-2, Coco 3).bin`, 32 777
+   bytes, is refused ("16 KiB at most"). It is a Disk BASIC LOADM file,
+   not a raw dump: preamble `00 7FFF 4000` (32 767 bytes at $4000),
+   postamble `FF 0000 4000` (exec $4000), around the 32 KiB CoCo 3 ROM pak
+   less its last byte. Its first 16 KiB equal the CoCo 2 Silpheed pak
+   (`Silpheed (1988) (26-3054) (Sierra).ccc`, which runs on the core and
+   matches XRoar), as in the 32 KiB CoCo 3 dump. A CoCo 1/2 sees only
+   $C000-$FEFF, so the core could: (a) recognise the LOADM wrapper (5-byte
+   preamble/postamble with lengths that add up to the file size) and strip
+   it; (b) take a 32 KiB image's first 16 KiB as the CoCo 2 cartridge
+   (check which half a real CoCo 2 selects: the pak's A14 wiring; XRoar's
+   behaviour first). Firmware only (fw/media.c): the CoCo cores need a
+   rebuild.
 
 **M9.3 HD6309 is on hold** (user, 7 Nov): possibly only for a later CoCo 3
 implementation, and it first needs a proper investigation of its benefits
