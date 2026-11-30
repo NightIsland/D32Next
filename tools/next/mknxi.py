@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
 # mknxi.py - make a Spectrum Next .nxi image (core.nxi splash) (GPLv3).
 #
-#   mknxi.py IN.png OUT.nxi        any picture, fitted into 256x192 (letterboxed)
+#   mknxi.py IN.png OUT.nxi        any picture, fitted into 258x108 (letterboxed)
 #
-# NXI = 512-byte palette (256 entries as written to nextreg 0x44: RRRGGGBB,
-# then 0000000B with the low blue bit) + 256x192 bytes of Layer 2, row-major.
-# System/Next 26.11 shows machines/<core>/core.nxi in its core browser.
+# The 26.11 core browser's core.nxi (28 376 bytes, as the QL core's and the
+# C64 picture that shows on a KS3): a 512-byte palette (256 entries as written
+# to nextreg 0x44: RRRGGGBB, then 0000000B with the low blue bit) + a 258x108
+# picture stored column by column (108 bytes, top to bottom, per column).
+# A full-screen 256x192 row-major picture (49 664 bytes) is not shown.
 import sys
 from PIL import Image
 
-W, H = 256, 192
+W, H = 258, 108
 
 out = sys.argv[2]
 src = Image.open(sys.argv[1]).convert('RGBA')
@@ -30,4 +32,4 @@ hdr = bytearray()
 for i in range(256):
     r, g, b = q[3 * i:3 * i + 3]
     hdr += bytes((r << 5 | g << 2 | b >> 1, b & 1))
-open(out, 'wb').write(bytes(hdr) + p.tobytes())
+open(out, 'wb').write(bytes(hdr) + p.transpose(Image.TRANSPOSE).tobytes())
