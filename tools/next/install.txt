@@ -26,7 +26,12 @@
 1090 IF y THEN LET g$="C:/machines/"+n$+"/"+b$:LET f$=s$+"machines/"+n$+"/"+b$:LET k=3:IF b$(LEN b$)="/" THEN LET g$=g$( TO LEN g$-1):GO SUB 8000:GO TO 1080
 1095 IF y THEN LET q=b$="d32next.cfg":GO SUB 2500
 1097 GO TO 1080
-1100 GO SUB 2000:GO TO 3000
+1100 GO SUB 1200:GO SUB 2000:GO TO 3000
+1200 REM the tape fixer FIXCAS.DOT as the dot command .fixcas (C:/dot/FIXCAS, beside the system's own)
+1210 PRINT '"Tape fixer: install .fixcas"'"in C:/dot";:LET y=1:GO SUB 7000:IF NOT y THEN RETURN
+1220 LET b$="FIXCAS.DOT":LET f$=s$+b$:LET g$="C:/dot/FIXCAS":LET q=0:LET x=0:GO SUB 2500
+1225 LET g$=f$:LET k=5:GO SUB 8000:IF NOT e AND NOT x THEN PRINT "installed"
+1230 RETURN
 2000 REM 2: copy the ROMs into C:/machines/dragon and coco, then name them in its d32next.cfg
 2010 LET n$="dragon":LET z=8520:RESTORE 8500:GO SUB 2100:LET n$="coco":LET z=8530:RESTORE 8510
 2100 LET g$="C:/machines/"+n$:LET k=6:GO SUB 8000:IF e THEN PRINT '"No ";g$;" yet: install"'"its core first.":RETURN
