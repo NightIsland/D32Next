@@ -193,9 +193,8 @@ Start the core from the Next:
    * **System/Next 26.11 firmware:** the cores appear in the core browser
      as "Dragon 32/64" (maker Dragon Data, 1982) and "Tandy CoCo 1/2"
      (maker Tandy, 1980), with their details, in both the list and the
-     card view. The firmware loads `core3.bit` on a KS3. (The picture,
-     `core.nxi`, is not shown yet; nor are the official cores' pictures,
-     so this is the firmware, not the core.)
+     card view, with their picture (`core.nxi`). The firmware loads
+     `core3.bit` on a KS3.
    * **Older firmware** is not supported: it looks for `core.bit`, which
      the package does not include, so that a board other than the KS3 is
      never offered a KS3 bitstream. Update the Next to System/Next 26.11

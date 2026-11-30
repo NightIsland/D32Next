@@ -179,8 +179,7 @@ there is hardware evidence otherwise.
   HDMI signal (624 / 524 lines instead of 625 / 525) on every screen tried,
   so far with no need for the fallback version; the Next firmware's video
   settings; loading original tapes through EAR; the cores' entries in the
-  26.11 core browser (details in the list and card views; the 26.11
-  firmware shows no core pictures yet, the official cores' included).
+  26.11 core browser (details and picture in the list and card views).
   Still to be confirmed: VGA 15 kHz, CoCo artefact colours and saving
   through MIC.
 * No ROMs or DOS are included.
