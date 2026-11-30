@@ -8,8 +8,8 @@ part of it is checked cycle by cycle against the XRoar 1.12.1 emulator.
 
 **Status:** version 1.0 release candidate. Running on real KS3 hardware
 since 21 November 2026 (Dragon 32 and 64, DragonDOS, disks, turbo up to
-16x). The CoCo cores and the points marked "to be confirmed on hardware" in
-the guide are still being checked on real machines.
+16x), on several testers' machines and screens. The few points marked "to
+be confirmed on hardware" in the guide are still being checked.
 
 **No ROM images are included.** You supply your own Dragon or CoCo ROMs.
 

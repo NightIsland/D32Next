@@ -10,9 +10,8 @@ This guide is for people who know the Dragon, the CoCo or the Next. You do
 not need to know anything about FPGAs.
 
 A note on hardware testing: the core has been tested very thoroughly in
-simulation, but testing on real KS3 machines has only just started. Points
-not yet seen working on a real KS3 are marked "(to be confirmed on
-hardware)".
+simulation and by testers on real KS3 machines. The few points not yet
+seen working on a real KS3 are marked "(to be confirmed on hardware)".
 
 Contents
 
@@ -219,7 +218,7 @@ shows `ks3_top` can be overwritten.
 The Next firmware passes your video settings from the Next's own
 configuration (VGA scandoubler on or off, scanlines, HDMI sound) to the
 core when it starts it. Without them the core uses VGA 31 kHz, no
-scanlines and HDMI sound on. (To be confirmed on hardware.)
+scanlines and HDMI sound on.
 
 **About `core.cfg`.** `core.cfg` has the line `resource=d32next.cfg,15`:
 the Next firmware loads the core's settings file into the core's memory as
@@ -486,7 +485,8 @@ the Tape row.
 
 You can also use the Next's EAR socket to load from a real cassette player
 (or a phone or computer playing a tape recording), and the MIC socket to
-save to one. (To be confirmed on hardware.)
+save to one. Loading original tapes through EAR works on a KS3; saving
+through MIC is still to be confirmed on hardware.
 
 ## 9. Cartridges
 
@@ -653,8 +653,8 @@ black-and-white patterns of PMODE 4 show as blue and orange. The
 The picture is locked to the machine's own timing, so every frame is shown
 once, with no stutter and almost no delay. To do this the signal is very
 slightly non-standard (624 lines instead of 625 for the Dragon, 524
-instead of 525 for the CoCo). Most screens accept it, but some strict ones
-may not. (To be confirmed on hardware.)
+instead of 525 for the CoCo). Every tester's screen has accepted it, on
+many different monitors, but a very strict one might not.
 
 If your screen shows "no signal", "unsupported" or a rolling picture,
 use the **fallback** version of the core if your package has one (a folder
@@ -949,10 +949,9 @@ ROM page.
   the machine in the very first moments after a cold reset (before the
   first picture), the picture rolls once more when it carries on.
 * The PS/2 keyboard's lights are not set.
-* Hardware testing on the KS3 is still under way: HDMI modes, 15 kHz VGA,
-  artefact colours, EAR/MIC, the Next's video settings and the 26.11 core
-  browser are designed and tested in simulation but still to be confirmed
-  on a real KS3.
+* Still to be confirmed on a real KS3 (designed and tested in
+  simulation): 15 kHz VGA, artefact colours, saving through MIC and the
+  26.11 core browser.
 
 Planned after v1.0: faster floating-point maths in turbo, the debug monitor
 on the Next's Raspberry Pi Zero, and support for the Pi Zero in general.

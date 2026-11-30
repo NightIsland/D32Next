@@ -175,12 +175,12 @@ there is hardware evidence otherwise.
 
 ## Known issues and limitations
 
-* **Hardware testing is under way.** The core has been tested thoroughly in
-  simulation and built for the KS3, but these are still to be confirmed on a
-  real KS3: the HDMI modes (the default signal has 624 / 524 lines instead
-  of 625 / 525; strict screens may need the fallback version), VGA 15 kHz,
-  CoCo artefact colours, EAR/MIC, the Next firmware's video settings
-  (config block) and the 26.11 core browser entry.
+* **Hardware testing.** Confirmed on real KS3s by the testers: the default
+  HDMI signal (624 / 524 lines instead of 625 / 525) on every screen tried,
+  so far with no need for the fallback version; the Next firmware's video
+  settings; loading original tapes through EAR. Still to be confirmed: VGA
+  15 kHz, CoCo artefact colours, saving through MIC and the 26.11 core
+  browser entry.
 * No ROMs or DOS are included.
 * The Dragon is PAL only; the CoCo core is a 64K NTSC CoCo 2 (no other RAM
   sizes, no CoCo 3).
