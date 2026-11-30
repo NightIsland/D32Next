@@ -959,6 +959,19 @@ ROM page.
 * **The flashed core does not start, or starts another core:** reflash it
   into its slot from this package (section 3, "Updating from 1.0-RC1").
 * **F9 does nothing:** `d32mon.bin` is missing from the core's folder.
+* **The debug monitor opened by itself (`BREAK` at the top):** the core
+  saw F9 (or NMI + 9). Press F9 again, or type `g` and ENTER, to carry
+  on; Esc does not leave it. The red reset button does nothing visible
+  while the monitor is open: the Dragon resets as soon as you leave it.
+  A tester saw the monitor open when he pressed PLAY on a cassette
+  recorder plugged into EAR/MIC; electrical noise from the recorder's
+  motor is the likely cause, so try it on batteries, with its remote lead
+  unplugged, or away from the Next.
+* **The picture blanks for a moment after a reset:** the Dragon's video
+  restarts at the reset, so HDMI and VGA take up the new timing; most
+  screens show the picture again within a second. If yours does not,
+  switch the screen's input away and back, or hold the reset button for
+  a second (the Next restarts) and start the core again.
 * **A game runs too fast or its music sounds wrong:** set Turbo to 1x.
 * **Disk changes are not saved:** the file is read-only (`RO` in the
   menu) or the VDK is write-protected. Give the core 2 seconds after the

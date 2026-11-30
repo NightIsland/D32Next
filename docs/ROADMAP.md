@@ -200,6 +200,16 @@ Post-v1.0 extras, in order (user, 7 Nov, after M12; docs/investigations/hotspot-
    (check which half a real CoCo 2 selects: the pak's A14 wiring; XRoar's
    behaviour first). Firmware only (fw/media.c): the CoCo cores need a
    rebuild.
+7. **Reset without a video jump** (30 Nov, tester report). A reset
+   (button, F4, or one held over while the debug monitor is open, which
+   happens when the monitor is left) re-phases the Dragon's video as
+   XRoar's soft reset does, so the genlocked HDMI output re-locks: one
+   malformed frame (sim/board, branch rstmon: 1463 or 1478 lines instead
+   of 624, with or without the monitor). Most screens recover; a tester's
+   HDMI monitor lost sync after a reset pressed in the monitor. Options:
+   keep the output running and let the core re-lock over a few frames, or
+   blank HDMI's DE for the frame. Check against the M11 monitor too (Esc
+   does not leave it; F9 or `g` does).
 
 **M9.3 HD6309 is on hold** (user, 7 Nov): possibly only for a later CoCo 3
 implementation, and it first needs a proper investigation of its benefits
