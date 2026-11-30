@@ -20,13 +20,18 @@ src.thumbnail((W, H), Image.LANCZOS)
 im = Image.new('RGB', (W, H), src.getpixel((0, 0))[:3] if src.getpixel((0, 0))[3] else (0, 0, 0))
 im.paste(src, ((W - src.width) // 2, (H - src.height) // 2), src)
 
-# 256 adaptive colours (smooth), each rounded to the Next's 9-bit RGB333; then
-# the picture is dithered again against the rounded palette, so the rounding
-# error is diffused instead of tinting large areas (cream turned pink)
-p = im.quantize(256, method=Image.MEDIANCUT)
-q = [round(c * 7 / 255) for c in (p.getpalette() + [0] * 768)[:768]]
+# Palette as in every picture known to show: entries 0-15 are the browser's
+# own colours (RGB333 below, identical in all of them), the picture's own
+# colours are 16-111 (96 adaptive colours, each rounded to the Next's RGB333;
+# no working picture uses an index above 111), and the picture is dithered
+# against all 112, so the rounding error is diffused (cream turned pink)
+ui = [(0,0,0), (0,0,2), (1,2,5), (7,7,7), (4,4,5), (1,1,3), (3,6,7), (7,1,1),
+      (2,6,2), (0,0,7), (7,7,2), (7,4,0), (7,7,1), (5,5,6), (2,5,2), (0,5,6)]
+p = im.quantize(96, method=Image.MEDIANCUT)
+q = [c for rgb in ui for c in rgb] + [round(c * 7 / 255) for c in p.getpalette()[:288]]
+q += [0] * (768 - len(q))
 ref = Image.new('P', (1, 1))
-ref.putpalette([c * 255 // 7 for c in q])
+ref.putpalette([c * 255 // 7 for c in q[:336]] + [0] * 432)
 p = im.quantize(palette=ref, dither=Image.FLOYDSTEINBERG)
 hdr = bytearray()
 for i in range(256):
