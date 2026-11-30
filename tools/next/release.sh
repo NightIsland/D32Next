@@ -47,6 +47,8 @@ other card.  Or copy the machines folder onto the root of the boot card by
 hand, then your ROM files into machines/dragon/ and machines/coco/.
 GUIDE.md section 2 lists the ROMs, section 3 the installation.
 $(ls "$s/machines" | grep -q fb && echo "The folders ending in fb are the fallback HDMI versions (GUIDE.md section 12).")
+A tape image that gives ?IO ERROR or never finishes loading: run FIXCAS.BAS
+in the Browser to make a copy that loads (GUIDE.md section 8).
 What is new and what is known: RELEASE-NOTES.md.
 Source code: D32Next-$ver-src.zip (core-$h/).
 EOF

@@ -39,6 +39,8 @@
 # + a DATA line per folder and file of every OUTDIR/machines/*/, so it is rewritten
 # by each call), tokenised by txt2bas (MIT, npm txt2bas@1.22.3; TXT2BAS=path, default
 # txt2bas on PATH; without it only INSTALL.TXT, with a warning).
+# OUTDIR/FIXCAS.BAS: the tape fixer (tools/next/fixcas.txt, same txt2bas): a copy
+# of a .CAS with short leaders lengthened and an end byte added (GUIDE.md section 8).
 #
 # Copy OUTDIR/machines onto the root of the Next SD card, or run INSTALL.BAS
 # on the Next (GUIDE.md section 3).
@@ -102,7 +104,7 @@ installer() {
       echo '9989 DATA "*"'; } > "$out/INSTALL.TXT"
     [ "$(grep -c '^9[0-9]* DATA' "$out/INSTALL.TXT")" -le 989 ] || { echo "INSTALL.TXT: too many files" >&2; exit 1; }
     t=${TXT2BAS:-txt2bas}
-    if command -v "$t" > /dev/null; then "$t" -i "$out/INSTALL.TXT" -o "$out/INSTALL.BAS"
+    if command -v "$t" > /dev/null; then "$t" -i "$out/INSTALL.TXT" -o "$out/INSTALL.BAS"; "$t" -i "$here/fixcas.txt" -o "$out/FIXCAS.BAS"
     else echo "warning: no txt2bas (TXT2BAS=...): INSTALL.BAS not made" >&2; fi
 }
 if [ "${MACHINE:-dragon}" = coco ]; then           # M7: the CoCo bitstream

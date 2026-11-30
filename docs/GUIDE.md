@@ -460,6 +460,27 @@ with their original gaps and timing.
 * The tape position is not remembered: after a restart the tape is back
   at the start.
 
+### Tape images that will not load (FIXCAS.BAS)
+
+Many `.CAS` files from archives (TOSEC, for example) were made for
+emulators that load tapes instantly. Played at real speed, as on a real
+machine, they give `?IO ERROR` straight away or never finish loading,
+because two things a real recording has are missing:
+
+* the leader (the run of sync bytes before the first blocks) is too short,
+  so it runs out while the computer is still starting the motor;
+* there is no byte after the last block, which the computer needs to
+  finish reading it.
+
+`FIXCAS.BAS`, in the root of the package, makes a copy that loads: open it
+in the Browser and type the tape's name (for example
+`C:/machines/coco/tapes/GAME.CAS`, or just `GAME.CAS` when it is in the same
+folder as `FIXCAS.BAS`). It writes `GAME-fix.cas` next to the original,
+which it leaves alone: leaders shorter than 256 sync bytes are lengthened
+to 256 (a real `CSAVE` writes about 230), an end byte is added, and every
+block is copied unchanged. A tape that needs nothing gets "Nothing to fix".
+It works for Dragon and CoCo tapes alike.
+
 ### Recording (CSAVE)
 
 The core can record the machine's cassette output (`CSAVE`, `CSAVEM`, or
@@ -926,6 +947,9 @@ ROM page.
 * **No picture on HDMI:** try the VGA output, or press F10 to see whether
   the diagnostics screen appears. If the core is running but your screen
   will not show the HDMI picture, use the fallback version (section 12).
+* **A tape gives `?IO ERROR` at once, or never finishes loading:** make
+  a fixed copy with `FIXCAS.BAS` (section 8, "Tape images that will not
+  load").
 * **New disk / New tape fail, or the browser shows only one card:** the
   core sees only cards with a FAT file system; new files go to D:, or to
   C: when there is only one card.
