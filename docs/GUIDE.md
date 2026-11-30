@@ -479,7 +479,8 @@ folder as `FIXCAS.BAS`). It writes `GAME-fix.cas` next to the original,
 which it leaves alone: leaders shorter than 256 sync bytes are lengthened
 to 256 (a real `CSAVE` writes about 230), an end byte is added, and every
 block is copied unchanged. A tape that needs nothing gets "Nothing to fix".
-It works for Dragon and CoCo tapes alike.
+It works for Dragon and CoCo tapes alike (tested on a KS3 with two
+archived CoCo tapes that failed before).
 
 ### Recording (CSAVE)
 
@@ -660,8 +661,6 @@ black-and-white patterns of PMODE 4 show as blue and orange. The
 * **on, blue/red (KBRW)**: the usual setting (the default on the NTSC CoCo);
 * **on, red/blue (KRBW)**: the colours swapped. A real CoCo could start
   with either; if a game's colours look wrong, try this one.
-
-(To be confirmed on hardware.)
 
 ## 12. Video and sound
 
@@ -988,7 +987,7 @@ ROM page.
   first picture), the picture rolls once more when it carries on.
 * The PS/2 keyboard's lights are not set.
 * Still to be confirmed on a real KS3 (designed and tested in
-  simulation): 15 kHz VGA, artefact colours and saving through MIC.
+  simulation): 15 kHz VGA and saving through MIC.
 * VGA 31 kHz: some PC monitors place the Dragon's 50 Hz picture wrongly
   (section 16).
 

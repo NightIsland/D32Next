@@ -102,8 +102,9 @@ there is hardware evidence otherwise.
   root): many archived `.CAS` files (TOSEC's among them) have leaders too
   short for loading at real speed and no byte after the last block, so they
   give `?IO ERROR` or never finish loading, on a real machine and on the
-  core alike. It writes a fixed copy (GUIDE.md section 8). Tested in the
-  ZEsarUX Next emulator and, for the result, in XRoar at real speed.
+  core alike. It writes a fixed copy (GUIDE.md section 8). Tested on a KS3:
+  Donkey King (would not start) and Android Attack (hung at the end) both
+  load and run after fixing.
 * Credits: beta testers James Williams and Julian Brown.
 * The source holds no ROM-derived data: the tests make their XRoar
   references, the cold-boot one included, from your own ROMs.
@@ -197,9 +198,9 @@ there is hardware evidence otherwise.
   settings; loading original tapes through EAR; the cores' entries in the
   26.11 core browser (details and picture in the list and card views);
   31 kHz VGA (on one cheap PC monitor with no controls the Dragon's 50 Hz
-  picture sits too far right; the CoCo's is fine: GUIDE.md section 16).
-  Still to be confirmed: VGA 15 kHz, CoCo artefact colours and saving
-  through MIC.
+  picture sits too far right; the CoCo's is fine: GUIDE.md section 16);
+  CoCo artefact colours (off and both on settings). Still to be confirmed:
+  VGA 15 kHz and saving through MIC.
 * No ROMs or DOS are included.
 * The Dragon is PAL only; the CoCo core is a 64K NTSC CoCo 2 (no other RAM
   sizes, no CoCo 3).
