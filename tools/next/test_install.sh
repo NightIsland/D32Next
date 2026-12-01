@@ -86,7 +86,7 @@ assert roles == want_roles, roles
 assert {k for _, k in roles} <= fwkeys, ({k for _, k in roles} - fwkeys, 'not a firmware key')
 assert not re.search(r'^\d+ DATA .*,\d', src, re.M), 'a number in DATA (strings only)'
 assert 'REG 1' in src and 'REG 14' in src and '3.03.03' in src, 'Next core version check'
-assert 'Where are your ROM files now?' in src and 'CAT #4,g$' in src, 'ROM folder question / listing'
+assert 'Where are your Dragon ROM files' in src and 'CAT #4,h$' in src and not re.search(r'THEN NEXT', src), 'ROM folder question / listing; no FOR loop left early (NextZXOS 2.10a)'
 assert not re.search(r'fallback HDMI|HDMI-FB', src), 'fb cores offered'
 print('INSTALL.TXT: %d folders, %d entries OK; core.cfg resource= and d32next.cfg OK' % (len(got), sum(map(len, got.values()))))
 PY

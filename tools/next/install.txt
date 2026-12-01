@@ -9,15 +9,28 @@
 70 LET s$=d$+s$(2 TO ):IF s$(LEN s$)<>"/" THEN LET s$=s$+"/"
 80 LET g$=s$+"INSTALL.BAS":LET k=5:GO SUB 8000:IF e THEN INPUT "Folder holding INSTALL.BAS (eg D:/)? ";LINE s$:GO TO 50
 90 LET o$="D":IF d$<>"C" THEN LET o$=d$
+95 LET f=REG 127:REG 127,255:IF f=1 THEN GO TO 160
+96 IF f=2 THEN GO TO 300
+97 IF f=3 THEN GO TO 180
 100 CLS:POKE 23692,255:PRINT "D32Next installer"'"Running from ";s$:GO SUB 500
 110 PRINT '"It puts the cores and your ROM"'"files on C:, the card the Next"'"boots from. The cores read them"'"from there only."''"ENTER  install, step by step"'"T      tidy up old folders on"'"       the other card"'"Q      quit"
 120 GO SUB 7100:IF k$="q" OR k$="Q" THEN LET g$=s$:LET k=6:GO SUB 8000:CLS:NEW
 130 IF k$="t" OR k$="T" THEN CLS:GO SUB 3000:GO TO 190
 140 IF k$<>CHR$ 13 THEN GO TO 120
-150 CLS:PRINT "Step 1 of 3: the cores":GO SUB 1000:GO SUB 1200:PRINT '"Press a key for step 2.":GO SUB 7100
-160 CLS:PRINT "Step 2 of 3: your ROM files":RESTORE 8500:GO SUB 2000:RESTORE 8510:GO SUB 2000:GO SUB 3030:PRINT '"Press a key for step 3.":GO SUB 7100
-170 CLS:PRINT "Step 3 of 3: check":RESTORE 8500:GO SUB 4000:RESTORE 8510:GO SUB 4000
-190 PRINT '"Press a key for the menu.":GO SUB 7100:GO TO 100
+150 CLS:PRINT "Step 1 of 3: the cores":GO SUB 1000:GO SUB 1200:LET r$="":LET w$="":LET f=1:OPEN #4,"o>"+s$+"D32INST.TMP":PRINT #4;r$;CHR$ 10;w$;:CLOSE #4:REG 127,f:CD s$:LOAD s$+"INSTALL.BAS"
+160 PRINT '"Press a key for step 2.":GO SUB 7100
+163 CLS:PRINT "Step 2 of 3: your ROM files"''"Where are your Dragon ROM files"'"now? (e.g. D:/ROMS; Enter = no"'"Dragon ROMs)":INPUT LINE r$:PRINT "Dragon: ";r$
+165 PRINT '"Where are your CoCo ROM files"'"now? (Enter = no CoCo ROMs)":INPUT LINE w$:PRINT "CoCo: ";w$:LET f=2:OPEN #4,"o>"+s$+"D32INST.TMP":PRINT #4;r$;CHR$ 10;w$;:CLOSE #4:REG 127,f:CD s$:LOAD s$+"INSTALL.BAS"
+170 REM between the steps the program starts afresh (written out each time, no jump: LOAD; REG 127 = f, the next step: 1 line 160, 2 line 300, 3 line 180; the ROM folders in D32INST.TMP): under NextZXOS 2.10a in ZEsarUX a GO TO, RESTORE or RETURN later in a run (after trapped errors, a typed INPUT, READs) went astray; each step then runs in a freshly loaded program, as does the menu
+180 CLS:PRINT "Step 3 of 3: check":RESTORE 8500:GO SUB 4000:RESTORE 8510:GO SUB 4000
+190 PRINT '"Press a key for the menu.":GO SUB 7100:CD s$:LOAD s$+"INSTALL.BAS"
+300 CLS:PRINT "Step 2 of 3: your ROM files":LET g$=s$+"D32INST.TMP":LET r$="":LET k=9:GO SUB 8000
+310 LET i=1
+315 IF i<=LEN r$ THEN IF r$(i)<>CHR$ 10 THEN LET i=i+1:GO TO 315
+320 LET v$=r$( TO i-1):LET u$="":IF i<LEN r$ THEN LET u$=r$(i+1 TO )
+330 RESTORE 8500:LET a$=v$:GO SUB 2000:IF f THEN GO SUB 2900:LET r$=a$:LET w$=u$:LET f=2:OPEN #4,"o>"+s$+"D32INST.TMP":PRINT #4;r$;CHR$ 10;w$;:CLOSE #4:REG 127,f:CD s$:LOAD s$+"INSTALL.BAS"
+340 RESTORE 8510:LET a$=u$:GO SUB 2000:IF f THEN GO SUB 2900:LET r$="":LET w$=a$:LET f=2:OPEN #4,"o>"+s$+"D32INST.TMP":PRINT #4;r$;CHR$ 10;w$;:CLOSE #4:REG 127,f:CD s$:LOAD s$+"INSTALL.BAS"
+350 PRINT '"Press a key for step 3.":GO SUB 7100:LET f=3:OPEN #4,"o>"+s$+"D32INST.TMP":PRINT #4;r$;CHR$ 10;w$;:CLOSE #4:REG 127,f:CD s$:LOAD s$+"INSTALL.BAS"
 500 REM the Next core version: REG 1 = major and minor (nibbles), REG 14 = sub-minor
 510 LET v=REG 1:LET a=INT (v/16):LET b=v-16*a:LET c=REG 14
 520 PRINT "Next core ";a;".";("0" AND b<10);b;".";("0" AND c<10);c
@@ -40,33 +53,38 @@
 1220 LET b$="FIXCAS.DOT":LET f$=s$+b$:LET g$="C:/dot/FIXCAS":LET q=0:LET x=0:GO SUB 2500
 1225 LET g$=f$:LET k=5:GO SUB 8000:IF NOT e AND NOT x THEN PRINT "installed"
 1230 RETURN
-2000 REM 2: the ROM files of one core (DATA 8500/8510): list the .ROM files of a folder (any names), ask which is which, copy those to C:/machines/<core>/ and name them in its d32next.cfg
-2010 READ n$,t$:LET g$="C:/machines/"+n$:LET k=6:GO SUB 8000:IF e THEN PRINT '"(";t$;": not on C:)":RETURN
-2020 PRINT '"ROM files for ";t$;"."'"Where are your ROM files now?"'"(e.g. D:/ROMS; Enter = skip)":INPUT LINE a$:IF a$="" THEN PRINT "Skipped.":RETURN
+2000 REM 2: the ROM files of one core (DATA 8500/8510) in folder a$ ("": none): list its .ROM files (any names), ask which is which (a key each), copy those to C:/machines/<core>/ and name them in its d32next.cfg; f=1: a$ cannot be read
+2010 READ n$,t$:LET f=0:IF a$="" THEN RETURN
+2020 LET g$="C:/machines/"+n$+"/core.cfg":LET k=5:GO SUB 8000:IF e THEN PRINT '"(";t$;": not on C:)":RETURN
+2025 PRINT '"ROM files for ";t$
 2030 IF a$(LEN a$)="/" THEN LET a$=a$( TO LEN a$-1)
 2040 IF LEN a$=2 AND a$(2)=":" THEN LET a$=a$+"/"
-2060 LET g$=a$:LET k=6:GO SUB 8000:IF e THEN PRINT "Cannot read ";a$:GO TO 2020
+2060 LET g$=a$:LET k=6:GO SUB 8000:IF e THEN PRINT "Cannot read ";a$:LET f=1:RETURN
 2065 LET g$=a$+"/*.rom":IF a$(LEN a$)="/" THEN LET g$=a$+"*.rom"
-2067 LET h$=g$:LET g$="C:/tmp/d32cat.txt":LET k=11:GO SUB 8000:IF e THEN LET k=10:GO SUB 8000:PRINT "Cannot read ";a$:GO TO 2020
+2067 LET h$=g$:LET g$=s$+"D32CAT.TMP":LET k=11:GO SUB 8000:IF e THEN LET k=10:GO SUB 8000:PRINT "Cannot read ";a$:LET f=1:RETURN
 2068 LET r$="":LET k=9:GO SUB 8000:LET c$=r$
 2070 DIM j$(24,64):DIM z$(24,4):DIM l(24):LET m=0:LET p=1
-2080 FOR i=p TO LEN c$:IF c$(i)<>CHR$ 13 THEN NEXT i:GO TO 2120
-2090 LET l$=c$(p TO i-1):LET p=i+1
-2100 FOR j=1 TO LEN l$:IF l$(j)<>CHR$ 23 THEN NEXT j:GO TO 2080
-2110 IF m=24 OR j<2 THEN GO TO 2080
+2080 LET i=p
+2085 IF i<=LEN c$ THEN IF c$(i)<>CHR$ 13 THEN LET i=i+1:GO TO 2085
+2087 IF i>LEN c$ THEN GO TO 2120
+2090 LET l$=c$(p TO i-1):LET p=i+1:LET j=1
+2100 IF j<=LEN l$ THEN IF l$(j)<>CHR$ 23 THEN LET j=j+1:GO TO 2100
+2110 IF m=24 OR j<2 OR j>LEN l$ THEN GO TO 2080
 2115 LET m=m+1:LET j$(m)=l$( TO j-1):LET l(m)=j-1:LET x$=l$(j+3 TO ):GO SUB 7300:LET z$(m)=x$
 2116 IF l(m)>64 THEN LET l(m)=64
 2117 GO TO 2080
-2120 IF NOT m THEN PRINT "No .ROM files in ";a$:GO TO 2020
-2130 PRINT "In ";a$;":":FOR i=1 TO m:PRINT i;" ";j$(i, TO l(i));TAB 28;z$(i):NEXT i
+2120 IF NOT m THEN PRINT "No .ROM files in ";a$:LET f=1:RETURN
+2130 PRINT "In ";a$;":":FOR i=1 TO m:PRINT CHR$ (48+i+7*(i>9));" ";j$(i, TO l(i));TAB 28;z$(i):NEXT i
 2140 LET w$="":LET b=0:LET v=0:LET c=0:LET x=0
 2150 READ q$:IF q$="" THEN GO TO 2300
 2160 READ e$,b$,x$,i$:LET z=VAL x$:LET u=VAL i$
-2170 PRINT e$;" (";z;"K)":INPUT "Number (Enter = skip)? ";LINE x$:IF x$="" THEN PRINT "  skipped":GO TO 2150
-2180 LET x=0:FOR j=1 TO LEN x$:IF x$(j)>="0" AND x$(j)<="9" THEN NEXT j:LET x=VAL x$
-2185 IF x<1 OR x>m THEN PRINT "  1 to ";m;", please.":GO TO 2170
+2170 PRINT e$;" (";z;"K): key"'"  (Enter = skip)? ";:GO SUB 7100:IF k$=CHR$ 13 THEN PRINT "skipped":GO TO 2150
+2180 LET x=CODE k$-48:IF k$>="A" THEN LET x=CODE k$-55:IF k$>="a" THEN LET x=CODE k$-87
+2185 PRINT k$:IF x<1 OR x>m THEN PRINT "  ";k$;" is not in the list.":GO TO 2170
 2190 LET x$=z$(x):GO SUB 7300:IF x$<>STR$ z+"K" THEN PRINT "  ";j$(x, TO l(x));" is ";x$;", not ";z;"K.":GO TO 2170
-2200 LET h$=j$(x, TO l(x)):LET y$=b$:IF LEN h$<=12 THEN FOR j=1 TO LEN h$:IF h$(j)<>" " THEN NEXT j:LET y$=h$
+2200 LET h$=j$(x, TO l(x)):LET y$=b$:LET j=1
+2202 IF j<=LEN h$ THEN IF h$(j)<>" " THEN LET j=j+1:GO TO 2202
+2204 IF LEN h$<=12 AND j>LEN h$ THEN LET y$=h$
 2210 LET f$=a$+"/"+h$:IF a$(LEN a$)="/" THEN LET f$=a$+h$
 2220 LET g$="C:/machines/"+n$+"/"+y$:LET x$=f$:GO SUB 7200:LET r$=x$:LET x$=g$:GO SUB 7200
 2230 LET e=0:IF x$<>r$ THEN LET k=1:GO SUB 8000
@@ -83,8 +101,11 @@
 2520 GO SUB 8000:IF q AND NOT e THEN PRINT "already on C:."'"  Replace it";:LET y=0:GO SUB 7000:IF NOT y THEN RETURN
 2530 LET k=1:GO SUB 8000:IF e THEN PRINT "COPY FAILED (error ";e;")":LET x=x+1
 2540 RETURN
+2900 REM a$ could not be read: ask again (then the program starts afresh, line 175)
+2910 PRINT "Where are they? (Enter = none)":INPUT LINE a$:RETURN
 3000 REM 3: old machines/<core> folders on the other card (3030: without asking for its drive)
-3010 INPUT ("Other card's drive (Enter = "+o$+")? ");LINE b$:IF b$<>"" THEN LET o$=b$(1):IF o$>="a" THEN LET o$=CHR$ (CODE o$-32)
+3010 PRINT "Other card's drive letter"'"(Enter = ";o$;")? ";:GO SUB 7100:IF k$<>CHR$ 13 THEN LET o$=k$:IF o$>="a" THEN LET o$=CHR$ (CODE o$-32)
+3015 PRINT o$
 3020 IF o$="C" THEN PRINT "C: is the boot card.":RETURN
 3030 RESTORE 8600:LET t=0
 3040 READ n$:IF n$="" THEN PRINT '"Old core folders on ";o$;": ";t:RETURN
@@ -104,12 +125,13 @@
 4000 REM the summary of one core (DATA 8500/8510): the ROMs its d32next.cfg on C: names (the last line of a key wins), and whether C: has them
 4010 READ n$,t$:LET g$="C:/machines/"+n$+"/d32next.cfg":LET r$=CHR$ 10:LET k=9:GO SUB 8000
 4020 IF LEN r$<2 THEN PRINT '"(";t$;": not on C:)":RETURN
-4030 PRINT '"";t$;" (C:/machines/";n$;")":LET c=0
+4030 PRINT 't$;", C:/machines/";n$:LET c=0
 4040 READ q$:IF q$="" THEN GO TO 4200
 4050 READ e$,b$,x$,i$:LET z=VAL x$:LET u=VAL i$:LET q$=q$+"=":LET x$=""
 4060 FOR i=1 TO LEN r$-LEN q$:IF r$(i)=CHR$ 10 AND r$(i+1 TO i+LEN q$)=q$ THEN LET x$=r$(i+LEN q$+1 TO )
 4070 NEXT i
-4080 FOR i=1 TO LEN x$:IF x$(i)>" " THEN NEXT i
+4080 LET i=1
+4085 IF i<=LEN x$ THEN IF x$(i)>" " THEN LET i=i+1:GO TO 4085
 4090 LET x$=x$( TO i-1):PRINT " ";e$;": ";
 4100 IF x$="" OR x$="none" THEN PRINT "none";(" (optional)" AND NOT u);(" - NEEDED" AND u):LET c=c+u:GO TO 4040
 4110 LET g$="C:/machines/"+n$+"/"+x$:IF x$(1)="/" OR x$(2)=":" THEN PRINT x$:GO TO 4040
@@ -131,7 +153,8 @@
 7220 NEXT j:RETURN
 7300 REM x$ without its spaces (a size as CAT shows it)
 7310 IF x$<>"" THEN IF x$(1)=" " THEN LET x$=x$(2 TO ):GO TO 7310
-7320 FOR j=1 TO LEN x$:IF x$(j)<>" " THEN NEXT j
+7320 LET j=1
+7325 IF j<=LEN x$ THEN IF x$(j)<>" " THEN LET j=j+1:GO TO 7325
 7330 LET x$=x$( TO j-1):RETURN
 8000 REM file operation k on g$ (and f$, h$); e = error code, 0 = done
 8010 POKE 23692,255:LET e=0:ON ERROR ERROR TO e:GO TO 8090
@@ -146,8 +169,8 @@
 8083 IF k=9 THEN OPEN #4,"i>"+g$:DIM #4 TO w:FOR i=1 TO w:LET r$=r$+INKEY$ #4:NEXT i:CLOSE #4
 8084 IF k=10 THEN CLOSE #4
 8086 IF k=11 THEN OPEN #4,"o>"+g$:CAT #4,h$:CLOSE #4
-8087 REM (DATA holds strings only; MOVE and ERASE "*.*" with a drive letter fail or misbehave in NextZXOS 2.06H: CD there first; k=9 reads the file's length of bytes (DIM #4 TO: no "End of file" error with #4 open); NextZXOS 2.06H has no "a>" append stream; an error trapped here continues at 8090 (a RETURN in the handler itself made later GO TOs land in the wrong place under NextZXOS 2.10a); k=11: CAT h$ into the file g$ (a "v>" variable stream for it upset later GO TOs after a trapped error), its lines are name, CHR$ 23 25 0 (TAB), size, CHR$ 13)
+8087 REM (DATA holds strings only; MOVE and ERASE "*.*" with a drive letter fail or misbehave in NextZXOS 2.06H: CD there first; k=9 reads the file's length of bytes (DIM #4 TO: no "End of file" error with #4 open); NextZXOS 2.06H has no "a>" append stream; loops are never left early (a FOR left by a jump, then a trapped error, made later GO TOs land in the wrong place under NextZXOS 2.10a); an error trapped here continues at 8090 (a RETURN in the handler itself made later GO TOs land in the wrong place under NextZXOS 2.10a); k=11: CAT h$ into the file g$ (a "v>" variable stream for it upset later GO TOs after a trapped error), its lines are name, CHR$ 23 25 0 (TAB), size, CHR$ 13)
 8090 RETURN
-8500 DATA "dragon","Dragon 32/64","rom","Dragon 32 BASIC","d32.rom","16","1","dos","DragonDOS","ddos10.rom","8","0","d64rom1","Dragon 64 IC17 (32K mode)","d64_1.rom","16","0","d64rom2","Dragon 64 IC18 (64K mode)","d64_2.rom","16","0",""
-8510 DATA "coco","Tandy CoCo 1/2","rom","Colour BASIC","bas13.rom","8","1","ext","Extended Colour BASIC","extbas11.rom","8","1","dos","Disk BASIC (RS-DOS)","disk11.rom","8","0",""
+8500 DATA "dragon","Dragon 32/64","rom","Dragon 32 BASIC","d32.rom","16","1","dos","DragonDOS","ddos10.rom","8","0","d64rom1","Dragon 64 IC17","d64_1.rom","16","0","d64rom2","Dragon 64 IC18","d64_2.rom","16","0",""
+8510 DATA "coco","Tandy CoCo 1/2","rom","Colour BASIC","bas13.rom","8","1","ext","Extended BASIC","extbas11.rom","8","1","dos","RS-DOS","disk11.rom","8","0",""
 8600 DATA "dragon","dragonfb","coco","cocofb",""
