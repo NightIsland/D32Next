@@ -27,8 +27,9 @@
 ## Gates passed
 - Batch 1 (sim/gates/fw1.txt): system tapefast tape cue rec, board helper rec roms tapefast
   PASS; board all-short FAIL (keys: F1 answered late: the boot-time ROM CRC) -> fw fix 7th commit.
-- Batch 2 running (sim/gates/tf_gates2.log): fw tier FWSCOPE='helper roms tapefast all-short',
-  then smoke.
+- Batch 2 (sim/gates/fw.txt, restarted after the board tb media-check fix 1ad225f):
+  helper PASS, all-short PASS; roms, tapefast, rec (narrow key), then smoke running
+  (log sim/gates/tf_gates2.log; restart command: see Re-run, with these GATES).
 
 ## Pitfalls
 - D64 64K BASIC has the tape routines $FB lower: traps only in map type 0, ROM 0.
