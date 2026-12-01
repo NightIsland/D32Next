@@ -222,6 +222,16 @@ Post-v1.0 extras, in order (user, 7 Nov, after M12; docs/investigations/hotspot-
    VIDEO_FB builds take the re-phased frames as before. Gate sim/board
    rstvid (red button, F4, reset in the monitor + F9; CoCo NTSC; FB), and
    tb.cpp now fails any write-side frame not 312 (262) x 912 ticks.
+8. **XRoar 1.13.1 as the reference** (user, 1 Dec; source supplied,
+   unpacked in /home/claude/resources/xroar-1.13.1-pkg). The reference is
+   1.12.1 + tools/xroar-ref/0001-0011. Port the patches, rebuild, run the
+   full suite (`full force`) and explain every difference before switching.
+   First: 1.13's "Fix 6809/6309 memory access pattern for TSTA, TSTB"
+   changes bus cycles the core matches to 1.12.1 (check against the 6809
+   datasheet and hardware evidence; "XRoar wins unless hardware evidence").
+   "6309 timing fixes" matter only for M9.3. The rest of 1.13 (CoCo 3 GIME,
+   GDB, iMMUnity reporting, RAM dumps, SIGTERM, ide-dragon) does not touch
+   the core. After the fast-tape build.
 
 **M9.3 HD6309 is on hold** (user, 7 Nov): possibly only for a later CoCo 3
 implementation, and it first needs a proper investigation of its benefits
