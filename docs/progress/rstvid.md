@@ -20,8 +20,7 @@
 - Docs: ROADMAP 7, GUIDE (entry removed), RELEASE-NOTES "Changes since 1.0", gates.sh row.
 
 ## In progress / next
-- Gates: sim/gates/rstvid_run.sh (targeted, then smoke), log sim/gates/rstvid_run.log.
-- Then: report (no merge).
+- DONE: all gates green on 94afb4c (= main); reported to the Architect, not merged.
 
 ## Re-run
 - `cd sim/board && make rstvid` (Dragon + monitor, CoCo, FB; ~30 min)
@@ -30,7 +29,7 @@
 
 ## Gates passed
 - board:rstvid PASS (3505 s, 1 Dec). 1st try: FB part "unexpected repeat/drop" -> --want any (776b27a).
-- Targeted 1 Dec, 0 FAIL: board rstvid all-short ce-mutant fb dbg dbgfb cocoall turbo. Smoke running.
+- Targeted 1 Dec, 0 FAIL: board rstvid all-short ce-mutant fb dbg dbgfb cocoall turbo. Smoke 1 Dec: PASS, 0 FAIL (3 cached).
 
 ## Pitfalls
 - Never two gate runs in one directory; kill only own PIDs.
