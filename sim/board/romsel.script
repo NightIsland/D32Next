@@ -45,7 +45,7 @@ osd 3  Dragon 32   d32.rom
 osd 4  Dragon 64   d64_1.rom + d64_2.rom
 osd 5  DOS ROM     ddos10.rom
 osd 6
-osd 23  Enter choose  Bksp back  Esc close
+osd 23  Enter ok  Bksp/DELETE back  Esc/BREAK
 attr 3 1 58
 # Enter: the Dragon 32 chooser (the 16 KiB files, sorted)
 ps2 5a f0 5a

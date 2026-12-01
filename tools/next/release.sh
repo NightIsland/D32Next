@@ -5,8 +5,9 @@
 #
 #   VERSION   e.g. 1.0-RC1
 #   BUILDDIR  the Vivado outputs of tools/vivado/build.tcl (README.md, "Building the bitstreams"):
-#             ks3/ks3_top.bit (Dragon) and coco/ks3_top.bit (CoCo, D32_MACHINE=coco),
-#             optional ks3-fb/ and coco-fb/ (D32_FB=1: machines/dragonfb, cocofb);
+#             ks3/ks3_top.bit (Dragon) and coco/ks3_top.bit (CoCo, D32_MACHINE=coco);
+#             the frame buffer builds (D32_FB=1) are not shipped (user, 1 Dec:
+#             known faults, docs/ISSUES.md)
 #             "none" = the source zip only
 #   OUTDIR    gets D32Next-VERSION-KS3.zip (machines/ for the SD card's root,
 #             INSTALL.BAS + INSTALL.TXT (the installer, run on the Next; needs txt2bas,
@@ -32,8 +33,6 @@ echo "source: $out/D32Next-$ver-src.zip (core-$h/)"
 s=$out/D32Next-$ver-KS3; rm -rf "$s" "$s.zip"; mkdir -p "$s"
 sh "$root/tools/next/package.sh" "$bld/ks3/ks3_top.bit" none "$s" > /dev/null
 MACHINE=coco sh "$root/tools/next/package.sh" "$bld/coco/ks3_top.bit" none "$s" > /dev/null
-[ -f "$bld/ks3-fb/ks3_top.bit" ] && sh "$root/tools/next/package.sh" "$bld/ks3-fb/ks3_top.bit" none "$s" dragonfb "Dragon 32/64 HDMI-FB" > /dev/null
-[ -f "$bld/coco-fb/ks3_top.bit" ] && MACHINE=coco sh "$root/tools/next/package.sh" "$bld/coco-fb/ks3_top.bit" none "$s" cocofb "Tandy CoCo 1/2 HDMI-FB" > /dev/null
 cp "$root/docs/GUIDE.md" "$root/docs/RELEASE-NOTES.md" "$root/COPYING" "$s/"
 [ -f "$s/INSTALL.BAS" ] || { echo "no INSTALL.BAS: install txt2bas (npm install txt2bas@1.22.3) and set TXT2BAS" >&2; exit 1; }
 cat > "$s/README.txt" <<EOF
@@ -41,12 +40,11 @@ D32Next $ver - Dragon 32/64 and Tandy CoCo 1/2 cores for the ZX Spectrum Next KS
 By Claude Opus and Ian Wellock.  GPLv3 (COPYING).  Built $(date -u +%Y-%m-%d) from $h.
 
 Installing: unzip this onto either SD card, then on the Next open INSTALL.BAS
-in the Browser.  It copies the cores to the boot card (C:), can copy your own
-ROM files there too (no ROMs are included), and tidies up old copies on the
-other card.  Or copy the machines folder onto the root of the boot card by
+in the Browser and press ENTER: step by step it copies the cores to the boot
+card (C:), then your own ROM files from the folder you name (no ROMs are
+included), and ends with a check of what the cores will use.  Or copy the machines folder onto the root of the boot card by
 hand, then your ROM files into machines/dragon/ and machines/coco/.
 GUIDE.md section 2 lists the ROMs, section 3 the installation.
-$(ls "$s/machines" | grep -q fb && echo "The folders ending in fb are the fallback HDMI versions (GUIDE.md section 12).")
 A tape image that gives ?IO ERROR or never finishes loading: open FIXCAS.DOT
 in the Browser (or type .fixcas NAME.CAS once INSTALL.BAS has put it in C:/dot)
 to make a copy that loads (GUIDE.md section 8).

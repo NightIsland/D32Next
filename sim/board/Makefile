@@ -115,7 +115,7 @@ VBASE   := -O3 --x-assign fast --x-initial fast --noassert -Wno-fatal $(ROOT)/rt
 VFLAGS  := $(VBASE) -CFLAGS "-O2 -I$(abspath $(B))" $(B)/ce_check.vlt
 VNCE    := $(VBASE) -CFLAGS "-O2 -DNO_CE -I$(abspath $(B))"
 
-.PHONY: becker turbo turbo-d1 synth-coco depth-coco lint-coco coco cocoscan cocoart cocofb cocopal cocoall roms romfw romsd rom12a romnone rom64 romsel romcoco helper all video scan nocfg keys buttons sound media fb fb64 fbfast fbslow fbrate standalone sados diag dos cas e2e fmt rec tape dac synth depth build lint clean ce-mutant rate os9 mmu
+.PHONY: becker turbo turbo-d1 synth-coco depth-coco lint-coco coco cocoscan cocoart cocofb cocopal cocoall roms bootcard romfw romsd rom12a romnone rom64 romsel romcoco helper all video scan nocfg keys buttons sound media fb fb64 fbfast fbslow fbrate standalone sados diag dos cas e2e fmt rec tape dac synth depth build lint clean ce-mutant rate os9 mmu
 all: video scan nocfg keys buttons sound media fb fb64 fbfast fbslow fbrate standalone sados diag tape dac helper
 
 # $(call same_bus,A,B,N): bus traces A and B (plain or .gz) agree over the
@@ -647,6 +647,36 @@ romhome: $(B)/dos/Vks3_board out/x10/bus.txt
 	rm -f out/$@/frames.bin
 	$(E2E_MT) mtype -i out/$@/internal.img ::/machines/dragon/d32next.cfg | tr -d '\r' > out/$@/d32next.cfg; head -n 3 out/$@/d32next.cfg
 	grep -q '^rom=1:/ROMS/D32.ROM$$' out/$@/d32next.cfg
+# bootcard (1 Dec): the boot card C: found at start-up (fw/main.c), DOS_LOAD
+#   build, no ROMs in SRAM.  Run 1: the cards swapped (mkcards.py's boot card
+#   on CS0, preloaded from there: tb --fwcfg0; the other card on CS1): ROMs
+#   from C:, D: is the CS1 card, the Turbo row saves d32next.cfg on the CS0
+#   card (bootcard.script).  Run 2: only CS0 has a card.  Run 3: both cards
+#   have machines/dragon/ with core3.bit, CS1's d32next.cfg differs from the
+#   preload: C: is CS0 (bootcard2.script).  Run 4: a CS1 card without the
+#   folder, nothing preloaded: the ROM page; a save fails and the menu says
+#   so; a long RESET press with no ROM chosen: the helper answers (reboot)
+#   at once (bootcard4.script).
+BCRUN = $(B)/dos/Vks3_board --rom $(ROM) --dos $(DOS) --frames 100000 --no-ce --no-fwrom
+bootcard: $(B)/dos/Vks3_board
+	rm -rf out/$@ && mkdir -p out/$@/r2 out/$@/r3 out/$@/r4
+	python3 $(ROOT)/tools/helper/mkcards.py out/$@ --roms $(ROOT)/roms
+	cp out/$@/internal.img out/$@/r2/boot.img && cp out/$@/internal.img out/$@/r3/boot.img
+	cp out/$@/internal.img out/$@/r3/other.img && cp out/$@/internal.img out/$@/r4/nofolder.img
+	printf 'machine=d32\nrom=OTHER.ROM\ndos=\n' > out/$@/r3/d32next.cfg
+	$(E2E_MT) mcopy -o -i out/$@/r3/other.img out/$@/r3/d32next.cfg ::/machines/dragon/d32next.cfg
+	$(E2E_MT) mdeltree -i out/$@/r4/nofolder.img ::/machines
+	$(BCRUN) --sd0 out/$@/internal.img:sdsc --sd1 out/$@/external.img --fwcfg0 --out out/$@ --script bootcard.script > out/$@/log.txt || { tail -n 40 out/$@/log.txt; exit 1; }
+	grep -E "^fw: (boot card|C:|cfg|rom)|RESULT" out/$@/log.txt
+	$(E2E_MT) mtype -i out/$@/internal.img ::/machines/dragon/d32next.cfg | tr -d '\r' | grep '^turbo=1$$'
+	! $(E2E_MT) mdir -i out/$@/external.img@@1M ::/machines > /dev/null 2>&1
+	$(BCRUN) --sd0 out/$@/r2/boot.img:sdsc --fwcfg0 --out out/$@/r2 --script bootcard2.script > out/$@/r2/log.txt || { tail -n 40 out/$@/r2/log.txt; exit 1; }
+	grep -E "^fw: boot card: CS0 \(CS1 0, CS0 7\)" out/$@/r2/log.txt
+	$(BCRUN) --sd0 out/$@/r3/boot.img:sdsc --sd1 out/$@/r3/other.img:sdsc --fwcfg0 --out out/$@/r3 --script bootcard2.script > out/$@/r3/log.txt || { tail -n 40 out/$@/r3/log.txt; exit 1; }
+	grep -E "^fw: boot card: CS0 \(CS1 3, CS0 7\)" out/$@/r3/log.txt
+	$(BCRUN) --sd0 out/$@/external.img --sd1 out/$@/r4/nofolder.img:sdsc --out out/$@/r4 --script bootcard4.script > out/$@/r4/log.txt || { tail -n 40 out/$@/r4/log.txt; exit 1; }
+	grep -E "^fw: (boot card|cfg|reboot)|RESULT" out/$@/r4/log.txt
+	rm -f out/$@/frames.bin out/$@/r?/frames.bin out/$@/r?/*.img
 romnone: $(B)/dos/Vks3_board
 	rm -rf out/$@ && mkdir -p out/$@
 	python3 $(ROOT)/tools/helper/mkcards.py out/$@

@@ -14,10 +14,10 @@
 #   OUTDIR     created: OUTDIR/machines/DIR/{core3.bit, core.cfg,
 #              d32next.cfg, README.txt, d32.rom, ddos10.rom, carts/, disks/, tapes/}
 #   DIR, NAME  optional: core directory (default dragon) and menu name
-#              (default "Dragon 32/64"), e.g. dragonfb "Dragon HDMI-FB" to
-#              keep a second build on the same card.  romsimp: d32next.cfg
+#              (default "Dragon 32/64"), e.g. a second build on the same card
+#              (the frame buffer builds are not shipped: release.sh).  romsimp: d32next.cfg
 #              (the settings, core.cfg resource=d32next.cfg,15) only in the
-#              family folder (dragon, coco); another DIR (the fb builds) uses
+#              family folder (dragon, coco); another DIR (e.g. an fb build) uses
 #              the family folder's ROMs and settings: no d32next.cfg and no
 #              resource= line there
 #   NXI_IMAGE=pic.png  (environment) splash for the 26.11 core browser
@@ -133,8 +133,8 @@ Built $(date -u +%Y-%m-%d) from $(cd "$here/../.." && git describe --always --di
 Bitstream: $(basename "$bit"), $(size "$bit") bytes
 
 A 64K CoCo 2 (XRoar's "cocous": NTSC, 720x480p60 on HDMI; or a PAL build).
-ROMs: the core loads the files named in machines/coco/d32next.cfg (also the
-fb build; ext=, rom=, dos=), usually extbas11.rom (Extended Colour BASIC 1.1),
+ROMs: the core loads the files named in machines/coco/d32next.cfg (ext=,
+rom=, dos=), usually extbas11.rom (Extended Colour BASIC 1.1),
 bas13.rom (Colour BASIC 1.3) and disk11.rom (RS-DOS 1.1) in machines/coco/.
 Choose them on the media menu's ROM page, which opens by itself while no
 BASIC ROM is chosen, or let INSTALL.BAS copy them and fill them in.$([ -n "$pub" ] && printf '\nNo ROMs are included: copy your own into machines/coco/ (GUIDE.md section 2).')
@@ -191,8 +191,7 @@ core.cfg, d32next.cfg (settings), $([ -n "$pub" ] && echo "core.nxi, d32mon.bin.
 machines/dragon/ (GUIDE.md section 2): ")d32.rom (Dragon 32 BASIC, CRC-32 E3879310), ddos10.rom
 (DragonDOS 1.0, CRC-32 B44536F6)$(case "$opt" in *ddos12a*) echo ", ddos12a.rom (DragonDOS 1.2a, D4041F0A)";; esac)$(case "$opt" in *d64_1*) echo ", d64_1.rom + d64_2.rom (Dragon 64 BASIC)";; esac).
 
-ROMs: the core loads the files named in machines/dragon/d32next.cfg (also the
-fb build): rom= (Dragon 32 BASIC), dos= (none: no DOS), d64rom1=/d64rom2=
+ROMs: the core loads the files named in machines/dragon/d32next.cfg: rom= (Dragon 32 BASIC), dos= (none: no DOS), d64rom1=/d64rom2=
 (Dragon 64).  A name alone is a file in machines/dragon/.  Choose them on the
 media menu's ROM page (F11, "ROMs"), which opens by itself while no BASIC ROM
 is chosen, or let INSTALL.BAS copy your ROMs and fill the names in.

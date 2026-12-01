@@ -1,0 +1,57 @@
+# sim/board make bootcard, run 4 (bootcard): a boot card (CS1) without the
+# core's folder, nothing preloaded: no ROMs (the menu opens on the ROM page);
+# a setting changed cannot be saved: the menu says so on row 22 until a save
+# works.  Then a long press of the RESET button (reboot to the Next) with no
+# ROM chosen: the helper answers at once (the board's own fallback is 9.4 s).
+wait boot card: CS1 (CS1 1, CS0 1)
+wait C: mounted
+wait cfg: preloaded 0
+wait rom: 0:/machines/dragon/ not chosen
+wait ready
+wait osd ready
+menu 1
+osd 22  Choose your ROM files
+# Backspace: the main screen; twelve times Down: Turbo; Enter: not saved
+ps2 66 f0 66
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 5a f0 5a
+wait cfg: cannot write settings
+wait osd ready
+osd 15  Turbo      2x (1.8 MHz)
+osd 22  Settings NOT saved (C: d32next.cfg)
+ps2 e0 75 e0 f0 75
+wait osd ready
+osd 22  Settings NOT saved (C: d32next.cfg)
+# Esc: the menu closes (the core runs with no ROM); RESET held: reboot
+ps2 76 f0 76
+wait menu closed
+reboot 0
+rstbtn 8000
+wait reboot: flushing
+sleep 5
+reboot 1
+end

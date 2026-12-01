@@ -1,5 +1,6 @@
 #autostart 10
 10 REM D32Next installer: cores and ROMs onto the boot card C:. GPLv3, Claude Opus and Ian Wellock. Source: tools/next/install.txt; package.sh adds the DATA lines 9000+ (one per core folder: name, folders, files, "")
+15 RUN AT 3
 20 DIM p$(128):OPEN #4,"v>p$":PWD #4:CLOSE #4:LET n=128
 30 IF n>1 AND p$(n)<=" " THEN LET n=n-1:GO TO 30
 40 LET s$=p$( TO n)
@@ -8,59 +9,85 @@
 70 LET s$=d$+s$(2 TO ):IF s$(LEN s$)<>"/" THEN LET s$=s$+"/"
 80 LET g$=s$+"INSTALL.BAS":LET k=5:GO SUB 8000:IF e THEN INPUT "Folder holding INSTALL.BAS (eg D:/)? ";LINE s$:GO TO 50
 90 LET o$="D":IF d$<>"C" THEN LET o$=d$
-100 CLS:PRINT "D32Next installer"'"Running from ";s$''"The cores must be on C:, the"'"card the Next boots from. A"'"core reads its ROMs and"'"settings from C: only."
-110 PRINT '"1 Install the cores on C:"'"2 Copy your ROM files to C:"'"3 Tidy up old folders on the"'"  other card"'"0 Quit"
-120 GO SUB 7100:IF k$<"0" OR k$>"3" THEN GO TO 120
-130 IF k$="0" THEN LET g$=s$:LET k=6:GO SUB 8000:CLS:NEW
-140 CLS:GO SUB 1000*VAL k$:PRINT '"Press a key for the menu.":GO SUB 7100:GO TO 100
-1000 REM 1: install the cores, then offer 2 and 3
+100 CLS:POKE 23692,255:PRINT "D32Next installer"'"Running from ";s$:GO SUB 500
+110 PRINT '"It puts the cores and your ROM"'"files on C:, the card the Next"'"boots from. The cores read them"'"from there only."''"ENTER  install, step by step"'"T      tidy up old folders on"'"       the other card"'"Q      quit"
+120 GO SUB 7100:IF k$="q" OR k$="Q" THEN LET g$=s$:LET k=6:GO SUB 8000:CLS:NEW
+130 IF k$="t" OR k$="T" THEN CLS:GO SUB 3000:GO TO 190
+140 IF k$<>CHR$ 13 THEN GO TO 120
+150 CLS:PRINT "Step 1 of 3: the cores":GO SUB 1000:GO SUB 1200:PRINT '"Press a key for step 2.":GO SUB 7100
+160 CLS:PRINT "Step 2 of 3: your ROM files":RESTORE 8500:GO SUB 2000:RESTORE 8510:GO SUB 2000:GO SUB 3030:PRINT '"Press a key for step 3.":GO SUB 7100
+170 CLS:PRINT "Step 3 of 3: check":RESTORE 8500:GO SUB 4000:RESTORE 8510:GO SUB 4000
+190 PRINT '"Press a key for the menu.":GO SUB 7100:GO TO 100
+500 REM the Next core version: REG 1 = major and minor (nibbles), REG 14 = sub-minor
+510 LET v=REG 1:LET a=INT (v/16):LET b=v-16*a:LET c=REG 14
+520 PRINT "Next core ";a;".";("0" AND b<10);b;".";("0" AND c<10);c
+530 IF (a*16+b)*256+c<(3*16+3)*256+3 THEN PRINT "D32Next is tested on Next core"'"3.03.03; updating is"'"recommended."
+540 RETURN
+1000 REM 1: install the cores
 1010 LET c=0:LET x=0:LET q=0:RESTORE 9000
-1020 IF s$="C:/" THEN PRINT "This package is on C: already:"'"the cores are in place.":GO TO 1100
-1030 READ n$:IF n$="*" THEN PRINT '"Installed ";c;" core(s), ";x;" failure(s).":GO TO 1100
+1020 IF s$="C:/" THEN PRINT "This package is on C: already:"'"the cores are in place.":RETURN
+1030 READ n$:IF n$="*" THEN PRINT '"Cores installed: ";c;", failed: ";x:RETURN
 1040 LET g$=s$+"machines/"+n$+"/core.cfg":LET k=5:GO SUB 8000:LET y=NOT e
-1050 IF y THEN PRINT 'n$;:IF n$(LEN n$)="b" THEN PRINT " (fallback HDMI version)";
-1055 IF y THEN PRINT '"Install it on C:";:GO SUB 7000
+1055 IF y THEN PRINT 'n$;": install it on C:";:GO SUB 7000
 1060 IF y THEN LET m$="coco":IF n$(1)="d" THEN LET m$="dragon"
 1070 IF y THEN LET c=c+1:LET k=3:LET g$="C:/machines":GO SUB 8000:LET g$=g$+"/"+m$:GO SUB 8000:LET g$="C:/machines/"+n$:GO SUB 8000
 1080 READ b$:IF b$="" THEN GO TO 1030
 1090 IF y THEN LET g$="C:/machines/"+n$+"/"+b$:LET f$=s$+"machines/"+n$+"/"+b$:LET k=3:IF b$(LEN b$)="/" THEN LET g$=g$( TO LEN g$-1):GO SUB 8000:GO TO 1080
 1095 IF y THEN LET q=b$="d32next.cfg":GO SUB 2500
 1097 GO TO 1080
-1100 GO SUB 1200:GO SUB 2000:GO TO 3000
 1200 REM the tape fixer FIXCAS.DOT as the dot command .fixcas (C:/dot/FIXCAS, beside the system's own)
 1210 PRINT '"Tape fixer: install .fixcas"'"in C:/dot";:LET y=1:GO SUB 7000:IF NOT y THEN RETURN
 1220 LET b$="FIXCAS.DOT":LET f$=s$+b$:LET g$="C:/dot/FIXCAS":LET q=0:LET x=0:GO SUB 2500
 1225 LET g$=f$:LET k=5:GO SUB 8000:IF NOT e AND NOT x THEN PRINT "installed"
 1230 RETURN
-2000 REM 2: copy the ROMs into C:/machines/dragon and coco, then name them in its d32next.cfg
-2010 LET n$="dragon":LET z=8520:RESTORE 8500:GO SUB 2100:LET n$="coco":LET z=8530:RESTORE 8510
-2100 LET g$="C:/machines/"+n$:LET k=6:GO SUB 8000:IF e THEN PRINT '"No ";g$;" yet: install"'"its core first.":RETURN
-2110 PRINT '"Copy your ";n$;" ROM files"'"to C:";:LET y=1:GO SUB 7000:IF NOT y THEN RETURN
-2120 LET a$=o$+":/machines/"+n$:PRINT "Folder with the ROM files?"'"(Enter = ";a$;")":INPUT LINE b$:IF b$<>"" THEN LET a$=b$
-2130 IF a$(LEN a$)="/" THEN LET a$=a$( TO LEN a$-1)
-2135 PRINT "From ";a$
-2140 LET q=1:LET r=1:LET x=0
-2150 LET b$="":IF r THEN READ b$
-2160 IF b$="" THEN LET r=0:INPUT "Other file to copy (Enter=none)? ";LINE b$:IF b$="" THEN PRINT "ROMs: ";x;" failure(s).":GO TO 2600
-2170 LET f$=a$+"/"+b$:LET g$="C:/machines/"+n$+"/"+b$:GO SUB 2500:GO TO 2150
+2000 REM 2: the ROM files of one core (DATA 8500/8510): list the .ROM files of a folder (any names), ask which is which, copy those to C:/machines/<core>/ and name them in its d32next.cfg
+2010 READ n$,t$:LET g$="C:/machines/"+n$:LET k=6:GO SUB 8000:IF e THEN PRINT '"(";t$;": not on C:)":RETURN
+2020 PRINT '"ROM files for ";t$;"."'"Where are your ROM files now?"'"(e.g. D:/ROMS; Enter = skip)":INPUT LINE a$:IF a$="" THEN PRINT "Skipped.":RETURN
+2030 IF a$(LEN a$)="/" THEN LET a$=a$( TO LEN a$-1)
+2040 IF LEN a$=2 AND a$(2)=":" THEN LET a$=a$+"/"
+2060 LET g$=a$:LET k=6:GO SUB 8000:IF e THEN PRINT "Cannot read ";a$:GO TO 2020
+2065 LET g$=a$+"/*.rom":IF a$(LEN a$)="/" THEN LET g$=a$+"*.rom"
+2067 LET h$=g$:LET g$="C:/tmp/d32cat.txt":LET k=11:GO SUB 8000:IF e THEN LET k=10:GO SUB 8000:PRINT "Cannot read ";a$:GO TO 2020
+2068 LET r$="":LET k=9:GO SUB 8000:LET c$=r$
+2070 DIM j$(24,64):DIM z$(24,4):DIM l(24):LET m=0:LET p=1
+2080 FOR i=p TO LEN c$:IF c$(i)<>CHR$ 13 THEN NEXT i:GO TO 2120
+2090 LET l$=c$(p TO i-1):LET p=i+1
+2100 FOR j=1 TO LEN l$:IF l$(j)<>CHR$ 23 THEN NEXT j:GO TO 2080
+2110 IF m=24 OR j<2 THEN GO TO 2080
+2115 LET m=m+1:LET j$(m)=l$( TO j-1):LET l(m)=j-1:LET x$=l$(j+3 TO ):GO SUB 7300:LET z$(m)=x$
+2116 IF l(m)>64 THEN LET l(m)=64
+2117 GO TO 2080
+2120 IF NOT m THEN PRINT "No .ROM files in ";a$:GO TO 2020
+2130 PRINT "In ";a$;":":FOR i=1 TO m:PRINT i;" ";j$(i, TO l(i));TAB 28;z$(i):NEXT i
+2140 LET w$="":LET b=0:LET v=0:LET c=0:LET x=0
+2150 READ q$:IF q$="" THEN GO TO 2300
+2160 READ e$,b$,x$,i$:LET z=VAL x$:LET u=VAL i$
+2170 PRINT e$;" (";z;"K)":INPUT "Number (Enter = skip)? ";LINE x$:IF x$="" THEN PRINT "  skipped":GO TO 2150
+2180 LET x=0:FOR j=1 TO LEN x$:IF x$(j)>="0" AND x$(j)<="9" THEN NEXT j:LET x=VAL x$
+2185 IF x<1 OR x>m THEN PRINT "  1 to ";m;", please.":GO TO 2170
+2190 LET x$=z$(x):GO SUB 7300:IF x$<>STR$ z+"K" THEN PRINT "  ";j$(x, TO l(x));" is ";x$;", not ";z;"K.":GO TO 2170
+2200 LET h$=j$(x, TO l(x)):LET y$=b$:IF LEN h$<=12 THEN FOR j=1 TO LEN h$:IF h$(j)<>" " THEN NEXT j:LET y$=h$
+2210 LET f$=a$+"/"+h$:IF a$(LEN a$)="/" THEN LET f$=a$+h$
+2220 LET g$="C:/machines/"+n$+"/"+y$:LET x$=f$:GO SUB 7200:LET r$=x$:LET x$=g$:GO SUB 7200
+2230 LET e=0:IF x$<>r$ THEN LET k=1:GO SUB 8000
+2240 IF e THEN PRINT "  COPY FAILED (error ";e;")":LET c=c+1:GO TO 2150
+2250 PRINT "  ";h$;" -> ";y$:LET w$=w$+q$+"="+y$+CHR$ 10:LET b=b+(q$="rom"):LET v=v+(q$(1 TO 3)="d64")
+2260 GO TO 2150
+2300 IF n$="dragon" AND v=2 AND NOT b THEN LET w$=w$+"machine=d64"+CHR$ 10
+2310 IF w$="" THEN PRINT "No ROM chosen.":RETURN
+2320 LET g$="C:/machines/"+n$+"/d32next.cfg":LET r$="":LET k=9:GO SUB 8000:LET k=8:GO SUB 8000:PRINT ("ROMs set in d32next.cfg." AND NOT e);("d32next.cfg NOT written (error "+STR$ e+")") AND e
+2330 IF c THEN PRINT c;" file(s) not copied."
+2340 RETURN
 2500 REM copy f$ to g$ (name b$); q=1: ask before replacing; x counts failures
 2510 PRINT b$;": ";:LET h$=g$:LET g$=f$:LET k=5:GO SUB 8000:LET g$=h$:IF e THEN PRINT "not there":RETURN
 2520 GO SUB 8000:IF q AND NOT e THEN PRINT "already on C:."'"  Replace it";:LET y=0:GO SUB 7000:IF NOT y THEN RETURN
 2530 LET k=1:GO SUB 8000:IF e THEN PRINT "COPY FAILED (error ";e;")":LET x=x+1
 2540 RETURN
-2600 REM the standard ROMs on C: into d32next.cfg: the file is read, then written back with the new lines at its end (the last line of a key wins; the core rewrites the file)
-2610 LET w$="":RESTORE z
-2620 READ b$:IF b$="" THEN GO TO 2650
-2630 READ f$:LET g$="C:/machines/"+n$+"/"+f$:LET k=5:GO SUB 8000:IF NOT e THEN LET w$=w$+b$+"="+f$+CHR$ 10:PRINT b$;"=";f$
-2640 GO TO 2620
-2650 IF w$="" THEN PRINT "No standard ROMs on C: to set.":RETURN
-2660 PRINT "Set these in d32next.cfg";:LET y=1:GO SUB 7000:IF NOT y THEN RETURN
-2670 LET g$="C:/machines/"+n$+"/d32next.cfg":LET r$="":LET k=9:GO SUB 8000:LET k=10:GO SUB 8000:LET k=8:GO SUB 8000:PRINT ("ROMs set: the core starts with them." AND NOT e);("d32next.cfg NOT written (error "+STR$ e+")") AND e:RETURN
-3000 REM 3: old machines/<core> folders on the other card
+3000 REM 3: old machines/<core> folders on the other card (3030: without asking for its drive)
 3010 INPUT ("Other card's drive (Enter = "+o$+")? ");LINE b$:IF b$<>"" THEN LET o$=b$(1):IF o$>="a" THEN LET o$=CHR$ (CODE o$-32)
 3020 IF o$="C" THEN PRINT "C: is the boot card.":RETURN
 3030 RESTORE 8600:LET t=0
-3040 READ n$:IF n$="" THEN PRINT '"Old folders on ";o$;": ";t:RETURN
+3040 READ n$:IF n$="" THEN PRINT '"Old core folders on ";o$;": ";t:RETURN
 3050 LET g$=o$+":/machines/"+n$:LET k=6:GO SUB 8000:IF e THEN GO TO 3040
 3060 LET t=t+1:LET g$="C:/machines/"+n$:GO SUB 8000:IF e THEN PRINT '"machines/";n$;" is on ";o$;": but"'"not on C: - install it first."'"Left alone.":GO TO 3040
 3070 PRINT '"machines/";n$;" is on ";o$;": too."'"The core uses the one on C:;"'"the copy on ";o$;": only confuses."
@@ -74,6 +101,21 @@
 3150 FOR i=1 TO 4:LET h$=o$+":/machines":LET b$=n$:IF i<4 THEN LET h$=h$+"/"+n$:LET b$=x$(6*i-5 TO 6*i-1)
 3160 LET g$=h$+"/"+b$:LET k=6:GO SUB 8000:IF NOT e THEN LET g$="*.*":LET k=2:GO SUB 8000:LET g$=h$:LET k=6:GO SUB 8000:LET g$=b$:LET k=4:GO SUB 8000
 3170 NEXT i:PRINT ("Deleted" AND NOT e);("Not all deleted (error "+STR$ e+"): see "+h$+"/"+b$) AND e:GO TO 3040
+4000 REM the summary of one core (DATA 8500/8510): the ROMs its d32next.cfg on C: names (the last line of a key wins), and whether C: has them
+4010 READ n$,t$:LET g$="C:/machines/"+n$+"/d32next.cfg":LET r$=CHR$ 10:LET k=9:GO SUB 8000
+4020 IF LEN r$<2 THEN PRINT '"(";t$;": not on C:)":RETURN
+4030 PRINT '"";t$;" (C:/machines/";n$;")":LET c=0
+4040 READ q$:IF q$="" THEN GO TO 4200
+4050 READ e$,b$,x$,i$:LET z=VAL x$:LET u=VAL i$:LET q$=q$+"=":LET x$=""
+4060 FOR i=1 TO LEN r$-LEN q$:IF r$(i)=CHR$ 10 AND r$(i+1 TO i+LEN q$)=q$ THEN LET x$=r$(i+LEN q$+1 TO )
+4070 NEXT i
+4080 FOR i=1 TO LEN x$:IF x$(i)>" " THEN NEXT i
+4090 LET x$=x$( TO i-1):PRINT " ";e$;": ";
+4100 IF x$="" OR x$="none" THEN PRINT "none";(" (optional)" AND NOT u);(" - NEEDED" AND u):LET c=c+u:GO TO 4040
+4110 LET g$="C:/machines/"+n$+"/"+x$:IF x$(1)="/" OR x$(2)=":" THEN PRINT x$:GO TO 4040
+4120 LET k=5:GO SUB 8000:PRINT x$;(" ok" AND NOT e);(" MISSING" AND e):LET c=c+(e AND u):GO TO 4040
+4200 IF c THEN PRINT "Choose the missing ROMs in the"'"core's ROM page (F11, ROMs)."
+4210 PRINT "Next: start ";t$'"from the cores menu.":RETURN
 7000 REM y/n question; y = the default (Enter)
 7010 PRINT " (";"Y/n" AND y;"y/N" AND NOT y;")? ";
 7020 GO SUB 7100:IF k$="y" OR k$="Y" THEN LET y=1
@@ -84,8 +126,15 @@
 7110 IF INKEY$<>"" THEN GO TO 7110
 7120 LET k$=INKEY$:IF k$="" THEN GO TO 7120
 7130 RETURN
+7200 REM x$ in capitals (the same file whatever its case)
+7210 FOR j=1 TO LEN x$:IF x$(j)>="a" AND x$(j)<="z" THEN LET x$(j)=CHR$ (CODE x$(j)-32)
+7220 NEXT j:RETURN
+7300 REM x$ without its spaces (a size as CAT shows it)
+7310 IF x$<>"" THEN IF x$(1)=" " THEN LET x$=x$(2 TO ):GO TO 7310
+7320 FOR j=1 TO LEN x$:IF x$(j)<>" " THEN NEXT j
+7330 LET x$=x$( TO j-1):RETURN
 8000 REM file operation k on g$ (and f$, h$); e = error code, 0 = done
-8010 POKE 23692,255:LET e=0:ON ERROR ERROR TO e:RETURN
+8010 POKE 23692,255:LET e=0:ON ERROR ERROR TO e:GO TO 8090
 8020 IF k=1 THEN COPY f$ TO g$
 8030 IF k=2 THEN ERASE g$
 8040 IF k=3 THEN MKDIR g$
@@ -94,13 +143,11 @@
 8070 IF k=6 THEN CD g$
 8080 IF k=7 THEN CD g$:MOVE f$ TO h$
 8082 IF k=8 THEN OPEN #4,"o>"+g$:PRINT #4;r$;CHR$ 10;w$;:CLOSE #4
-8083 IF k=9 THEN OPEN #4,"i>"+g$:FOR i=1 TO 4096:LET c$=INKEY$ #4:IF c$<>"" THEN LET r$=r$+c$:NEXT i
+8083 IF k=9 THEN OPEN #4,"i>"+g$:DIM #4 TO w:FOR i=1 TO w:LET r$=r$+INKEY$ #4:NEXT i:CLOSE #4
 8084 IF k=10 THEN CLOSE #4
-8085 REM (MOVE and ERASE "*.*" with a drive letter fail or misbehave in NextZXOS 2.06H: CD there first)
-8087 REM (k=9 ends with "End of file", error 19, leaving #4 open: k=10 closes it; NextZXOS 2.06H has no "a>" append stream)
+8086 IF k=11 THEN OPEN #4,"o>"+g$:CAT #4,h$:CLOSE #4
+8087 REM (DATA holds strings only; MOVE and ERASE "*.*" with a drive letter fail or misbehave in NextZXOS 2.06H: CD there first; k=9 reads the file's length of bytes (DIM #4 TO: no "End of file" error with #4 open); NextZXOS 2.06H has no "a>" append stream; an error trapped here continues at 8090 (a RETURN in the handler itself made later GO TOs land in the wrong place under NextZXOS 2.10a); k=11: CAT h$ into the file g$ (a "v>" variable stream for it upset later GO TOs after a trapped error), its lines are name, CHR$ 23 25 0 (TAB), size, CHR$ 13)
 8090 RETURN
-8500 DATA "d32.rom","ddos10.rom","ddos12a.rom","d64_1.rom","d64_2.rom",""
-8510 DATA "extbas11.rom","bas13.rom","disk11.rom",""
-8520 DATA "rom","d32.rom","dos","ddos10.rom","d64rom1","d64_1.rom","d64rom2","d64_2.rom",""
-8530 DATA "ext","extbas11.rom","rom","bas13.rom","dos","disk11.rom",""
+8500 DATA "dragon","Dragon 32/64","rom","Dragon 32 BASIC","d32.rom","16","1","dos","DragonDOS","ddos10.rom","8","0","d64rom1","Dragon 64 IC17 (32K mode)","d64_1.rom","16","0","d64rom2","Dragon 64 IC18 (64K mode)","d64_2.rom","16","0",""
+8510 DATA "coco","Tandy CoCo 1/2","rom","Colour BASIC","bas13.rom","8","1","ext","Extended Colour BASIC","extbas11.rom","8","1","dos","Disk BASIC (RS-DOS)","disk11.rom","8","0",""
 8600 DATA "dragon","dragonfb","coco","cocofb",""

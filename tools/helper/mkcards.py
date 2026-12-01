@@ -57,7 +57,7 @@ def main(od, roms=None, d64=False, mon=None):
            if roms else 'machine=d32\nrom=\ndos=\nd64rom1=\nd64rom2=\n').encode()
     with open(os.path.join(od, 'd32next.cfg'), 'wb') as f: f.write(cfg)
     put(i, '/machines/dragon/d32next.cfg', cfg, tmp)
-    put(i, '/machines/dragon/core.bit', blob(3000, 3), tmp)
+    put(i, '/machines/dragon/core3.bit', blob(3000, 3), tmp)   # (the boot card test: main.c)
     if mon:                                     # M11: the debug monitor overlay
         run('mcopy', '-i', i, mon, '::/machines/dragon/d32mon.bin')
     # external: MBR + FAT32 partition at sector 2048

@@ -207,6 +207,7 @@ int main(int argc, char **argv) {
 	const char *bus_fn = nullptr;                // --bus: bus trace since the last cold reset
 	bool no_ce = false, fwrom = true;
 	bool fwcfg = false;                           // --fwcfg
+	int fwsd = 1;                                 // --fwcfg0: the boot card on CS0 (bootcard)
 	const char *cfg_path = nullptr;
 	int coco = 0;
 	std::string type_str; long type_frame = 66;
@@ -254,6 +255,7 @@ int main(int argc, char **argv) {
 		else if (a == "--no-fwrom") fwrom = false;       // no ROMs in pages 12/13 (kept in SRAM, or the old resource= lines)
 		else if (a == "--xadc") xd_drop = atoi(argv[++i]);
 		else if (a == "--fwcfg") fwcfg = true;           // romsimp: core.cfg resource=d32next.cfg,15 from the --sd1 card
+		else if (a == "--fwcfg0") fwcfg = true, fwsd = 0; // ... from the --sd0 card (bootcard: the boot card on CS0)
 		else if (a == "--cfgpath") cfg_path = argv[++i]; // the config block's core path (default /MACHINES/DRAGON/ or COCO)
 		else if (a == "--becker") becker = argv[++i];
 		else if (a == "--becker-out") becker_out = argv[++i];
@@ -296,7 +298,7 @@ int main(int argc, char **argv) {
 	auto fw_cfg = [&]() -> bool {
 		std::string t = out + "/fwcfg.img";
 		FILE *fp = fopen(t.c_str(), "wb");
-		if (!fp || fwrite(sdc[1].img.data(), 1, sdc[1].img.size(), fp) != sdc[1].img.size()) { if (fp) fclose(fp); return false; }
+		if (!fp || fwrite(sdc[fwsd].img.data(), 1, sdc[fwsd].img.size(), fp) != sdc[fwsd].img.size()) { if (fp) fclose(fp); return false; }
 		fclose(fp);
 		std::string c = "MTOOLS_SKIP_CHECK=1 mtype -i " + t + (coco ? " ::/machines/coco/d32next.cfg" : " ::/machines/dragon/d32next.cfg") + " 2>/dev/null";
 		FILE *pp = popen(c.c_str(), "r");
@@ -307,7 +309,7 @@ int main(int argc, char **argv) {
 		if (ok) fw_load(15, d);
 		return ok;
 	};
-	if (fwcfg && (!sdc[1].present || !fw_cfg())) { fprintf(stderr, "--fwcfg: no d32next.cfg on the --sd1 card (the firmware stops: ERROR)\n"); return 2; }
+	if (fwcfg && (!sdc[fwsd].present || !fw_cfg())) { fprintf(stderr, "--fwcfg: no d32next.cfg on the --sd1 card (the firmware stops: ERROR)\n"); return 2; }
 	if (cfg) {                                     // config=14,0 (cores.c layout)
 		for (int i = 0; i < 256; i++) fw_poke(14, i, 0);
 		fw_poke(14, 1, cfg_sd); fw_poke(14, 2, 0); fw_poke(14, 4, cfg_scan); fw_poke(14, 6, cfg_hsnd);

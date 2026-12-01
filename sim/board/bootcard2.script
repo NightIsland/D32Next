@@ -1,0 +1,12 @@
+# sim/board make bootcard, runs 2 and 3 (bootcard): the boot card on CS0
+# (--fwcfg0) and no card on CS1 (run 2) or a card with its own
+# machines/dragon/, core3.bit and a different d32next.cfg (run 3): the ROMs
+# load from the boot card (the Makefile checks the "boot card:" line).
+wait C: mounted
+wait cfg: preloaded
+wait rom: 0:/machines/dragon/d32.rom e3879310
+wait rom: 0:/machines/dragon/ddos10.rom b44536f6
+wait ready
+sleep 2500
+screen OK
+end

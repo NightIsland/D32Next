@@ -224,7 +224,7 @@ static void new_draw(void)
         osd_text(1, 3 + r, 11, lab[r], a);
         osd_text(12, 3 + r, 27, r < 4 ? v[r] : "", r == nrow ? A_CUR : A_DIR);
     }
-    osd_text(1, 22, 38, *cfg_err ? cfg_err : status, A_INFO);
+    if (status[0] || *cfg_err) osd_text(1, 22, 38, *cfg_err ? cfg_err : status, A_INFO);
     osd_text(1, 23, 38, "A-Z 0-9  Enter ok  Bksp/DELETE back", A_INFO);
     con_puts("osd ready\n");
 }
@@ -268,7 +268,7 @@ static void main_draw(void)
         if (r < 4 && mslot[r].path[0] && mslot[r].ro) osd_text(36, 3 + r, 3, "RO", r == msel ? A_CUR : A_INFO);
     }
     osd_text(1, 21 + coco, 38, rom_msg, A_INFO);   // (the CoCo's rows reach row 21: in the status row)
-    osd_text(1, 22, 38, *cfg_err ? cfg_err : status, A_INFO);
+    if (status[0] || *cfg_err) osd_text(1, 22, 38, *cfg_err ? cfg_err : status, A_INFO);
     osd_text(1, 23, 38, slot == S_ROMS ? "Enter ok  Bksp/DELETE back  Esc/BREAK" : "Enter ok  Bksp/DELETE eject  Esc/BREAK", A_INFO);
     con_puts("osd ready\n");
 }
