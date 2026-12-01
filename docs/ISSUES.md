@@ -1619,9 +1619,13 @@ fixed ratio).  Every sim fb gate passes.
 Second report (Simon Goodwin, 1 Dec, his own display, a program with an
 orange/green checkerboard and text): the same picture, so not
 display-specific.  The 256x192 area is mostly right with noisy lines
-through it; the whole border is random.  Lead: border dots are not
-written while the machine runs (check whether the sim's zero-initialised
-SRAM, colour 0, can hide that in the fb gates).
+through it; the whole border looks random.  User (1 Dec): the border
+is drawn correctly underneath and the garbage is on top of everything
+(it only stands out more on black than on green).  Lead: the output
+shows lines or frames from a never-written buffer some of the time (W/L/R
+rotation or the line reader's buffer choice with the clocks truly
+asynchronous); check too whether the sim's zero-initialised SRAM (colour
+0, green) can hide that in the fb gates.
 Second FB bug (from the same report): the output stays blank (lockd =
 fb_valid) until the first machine frame rotates, and a core that starts
 paused for the ROM menu (no ROM chosen: the menu opens by itself) never
