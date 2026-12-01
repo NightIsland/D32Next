@@ -87,6 +87,7 @@ wait osd ready
 osd 7  Tape       TEST.CAS
 ps2 76 f0 76
 wait menu closed
+sleep 300
 type CLOAD"HELLO"|
 sleep 600
 type RUN|

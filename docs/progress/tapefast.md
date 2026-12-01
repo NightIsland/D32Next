@@ -10,28 +10,22 @@
 5. Restart the remaining runs (see "Re-run"), keep a run_in_background waiter on them.
 
 ## Done
-- Design note docs/investigations/tape-fast.md.
-- rtl/cas_fast.v (trap + substituted code + XRoar engine), cas_player hold/fast-forward,
-  dragon_core reg 0x020 {short, enable}, addresses by COCO. Lint clean.
-- xroar-ref 0011 (XREF_TAPEFAST log, XREF_RAMEND + S), run.sh --tape-fast.
-- tb --tape-fast, tools/tape/tfcmp.py, mkcas.py short, sim/system make tapefast.
-- All 9 scenarios: trap logs identical to XRoar (run 1, before the speed-up); RAM
-  identical except a lost EXEC keystroke (keys now later). Re-running after restart (01:45).
-- fw: fasttape= setting, "Fast tape" row, tape_fast(); mslot moved to SRAM 0x038100
-  (fw was 4 bytes from its 3 KiB stack limit). romsel.script rows updated.
+- Design note (as built), rtl/cas_fast.v, cas_player hold/fast-forward, core reg 0x020.
+- xroar-ref 0011 + run.sh --tape-fast; tb --tape-fast; tfcmp.py; mkcas short.
+- sim/system make tapefast: all 9 scenarios = XRoar (trap logs + RAM) (bd18c1d).
+- sim/board make tapefast (menu row, fw tape_fast, fast CLOAD): PASS (stack 832/3856).
+- fw: fasttape=, Fast tape row, mslot -> SRAM 0x038100. Docs GUIDE/RELEASE-NOTES/ROADMAP.
+- XRoar D64 64K mode: no intercepts either (= ours).
 
 ## In progress / next
-- Scenario keys after the load later (RTL load takes a few frames); all scenarios.
-- Engine speed-up (samples without a pulse crossing in one clk), then all scenarios again.
-- gates.sh area table, existing tape gates (option off), fw tier, smoke; docs.
+- Final gates (main = 94afb4c, no rebase needed): fw tier + targeted, then smoke.
 
 ## Re-run
-- `setsid nohup sh -c 'cd sim/system && XROAR=/home/claude/ref/xroar-build-tapefast/src/xroar make tapefast; echo "RUN-DONE rc=$?"' > sim/gates/tf_system.log 2>&1 &`
-- `setsid nohup sh -c 'cd sim/board && make tapefast; echo "RUN-DONE rc=$?"' > sim/gates/tf_board.log 2>&1 &`
-  (board script still a draft: ends at the browser dump; finish the mount/CLOAD part)
+- `setsid nohup sh -c 'XROAR=/home/claude/ref/xroar-build-tapefast/src/xroar FWSCOPE="helper roms tapefast" GATES="sim/system:tapefast sim/system:tape sim/system:cue sim/system:rec sim/board:rec sim/board:all-short sim/board:roms sim/board:tapefast" sh tools/gates.sh fw; echo RUN-DONE' > sim/gates/tf_gates.log 2>&1 &`
+- then `rm -f sim/gates/smoke.txt; setsid nohup sh -c 'sh tools/gates.sh smoke; echo RUN-DONE' > sim/gates/tf_smoke.log 2>&1 &`
 
 ## Gates passed
-- (none yet)
+- (see sim/gates/fw.txt, smoke.txt)
 
 ## Pitfalls
 - D64 64K BASIC has the tape routines $FB lower: traps only in map type 0, ROM 0.
