@@ -1622,6 +1622,15 @@ display-specific.  The 256x192 area is mostly right with noisy lines
 through it; the whole border is random.  Lead: border dots are not
 written while the machine runs (check whether the sim's zero-initialised
 SRAM, colour 0, can hide that in the fb gates).
+Second FB bug (from the same report): the output stays blank (lockd =
+fb_valid) until the first machine frame rotates, and a core that starts
+paused for the ROM menu (no ROM chosen: the menu opens by itself) never
+rotates one, so the menu is invisible on HDMI and VGA.  Simon saw a
+blank screen, pressed BREAK (closing the unseen menu), and the machine
+ran with no ROM: power-up RAM on screen (0xFF = orange SG4 blocks, 0x00 =
+@), no keys.  His setup was by hand (files copied to machines/dragonfb,
+the ROM as a core.cfg resource for page 0, which the core never reads),
+so no ROM was chosen in machines/dragon/d32next.cfg.
 User (1 Dec) is considering dropping the FB cores (several testers have
 had no trouble with genlock) and revisiting them only if someone's display
 can't take the genlock output.  Start then
