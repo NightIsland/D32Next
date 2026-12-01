@@ -14,7 +14,10 @@ tape).  Unless --prefix, the RAM must be identical except the bytes that
 follow the machine's time, which a trap changes (it costs CPU cycles where
 XRoar's costs none): TIMER $0112-$0113, the cursor blink counter (--blink,
 default $008F: Dragon), the screen byte at the cursor (CURPOS $0088: it
-blinks) and the 256 bytes below S (IRQ frames); S must be equal.  Prints a summary and the screen's text lines.
+blinks), bit 7 of the keyboard rollover table $0151-$0158 (PA7, the
+joystick comparator, as last scanned: it follows the DAC and the key
+events' timing; XRoar alone gives $7F or $FF there with fast on or off)
+and the 256 bytes below S (IRQ frames); S must be equal.  Prints a summary and the screen's text lines.
 """
 import sys
 
@@ -41,9 +44,9 @@ if not prefix:
     xs = xm[0x8000] << 8 | xm[0x8001]
     cur = xm[0x88] << 8 | xm[0x89]
     skip = {0x112, 0x113, blink, cur} | set(range(xs - 256, xs))
-    d = [i for i in range(0x8000) if xm[i] != rm[i] and i not in skip]
+    d = [i for i in range(0x8000) if (xm[i] ^ rm[i]) & (0x7f if 0x151 <= i <= 0x158 else 0xff) and i not in skip]
     print(f'    RAM $0000-$7FFF: {"IDENTICAL" if not d else "DIFFERENT at " + " ".join(f"${i:04x}" for i in d[:8])}'
-          f' (outside TIMER, ${blink:04x}, cursor ${cur:04x}, ${max(xs - 256, 0):04x}-${xs - 1:04x}), S {xs:04x} / {rs:04x}')
+          f' (outside TIMER, ${blink:04x}, cursor ${cur:04x}, $0151-8 bit 7, ${max(xs - 256, 0):04x}-${xs - 1:04x}), S {xs:04x} / {rs:04x}')
     ok = ok and not d and xs == rs
     scr = [''.join(chr((c & 0x3f) + (0x40 if c & 0x3f < 0x20 else 0)) if c < 0x80 else ' '
                    for c in rm[0x400 + 32 * i:0x420 + 32 * i]).rstrip() for i in range(16)]
