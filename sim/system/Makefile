@@ -883,19 +883,23 @@ turbo-short: $(B)/Vdragon_core
 fastdisk: $(B)/Vdragon_core $(B)/cocous/Vdragon_core $(COROM)
 	ROOT=$(ROOT) B=$(B) sh $(ROOT)/tools/turbo/run.sh out_fastdisk fdos frsdos
 # M10.2b: the same scenarios on dragon_core DEAD1 = 1 (dead cycles in 1 clk)
-# turbo-d1 runs turbo-d1-1, turbo-d1-2 (each < 2 h for tools/gates.sh; out_turbo-d1-N):
-# TURBOS_D1's scenarios in TURBOS_D1_1, the rest in turbo-d1-2
+# turbo-d1 runs turbo-d1-1..3 (each < 2 h for tools/gates.sh; out_turbo-d1-N):
+# TURBOS_D1's scenarios in TURBOS_D1_1 and 3, the rest in turbo-d1-2; sort split
+# by speed as in turbo: turbo-d1-1 x2 x4, turbo-d1-3 x8 x16
 TURBOS_D1 ?= cpu m2 dbg firq for fp print sort
 TURBOS_D1_1 := sort
-TURBOS_D1_2 = $(filter-out $(TURBOS_D1_1),$(TURBOS_D1))
-.PHONY: turbo-d1 turbo-d1-1 turbo-d1-2
+TURBOS_D1_3 := sort
+TURBOS_D1_2 = $(filter-out $(TURBOS_D1_1) $(TURBOS_D1_3),$(TURBOS_D1))
+.PHONY: turbo-d1 turbo-d1-1 turbo-d1-2 turbo-d1-3
 $(B)/d1/Vdragon_core: tb.cpp $(ROOT)/fw/caswr.c $(ROOT)/fw/caswr.h $(ROOT)/tools/dw/dwserver.h $(RTL) $(ROOT)/rtl/lint.vlt $(B)/ram_init.hex
 	mkdir -p $(B)/d1
 	verilator --cc --exe --build -j 2 $(VFLAGS) --top-module dragon_core -GDEAD1=1 \
 	  -GRAM_INIT='"$(abspath $(B)/ram_init.hex)"' -Mdir $(B)/d1/obj $(RTL) $(abspath tb.cpp) $(ROOT)/fw/caswr.c -o ../Vdragon_core
-turbo-d1: turbo-d1-1 turbo-d1-2
-turbo-d1-1 turbo-d1-2: $(B)/d1/Vdragon_core
-	D1=1 TOL=10 ROOT=$(ROOT) B=$(B) sh $(ROOT)/tools/turbo/run.sh out_$@ $(filter $(TURBOS_D1_$(subst turbo-d1-,,$@)),$(TURBOS_D1))
+turbo-d1: turbo-d1-1 turbo-d1-2 turbo-d1-3
+turbo-d1-1: BT := 1 2
+turbo-d1-3: BT := 3 4
+turbo-d1-1 turbo-d1-2 turbo-d1-3: $(B)/d1/Vdragon_core
+	BT='$(BT)' D1=1 TOL=10 ROOT=$(ROOT) B=$(B) sh $(ROOT)/tools/turbo/run.sh out_$@ $(filter $(TURBOS_D1_$(subst turbo-d1-,,$@)),$(TURBOS_D1))
 # M10.3 fast media under OS-9 (turbo scenario fos9: BOOT, COPY at 1x = XRoar's
 # image, at 16x --fastdisk = 1x's screen and image; ~1 h; per-branch gate for
 # FDC and turbo changes)
