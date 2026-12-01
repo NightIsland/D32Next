@@ -856,24 +856,29 @@ $(DBGT): $(B)/Vdragon_core
 # within two SAM cycles); the BASIC workloads also check the 1x window
 # against XRoar's (tools/m12) and the speed-up against hotspot-jit.md's
 # model (TOL %).  turbo-short (smoke): cputest part 0 and PRINT 1+1.
-# turbo runs turbo-1..6 (each < 2 h for tools/gates.sh, by frames run; out_turbo-N):
-# TURBOS's scenarios in TURBOS_1..4 and 6, the rest in turbo-5.  sort (1x +
-# 4 speeds x 6000 frames, ~110 min) is split by speed (run.sh BT): turbo-1
-# x2 x4, turbo-6 x8 x16, each with the 1x run and its checks
+# turbo runs turbo-1..10 (out_turbo-N), each < 2 h for tools/gates.sh: TURBOS's
+# scenarios in TURBOS_1..9, the rest in turbo-10.  1 Dec, 2 CPUs at load 4:
+# each BASIC workload 60-70 min, sw 41, m2 13, the old whole sort 131: sort is
+# split by speed (run.sh BT), turbo-1 x2 x4 and turbo-6 x8 x16, each with the
+# 1x run and its checks
 TURBOS ?= cpu m2 sw firq dos tape dbg d64 coco for arith fp print str gfx sort fdos frsdos
 TURBOS_1 := sort
-TURBOS_2 := m2 sw for arith
-TURBOS_3 := cpu firq dos fp print
-TURBOS_4 := tape dbg d64 str gfx
+TURBOS_2 := cpu m2 for
+TURBOS_3 := firq tape arith
+TURBOS_4 := dbg d64 fp
+TURBOS_5 := dos print
 TURBOS_6 := sort
-TURBOS_5 = $(filter-out $(TURBOS_1) $(TURBOS_2) $(TURBOS_3) $(TURBOS_4) $(TURBOS_6),$(TURBOS))
-.PHONY: turbo turbo-short turbo-1 turbo-2 turbo-3 turbo-4 turbo-5 turbo-6
-turbo: turbo-1 turbo-2 turbo-3 turbo-4 turbo-5 turbo-6
-turbo-1 turbo-2 turbo-3 turbo-4 turbo-6: $(B)/Vdragon_core
+TURBOS_7 := str
+TURBOS_8 := gfx
+TURBOS_9 := sw fdos
+TURBOS_10 = $(filter-out $(foreach n,1 2 3 4 5 6 7 8 9,$(TURBOS_$(n))),$(TURBOS))
+TP := $(addprefix turbo-,1 2 3 4 5 6 7 8 9 10)
+.PHONY: turbo turbo-short $(TP)
+turbo: $(TP)
 turbo-1: BT := 1 2
 turbo-6: BT := 3 4
-turbo-5: $(B)/Vdragon_core $(B)/cocous/Vdragon_core $(COROM)
-turbo-1 turbo-2 turbo-3 turbo-4 turbo-5 turbo-6:
+turbo-10: $(B)/cocous/Vdragon_core $(COROM)
+$(TP): $(B)/Vdragon_core
 	BT='$(BT)' ROOT=$(ROOT) B=$(B) sh $(ROOT)/tools/turbo/run.sh out_$@ $(filter $(TURBOS_$(subst turbo-,,$@)),$(TURBOS))
 turbo-short: $(B)/Vdragon_core
 	ROOT=$(ROOT) B=$(B) sh $(ROOT)/tools/turbo/run.sh out_turbo cpu0 m2
@@ -883,22 +888,25 @@ turbo-short: $(B)/Vdragon_core
 fastdisk: $(B)/Vdragon_core $(B)/cocous/Vdragon_core $(COROM)
 	ROOT=$(ROOT) B=$(B) sh $(ROOT)/tools/turbo/run.sh out_fastdisk fdos frsdos
 # M10.2b: the same scenarios on dragon_core DEAD1 = 1 (dead cycles in 1 clk)
-# turbo-d1 runs turbo-d1-1..3 (each < 2 h for tools/gates.sh; out_turbo-d1-N):
-# TURBOS_D1's scenarios in TURBOS_D1_1 and 3, the rest in turbo-d1-2; sort split
-# by speed as in turbo: turbo-d1-1 x2 x4, turbo-d1-3 x8 x16
+# turbo-d1 runs turbo-d1-1..5 (out_turbo-d1-N), each < 2 h for tools/gates.sh as
+# turbo: TURBOS_D1's scenarios in TURBOS_D1_1..4, the rest in turbo-d1-5; sort
+# split by speed, turbo-d1-1 x2 x4 and turbo-d1-3 x8 x16
 TURBOS_D1 ?= cpu m2 dbg firq for fp print sort
 TURBOS_D1_1 := sort
+TURBOS_D1_2 := cpu m2 dbg firq for
 TURBOS_D1_3 := sort
-TURBOS_D1_2 = $(filter-out $(TURBOS_D1_1) $(TURBOS_D1_3),$(TURBOS_D1))
-.PHONY: turbo-d1 turbo-d1-1 turbo-d1-2 turbo-d1-3
+TURBOS_D1_4 := fp
+TURBOS_D1_5 = $(filter-out $(foreach n,1 2 3 4,$(TURBOS_D1_$(n))),$(TURBOS_D1))
+TD1 := $(addprefix turbo-d1-,1 2 3 4 5)
+.PHONY: turbo-d1 $(TD1)
 $(B)/d1/Vdragon_core: tb.cpp $(ROOT)/fw/caswr.c $(ROOT)/fw/caswr.h $(ROOT)/tools/dw/dwserver.h $(RTL) $(ROOT)/rtl/lint.vlt $(B)/ram_init.hex
 	mkdir -p $(B)/d1
 	verilator --cc --exe --build -j 2 $(VFLAGS) --top-module dragon_core -GDEAD1=1 \
 	  -GRAM_INIT='"$(abspath $(B)/ram_init.hex)"' -Mdir $(B)/d1/obj $(RTL) $(abspath tb.cpp) $(ROOT)/fw/caswr.c -o ../Vdragon_core
-turbo-d1: turbo-d1-1 turbo-d1-2 turbo-d1-3
+turbo-d1: $(TD1)
 turbo-d1-1: BT := 1 2
 turbo-d1-3: BT := 3 4
-turbo-d1-1 turbo-d1-2 turbo-d1-3: $(B)/d1/Vdragon_core
+$(TD1): $(B)/d1/Vdragon_core
 	BT='$(BT)' D1=1 TOL=10 ROOT=$(ROOT) B=$(B) sh $(ROOT)/tools/turbo/run.sh out_$@ $(filter $(TURBOS_D1_$(subst turbo-d1-,,$@)),$(TURBOS_D1))
 # M10.3 fast media under OS-9 (turbo scenario fos9: BOOT, COPY at 1x = XRoar's
 # image, at 16x --fastdisk = 1x's screen and image; ~1 h; per-branch gate for
