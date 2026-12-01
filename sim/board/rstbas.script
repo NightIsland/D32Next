@@ -1,0 +1,17 @@
+# sim/board rstbas.script (make rstvid): rstvid.script's red button and F4
+# resets without the monitor: the NTSC CoCo build (262 x 912-tick frames,
+# 480p genlock) and the Dragon frame-buffer build (VIDEO_FB).
+screen OK
+sleep 200
+rstbtn 1530
+sleep 300
+resets
+type PRINT 100+11|
+screen 111
+ps2 0c f0 0c
+sleep 300
+resets
+type PRINT 200+22|
+screen 222
+sleep 200
+end

@@ -1,0 +1,34 @@
+# sim/board rstvid.script (make rstvid, ROADMAP item 7): Dragon resets keep
+# the HDMI/VGA genlock.  A warm reset re-phases the Dragon's video (VDG line
+# and scanline restart, as XRoar); the board must still give the output
+# every frame on time: no relock, every output frame checked, every
+# write-side frame 312 x 912 ticks (tb.cpp).  Three routes: the red button
+# (short press), F4, and the red button pressed while the debug monitor
+# holds the core (the reset fires when F9 leaves it).  After each, BASIC
+# answers a PRINT (resets: a core warm reset happened since the last one).
+wait monitor: loaded
+wait ready
+screen OK
+sleep 200
+rstbtn 1530
+sleep 300
+resets
+type PRINT 100+11|
+screen 111
+ps2 0c f0 0c
+sleep 300
+resets
+type PRINT 200+22|
+screen 222
+ps2 01 f0 01
+wait monitor: BREAK
+sleep 200
+rstbtn 1530
+sleep 300
+ps2 01 f0 01
+sleep 300
+resets
+type PRINT 300+33|
+screen 333
+sleep 200
+end

@@ -295,6 +295,8 @@
 //   dbg_stop      the debug unit holds the machine (combinational: high in the
 //                 first held ce clk already; ks3_board times its video
 //                 replacement stream on it)
+//   warm          the warm reset is applied in this clk (tick R in "Warm reset": the
+//                 VDG re-phases; ks3_board keeps the genlock across it)
 //   reset_warm    the Dragon reset button = XRoar machine reset(soft): at the
 //                 end of the CPU cycle in which it is high (or the next cycle
 //                 end, if it pulses between them) the CPU, both PIAs, the
@@ -409,7 +411,8 @@ module dragon_core #(
     output wire        firq,
     output wire [15:0] sam_cr,
     output wire [7:0]  vmode,
-    output wire        dbg_stop
+    output wire        dbg_stop,
+    output wire        warm
 );
 
 // ---------------------------------------------------------------------------
@@ -482,7 +485,7 @@ wire p1_cs = s_cyc == 3'd5 && !io_a2;
 //        priority over the access, so that PIA is reset at the next tick.
 reg        warm_req = 1'b0, warm_d = 1'b0;
 reg  [1:0] pia_late = 2'b00;
-wire       warm  = e_fall & (warm_req | reset_warm) & ~tm;   // (turbo first drops to 1x: tw)
+assign     warm  = e_fall & (warm_req | reset_warm) & ~tm;   // (turbo first drops to 1x: tw)
 wire [1:0] pia_rd = {p1_cs, p0_cs} & {2{rnw_cyc}};
 always @(posedge clk) begin
     warm_req <= !reset && (warm_req | reset_warm) && !(e_fall && !tm);

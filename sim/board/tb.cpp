@@ -707,6 +707,16 @@ int main(int argc, char **argv) {
 				// ---- pre-edge sampling (what the board's registers see)
 				// the board's write-side stream (the core's, or during a pause the
 				// board's own continuation: ks3_board wr / e_ls / e_fs)
+				// genlock: once the core's video has started (fs_seen), every write-side frame is
+				// FLINES x 912 ticks, the output's frame (ROADMAP 7: a warm reset must not move it)
+				static long ws_t = -1;
+				if (R->ks3_board__DOT__core_reset) ws_t = -1;
+				if (R->ks3_board__DOT__wr && ws_t >= 0) ws_t++;
+				if (R->ks3_board__DOT__wr && R->ks3_board__DOT__e_ls && R->ks3_board__DOT__e_fs) {
+					if (ws_t >= 0 && ws_t != 912L * FLINES && !fb)
+						FAIL("write-side frame %ld: %ld ticks (want %d), at clk %llu", in_frame, ws_t, 912 * FLINES, (unsigned long long)sys_clks);
+					ws_t = R->ks3_board__DOT__fs_seen || !R->ks3_board__DOT__c_stop ? 0 : -1;
+				}
 				if (R->ks3_board__DOT__wr) {
 					if (R->ks3_board__DOT__e_ls) {
 						if (R->ks3_board__DOT__e_fs) {
@@ -1083,6 +1093,11 @@ int main(int argc, char **argv) {
 					mem_hold = 1; mem_rel_t = sys_clks + 3 * MS;
 				} else if (c == "nmi") top->btn_mf_n = !atoi(arg.c_str());
 				else if (c == "rstbtn") { top->btn_reset_n = 0; rst_rel_t = sys_clks + atol(arg.c_str()); }   // red reset button held <arg> clk_sys clks
+				else if (c == "resets") {              // resets: a core warm reset since the last "resets" (Dragon reset)
+					static int r0 = 0;
+					if (resets_seen == r0) FAIL("script line %zu: no core warm reset", sp + 1);
+					r0 = resets_seen;
+				}
 				else if (c == "sleep") s_until = sys_clks + atol(arg.c_str()) * MS;
 				else if (c == "tick") {                // tick <n>: until the machine has run n ticks since the
 					uint64_t n = strtoull(arg.c_str(), nullptr, 0);   // last cold reset: pins the Dragon-side phase of
@@ -1457,6 +1472,7 @@ done:
 	if (!keytest && !btntest && !diagtest && !tapetest) {
 		printf("video: %ld input frames, %ld output frames checked, lock acquired %d time(s), lost %d\n",
 		       frames_seen, frames_checked, lock_events, relocks);
+		if (resets_seen && !fb) printf("video: %d Dragon reset(s) (core warm resets), every write-side frame %d x 912 ticks\n", resets_seen, FLINES);
 		if (lock_events < 1 || lock_events > 1 + cold_resets + dbg_early) FAIL("lock acquired %d times (%d later cold resets)", lock_events, cold_resets);
 		if (frames_checked + frames_skipped < (fb ? frames / 2 : frames - 2)) FAIL("only %ld frames checked", frames_checked);
 		if (frames_skipped) printf("video: %ld output frames after core cold resets not compared\n", frames_skipped);
