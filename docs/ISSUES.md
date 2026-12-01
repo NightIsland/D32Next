@@ -1640,3 +1640,21 @@ had no trouble with genlock) and revisiting them only if someone's display
 can't take the genlock output.  Start then
 with a sim that runs clk_pix from its own free-running period (not a
 ratio of clk_sys) and checks border dots in every buffer shown.
+
+## 2026-12-01 — Boot card not found on a tester's KS3 (open; branch to come)
+
+Tester Steve (via the user, 1 Dec), Next core 3.02.04 (not 3.03.03): ROMs
+copied to C:/machines/dragon/ (Browser shows d32.rom), but the core says
+d32.rom is missing; the ROM page shows only "<D: other card>" at a card's
+root, i.e. the helper's C: (CS1, fw/board_cfg.h) is not his boot card.
+Cause (likely): NR 0x0A bit 5 (SD swap, Next core 3.02.03+) left in a
+different state by 3.02.04 than by 3.03.03 (the user's board, 20 Nov
+evidence for "boot card = CS1").  Fix: find the boot card at start-up (the
+card with the core's folder, config block +32, e.g. /MACHINES/DRAGON/;
+both: CS1 as now).  Same branch: guided installer (ROM folder question
+worded as "where are your ROM files now", any file names chosen from a
+list and written to d32next.cfg, a summary and next step, LFN folder
+names with spaces tested), installer prints the Next core version (REG 1,
+REG 14) and recommends 3.03.03, menu footers name the Next keys (Tab =
+EXTEND, Esc = BREAK), the helper's slow reboot answer with no ROM chosen
+(the board's 9.4 s fallback was hit), GUIDE: tested Next core/NextZXOS.
