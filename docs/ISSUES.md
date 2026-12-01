@@ -1616,6 +1616,12 @@ not reaching the buffers the output shows, or the output alternates with
 a buffer that was never written (W/L/R rotation with clk_sys and clk_pix
 truly asynchronous, which no sim run has: the tb steps both clocks at a
 fixed ratio).  Every sim fb gate passes.
+Second report (Simon Goodwin, 1 Dec, his own display, a program with an
+orange/green checkerboard and text): the same picture, so not
+display-specific.  The 256x192 area is mostly right with noisy lines
+through it; the whole border is random.  Lead: border dots are not
+written while the machine runs (check whether the sim's zero-initialised
+SRAM, colour 0, can hide that in the fb gates).
 User (1 Dec) is considering dropping the FB cores (several testers have
 had no trouble with genlock) and revisiting them only if someone's display
 can't take the genlock output.  Start then
