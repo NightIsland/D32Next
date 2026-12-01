@@ -21,14 +21,18 @@
 - Docs: GUIDE, RELEASE-NOTES, ROADMAP, investigations/tape-fast.md section 5.
 
 ## In progress / next
-- Trial: `cd sim/system && XROAR=... make tapefast TFS='m64b m64x' J=1` (out_d64fast_trial.log).
-- Then: all tapefast scenarios, rebase on origin/main, gates, cost (board synth).
+- Trial done: m64b (traps = XRoar, RAM after tfcmp PA7 mask), m64x (12666 refused,
+  bus identical to XRoar fast-off, 43 tape edges 2 ticks late, CPU-invisible).
+- Rebased on origin/main e8f18e9. Final gates running (sim/gates/d64fast.log):
+  `setsid nohup sh -c 'GATES=... sh tools/gates.sh fw; sh tools/gates.sh smoke'`
+- Then: cost from sim/board/build/synth_stat.txt vs /home/claude/tapefast/sim/board/build/synth_stat.txt.
 
 ## Re-run
 - `export XROAR=/home/claude/ref/xroar-build-d64fast/src/xroar`
 - `cd sim/system && make tapefast J=1` (13 scenarios)
-- gates: `GATES='sim/system:tapefast sim/system:tape sim/board:tapefast' sh tools/gates.sh`,
-  `FWSCOPE=... sh tools/gates.sh fw`, `sh tools/gates.sh smoke`
+- gates (XROAR exported): `GATES='sim/system:tapefast sim/system:tape sim/system:cue
+  sim/system:rec sim/board:rec sim/board:all-short sim/board:tapefast' sh tools/gates.sh fw`,
+  then `sh tools/gates.sh smoke`; results sim/gates/{fw,smoke}.txt
 
 ## Gates passed
 - (none yet)
