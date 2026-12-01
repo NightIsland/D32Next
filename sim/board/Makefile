@@ -804,7 +804,8 @@ dbg: $(B)/Vks3_board
 	fsck.fat -n out/dbg/ext_part.img > out/dbg/fsck_ext.txt && rm -f out/dbg/ext_part.img out/dbg/frames.bin
 	echo "dbg: fsck.fat -n clean on the external card"
 # ROADMAP 7: Dragon resets keep the genlock (rstvid.script: red button, F4,
-# reset in the debug monitor; rstbas.script: CoCo NTSC and the Dragon FB build)
+# reset in the debug monitor; rstbas.script: CoCo NTSC and the Dragon FB build;
+# --want any: at the Dragon 32 rate the FB drops a frame every ~3 s)
 .PHONY: rstvid
 rstvid: $(B)/Vks3_board $(B)/coco/Vks3_board $(B)/fb/Vks3_board $(COROM)
 	rm -rf out/rstvid && mkdir -p out/rstvid/coco out/rstvid/fb
@@ -812,7 +813,7 @@ rstvid: $(B)/Vks3_board $(B)/coco/Vks3_board $(B)/fb/Vks3_board $(COROM)
 	$(B)/Vks3_board --rom $(ROM) --frames 100000 --sd1 out/rstvid/internal.img:sdsc --fwcfg --sd0 out/rstvid/external.img \
 	  --script rstvid.script --out out/rstvid
 	$(B)/coco/Vks3_board --coco --rom $(COROM) --frames 100000 --script rstbas.script --out out/rstvid/coco
-	$(B)/fb/Vks3_board --rom $(ROM) --dos $(DOS) --fb --halfs 17582 18519 --frames 100000 --script rstbas.script --out out/rstvid/fb
+	$(B)/fb/Vks3_board --rom $(ROM) --dos $(DOS) --fb --halfs 17582 18519 --want any --frames 100000 --script rstbas.script --out out/rstvid/fb
 	rm -rf out/rstvid/frames.bin out/rstvid/*/frames.bin out/rstvid/*.img
 dbgfb: $(B)/fb/Vks3_board
 	rm -rf out/dbgfb && mkdir -p out/dbgfb
