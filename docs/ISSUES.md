@@ -1647,7 +1647,14 @@ Tester Steve (via the user, 1 Dec), Next core 3.02.04 (not 3.03.03): ROMs
 copied to C:/machines/dragon/ (Browser shows d32.rom), but the core says
 d32.rom is missing; the ROM page shows only "<D: other card>" at a card's
 root, i.e. the helper's C: (CS1, fw/board_cfg.h) is not his boot card.
-Cause (likely): NR 0x0A bit 5 (SD swap, Next core 3.02.03+) left in a
+Confirmed (user and Steve, 1 Dec 22:15): Enter on "<D: other card>"
+showed his boot card with machines/dragon/ and d32.rom; chosen from there,
+everything worked.  Hazards for the fix: the choice was saved as a "1:/"
+(D:) path, and the helper writes d32next.cfg to its C: (his other card),
+so the save may have failed or gone to that card; after the fix "1:/"
+means the real D:, so such a saved path must not survive silently (the
+ROM page's missing-file warning is enough).
+Cause: NR 0x0A bit 5 (SD swap, Next core 3.02.03+) left in a
 different state by 3.02.04 than by 3.03.03 (the user's board, 20 Nov
 evidence for "boot card = CS1").  Fix: find the boot card at start-up (the
 card with the core's folder, config block +32, e.g. /MACHINES/DRAGON/;
