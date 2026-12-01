@@ -442,7 +442,8 @@ wire        vdg_fetch;
 wire [15:0] a;
 wire        rnw;
 wire [7:0]  cpu_dout;
-reg  [7:0]  rd;
+reg  [7:0]  rd0;                       // read data (tapefast: before its substitution)
+wire [7:0]  rd;
 reg  [7:0]  dbus = 8'hff;              // XRoar CPU->D
 
 // Bus state of the current cycle, captured at cycle start (A, R/W and the
@@ -885,7 +886,7 @@ wire [3:0]   dsk_ins, dsk_bad;
 wire [47:0]  dsk_geom;
 integer      mp_j;
 wire         mr_reg = mr_addr[9:5] == 5'd0 || mr_addr == 10'h020;
-reg  [1:0]   tf_cfg = 2'd0;                         // tapefast: {short leader, enable} (0x020)
+reg  [2:0]   tf_cfg = 3'd0;                         // tapefast: {64K enable, short leader, enable} (0x020)
 wire [2:0]   mr_m = mr_addr[3:1];          // medium of BASE/SIZE (0x10-0x19)
 wire         mr_bs = mr_addr[9:4] == 6'd1 && mr_m <= 3'd4;
 
@@ -899,7 +900,7 @@ always @(posedge clk) begin
         if (mr_addr == 10'h01b) mp_rsize <= mr_wdata[21:0];
         if (mr_addr == 10'h01d) mp_rrp <= mr_wdata[21:0];
         if (mr_addr == 10'h01e) mp_cue <= mr_wdata[21:0];
-        if (mr_addr == 10'h020) tf_cfg <= mr_wdata[1:0];
+        if (mr_addr == 10'h020) tf_cfg <= mr_wdata[2:0];
         for (mp_j = 0; mp_j < 5; mp_j = mp_j + 1)
             if (mr_bs && mr_m == mp_j[2:0]) begin
                 if (!mr_addr[0]) mp_base[mp_j*22 +: 22] <= mr_wdata[21:0];
@@ -915,7 +916,7 @@ always @(posedge clk) begin
                     mr_addr[9:1] == 9'h00d ? {10'd0, mr_addr[0] ? mp_rsize : mp_rbase} :
                     mr_addr[9:1] == 9'h00e ? {10'd0, mr_addr[0] ? mp_rrp : mp_rwp} :
                     mr_addr == 10'h01e ? {10'd0, mp_cue} :
-                    mr_addr == 10'h020 ? {30'd0, tf_cfg} :
+                    mr_addr == 10'h020 ? {29'd0, tf_cfg} :
                     mr_addr[9:2] == 8'd1 ? {20'd0, dsk_geom[mr_addr[1:0] * 12 +: 12]} :
                     !mr_bs ? 32'd0 : {10'd0, mr_addr[0] ? mp_size[mr_m * 22 +: 22] : mp_base[mr_m * 22 +: 22]};
     end
@@ -1459,21 +1460,21 @@ vdg6847 #(.T1(VDG_T1),
 
 always @* begin
     case (s_cyc)
-    3'd0:    rd = ras0_cyc ? ram_q : 8'hff;   // RAS1: bank absent on a 32K machine
+    3'd0:    rd0 = ras0_cyc ? ram_q : 8'hff;   // RAS1: bank absent on a 32K machine
     3'd1,
-    3'd2:    rd = rom_q;
-    3'd3:    rd = cart_present ? cart_q : dbus;
-    3'd4:    rd = io_a2 ? acia_q : p0_dout;
-    3'd5:    rd = io_a2 ? dbus : p1_dout;   // D64: nothing at $FF24-$FF27 etc.
-    3'd6:    rd = bk_st ? {6'd0, bk_rok, 1'b0} : bk_dt ? (bk_rok ? bk_qa : 8'd0) :   // P2: Becker port,
+    3'd2:    rd0 = rom_q;
+    3'd3:    rd0 = cart_present ? cart_q : dbus;
+    3'd4:    rd0 = io_a2 ? acia_q : p0_dout;
+    3'd5:    rd0 = io_a2 ? dbus : p1_dout;   // D64: nothing at $FF24-$FF27 etc.
+    3'd6:    rd0 = bk_st ? {6'd0, bk_rok, 1'b0} : bk_dt ? (bk_rok ? bk_qa : 8'd0) :   // P2: Becker port,
                   cart_dos && dos_den ? dos_dout : dbus;                         // DragonDOS FDC
-    default: rd = dbus;                   // P2 (S6) / no device
+    default: rd0 = dbus;                   // P2 (S6) / no device
     endcase
-    if (mmu_x) rd = xm_q;                 // MMU: the board's RAM
-    else if (mmu_rg) rd = mmu_tr[{a_cyc, 3'b000} +: 8];
-    else if (mmu_w9) rd = a_cyc[0] ? mmu_i1 : mmu_i0;
-    if (tf_sub) rd = tf_d;                // tapefast: a trapped ROM routine's substitute
+    if (mmu_x) rd0 = xm_q;                 // MMU: the board's RAM
+    else if (mmu_rg) rd0 = mmu_tr[{a_cyc, 3'b000} +: 8];
+    else if (mmu_w9) rd0 = a_cyc[0] ? mmu_i1 : mmu_i0;
 end
+assign rd = tf_sub ? tf_d : rd0;        // tapefast: a trapped ROM routine's substitute
 
 always @(posedge clk)
     if (cs) dbus <= cyc_data;
@@ -1590,21 +1591,28 @@ wire [7:0]  tb_iod /*verilator public_flat_rd*/ = rnw_cyc ? rd : xfer;
 // ---------------------------------------------------------------------------
 // tapefast (D32Next, 1 Dec): XRoar's tape "fast" ROM intercepts (rtl/cas_fast.v,
 // docs/investigations/tape-fast.md).  Media register 0x020 (rw): [0] enable,
-// [1] short leader; the helper firmware sets them from the BASIC ROM's CRC-32
-// (only a ROM XRoar has these symbols for) and the tape's leader.  The
-// addresses are XRoar's symtab.c "dragon" / "bas10".."bas13" (COCO).  Traps
-// only with a tape present, the motor on, at 1x, in SAM map type 0 with ROM 0
-// (the D64's 64K BASIC has its tape routines elsewhere).  enable = 0: no
-// trap, the player and the CPU's read data are as without it.
+// [1] short leader, [2] enable in 64K mode; the helper firmware sets them
+// from the BASIC ROMs' CRC-32 (only a ROM XRoar has these symbols for: [0]
+// the 32K BASIC page, [2] the D64's IC18 64K BASIC, 17893a42) and the tape's
+// leader.  The addresses are XRoar's symtab.c "dragon" / "bas10".."bas13"
+// (COCO) in SAM map type 0 with ROM 0, and in 64K mode (D64, map type 1,
+// ROM 1 selected: PIA1 PB2 low, as XRoar's dragon64.c picks the BASIC)
+// "d64_2" (tools/xroar-ref 0012: the 32K routines moved to $FC9E-$FD16 in
+// the RAM copy at $C000).  64K BASIC runs from RAM, so there the routine's
+// first opcode byte, as fetched, must be BASIC's (`ops`), else no trap
+// (cas_fast.v).  Traps only with a tape present, the motor on, at 1x.
+// enable = 0: no trap, the player and the CPU's read data are as without it.
+wire        tf_64 = m64 && sam_cr[15] && rom_hi;   // 64K mode (m64: D64 build, Dragon 64 selected)
 /* verilator lint_off PINCONNECTEMPTY */
 cas_fast tfast (
     .clk(clk), .ce(cep), .reset(reset | warm),
-    .allow(tf_cfg[0] && mp_tp && cas_motor && !tm && !sam_cr[15] && !rom_hi),
-    .short_ldr(tf_cfg[1]), .dragon(COCO == 0),
-    .pcs(COCO != 0 ? 80'ha749_a755_a769_a782_a7d1 : 80'hbdad_bda5_bd99_bded_bdd7),   // CBIN BITIN p0_wait_p1 sync_leader motor_on_delay
+    .allow(mp_tp && cas_motor && !tm && (tf_64 ? tf_cfg[2] : tf_cfg[0] && !sam_cr[15] && !rom_hi)),
+    .short_ldr(tf_cfg[1]), .dragon(COCO == 0), .chk(tf_64), .ops(40'h86_8d_8d_8d_9e),
+    .pcs(tf_64 ? 80'hfcb2_fcaa_fc9e_fcf2_fcdc :                                      // CBIN BITIN p0_wait_p1 sync_leader motor_on_delay
+         COCO != 0 ? 80'ha749_a755_a769_a782_a7d1 : 80'hbdad_bda5_bd99_bded_bdd7),
     .vas(COCO != 0 ? 56'h8a_90_91_8f_84_82_83 : 56'h95_94_93_92_84_83_82),          // motor_delay maxpw minpw mincw bphase bcount pwcount
     .bw(dbg_bwin), .bnd(dbg_bnd), .pc(dbg_pc), .a_in(dbg_regs[7:0]), .cc_in(dbg_regs[87:80]), .x_in(dbg_regs[31:16]),
-    .cs(cs), .rnw(rnw_cyc), .addr(a), .rdat(rd), .sub(tf_sub), .sub_d(tf_d),
+    .cs(cs), .rnw(rnw_cyc), .addr(a), .rdat(rd0), .sub(tf_sub), .sub_d(tf_d),
     .hold(tf_hold), .ff_go(tf_ffgo), .ff_n(tf_ffn), .ff_busy(tf_ffbusy), .p_active(tf_active), .p_level(tape_level), .p_cnt(tf_cnt));
 /* verilator lint_on PINCONNECTEMPTY */
 

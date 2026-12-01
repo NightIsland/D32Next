@@ -545,7 +545,9 @@ static const uint32_t nt[16] = { 0x00000000, 0x1db71064, 0x3b6e20c8, 0x26d930ac,
 // intercepts (rtl/cas_fast.v; docs/investigations/tape-fast.md).  As XRoar,
 // only with a BASIC ROM whose CRC-32 has a symbol table in its rom.c
 // ("dragon": D32 BASIC, D64 IC17 incl. the 200-E's; "bas10".."bas13": Colour
-// BASIC; the core has those addresses).  Short leader: fewer $55/$AA bytes
+// BASIC; the core has those addresses); in 64K mode the D64's IC18 64K
+// BASIC 17893a42 (XRoar "d64_2" with tools/xroar-ref/upstream/0001; bit 2,
+// the core checks each routine's first byte in RAM).  Short leader: fewer $55/$AA bytes
 // at the start than 114 (Dragon) / 130 (CoCo) (tape_cas.c leader_count; a
 // CUE table that starts with a silence counts 0).  Media register 0x020.
 // Called after the ROMs are loaded, a tape is mounted, the setting changes.
@@ -554,17 +556,19 @@ void tape_fast(void)
     static const uint32_t k[] = { 0xe3879310, 0xff7bf41e, 0x9c7eed69, 0x84f68bf9, 0x60a4634c, 0xee33ae92, 0x95af0a0a,
                                   0x00b50aaa, 0x6270955a, 0x54368805, 0xd8f4d15e, 0xd918156e, 0xd11b1c96 };
     const volatile uint8_t *r = SRAM + PG_ROM + coco * 8192, *t = SRAM + SLOT_TAPE, *e = t + MR(0x01e);
-    uint32_t c = ~0u, ok = 0, n = mslot[M_TAPE].size, p = 0;
+    uint32_t c = ~0u, c2 = ~0u, ok = 0, n = mslot[M_TAPE].size, p = 0;
     for (uint32_t i = 0; fasttape && i < 16384u >> coco; i++) { c ^= r[i];   // (~35 ms over SRAM: only when on)
-        c = c >> 4 ^ nt[c & 15]; c = c >> 4 ^ nt[c & 15]; }
+        c = c >> 4 ^ nt[c & 15]; c = c >> 4 ^ nt[c & 15];
+        if (machine64) { c2 ^= SRAM[PG_ROM2 + i]; c2 = c2 >> 4 ^ nt[c2 & 15]; c2 = c2 >> 4 ^ nt[c2 & 15]; } }
     for (int i = coco * 7; i < 7 + coco * 6; i++) ok |= ~c == k[i];
+    ok |= (~c2 == 0x17893a42u) << 2;
     if (e != t) {                              // the first entry after the bit timings (cas_player.v)
         while (*e == 3) e += 7;
         p = *e == 2 ? (uint32_t)(e[1] | e[2] << 8 | e[3] << 16) : n;
     }
     uint32_t p0 = p;
     while (p < n && (t[p] == 0x55 || t[p] == 0xaa)) p++;
-    MR(0x020) = (fasttape && ok) | (p - p0 < (coco ? 130u : 114u)) << 1;
+    MR(0x020) = (fasttape ? ok : 0) | (p - p0 < (coco ? 130u : 114u)) << 1;
 }
 
 int media_roms(int force)                      // force: the menu changed the choice (saved here)

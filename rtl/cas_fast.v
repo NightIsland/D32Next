@@ -30,6 +30,16 @@
 // width) leaves the level as it is: the skip is kept and applied with the
 // next one (advancing is additive), so such a sample takes 2 clks.
 // Every flop changes only in ce clks (ce = the core's cep).
+//
+// Opcode check (chk: Dragon 64 in 64K mode, whose BASIC runs from RAM and
+// may have been replaced): the trap's first read, the opcode fetch at PC, is
+// answered with the real byte unless it is BASIC's (`ops`, by kind), and
+// then the trap ends at once (`bad`): the CPU runs on unchanged.  The player
+// was held from the boundary to that fetch (kk ticks); it is brought level
+// with the fast-forward port (ff_n: the held ticks up to the forward's own
+// clk, +1 if the forward crosses a pulse end and so takes a clk more), so
+// the tape is where it would have been without the trap.  Its level changes
+// in those ticks show late, but the CPU reads no PIA before it is level.
 `default_nettype none
 
 module cas_fast (
@@ -39,6 +49,8 @@ module cas_fast (
     input  wire        allow,         // traps enabled now (see above)
     input  wire        short_ldr,     // XRoar short_leader: skip motor delay and leader sync
     input  wire        dragon,        // XRoar initial_motor_delay 5 (Dragon), else 0 (CoCo)
+    input  wire        chk,           // check the first opcode byte (see above)
+    input  wire [39:0] ops,           // ... BASIC's, {CBIN, BITIN, p0_wait_p1, sync_leader, motor_on_delay}
     input  wire [79:0] pcs,           // {CBIN, BITIN, p0_wait_p1, sync_leader, motor_on_delay}
     input  wire [55:0] vas,           // {motor_delay, maxpw1200, minpw1200, mincw1200, bphase, bcount, pwcount} ($00xx)
     input  wire        bw,            // boundary window (dragon_core dbg_bwin)
@@ -49,7 +61,7 @@ module cas_fast (
     input  wire        cs,            // CPU strobe (cycle end)
     input  wire        rnw,           // of the cycle ending
     input  wire [15:0] addr,          // CPU address (current cycle)
-    input  wire [7:0]  rdat,          // read data of the cycle ending
+    input  wire [7:0]  rdat,          // read data of the cycle ending (before the substitution)
     output wire        sub,           // read at addr is answered with sub_d
     output reg  [7:0]  sub_d,
     output wire        hold,          // CAS player held
@@ -78,6 +90,8 @@ reg  [4:0]  st = IDLE, adr = IDLE, wr = IDLE, pr = IDLE, cr = IDLE, br = IDLE;
 reg         wt = 1'b0, pt = 1'b0, ct = 1'b0;   // W: level that ends the wait; PAIR: first; CMP: p1 (1) / p0 (0)
 reg  [3:0]  nbit = 4'd0;
 reg         lvl = 1'b0, eot = 1'b0;
+reg         ok = 1'b0, cu = 1'b0;      // opcode checked (or no check); catching the player up
+reg  [7:0]  kk = 8'd0;                 // ticks held before the opcode fetch
 
 // trap entry and exit at the boundary window
 reg  [2:0]  hk;
@@ -92,13 +106,18 @@ end
 wire at   = bw && bnd;
 wire ends = on && fin && at;
 wire hit  = allow && at && (!on || ends) && hk != 3'd7;   // (a trap PC right after a trap: XRoar traps it too)
-assign hold = (on && !ends) || hit;
+wire [7:0] op  = ops[kind * 8 +: 8];
+wire       vf  = on && !ok && cs && rnw && addr == pc0;             // the opcode fetch at PC
+wire       bad = vf && rdat != op;
+wire [8:0] kn  = {1'b0, kk} + 9'd2;                                    // held ticks up to the forward's clk
+assign hold = (on && !ends) || hit || (cu && (ff_go || ff_busy));
 
 // substituted code
 wire [15:0] off = addr - pc0;
 assign sub = on && off < 16'd49;
 always @* case (off[5:0])
-    6'd0, 6'd3, 6'd6, 6'd9, 6'd12, 6'd15, 6'd18, 6'd21: sub_d = 8'hb6;   // LDA >
+    6'd0:  sub_d = ok || rdat == op ? 8'hb6 : rdat;                  // LDA > (or the real byte)
+    6'd3, 6'd6, 6'd9, 6'd12, 6'd15, 6'd18, 6'd21: sub_d = 8'hb6;
     6'd2:  sub_d = vas[7:0];
     6'd5:  sub_d = vas[15:8];
     6'd8:  sub_d = vas[23:16];
@@ -148,12 +167,20 @@ wire       bhi    = !(cc[2] | cc[0]);
 
 always @(posedge clk)
     if (reset) begin
-        on <= 1'b0; run <= 1'b0; go <= 1'b0; fin <= 1'b0; st <= IDLE; ff_go <= 1'b0;
+        on <= 1'b0; run <= 1'b0; go <= 1'b0; fin <= 1'b0; st <= IDLE; ff_go <= 1'b0; cu <= 1'b0;
     end else if (ce) begin
         ff_go <= 1'b0;
         if (ends) on <= 1'b0;
+        kk <= kk + 8'd1;
+        if (vf) ok <= 1'b1;
+        if (bad) begin                                                  // not BASIC: no trap
+            on <= 1'b0; cu <= 1'b1; ff_go <= 1'b1;
+            ff_n <= {15'd0, kn} + ({15'd0, kn} > {1'b0, p_cnt} + 24'd1 ? 24'd1 : 24'd0);
+        end
+        if (cu && !ff_go && !ff_busy) cu <= 1'b0;
         if (hit) begin
             on <= 1'b1; run <= 1'b0; go <= 1'b0; fin <= 1'b0; kind <= hk; pc0 <= pc; st <= IDLE;
+            ok <= !chk; kk <= 8'd1;
             ra <= a_in; rx <= x_in; cc <= cc_in; sk <= 20'd0; lvl <= p_level; eot <= !p_active;
         end
         if (on && cs && rnw) begin                                       // the CPU's reads of the variables

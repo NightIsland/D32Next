@@ -109,7 +109,8 @@
 // they show.
 // --tape-fast (D32Next tapefast): fast loading on, configured as the helper
 // firmware does (fw/media.c tape_fast): the ROM's CRC-32 (Dragon: --rom;
-// CoCo: its Colour BASIC half) must be one XRoar has the symbols for, the leader length
+// CoCo: its Colour BASIC half) must be one XRoar has the symbols for (D64:
+// --altbas 17893a42 enables 64K mode, xroar-ref 0012), the leader length
 // (XRoar leader_count: $55/$AA bytes from the start; a CUE table starting
 // with a silence: 0) the short-leader flag.  OUT/tapefast.txt: one line per
 // trap as tools/xroar-ref 0011 (registers after the RTS, the variables, the
@@ -738,13 +739,13 @@ int main(int argc, char **argv) {
 	FILE *ftf = nullptr;
 	if (tape_fast && tape_fn) {               // as fw/media.c tape_fast()
 		bool coco = r64 && !d64;
-		std::vector<uint8_t> r(16384);
-		if (!(f = fopen(rom_fn, "rb"))) die("can't open ", rom_fn);
-		size_t n = fread(r.data(), 1, r.size(), f);
-		fclose(f);
-		uint32_t c = ~0u;
-		for (size_t i = coco ? 8192 : 0; i < n; i++) { c ^= r[i]; for (int k = 0; k < 8; k++) c = c >> 1 ^ (0xedb88320u & -(c & 1)); }
-		c = ~c;
+		uint32_t cr[2] = { ~0u, ~0u };        // the 32K BASIC page; D64: IC18 (64K mode, bit 2)
+		for (int j = 0; j < 1 + d64; j++) {
+			for (size_t i = coco ? 8192 : 0; i < 16384; i++) {
+				cr[j] ^= rom[16384 * j + i]; for (int k = 0; k < 8; k++) cr[j] = cr[j] >> 1 ^ (0xedb88320u & -(cr[j] & 1)); }
+			cr[j] = ~cr[j];
+		}
+		uint32_t c = cr[0];
 		static const uint32_t kd[] = { 0xe3879310, 0xff7bf41e, 0x9c7eed69, 0x84f68bf9, 0x60a4634c, 0xee33ae92, 0x95af0a0a },
 		                      kc[] = { 0x00b50aaa, 0x6270955a, 0x54368805, 0xd8f4d15e, 0xd918156e, 0xd11b1c96 };
 		bool ok = false;
@@ -756,9 +757,10 @@ int main(int argc, char **argv) {
 			p = sram[e] == 2 ? sram[e + 1] | sram[e + 2] << 8 | sram[e + 3] << 16 : tape_len;
 		}
 		while (p < tape_len && (sram[base[4] + p] == 0x55 || sram[base[4] + p] == 0xaa)) { lead++; p++; }
-		uint32_t v = ok | (lead < (coco ? 130u : 114u)) << 1;
+		bool ok64 = d64 && cr[1] == 0x17893a42u;   // XRoar "d64_2" (xroar-ref 0012)
+		uint32_t v = ok | (lead < (coco ? 130u : 114u)) << 1 | ok64 << 2;
 		if (mreg(true, 0x20, v), mreg(false, 0x20, 0) != v) die("tape-fast register readback");
-		fprintf(stderr, "tape-fast: ROM CRC %08x %s, leader %u\n", c, ok ? "known" : "unknown (off)", lead);
+		fprintf(stderr, "tape-fast: ROM CRC %08x %s, %sleader %u\n", c, ok ? "known" : "unknown (off)", ok64 ? "64K BASIC known, " : "", lead);
 		if (!(ftf = fopen((std::string(out) + "/tapefast.txt").c_str(), "w"))) die("can't write tapefast.txt");
 	}
 	// tape recording: the writer's file image and work areas, then arm
