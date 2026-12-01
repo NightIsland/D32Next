@@ -21,11 +21,26 @@ Original names stay as aggregates; gates.sh full tier + area table use parts.
   romsel 2282 s, romcoco 1600, rom12a 811, rom64 794, romhome 460,
   romfw 400, romsd 375, romnone 23).
 
+- Makefiles + gates.sh (e2444c8, on origin/main 6759570).  Coverage: make -n
+  of the old target (HEAD~ Makefile) vs the union of the parts: same lines
+  (out dir and list normalized; roms exact); lists: turbo sort|m2 sw for
+  arith|cpu firq dos fp print|tape dbg d64 str gfx|coco fdos frsdos;
+  turbo-d1 sort|cpu m2 dbg firq for fp print; fmt g10|s12 f10|t12 f12v;
+  os9 seek v12 nitro|nitro51 b09 flex; roms romsel|romsd romcoco romhome|
+  romfw rom12a romnone rom64.
+
 ## In progress / next
-- Makefile + gates.sh edits; make -n coverage check; proof runs; smoke.
+- Proof run 1 (here): roms-1..3 (lane B) + system turbo-1 turbo-2 turbo-3
+  fmt-1 os9-1 turbo-d1-1 (lane A).
+- Proof run 2 (worktree /home/claude/testsplit-b, detached e2444c8; start
+  when run 1's roms lane is done, so 2 processes at most): turbo-4 turbo-5
+  fmt-2 fmt-3 os9-2 turbo-d1-2.  Then smoke here; then remove testsplit-b
+  (git worktree remove).
 
 ## Re-run commands
-setsid nohup env GATES='...' sh tools/gates.sh > sim/gates/run.log 2>&1 &
+R1: cd /home/claude/testsplit; setsid nohup env GATES='sim/board:roms sim/system:turbo-1 sim/system:turbo-2 sim/system:turbo-3 sim/system:fmt-1 sim/system:os9-1 sim/system:turbo-d1-1' sh tools/gates.sh > sim/gates/run1.log 2>&1 &
+R2: cd /home/claude/testsplit-b; setsid nohup env GATES='sim/system:turbo-4 sim/system:turbo-5 sim/system:fmt-2 sim/system:fmt-3 sim/system:os9-2 sim/system:turbo-d1-2' sh tools/gates.sh > sim/gates/run2.log 2>&1 &
+Results: sim/gates/gates.txt in each worktree.
 
 ## Gates passed
 (none yet)
