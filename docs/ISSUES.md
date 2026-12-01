@@ -1664,4 +1664,6 @@ list and written to d32next.cfg, a summary and next step, LFN folder
 names with spaces tested), installer prints the Next core version (REG 1,
 REG 14) and recommends 3.03.03, menu footers name the Next keys (Tab =
 EXTEND, Esc = BREAK), the helper's slow reboot answer with no ROM chosen
-(the board's 9.4 s fallback was hit), GUIDE: tested Next core/NextZXOS.
+(the board's 9.4 s fallback was hit), GUIDE: tested Next core/NextZXOS,
+and a failed settings save shown on the menu (media.c says it only on the
+helper console; user confirmed Steve's settings were not saved).
