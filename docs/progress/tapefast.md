@@ -15,7 +15,8 @@
   dragon_core reg 0x020 {short, enable}, addresses by COCO. Lint clean.
 - xroar-ref 0011 (XREF_TAPEFAST log, XREF_RAMEND + S), run.sh --tape-fast.
 - tb --tape-fast, tools/tape/tfcmp.py, mkcas.py short, sim/system make tapefast.
-- basic + short: trap logs and RAM identical to XRoar.
+- All 9 scenarios: trap logs identical to XRoar (run 1, before the speed-up); RAM
+  identical except a lost EXEC keystroke (keys now later). Re-running after restart (01:45).
 - fw: fasttape= setting, "Fast tape" row, tape_fast(); mslot moved to SRAM 0x038100
   (fw was 4 bytes from its 3 KiB stack limit). romsel.script rows updated.
 
@@ -25,7 +26,9 @@
 - gates.sh area table, existing tape gates (option off), fw tier, smoke; docs.
 
 ## Re-run
-- `XROAR=/home/claude/ref/xroar-build-tapefast/src/xroar make -C sim/system tapefast` (TFS='..')
+- `setsid nohup sh -c 'cd sim/system && XROAR=/home/claude/ref/xroar-build-tapefast/src/xroar make tapefast; echo "RUN-DONE rc=$?"' > sim/gates/tf_system.log 2>&1 &`
+- `setsid nohup sh -c 'cd sim/board && make tapefast; echo "RUN-DONE rc=$?"' > sim/gates/tf_board.log 2>&1 &`
+  (board script still a draft: ends at the browser dump; finish the mount/CLOAD part)
 
 ## Gates passed
 - (none yet)
