@@ -35,7 +35,11 @@
   then `sh tools/gates.sh smoke`; results sim/gates/{fw,smoke}.txt
 
 ## Gates passed
-- (none yet)
+- fw run (sim/gates/fw.txt): board rec all-short tapefast, system tape cue rec PASS;
+  helper FAIL (ce check: tf_cfg written without ce -> added to ce_excl, 9aa704a);
+  system tapefast FAIL only m64s (S differs at frame 260: XRoar in a subroutine;
+  now 270, checked = XRoar). Re-run: same GATES ... fw (re-runs the 2 FAILs).
+- smoke: running after it (sim/gates/smoke.txt).
 
 ## Pitfalls
 - XRoar's 32K/64K BASIC choice is PIA1 PB2 (dragon64.c), not the SAM map type.
