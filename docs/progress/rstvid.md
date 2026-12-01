@@ -30,6 +30,7 @@
 
 ## Gates passed
 - board:rstvid PASS (3505 s, 1 Dec). 1st try: FB part "unexpected repeat/drop" -> --want any (776b27a).
+- Targeted 1 Dec, 0 FAIL: board rstvid all-short ce-mutant fb dbg dbgfb cocoall turbo. Smoke running.
 
 ## Pitfalls
 - Never two gate runs in one directory; kill only own PIDs.
