@@ -1,0 +1,115 @@
+--- a/src/tape.c
++++ b/src/tape.c
+@@ -20,6 +20,7 @@
+ 
+ #include <assert.h>
+ #include <stdint.h>
++#include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
+ 
+@@ -1348,6 +1349,37 @@
+ 	mem_write8(tip, tip->addr.bcount, 0);
+ }
+ 
++// D32Next xroar-ref 0011: with XREF_TAPEFAST=file, one line per fast-loading
++// ROM intercept, after its handler (registers after the fake RTS):
++// "<kind> pc=<pc> a b x cc pw bc bp lvl=<in_pulse> rem=<in_pulse_width>",
++// kind M motor delay, S sync leader, W p0_wait_p1, B BITIN, C CBIN; pw bc bp
++// = tape.pwcount, tape.bcount, tape.bphase.  rem is the remaining width of
++// the current pulse (0 at the end of the tape).
++
++static void xref_tapefast(struct tape_interface_private *tip, char kind) {
++	static FILE *f;
++	static int init;
++	if (!init) {
++		const char *fn = getenv("XREF_TAPEFAST");
++		init = 1;
++		if (fn && *fn)
++			f = fopen(fn, "w");
++	}
++	if (!f)
++		return;
++	void *t = tip->machine->debug.target;
++	fprintf(f, "%c pc=%04x a=%02x b=%02x x=%04x cc=%02x pw=%02x bc=%02x bp=%02x lvl=%d rem=%d\n", kind,
++		(unsigned)debug_get_register(t, debug_register_by_name(t, "pc")),
++		(unsigned)debug_get_register(t, tip->regno_a),
++		(unsigned)debug_get_register(t, debug_register_by_name(t, "b")),
++		(unsigned)debug_get_register(t, tip->regno_x),
++		(unsigned)debug_get_register(t, tip->regno_cc),
++		mem_read8(tip, tip->addr.pwcount), mem_read8(tip, tip->addr.bcount),
++		mem_read8(tip, tip->addr.bphase), tip->in_pulse,
++		tip->in_pulse < 0 ? 0 : tip->in_pulse_width);
++	fflush(f);
++}
++
+ // fast_motor_on() skips the standard delay if a short leader was detected
+ // (usually old CAS files).
+ 
+@@ -1368,6 +1400,7 @@
+ 	}
+ 	tip->machine->op_rts(tip->machine);
+ 	do_skip_read_time(tip);
++	xref_tapefast(tip, 'M');
+ }
+ 
+ // Similarly, fast_sync_leader() just assumes leader has been sensed
+@@ -1384,6 +1417,7 @@
+ 	}
+ 	tip->machine->op_rts(tip->machine);
+ 	do_skip_read_time(tip);
++	xref_tapefast(tip, 'S');
+ }
+ 
+ // If tape was paused, breakpoints would not have been in place, meaning this
+@@ -1399,6 +1433,7 @@
+ 	tape_wait_p1(tip);
+ 	tip->machine->op_rts(tip->machine);
+ 	do_skip_read_time(tip);
++	xref_tapefast(tip, 'W');
+ }
+ 
+ static void fast_bitin(void *sptr, bool RnW, uint32_t A) {
+@@ -1409,6 +1444,7 @@
+ 	bitin(tip);
+ 	tip->machine->op_rts(tip->machine);
+ 	do_skip_read_time(tip);
++	xref_tapefast(tip, 'B');
+ 	if (tip->tape_rewrite) {
+ 		rewrite_bitin(tip, RnW, A);
+ 	}
+@@ -1430,6 +1466,7 @@
+ 	cbin(tip);
+ 	tip->machine->op_rts(tip->machine);
+ 	do_skip_read_time(tip);
++	xref_tapefast(tip, 'C');
+ }
+ 
+ // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+--- a/src/dragon/dragon.c
++++ b/src/dragon/dragon.c
+@@ -695,7 +695,16 @@
+ 	xref_dbg_parse();
+ }
+ 
++// D32Next xroar-ref 0011: XREF_RAMEND=file: CPU addresses $0000-$7FFF as
++// read through the machine (RAM in map type 0) at exit, 32 KiB.
++static struct dragon *xref_md;
++
+ static void xref_exit(void) {
++	const char *ramend = getenv("XREF_RAMEND");
++	FILE *rf = xref_md && ramend && *ramend ? fopen(ramend, "wb") : NULL;
++	for (unsigned A = 0; rf && A < 0x8000; A++)
++		fputc(xref_md->public.read_byte(&xref_md->public, A, 0), rf);
++	if (rf) fclose(rf);
+ 	if (xref.events)
+ 		fprintf(xref.events, "%llu END frames=%ld lines=%llu hazards=%llu visible=%llu in_dumped_frames=%llu\n",
+ 			xref_tick(), xref.fs_count > 0 ? xref.fs_count - 1 : 0,
+@@ -713,6 +722,7 @@
+ static void xref_dbg_hook(void *sptr, uint32_t pc);
+ 
+ static void xref_reset(struct dragon *md, bool hard) {
++	xref_md = md;
+ 	xref_init();
+ 	if (!xref.enabled)
+ 		return;

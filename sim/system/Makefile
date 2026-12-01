@@ -66,7 +66,7 @@ KEYS    ?=
 TBARGS  ?=
 J       ?= 2
 B       := build
-RTL     := $(addprefix $(ROOT)/rtl/,dragon_core.v mc6809i.v sam6883.v vdg6847.v pia6821.v wd2797.v cas_player.v)
+RTL     := $(addprefix $(ROOT)/rtl/,dragon_core.v mc6809i.v sam6883.v vdg6847.v pia6821.v wd2797.v cas_player.v cas_fast.v)
 VFLAGS  := -O3 --x-assign fast --x-initial fast --noassert -Wno-fatal \
            -CFLAGS "-O2" $(ROOT)/rtl/lint.vlt
 

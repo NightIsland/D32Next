@@ -885,6 +885,10 @@ wire [3:0]   dsk_ins, dsk_bad;
 wire [47:0]  dsk_geom;
 integer      mp_j;
 wire         mr_reg = mr_addr[9:5] == 5'd0;
+wire         mr_fr  = mr_addr[9:3] == 7'h04;        // tapefast (0x020-0x027)
+reg  [2:0]   tf_cfg = 3'd0;                         // {Dragon, short leader, enable}
+reg  [79:0]  tf_pcs = 80'd0;
+reg  [55:0]  tf_vas = 56'd0;
 wire [2:0]   mr_m = mr_addr[3:1];          // medium of BASE/SIZE (0x10-0x19)
 wire         mr_bs = mr_addr[9:4] == 6'd1 && mr_m <= 3'd4;
 
@@ -898,11 +902,23 @@ always @(posedge clk) begin
         if (mr_addr == 10'h01b) mp_rsize <= mr_wdata[21:0];
         if (mr_addr == 10'h01d) mp_rrp <= mr_wdata[21:0];
         if (mr_addr == 10'h01e) mp_cue <= mr_wdata[21:0];
+        if (mr_addr == 10'h020) tf_cfg <= mr_wdata[2:0];
+        if (mr_addr == 10'h021) tf_pcs[31:0] <= mr_wdata;
+        if (mr_addr == 10'h022) tf_pcs[63:32] <= mr_wdata;
+        if (mr_addr == 10'h023) tf_pcs[79:64] <= mr_wdata[15:0];
+        if (mr_addr == 10'h024) tf_vas[31:0] <= mr_wdata;
+        if (mr_addr == 10'h025) tf_vas[55:32] <= mr_wdata[23:0];
         for (mp_j = 0; mp_j < 5; mp_j = mp_j + 1)
             if (mr_bs && mr_m == mp_j[2:0]) begin
                 if (!mr_addr[0]) mp_base[mp_j*22 +: 22] <= mr_wdata[21:0];
                 else             mp_size[mp_j*22 +: 22] <= mr_wdata[21:0];
             end
+    end
+    if (mr_req && mr_fr) begin
+        mr_ack <= 1'b1;
+        mr_rdata <= mr_addr[2:0] == 3'd0 ? {29'd0, tf_cfg} : mr_addr[2:0] == 3'd1 ? tf_pcs[31:0] :
+                    mr_addr[2:0] == 3'd2 ? tf_pcs[63:32] : mr_addr[2:0] == 3'd3 ? {16'd0, tf_pcs[79:64]} :
+                    mr_addr[2:0] == 3'd4 ? tf_vas[31:0] : mr_addr[2:0] == 3'd5 ? {8'd0, tf_vas[55:32]} : 32'd0;
     end
     if (mr_req && mr_reg) begin
         mr_ack <= 1'b1;
@@ -1219,6 +1235,12 @@ assign sbs_level   = p1_pb_out_source[1] & p1_pb_out_sink[1];
 assign mux_enabled = p1_cb2_v;
 assign mux_source  = {p0_cb2_v, p0_ca2_v};
 
+// tapefast (rtl/cas_fast.v, instance below the debug unit): its hold and
+// fast-forward of the player, and the substituted code on the CPU's reads
+wire        tf_hold, tf_ffgo, tf_ffbusy, tf_active, tf_sub;
+wire [23:0] tf_ffn;
+wire [7:0]  tf_d;
+
 // ---------------------------------------------------------------------------
 // TAPE: CAS player (rtl/cas_player.v).  XRoar's tape motor follows PIA1 CA2
 // at each CRA write (pia1a_control_postwrite); the value is decoded here from
@@ -1229,6 +1251,7 @@ cas_player tape (
     .present(mp_tp), .size(mp_size[88 +: 22]), .cue(mp_cue),
     .cra_wr(e_fall && p1_cs && a_cyc[1:0] == 2'd1 && !rnw_cyc),
     .ca2_new(!(dout_cyc[5] & dout_cyc[4] & !dout_cyc[3])),
+    .hold(tf_hold), .ff_go(tf_ffgo), .ff_n(tf_ffn), .ff_busy(tf_ffbusy), .active_o(tf_active),
     .level(tape_level), .motor(cas_motor),
     .rd_req(tape_req), .rd_addr(tape_addr), .rd_data(med_rdata), .rd_ack(med_ack && mp_own == 2'd1));
 
@@ -1461,6 +1484,7 @@ always @* begin
     if (mmu_x) rd = xm_q;                 // MMU: the board's RAM
     else if (mmu_rg) rd = mmu_tr[{a_cyc, 3'b000} +: 8];
     else if (mmu_w9) rd = a_cyc[0] ? mmu_i1 : mmu_i0;
+    if (tf_sub) rd = tf_d;                // tapefast: a trapped ROM routine's substitute
 end
 
 always @(posedge clk)
@@ -1565,6 +1589,7 @@ wire        tb_cs /*verilator public_flat_rd*/ = cycle_start;
 wire [15:0] tb_a  /*verilator public_flat_rd*/ = tm ? a : a_sel;
 wire        tb_tm /*verilator public_flat_rd*/ = tm;
 wire        tb_tw /*verilator public_flat_rd*/ = tw;
+wire [111:0] tb_regs /*verilator public_flat_rd*/ = dbg_regs;   // tb --tape-fast: the registers after a trap
 // tb --turbo: the I/O accesses as the devices see them (SAM cycles that
 // carry the CPU's access or a posted write), to check their order
 reg  [15:0] tb_ac /*verilator public_flat_rd*/ = 16'd0;
@@ -1573,6 +1598,29 @@ wire        tb_io /*verilator public_flat_rd*/ = e_fall && (sc || pd) && tb_ac[1
 wire        tb_iorw /*verilator public_flat_rd*/ = rnw_cyc;
 wire [7:0]  tb_iod /*verilator public_flat_rd*/ = rnw_cyc ? rd : xfer;
 `endif
+
+// ---------------------------------------------------------------------------
+// tapefast (D32Next, 1 Dec): XRoar's tape "fast" ROM intercepts (rtl/cas_fast.v,
+// docs/investigations/tape-fast.md).  Media registers (the helper firmware
+// sets them from the ROM's CRC-32 and the tape's leader):
+//   0x020  [0] enable, [1] short leader, [2] Dragon (else CoCo constants)
+//   0x021  [15:0] motor_on_delay PC, [31:16] sync_leader PC
+//   0x022  [15:0] p0_wait_p1 PC, [31:16] BITIN PC
+//   0x023  [15:0] CBIN PC
+//   0x024  [7:0] pwcount, [15:8] bcount, [23:16] bphase, [31:24] mincw1200 ($00xx)
+//   0x025  [7:0] minpw1200, [15:8] maxpw1200, [23:16] motor_delay ($00xx, 16 bits)
+// Traps only with a tape present, the motor on, at 1x, in SAM map type 0 with
+// ROM 0 (the D64's 64K BASIC has its tape routines elsewhere).  enable = 0:
+// no trap, the player and the CPU's read data are as without it.
+/* verilator lint_off PINCONNECTEMPTY */
+cas_fast tfast (
+    .clk(clk), .ce(cep), .reset(reset | warm),
+    .allow(tf_cfg[0] && mp_tp && cas_motor && !tm && !sam_cr[15] && !rom_hi),
+    .short_ldr(tf_cfg[1]), .dragon(tf_cfg[2]), .pcs(tf_pcs), .vas(tf_vas),
+    .bw(dbg_bwin), .bnd(dbg_bnd), .pc(dbg_pc), .a_in(dbg_regs[7:0]), .cc_in(dbg_regs[87:80]), .x_in(dbg_regs[31:16]),
+    .cs(cs), .rnw(rnw_cyc), .addr(a), .rdat(rd), .sub(tf_sub), .sub_d(tf_d),
+    .hold(tf_hold), .ff_go(tf_ffgo), .ff_n(tf_ffn), .ff_busy(tf_ffbusy), .p_active(tf_active), .p_level(tape_level));
+/* verilator lint_on PINCONNECTEMPTY */
 
 // register port: words 0x080-0x0FF
 wire        dbg_mr = DEBUG != 0 && mr_addr[9:7] == 3'd1;

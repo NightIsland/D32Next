@@ -70,6 +70,22 @@
 // first motor-on (tick 1024 of a Dragon 32 cold boot).  rbyte/rvalid/rbusy/
 // rdrop load in clks without ce (rtl/board/ks3_timing.xdc ce_excl); all other
 // state is ce-only.
+//
+// Fast loading (D32Next tapefast; XRoar tape.c update_read_time /
+// advance_read_time, (c) Ciaran Anscomb): while `hold` is high the tape does
+// not move (rtl/cas_fast.v traps a ROM routine: XRoar's machine time stands
+// still).  The hold starts at the tick after the trap's boundary, so XRoar's
+// in_pulse_width (from the hook's tick) is cnt + 1 there.  ff_go (a ce clk,
+// with hold) starts a fast-forward by ff_n ticks: while ff_left >= cnt + 1
+// the pulse ends and the next one is taken at once (cnt = its width - 1;
+// one per ce clk, waiting for the byte prefetch at a byte start), then cnt -=
+// the rest: XRoar's `while (skip >= in_pulse_width)`.  The tick after the
+// boundary that ends the trap runs again (= XRoar's hook tick); a forward
+// that leaves cnt = 0 (the pulse ends at the next tick) takes the next pulse
+// in that tick, its level showing a tick late, when the CPU's next access is
+// still >= 15 ticks away (cnt = 0 never happens in plain play).  At the end of the
+// tape the forward stops and the level holds (XRoar does not update the
+// audio there).  ff_busy until done.  With hold = 0 nothing differs.
 `default_nettype none
 
 module cas_player (
@@ -82,6 +98,11 @@ module cas_player (
     input  wire [21:0] cue,           // CUE table offset in the image, 0 = none (M5g)
     input  wire        cra_wr,        // PIA1 CRA written at this ce clk
     input  wire        ca2_new,       // PIA_VALUE_CA2 after that write
+    input  wire        hold,          // tapefast: the tape stands still
+    input  wire        ff_go,         // tapefast: fast-forward by ff_n ticks (with hold)
+    input  wire [23:0] ff_n,
+    output wire        ff_busy,
+    output wire        active_o,      // a pulse is running (motor on: else end of tape)
     output reg         level /*verilator public_flat_rd*/ = 1'b1,  // tape level >= 0.5
     output reg         motor = 1'b0,
     output wire        rd_req,
@@ -95,8 +116,8 @@ reg         pres_q = 1'b0;            // present at the last tick
 reg  [7:0]  cur = 8'd0;               // byte being played
 reg  [2:0]  nb = 3'd0;                // next bit within cur
 reg         np = 1'b0;                // next pulse within the bit
-reg  [22:0] cnt = 23'd0;              // ticks to the end of the running pulse
-reg         active = 1'b0;            // a pulse is running (waggle queued)
+reg  [22:0] cnt /*verilator public_flat_rd*/ = 23'd0;              // ticks to the end of the running pulse
+reg         active /*verilator public_flat_rd*/ = 1'b0;            // a pulse is running (waggle queued)
 reg  [1:0]  ph = 2'd0;                // content parse: 0 between blocks, 1 type, 2 length, 3 data
 reg  [7:0]  bcnt = 8'd0;              // data bytes left before the checksum
 reg  [17:0] pw0 = 18'd203, pw1 = 18'd109;   // cycle widths of cur's section
@@ -111,6 +132,7 @@ reg  [1:0]  c_kind = 2'd0;
 reg  [23:0] c_a = 24'd0, c_end = 24'd0;     // field A (silence: the unit's samples), field B / section end
 reg  [17:0] c_w0 = 18'd203, c_w1 = 18'd109;
 reg         c_sil = 1'b0, c_eot = 1'b0;     // the unit ahead is a silence / the end
+reg  [23:0] ff_left = 24'd0;          // tapefast: ticks still to skip
 
 wire start = nb == 3'd0 && !np;            // the next pulse starts a byte
 wire chg   = present != pres_q;       // insert / eject at this tick
@@ -128,24 +150,32 @@ wire [22:0] w = sil ? {5'd0, chunk, 6'd0} : {cw, 5'd0};
 // running, or the running pulse ends at the next tick
 wire run_on = cra_wr ? ca2_new : motor;
 wire mtake  = cra_wr && ca2_new && !active;
-wire take   = !warm && run_on && (mtake || (active && cnt == 23'd1));
+// tapefast: the pulse ends within the skip and the next one can be read
+wire [23:0] ffw = ff_go ? ff_n : ff_left;
+wire fft    = hold && active && {1'b0, cnt} < ffw &&
+              (!start || srun || rvalid || (!c_on && pmax));
+wire take   = !warm && run_on && (hold ? fft : mtake || (active && cnt <= 23'd1));   // (cnt 0: after a fast-forward)
 wire eof    = take && start && !srun && eot;
 wire consume = take && start && !srun && !eot;
 
 always @(posedge clk)
     if (reset) begin
         level <= 1'b1; motor <= 1'b0; pos <= 22'd0; cur <= 8'd0; nb <= 3'd0; np <= 1'b0;
-        cnt <= 23'd0; active <= 1'b0; ph <= 2'd0; bcnt <= 8'd0; pres_q <= present; s_rem <= 24'd0;
+        cnt <= 23'd0; active <= 1'b0; ph <= 2'd0; bcnt <= 8'd0; pres_q <= present; s_rem <= 24'd0; ff_left <= 24'd0;
     end else if (ce) begin
         pres_q <= present;
         motor <= run_on & !warm;
         if (warm || !run_on) active <= 1'b0;
-        else if (active) cnt <= cnt - 23'd1;
+        else if (active && !hold) cnt <= cnt - 23'd1;
+        if (!hold || !active || ffw == 24'd0) ff_left <= 24'd0;         // (end of tape: done)
+        else if (ffw > {1'b0, cnt}) ff_left <= fft ? ffw - {1'b0, cnt} - 24'd1 : ffw;   // the pulse ends (taken below)
+        else begin cnt <= cnt - ffw[22:0]; ff_left <= 24'd0; end        // the rest of the skip
         if (eof) begin
-            level <= 1'b1; active <= 1'b0;
+            if (!hold) level <= 1'b1;
+            active <= 1'b0;
         end else if (take) begin
             level <= np | sil; active <= 1'b1;
-            cnt <= mtake ? w - 23'd1 : w;
+            cnt <= mtake || hold || cnt == 23'd0 ? w - 23'd1 : w;
             if (sil) s_rem <= ssrc - {12'd0, chunk};
             else begin
                 np <= !np;
@@ -164,6 +194,9 @@ always @(posedge clk)
             endcase
         end
     end
+
+assign ff_busy  = ff_left != 24'd0;
+assign active_o = active;
 
 // Prefetch (loads in any clk: ce_excl).  An answer to a request made before a
 // cold reset or a tape change is dropped.  Plain: the byte at pos.  CUE: the

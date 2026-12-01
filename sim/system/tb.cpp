@@ -7,7 +7,7 @@
 //      [--irq SPEC] [--firq SPEC] [--nmi SPEC] [--halt SPEC]
 //      [--cart FILE [--cart-autorun]] [--warm-reset T[,T...]] [--keydown SPEC]
 //      [--dos ROM [--disk[N] IMAGE [--disk[N]-out FILE] [--wp N] [--dsk-seed N]]]
-//      [--tape FILE [--tape-size] [--tape-cue] [--tape-fill B] [--tape-seed N]]
+//      [--tape FILE [--tape-size] [--tape-cue] [--tape-fill B] [--tape-seed N] [--tape-fast]]
 //      [--pause N[,SEED]] [--base0] [--rec FILE [--rec-in FILE]]
 //      [--machine dragon32|dragon64 [--altbas FILE]|coco|cocous|coco2b|coco2bus]
 //      [--dbg SCRIPT [--dbg-log FILE] [--dbg-seed N] [--dbg-hold N]]
@@ -107,6 +107,14 @@
 // XRoar's patch 0006 does ("MOTOR l", "TAPE l"), at XRoar's tick: a motor
 // change and a level change made by a motor-on are logged one tick before
 // they show.
+// --tape-fast (D32Next tapefast): fast loading on, configured as the helper
+// firmware does (fw/media.c tape_fast): the ROM's CRC-32 (Dragon: --rom;
+// CoCo: its Colour BASIC half) picks XRoar's addresses, the leader length
+// (XRoar leader_count: $55/$AA bytes from the start; a CUE table starting
+// with a silence: 0) the short-leader flag.  OUT/tapefast.txt: one line per
+// trap as tools/xroar-ref 0011 (registers after the RTS, the variables, the
+// tape's level, -1 at its end, and the remaining width of its pulse: the
+// player's cnt + 1, XRoar's in_pulse_width from the hook's tick).
 // --rec FILE (D32Next M5f): tape recording armed from the reset (XRoar
 // -tape-write FILE, opened after the start-up reset): the recorder's ring is
 // at 0x380040 (4 KiB, so it wraps), drained every 4096 clks through mr_*
@@ -305,7 +313,7 @@ int main(int argc, char **argv) {
 	int mark = -1;
 	unsigned dbg_seed = 1, dbg_hold = 20000;
 	bool ntsc = false;
-	bool tape_size = false, tape_cue = false;
+	bool tape_size = false, tape_cue = false, tape_fast = false;
 	unsigned tape_fill = 0, tape_seed = 1;
 	std::vector<uint64_t> warm;
 	const char *becker = nullptr, *becker_out = nullptr;
@@ -364,6 +372,7 @@ int main(int argc, char **argv) {
 		else if (a == "--rec") rec_fn = next();
 		else if (a == "--rec-in") rec_in = next();
 		else if (a == "--tape-size") tape_size = true;
+		else if (a == "--tape-fast") tape_fast = true;
 		else if (a == "--tape-cue") tape_cue = tape_size = true;
 		else if (a == "--tape-fill") tape_fill = strtoul(next(), nullptr, 0);
 		else if (a == "--tape-seed") tape_seed = strtoul(next(), nullptr, 0);
@@ -548,6 +557,8 @@ int main(int argc, char **argv) {
 		xm_n++;
 	};
 	bool in_stop = false;                     // --dbg: the machine is stopped (no cycle may end)
+	bool tf_end = false;                      // --tape-fast: a trap's RTS fetched (last tick); its values
+	unsigned tf_kind = 0, tf_pw = 0, tf_bc = 0, tf_bp = 0, tf_lvl = 0, tf_cnt = 0, tf_act = 0;
 	auto clock = [&]() {
 		top->clk = 0; top->eval();
 		if (in_stop && top->cyc_end) die("--dbg: a cycle ended while stopped");
@@ -723,6 +734,36 @@ int main(int argc, char **argv) {
 		if (d == 4 && tape_cue && (mreg(true, 0x1e, cue_off), mreg(false, 0x1e, 0) != cue_off)) die("CUE readback");
 		present |= 1u << d;
 	}
+	FILE *ftf = nullptr;
+	if (tape_fast && tape_fn) {               // as fw/media.c tape_fast()
+		bool coco = r64 && !d64;
+		std::vector<uint8_t> r(16384);
+		if (!(f = fopen(rom_fn, "rb"))) die("can't open ", rom_fn);
+		size_t n = fread(r.data(), 1, r.size(), f);
+		fclose(f);
+		uint32_t c = ~0u;
+		for (size_t i = coco ? 8192 : 0; i < n; i++) { c ^= r[i]; for (int k = 0; k < 8; k++) c = c >> 1 ^ (0xedb88320u & -(c & 1)); }
+		c = ~c;
+		static const uint32_t kd[] = { 0xe3879310, 0xff7bf41e, 0x9c7eed69, 0x84f68bf9, 0x60a4634c, 0xee33ae92, 0x95af0a0a },
+		                      kc[] = { 0x00b50aaa, 0x6270955a, 0x54368805, 0xd8f4d15e, 0xd918156e, 0xd11b1c96 };
+		bool ok = false;
+		for (uint32_t k : coco ? std::vector<uint32_t>(kc, kc + 6) : std::vector<uint32_t>(kd, kd + 7)) ok |= k == c;
+		uint32_t lead = 0, p = 0;
+		if (cue_off) {                        // the first entry after the timing ones
+			uint32_t e = base[4] + cue_off;
+			while (sram[e] == 3) e += 7;
+			p = sram[e] == 2 ? sram[e + 1] | sram[e + 2] << 8 | sram[e + 3] << 16 : tape_len;
+		}
+		while (p < tape_len && (sram[base[4] + p] == 0x55 || sram[base[4] + p] == 0xaa)) { lead++; p++; }
+		mreg(true, 0x20, ok | (lead < (coco ? 130u : 114u)) << 1 | !coco << 2);
+		mreg(true, 0x21, coco ? 0xa782a7d1 : 0xbdedbdd7);
+		mreg(true, 0x22, coco ? 0xa755a769 : 0xbda5bd99);
+		mreg(true, 0x23, coco ? 0xa749 : 0xbdad);
+		mreg(true, 0x24, coco ? 0x8f848283 : 0x92848382);
+		mreg(true, 0x25, coco ? 0x8a9091 : 0x959493);
+		fprintf(stderr, "tape-fast: ROM CRC %08x %s, leader %u\n", c, ok ? "known" : "unknown (off)", lead);
+		if (!(ftf = fopen((std::string(out) + "/tapefast.txt").c_str(), "w"))) die("can't write tapefast.txt");
+	}
 	// tape recording: the writer's file image and work areas, then arm
 	std::vector<uint8_t> rec_img(1 << 20);
 	std::vector<cw_cue> rec_cue(4096);
@@ -865,6 +906,23 @@ int main(int argc, char **argv) {
 		if (fev && tlevel != prev_tlevel)
 			fprintf(fev, "%llu TAPE %d\n", (unsigned long long)(t - (motor && !prev_motor)), tlevel);
 		prev_motor = motor; prev_tlevel = tlevel;
+		if (ftf) {                            // --tape-fast: a trap ended (its RTS done, the player held until then)
+			auto *rp = top->rootp;
+			bool tend = rp->dragon_core__DOT__tfast__DOT__on && rp->dragon_core__DOT__tfast__DOT__fin;
+			if (tf_end && !tend) {
+				const uint32_t *g = rp->dragon_core__DOT__tb_regs.data();   // {pc, dp, cc, u, s, y, x, b, a}
+				fprintf(ftf, "%c pc=%04x a=%02x b=%02x x=%04x cc=%02x pw=%02x bc=%02x bp=%02x lvl=%d rem=%u\n",
+				        "MSWBC"[tf_kind], g[3] & 0xffff, g[0] & 0xff, g[0] >> 8 & 0xff, g[0] >> 16, g[2] >> 16 & 0xff,
+				        tf_pw, tf_bc, tf_bp, tf_act ? tf_lvl : -1, tf_act ? tf_cnt + 1 : 0);
+			}
+			if (tend) {
+				tf_kind = rp->dragon_core__DOT__tfast__DOT__kind; tf_pw = rp->dragon_core__DOT__tfast__DOT__pw;
+				tf_bc = rp->dragon_core__DOT__tfast__DOT__bc; tf_bp = rp->dragon_core__DOT__tfast__DOT__bp;
+				tf_act = rp->dragon_core__DOT__tape__DOT__active; tf_lvl = rp->dragon_core__DOT__tape__DOT__level;
+				tf_cnt = rp->dragon_core__DOT__tape__DOT__cnt;
+			}
+			tf_end = tend;
+		}
 		if (fev && top->vmode != prev_vmode) {   // PIA write at the end of tick t-1
 			fprintf(fev, "%llu VMODE %02x\n", (unsigned long long)(t - 1), top->vmode | ((top->vmode & 0x10) << 3));
 			prev_vmode = top->vmode;
@@ -1012,6 +1070,7 @@ int main(int argc, char **argv) {
 	if (fbus) fclose(fbus);
 	if (ffr) fclose(ffr);
 	if (fev) fclose(fev);
+	if (ftf) fclose(ftf);
 	for (int d = 0; d < 4; d++) {
 		if (!disk_out[d]) continue;
 		uint32_t g = mreg(false, 4 + d, 0);
