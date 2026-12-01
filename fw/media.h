@@ -26,6 +26,7 @@ struct mslot {
 #define SLOT_CFGT   SLOT_ENTS          // at start-up: the settings text (main.c -> media_init)
 #define CFG_MAX     4096
 extern const char *media_msg;          // result of the last mount/eject (for the menu)
+extern const char *cfg_err;            // "" or the failed settings save (shown on the menu)
 
 void media_init(int pass);             // settings file: 0 the machine ROMs (starts the core), 1 remount the media
 int  media_mount(int s, const char *path, const char *name, int save);   // 0 = ok

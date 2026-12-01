@@ -6,7 +6,8 @@
 // (parent; from the card list to the main screen).  Escape closes the menu.
 // cardsw (28 Nov): with both cards mounted, a card's root (and the ROM folder) lists "<D: other card>"
 // (or "<C: boot card>") first, and Tab in any folder of a card goes to the
-// other card's root (the footer says "Tab card").
+// other card's root (the footer says "Tab/EXTEND card"; bootcard, 1 Dec: the
+// footers name the Next keys too: Bksp/DELETE, Esc/BREAK; EXTEND = Tab, main.c).
 // "New blank disk" (M5e): a form (name typed A-Z 0-9, Back deletes; tracks
 // 40/80, sides 1/2, drive 1-4: Enter cycles; Create) makes <name>.VDK on the
 // other card (D:; C: without one) and mounts it.  M5f: "Record" (a .CAS that tape output is
@@ -223,8 +224,8 @@ static void new_draw(void)
         osd_text(1, 3 + r, 11, lab[r], a);
         osd_text(12, 3 + r, 27, r < 4 ? v[r] : "", r == nrow ? A_CUR : A_DIR);
     }
-    if (status[0]) osd_text(1, 22, 38, status, A_INFO);
-    osd_text(1, 23, 38, "A-Z 0-9 name  Enter change  Bksp back", A_INFO);
+    osd_text(1, 22, 38, *cfg_err ? cfg_err : status, A_INFO);
+    osd_text(1, 23, 38, "A-Z 0-9  Enter ok  Bksp/DELETE back", A_INFO);
     con_puts("osd ready\n");
 }
 
@@ -267,8 +268,8 @@ static void main_draw(void)
         if (r < 4 && mslot[r].path[0] && mslot[r].ro) osd_text(36, 3 + r, 3, "RO", r == msel ? A_CUR : A_INFO);
     }
     osd_text(1, 21 + coco, 38, rom_msg, A_INFO);   // (the CoCo's rows reach row 21: in the status row)
-    if (status[0]) osd_text(1, 22, 38, status, A_INFO);
-    osd_text(1, 23, 38, slot == S_ROMS ? "Enter choose  Bksp back  Esc close" : "Enter choose  Bksp eject  Esc close", A_INFO);
+    osd_text(1, 22, 38, *cfg_err ? cfg_err : status, A_INFO);
+    osd_text(1, 23, 38, slot == S_ROMS ? "Enter ok  Bksp/DELETE back  Esc/BREAK" : "Enter ok  Bksp/DELETE eject  Esc/BREAK", A_INFO);
     con_puts("osd ready\n");
 }
 
@@ -302,8 +303,8 @@ void menu_draw(void)
     }
     if (!n_ent) osd_text(2, 3, 30, "(empty)", A_INFO);
     if (more) osd_text(2, 22, 36, "(more files not shown)", A_INFO);
-    if (status[0]) osd_text(1, 22, 38, status, A_INFO);
-    osd_text(1, 23, 38, vol >= 0 && mounted[1 - vol] ? "Enter open  Bksp back  Tab card  Esc" : "Up/Down  Enter open  Bksp back  Esc", A_INFO);
+    if (status[0] || *cfg_err) osd_text(1, 22, 38, *cfg_err ? cfg_err : status, A_INFO);
+    osd_text(1, 23, 38, vol >= 0 && mounted[1 - vol] ? "Bksp/DELETE back  Tab/EXTEND card  Esc" : "Enter ok  Bksp/DELETE back  Esc/BREAK", A_INFO);
     con_puts("osd ready\n");
 }
 

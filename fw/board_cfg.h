@@ -11,7 +11,7 @@
 #define BOARD_VOL_TABLE { { 1, "C: boot card" }, { 0, "D: other card" } }
 extern unsigned char coco;         // CoCo bitstream (HW_ROM ROM_COCO; media.c)
 struct board_vol { int cs; const char *label; };
-extern const struct board_vol board_vols[BOARD_VOLUMES];
+extern struct board_vol board_vols[BOARD_VOLUMES];
 
 // SPI SCLK half period - 1 in clk_sys clks (28.4375 MHz)
 #define SD_DIV_SLOW 35             // 395 kHz for card initialisation

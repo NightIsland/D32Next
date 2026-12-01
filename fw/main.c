@@ -15,7 +15,7 @@
 #include "build_id.h"
 #include <string.h>
 
-const struct board_vol board_vols[BOARD_VOLUMES] = BOARD_VOL_TABLE;
+struct board_vol board_vols[BOARD_VOLUMES] = BOARD_VOL_TABLE;   // [].cs: main() finds the boot card
 
 // PS/2 set 2 (E0 prefix in bit 8) and membrane key index -> menu key
 static int ps2_key(int c)
@@ -45,6 +45,7 @@ static int mem_key(int i)
     case 30: case 53: return K_ENTER;              // ENTER, RIGHT
     case 52: case 54: return K_BACK;               // DELETE, LEFT
     case 46: return K_ESC;                         // BREAK
+    case 40: return K_TAB;                         // EXTEND (the footers: Tab/EXTEND)
     }
     // membrane matrix index row * 5 + column (membrane.vhd): letters and digits
     static const char m[40] = "\0ZXCVASDFGQWERT1234509876POIUY\0LKJH\0\0MNB";
@@ -179,25 +180,55 @@ int main(void)
     if ((coco = HW_ROM >> 6 & 1)) art_mode = HW_VIDEO & 3;   // M7: CoCo bitstream; the board's default artefacts (NTSC: on)
     if (rom_known(HW_ROMCRC, coco ? 7 : 0)) hold_t0 = HW_TIMER | 1;
     con_puts("D32Next helper firmware\n");
-    // romsimp: C: (volume 0) is the boot card, nothing is searched; D: is
-    // mounted when it is first used (the menu, a saved medium on it)
-    int m = bd_mount(0, 1) == 0;
-    menu_set_mounted(0, m);
-    bd_mount(1, 0);
-    con_puts(m ? "C: mounted\n" : "C: no card\n");
     strcpy(rom_dir, coco ? "0:/machines/coco/" : "0:/machines/dragon/");
     // the settings text for media_init, at SLOT_CFGT: the firmware's copy in
     // page 15 (core.cfg resource=d32next.cfg,15) if the config block's core
     // path (+32, "/MACHINES/<DIR>/") is this family's folder, else (the fb
     // builds) the file in that folder.  Page 15 is cleared as it is copied,
     // so a shorter file next time ends at a 0 (the text ends at any non-text byte)
-    const char *c = (const char *)(SRAM + 0x038020), *f = rom_dir + 2;
-    char *tx = (char *)(SRAM + SLOT_CFGT);
+    const char *cp = (const char *)(SRAM + 0x038020), *c = cp, *f = rom_dir + 2;
+    char *tx = (char *)(SRAM + SLOT_CFGT), *e = scratch + 2;
+    volatile uint8_t *p = SRAM + 0x03C000;
     while (*f && (*c | 0x20) == *f) c++, f++;
-    int n = 0, pre = !*c && (!*f || !strcmp(f, "/"));
+    int n = 0, pre = !*c && (!*f || !strcmp(f, "/")), sc[2] = { 0, 0 };
+    while (pre && n < CFG_MAX - 1 && (p[n] == '\n' || p[n] == '\r' || (p[n] >= ' ' && p[n] < 127))) n++;
+    // bootcard (1 Dec): C: (volume 0) is the card the Next booted from, as
+    // NextZXOS names it; its SD CS depends on the Next core version (NR 0x0A
+    // bit 5: CS1 on 3.03.03, CS0 on a tester's 3.02.04).  Each card scores 4
+    // if its <core folder>/d32next.cfg is what the firmware preloaded (page 15
+    // starts with it), 2 if core3.bit is there, 1 if it mounts; the higher
+    // is C:, a tie CS1.  CS1 first: CS0 is not read when CS1 scores 7.
+    strncpy(e, cp, 64); e[64] = 0; e += strlen(e);   // "<v>:/MACHINES/DRAGON/"
+    for (int v = 0; v < 2 && sc[0] < 7; v++) {
+        scratch[0] = '0' + v; scratch[1] = ':';
+        if (bd_mount(v, 1)) continue;
+        strcpy(e, "core3.bit");
+        int h = bd_open(scratch, BD_READ);
+        sc[v] = 1 + 2 * (h >= 0);
+        if (h >= 0) bd_close(h);
+        strcpy(e, "d32next.cfg");
+        if (n && (h = bd_open(scratch, BD_READ)) >= 0) {
+            int k = bd_size(h), i = 0;
+            if (k <= n && bd_read(h, 0, tx, k) == k) while (i < k && tx[i] == p[i]) i++;
+            sc[v] += 4 * (k && i == k);
+            bd_close(h);
+        }
+    }
+    if (sc[1] > sc[0]) board_vols[0].cs = 0, board_vols[1].cs = 1;
+    con_puts("boot card: CS");
+    con_dec(board_vols[0].cs);
+    con_puts(" (CS1 ");
+    con_dec(sc[0]);
+    con_puts(", CS0 ");
+    con_dec(sc[1]);
+    con_puts(")\n");
+    // romsimp: D: is mounted when it is first used (the menu, a saved medium on it)
+    int m = bd_mount(0, 1) == 0;
+    menu_set_mounted(0, m);
+    bd_mount(1, 0);
+    con_puts(m ? "C: mounted\n" : "C: no card\n");
     if (pre)
-        for (volatile uint8_t *p = SRAM + 0x03C000; n < CFG_MAX - 1 && (p[n] == '\n' || p[n] == '\r' || (p[n] >= ' ' && p[n] < 127)); n++)
-            tx[n] = p[n], p[n] = 0;
+        for (int i = 0; i < n; i++) tx[i] = p[i], p[i] = 0;
     else {
         int h = bd_open(strcat(strcpy(scratch, rom_dir), "d32next.cfg"), BD_READ);
         if (h >= 0) { n = bd_read(h, 0, tx, CFG_MAX - 1); bd_close(h); }

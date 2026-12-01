@@ -69,7 +69,7 @@ _Static_assert(MON_BASE >= 0x112000u && MON_BASE + MON_MAX <= SLOT_DRV(0), "moni
 #define POLL         (TIMER_HZ / 20)
 
 _Static_assert(M_SLOTS * sizeof mslot[0] <= 0x700, "media slots exceed their SRAM area");
-const char *media_msg = "";
+const char *media_msg = "", *cfg_err = "";
 static uint32_t ctrl;                      // CTRL shadow
 static uint8_t tape_unseen;                // tape ejected, the core hasn't run since
 static uint8_t tape_pend;                  // insert the tape once it has
@@ -118,11 +118,11 @@ void media_save(void)
         if (mslot[s].path[0]) { p = cpy(p, mslot[s].path); *p++ = '|'; p = cpy(p, mslot[s].name); }
         *p++ = '\n';
     }
-    int h = bd_open(strcat(strcpy(path, ROM_DIR), "d32next.cfg"), BD_WRITE | BD_CREATE);
-    if (h < 0) { con_puts("cfg: cannot write settings\n"); return; }
-    bd_write(h, 0, t, p - t);
-    bd_close(h);
-    con_puts("cfg: saved\n");
+    // bootcard: a failure stays on the menu's status line until a save works
+    int h = bd_open(strcat(strcpy(path, ROM_DIR), "d32next.cfg"), BD_WRITE | BD_CREATE), bad = h < 0 || bd_write(h, 0, t, p - t) != p - t;
+    if (h >= 0 && bd_close(h)) bad = 1;
+    cfg_err = bad ? "Settings NOT saved (C: d32next.cfg)" : "";
+    con_puts(bad ? "cfg: cannot write settings\n" : "cfg: saved\n");
 }
 
 char scratch[176];                            // media_init's settings line (<= 167 bytes; boot only), then
