@@ -1616,7 +1616,8 @@ not reaching the buffers the output shows, or the output alternates with
 a buffer that was never written (W/L/R rotation with clk_sys and clk_pix
 truly asynchronous, which no sim run has: the tb steps both clocks at a
 fixed ratio).  Every sim fb gate passes.
-Decision (user, 1 Dec): genlock cores only; the FB cores are revisited
-only if someone's display can't take the genlock output.  Start then
+User (1 Dec) is considering dropping the FB cores (several testers have
+had no trouble with genlock) and revisiting them only if someone's display
+can't take the genlock output.  Start then
 with a sim that runs clk_pix from its own free-running period (not a
 ratio of clk_sys) and checks border dots in every buffer shown.
