@@ -555,7 +555,8 @@ void tape_fast(void)
                                   0x00b50aaa, 0x6270955a, 0x54368805, 0xd8f4d15e, 0xd918156e, 0xd11b1c96 };
     const volatile uint8_t *r = SRAM + PG_ROM + coco * 8192, *t = SRAM + SLOT_TAPE, *e = t + MR(0x01e);
     uint32_t c = ~0u, ok = 0, n = mslot[M_TAPE].size, p = 0;
-    for (uint32_t i = 0; i < 16384u >> coco; i++) { c ^= r[i]; c = c >> 4 ^ nt[c & 15]; c = c >> 4 ^ nt[c & 15]; }
+    for (uint32_t i = 0; fasttape && i < 16384u >> coco; i++) { c ^= r[i];   // (~35 ms over SRAM: only when on)
+        c = c >> 4 ^ nt[c & 15]; c = c >> 4 ^ nt[c & 15]; }
     for (int i = coco * 7; i < 7 + coco * 6; i++) ok |= ~c == k[i];
     if (e != t) {                              // the first entry after the bit timings (cas_player.v)
         while (*e == 3) e += 7;
