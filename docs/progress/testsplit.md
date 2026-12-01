@@ -32,18 +32,21 @@ Original names stay as aggregates; gates.sh full tier + area table use parts.
 ## In progress / next
 - Proof run 1 (here): roms-1..3 (lane B) + system turbo-1 turbo-2 turbo-3
   fmt-1 os9-1 turbo-d1-1 (lane A).
-- Proof run 2 (worktree /home/claude/testsplit-b, detached e2444c8; start
-  when run 1's roms lane is done, so 2 processes at most): turbo-4 turbo-5
-  fmt-2 fmt-3 os9-2 turbo-d1-2.  Then smoke here; then remove testsplit-b
+- f915c88: sort (~110 min alone: 1x 6000 frames + 4 speeds x ~23 min) split
+  by speed via run.sh BT: turbo-1 = sort 1x + x2 x4, turbo-6 = 1x + x8 x16.
+  Run 1's turbo-1 is the old full sort (a timing datum, not the proof).
+- Proof run 2 (worktree /home/claude/testsplit-b, detached f915c88; started
+  when run 1's roms lane is done, so 2 processes at most): turbo-1 turbo-6
+  turbo-4 turbo-5 fmt-2 fmt-3 os9-2 turbo-d1-2.  Then smoke here; then remove testsplit-b
   (git worktree remove).
 
 ## Re-run commands
 R1: cd /home/claude/testsplit; setsid nohup env GATES='sim/board:roms sim/system:turbo-1 sim/system:turbo-2 sim/system:turbo-3 sim/system:fmt-1 sim/system:os9-1 sim/system:turbo-d1-1' sh tools/gates.sh > sim/gates/run1.log 2>&1 &
-R2: cd /home/claude/testsplit-b; setsid nohup env GATES='sim/system:turbo-4 sim/system:turbo-5 sim/system:fmt-2 sim/system:fmt-3 sim/system:os9-2 sim/system:turbo-d1-2' sh tools/gates.sh > sim/gates/run2.log 2>&1 &
+R2: cd /home/claude/testsplit-b; setsid nohup env GATES='sim/system:turbo-1 sim/system:turbo-6 sim/system:turbo-4 sim/system:turbo-5 sim/system:fmt-2 sim/system:fmt-3 sim/system:os9-2 sim/system:turbo-d1-2' sh tools/gates.sh > sim/gates/run2.log 2>&1 &
 Results: sim/gates/gates.txt in each worktree.
 
 ## Gates passed
-(none yet)
+- roms-1 2333 s (run 1)
 
 ## Pitfalls
 - board fmt is one RTL run (fmt.script, DSKINIT1,2 via the menu): not split.
