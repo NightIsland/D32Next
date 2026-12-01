@@ -102,6 +102,8 @@ set_false_path -from [get_ports sd_miso_i]
 #                 D32Next M5b media: register port, descriptors, SRAM port
 #                 arbiter, dirty bitmap (dragon_core.v "Media"), header
 #                 decode per drive (wd2797.v): every clk
+#   tf_cfg        tapefast config (media register 0x020), written by the
+#                 register port in any clk, as mp_*
 #   fdc/gr_done, lay_done, z_done, sw_*, z_act, z_s, z_j, zq_*, lay
 #                 D32Next M5e write track: growth, layout table sweeps, zero
 #                 fill (wd2797.v "Disk port"): every clk (lay is LUTRAM, not
@@ -172,6 +174,7 @@ set ce_excl {
     board/core/mp_*_reg*
     board/core/med_*_reg*
     board/core/mr_*_reg*
+    board/core/tf_cfg_reg*
     board/core/bk_*_reg*
 }
 # M10.2b (D32_DEAD1 = 1): tools/vivado/build.tcl reads ks3_dead1.xdc after
