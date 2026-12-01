@@ -53,6 +53,8 @@ extern uint8_t turbo;                  // CPU turbo 0..4 (settings turbo=, HW_TU
 extern char scratch[176];              // shared scratch: media_init's line, then menu.c's path (see media.c)
 extern uint8_t becker;                 // Becker port off / Pi 0/1 (settings becker=, HW_BECKER; P1)
 extern uint8_t fastdisk;               // fast media 0/1 (settings fastdisk=, HW_TURBO bit 3; M10.3)
+extern uint8_t fasttape;               // fast tape loading 0/1 (settings fasttape=, media regs 0x020-0x025; tapefast)
+void tape_fast(void);                  // set the core's fast tape registers (ROM CRC, the tape's leader, fasttape)
 extern uint8_t mmu;                    // i-MMU-nity 0 none, 1 512K, 2 2 MB (settings mmu=, HW_MMU; M9.2)
 #define M_DRIVES (mmu == 2 ? 1 : mmu ? 3 : 4)   // drives whose SRAM slot is clear of the MMU RAM
 extern uint8_t art_mode;               // artefact colours (CoCo; settings artefact=, HW_VIDEO)

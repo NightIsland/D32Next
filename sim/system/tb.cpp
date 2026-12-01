@@ -114,7 +114,8 @@
 // with a silence: 0) the short-leader flag.  OUT/tapefast.txt: one line per
 // trap as tools/xroar-ref 0011 (registers after the RTS, the variables, the
 // tape's level, -1 at its end, and the remaining width of its pulse: the
-// player's cnt + 1, XRoar's in_pulse_width from the hook's tick).
+// player's cnt + 1, XRoar's in_pulse_width from the hook's tick), then
+// "END s=<S>" at the end of the run.
 // --rec FILE (D32Next M5f): tape recording armed from the reset (XRoar
 // -tape-write FILE, opened after the start-up reset): the recorder's ring is
 // at 0x380040 (4 KiB, so it wraps), drained every 4096 clks through mr_*
@@ -906,6 +907,12 @@ int main(int argc, char **argv) {
 		if (fev && tlevel != prev_tlevel)
 			fprintf(fev, "%llu TAPE %d\n", (unsigned long long)(t - (motor && !prev_motor)), tlevel);
 		prev_motor = motor; prev_tlevel = tlevel;
+		if (ftf && getenv("TB_TFDBG")) {      // (debug) the trap engine's tape advances: the result of the previous one first
+			auto *rp = top->rootp;
+			if (rp->dragon_core__DOT__tfast__DOT__ff_go)
+				fprintf(stderr, " -> %d %u\nADV %u pw=%02x bc=%02x t=%llu on=%d", rp->dragon_core__DOT__tape__DOT__active ? (int)rp->dragon_core__DOT__tape__DOT__level : -1,
+				        rp->dragon_core__DOT__tape__DOT__cnt + 1, rp->dragon_core__DOT__tfast__DOT__ff_n >> 4, rp->dragon_core__DOT__tfast__DOT__pw, rp->dragon_core__DOT__tfast__DOT__bc, (unsigned long long)t, (int)rp->dragon_core__DOT__tfast__DOT__on);
+		}
 		if (ftf) {                            // --tape-fast: a trap ended (its RTS done, the player held until then)
 			auto *rp = top->rootp;
 			bool tend = rp->dragon_core__DOT__tfast__DOT__on && rp->dragon_core__DOT__tfast__DOT__fin;
@@ -1070,7 +1077,7 @@ int main(int argc, char **argv) {
 	if (fbus) fclose(fbus);
 	if (ffr) fclose(ffr);
 	if (fev) fclose(fev);
-	if (ftf) fclose(ftf);
+	if (ftf) { fprintf(ftf, "END s=%04x\n", top->rootp->dragon_core__DOT__tb_regs.data()[1] >> 16); fclose(ftf); }
 	for (int d = 0; d < 4; d++) {
 		if (!disk_out[d]) continue;
 		uint32_t g = mreg(false, 4 + d, 0);

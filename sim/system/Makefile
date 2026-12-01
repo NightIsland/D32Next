@@ -33,6 +33,9 @@
 #   make cue        M5g CUE playback: .CAS files with a CUE trailer (written
 #                   by XRoar's -tape-write, and a synthetic one) mounted as the
 #                   helper does (tb --tape-cue) vs XRoar -load-tape (below)
+#   make tapefast   fast tape loading (XRoar -tape-fast, rtl/cas_fast.v) vs
+#                   XRoar with fast on: trap logs and RAM compared (below;
+#                   TFS='...' selects; needs xroar-ref with patch 0011)
 #   make rate       M10.1 SAM rate pokes: R0=1 (POKE 65495,0, address-dependent
 #                   fast) with a TIMER loop printed at that rate, back with
 #                   POKE 65494,0; R1=1 (POKE 65497,0, no video DMA) loop, back
@@ -941,3 +944,48 @@ BKS ?= dec cdec d64 coco
 .PHONY: becker
 becker: $(B)/Vdragon_core $(B)/cocous/Vdragon_core $(COROM)
 	sh $(ROOT)/tools/dw/gate.sh out_becker $(B) $(BKS)
+
+# tapefast (D32Next, 1 Dec): fast tape loading.  The same ROM and .CAS on
+# XRoar with its fast loading on (run.sh --tape-fast: -tape-fast, patch 0011
+# logs every ROM intercept and the RAM at exit) and on the RTL (tb
+# --tape-fast: configured as fw/media.c does from the ROM's CRC and the
+# tape's leader).  tools/tape/tfcmp.py: the trap logs (registers after the
+# RTS, pwcount/bcount/bphase, the tape's level and the remaining width of its
+# pulse) identical line for line, the RAM identical outside TIMER, the blink
+# counter and the IRQ frames below S (the trap costs CPU cycles where XRoar's
+# costs none, so the idle machine's time differs), the screen shown.
+#   basic   CLOAD, RUN                    mc      CLOADM, EXEC
+#   two     CLOAD"SECOND" (skips FIRST)   gap     gapped file: motor stops,
+#                                                 delay + sync per block
+#   short   TOSEC-style: 16-byte leaders, no byte after the EOF block
+#           (XRoar's short leader: no motor delay, no leader sync)
+#   eot     CLOAD, then CLOAD at the end of the tape (trap loop: log prefix)
+#   cue     the CUE-trailer tape (tb --tape-cue; silences, odd bit timings)
+#   d64     Dragon 64 (32K mode, IC17 BASIC), CLOAD, RUN
+#   coco    CoCo (NTSC; Colour BASIC 1.3 + Extended 1.1), CLOADM, EXEC
+TF := out_tapefast
+TFS ?= basic mc two gap short eot cue d64 coco
+tapefast: $(B)/Vdragon_core $(if $(filter coco,$(TFS)),$(B)/cocous/Vdragon_core $(COROM))
+	@mkdir -p $(TF); for k in basic mc two gap short cue; do python3 $(ROOT)/tools/tape/mkcas.py $$k $(TF)/$$k.cas > /dev/null || exit 1; done; \
+	fail=0; one() { n=$$1; fr=$$2; k=$$3; c=$$4; xa=$$5; ra=$$6; v=$$7; \
+	  $(ROOT)/tools/xroar-ref/run.sh $$xa --frames $$fr --keys "$$k" --tape $(TF)/$$c.cas --tape-fast --no-bus --no-events --no-frames \
+	    --out $(TF)/x$$n > /dev/null 2>&1 || { echo "$$n: xroar failed"; return 1; }; \
+	  [ -f $(TF)/x$$n/tapefast.txt ] || { echo "$$n: XRoar without xroar-ref patch 0011 (tools/xroar-ref/build.sh)"; return 1; }; \
+	  mkdir -p $(TF)/r$$n; $(B)/$${m:-.}/Vdragon_core $$ra --frames $$fr --keys "$$k" --tape $(TF)/$$c.cas --tape-fast --no-bus --no-frames \
+	    --dump $(TF)/r$$n/dump.bin --out $(TF)/r$$n > $(TF)/r$$n/tb.log 2>&1 || { tail -2 $(TF)/r$$n/tb.log; return 1; }; \
+	  echo "$$n: $$(grep '^tape-fast:' $(TF)/r$$n/tb.log)"; python3 $(ROOT)/tools/tape/tfcmp.py $(TF)/x$$n $(TF)/r$$n $$v; }; \
+	for t in $(TFS); do m=; case $$t in \
+	  basic) one basic 140 '66:CLOAD\n;110:RUN\n' basic "" "--tape-seed 1" ;; \
+	  mc)    one mc 140 '66:CLOADM\n;110:EXEC\n' mc "" "--tape-seed 2" ;; \
+	  two)   one two 150 '66:CLOAD"SECOND"\n;120:RUN\n' two "" "--tape-seed 3 --tape-size" ;; \
+	  gap)   one gap 150 '66:CLOAD\n;120:RUN\n' gap "" "--tape-seed 4" ;; \
+	  short) one short 140 '66:CLOAD\n;110:RUN\n' short "" "--tape-seed 5" ;; \
+	  eot)   one eot 140 '66:CLOAD\n;110:CLOAD\n' basic "" "--tape-seed 6" --prefix ;; \
+	  cue)   one cue 140 '66:CLOADM\n;110:EXEC\n' cue "" "--tape-seed 7 --tape-cue" ;; \
+	  d64)   one d64 140 '66:CLOAD\n;110:RUN\n' basic "$(D64R)" "$(D64R) --tape-seed 8" ;; \
+	  coco)  m=cocous; one coco 230 '140:CLOADM\n;190:EXEC\n' mc "--machine cocous --rom $(COROM)" \
+	           "--machine cocous --rom $(COROM) --tape-seed 9" "--blink 0x94" ;; \
+	  *) echo "tapefast: unknown scenario $$t"; false ;; \
+	  esac || fail=1; done; \
+	exit $$fail
+.PHONY: tapefast

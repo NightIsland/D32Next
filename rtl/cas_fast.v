@@ -50,8 +50,8 @@ module cas_fast (
     output wire        sub,           // read at addr is answered with sub_d
     output reg  [7:0]  sub_d,
     output wire        hold,          // CAS player held
-    output reg         ff_go = 1'b0,  // CAS player fast-forward by ff_n ticks
-    output reg  [23:0] ff_n = 24'd0,
+    output reg         ff_go /*verilator public_flat_rd*/ = 1'b0,  // CAS player fast-forward by ff_n ticks
+    output reg  [23:0] ff_n /*verilator public_flat_rd*/ = 24'd0,
     input  wire        ff_busy,
     input  wire        p_active,      // CAS player: a pulse is running (else end of tape)
     input  wire        p_level
@@ -147,7 +147,7 @@ always @(posedge clk)
         ff_go <= 1'b0;
         if (ends) on <= 1'b0;
         if (hit) begin
-            on <= 1'b1; run <= 1'b0; go <= 1'b0; fin <= 1'b0; kind <= hk; pc0 <= pc;
+            on <= 1'b1; run <= 1'b0; go <= 1'b0; fin <= 1'b0; kind <= hk; pc0 <= pc; st <= IDLE;
             ra <= a_in; rx <= x_in; cc <= cc_in; sk <= 20'd0; lvl <= p_level; eot <= !p_active;
         end
         if (on && cs && rnw) begin                                       // the CPU's reads of the variables
@@ -169,7 +169,7 @@ always @(posedge clk)
                 wt <= 1'b0; wr <= FIN; br <= FIN;                        // (p0_wait_p1: tape_wait_p1)
                 ph <= 8'd0;
             end
-            if (st == DONE) go <= 1'b1;
+            if (run && st == DONE) go <= 1'b1;
         end
         if (on && run) case (st)
         ADV: begin ff_go <= 1'b1; ff_n <= {sk, 4'd0}; sk <= 20'd0; st <= ADW; end   // do_skip_read_time (16 ticks a cycle)

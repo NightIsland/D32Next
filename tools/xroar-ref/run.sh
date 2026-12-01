@@ -44,7 +44,7 @@
 #   --tape-fast        with --tape: XRoar's fast loading on (-tape-fast
 #                      -no-tape-pad-auto: pad_auto adds nothing to fast);
 #                      DIR/tapefast.txt logs each ROM intercept and
-#                      DIR/ram_end.bin is $0000-$7FFF at exit (0011)
+#                      DIR/ram_end.bin is $0000-$7FFF and S at exit (0011)
 #   --tape-write F     tape output (-tape-write DIR/tapeout.cas): F = new (a new
 #                      file) or a .CAS whose copy is appended to, as XRoar does
 #   --dbg-pc SPEC, --dbg-ticks SPEC, --dbg-edit SPEC, --dbg-wp SPEC   (0008)

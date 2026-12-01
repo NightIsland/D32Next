@@ -97,15 +97,15 @@ static uint32_t core_stop(void)
 // ---- settings file ----------------------------------------------------------
 
 // keys after machine=: file names (0-4), then one digit 0..max (5-8)
-static const char *key[10] = { "rom", "dos", "ext", "d64rom1", "d64rom2", "artefact", "turbo", "fastdisk", "mmu", "becker" };
-static char *const set[10] = { rom_name, dos_name, ext_name, d64_name[0], d64_name[1],
-                               (char *)&art_mode, (char *)&turbo, (char *)&fastdisk, (char *)&mmu, (char *)&becker };
+static const char *key[11] = { "rom", "dos", "ext", "d64rom1", "d64rom2", "artefact", "turbo", "fastdisk", "mmu", "becker", "fasttape" };
+static char *const set[11] = { rom_name, dos_name, ext_name, d64_name[0], d64_name[1],
+                               (char *)&art_mode, (char *)&turbo, (char *)&fastdisk, (char *)&mmu, (char *)&becker, (char *)&fasttape };
 
 void media_save(void)
 {
     char *t = (char *)buf, *p = t;           // (the transfer buffer is free here)
     p = cpy(cpy(cpy(p, "machine="), coco ? "coco" : machine64 ? "d64" : "d32"), "\n");
-    for (int k = 0; k < 10; k++) {
+    for (int k = 0; k < 11; k++) {
         if (coco ? k == 3 || k == 4 : k == 2 || k == 5) continue;   // CoCo: no d64rom1/2; Dragon: no ext, artefact
         p = cpy(cpy(p, key[k]), "=");
         if (k > 4) *p++ = '0' + *set[k]; else p = cpy(p, set[k]);
@@ -137,11 +137,11 @@ void media_init(int pass)                      // 0: machine=, rom=, dos= (the R
         if (!v) continue;
         *v++ = 0;
         if (!pass && !strcmp(scratch, "machine")) machine64 = !coco && !strncmp(v, "d64", 3);
-        for (int k = 0; k < 10 && !pass; k++)
+        for (int k = 0; k < 11 && !pass; k++)
             if (!strcmp(scratch, key[k])) {
                 char *d = set[k];
                 int i = 0;
-                if (k > 4) { if (*v >= '0' && *v <= "24121"[k - 5]) *d = *v - '0'; continue; }   // a digit 0..max
+                if (k > 4) { if (*v >= '0' && *v <= "241211"[k - 5]) *d = *v - '0'; continue; }   // a digit 0..max
                 for (; i < ROMN - 1 && v[i] > ' '; i++) d[i] = v[i];
                 d[i] = 0;
             }
@@ -449,6 +449,8 @@ int media_mount(int s, const char *path, const char *name, int save)
         MR(0x01e) = c ? t : 0;
         MR_BASE(4) = base;
         MR_SIZE(4) = n;
+        mslot[s].size = n;
+        tape_fast();                            // its leader
         if (tape_unseen) tape_pend = 1; else set_ctrl(ctrl | 0x10);
         media_msg = "Tape inserted";
     } else if (s == M_REC) {                   // tape_open_writing, then arm the recorder
@@ -513,7 +515,7 @@ int media_mount(int s, const char *path, const char *name, int save)
 #define PG_ROM2 0x03C000u                      // page 15 (ROM2_PAGE): Dragon 64 IC18
 char rom_name[ROMN], dos_name[ROMN], ext_name[ROMN], d64_name[2][ROMN];   // blank: not chosen (romsimp)
 char rom_msg[48], rom_dir[24];
-uint8_t rom_err, machine64, coco, art_mode, turbo, mmu, fastdisk, other, becker;
+uint8_t rom_err, machine64, coco, art_mode, turbo, mmu, fastdisk, other, becker, fasttape;
 
 int rom_known(uint32_t crc, int kind)
 {
@@ -534,11 +536,44 @@ int rom_known(uint32_t crc, int kind)
     return 0;
 }
 
+static const uint32_t nt[16] = { 0x00000000, 0x1db71064, 0x3b6e20c8, 0x26d930ac, 0x76dc4190, 0x6b6b51f4,
+    0x4db26158, 0x5005713c, 0xedb88320, 0xf00f9344, 0xd6d6a3e8, 0xcb61b38c, 0x9b64c2b0, 0x86d3d2d4,
+    0xa00ae278, 0xbdbdf21c };                 // CRC-32 (zlib), a nibble at a time
+
+// tapefast (1 Dec): fast tape loading, XRoar 1.12.1's tape "fast" ROM
+// intercepts (rtl/cas_fast.v; docs/investigations/tape-fast.md).  As XRoar,
+// only for a BASIC ROM whose CRC-32 has a symbol table in its rom.c ("dragon":
+// D32 BASIC, D64 IC17 32K BASIC incl. the 200-E's; "bas10".."bas13": Colour
+// BASIC): its addresses from symtab.c; the short-leader flag from the tape:
+// fewer $55/$AA bytes at the start than 114 (Dragon) / 130 (CoCo) (tape_cas.c
+// leader_count; a CUE table that starts with a silence counts 0).  Media
+// registers 0x020-0x025 (dragon_core.v).  Called after the ROMs are loaded,
+// a tape is mounted and the setting changes.
+void tape_fast(void)
+{
+    static const uint32_t kd[] = { 0xe3879310, 0xff7bf41e, 0x9c7eed69, 0x84f68bf9, 0x60a4634c, 0xee33ae92, 0x95af0a0a },
+                          kc[] = { 0x00b50aaa, 0x6270955a, 0x54368805, 0xd8f4d15e, 0xd918156e, 0xd11b1c96 };
+    const volatile uint8_t *r = SRAM + PG_ROM + (coco ? 8192 : 0), *t = SRAM + SLOT_TAPE;
+    uint32_t c = ~0u, ok = 0, n = mslot[M_TAPE].size, p = 0, lead = 0, cue = MR(0x01e);
+    for (uint32_t i = 0; i < (coco ? 8192u : 16384u); i++) { c ^= r[i]; c = c >> 4 ^ nt[c & 15]; c = c >> 4 ^ nt[c & 15]; }
+    for (int i = 0; i < (coco ? 6 : 7); i++) ok |= ~c == (coco ? kc : kd)[i];
+    if (cue) {                                 // the first entry after the bit timings (cas_player.v)
+        const volatile uint8_t *e = t + cue;
+        while (*e == 3) e += 7;
+        p = *e == 2 ? e[1] | e[2] << 8 | e[3] << 16 : n;
+    }
+    while (p < n && (t[p] == 0x55 || t[p] == 0xaa)) { lead++; p++; }
+    MR(0x021) = coco ? 0xa782a7d1 : 0xbdedbdd7;   // sync_leader, motor_on_delay
+    MR(0x022) = coco ? 0xa755a769 : 0xbda5bd99;   // BITIN, p0_wait_p1
+    MR(0x023) = coco ? 0xa749 : 0xbdad;           // CBIN
+    MR(0x024) = coco ? 0x8f848283 : 0x92848382;   // mincw1200, bphase, bcount, pwcount
+    MR(0x025) = coco ? 0x8a9091 : 0x959493;       // motor_delay, maxpw1200, minpw1200
+    MR(0x020) = (fasttape && ok) | (lead < (coco ? 130u : 114u)) << 1 | !coco << 2;
+    con_puts(fasttape ? ok ? "tape: fast loading on\n" : "tape: fast loading off (ROM unknown)\n" : "tape: fast loading off\n");
+}
+
 int media_roms(int force)                      // force: the menu changed the choice (saved here)
 {
-    static const uint32_t nt[16] = { 0x00000000, 0x1db71064, 0x3b6e20c8, 0x26d930ac, 0x76dc4190, 0x6b6b51f4,
-        0x4db26158, 0x5005713c, 0xedb88320, 0xf00f9344, 0xd6d6a3e8, 0xcb61b38c, 0x9b64c2b0, 0x86d3d2d4,
-        0xa00ae278, 0xbdbdf21c };             // CRC-32 (zlib), a nibble at a time
     uint32_t st = HW_ROM, lcrc[2] = { HW_ROMCRC, HW_CARTCRC }, c = ~0u, cc = 0, pz = 2;
     if (st & ROM_SA) return 0;                 // standalone: the ROMs are in the bitstream
     if (force) {
@@ -612,6 +647,7 @@ int media_roms(int force)                      // force: the menu changed the ch
         con_puts("rom: loaded, reset\n");
     } else HW_ROM = 1;                         // release (if still held)
     if (pz < 2) HW_PAUSE = pz;
+    tape_fast();
     return 0;
 }
 

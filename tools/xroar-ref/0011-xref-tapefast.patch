@@ -88,12 +88,13 @@
  // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 --- a/src/dragon/dragon.c
 +++ b/src/dragon/dragon.c
-@@ -695,7 +695,16 @@
+@@ -695,7 +695,18 @@
  	xref_dbg_parse();
  }
  
 +// D32Next xroar-ref 0011: XREF_RAMEND=file: CPU addresses $0000-$7FFF as
-+// read through the machine (RAM in map type 0) at exit, 32 KiB.
++// read through the machine (RAM in map type 0) at exit, 32 KiB, then S
++// (2 bytes, big-endian).
 +static struct dragon *xref_md;
 +
  static void xref_exit(void) {
@@ -101,11 +102,12 @@
 +	FILE *rf = xref_md && ramend && *ramend ? fopen(ramend, "wb") : NULL;
 +	for (unsigned A = 0; rf && A < 0x8000; A++)
 +		fputc(xref_md->public.read_byte(&xref_md->public, A, 0), rf);
++	if (rf) { fputc(xref_md->CPU->reg_s >> 8, rf); fputc(xref_md->CPU->reg_s & 0xff, rf); }
 +	if (rf) fclose(rf);
  	if (xref.events)
  		fprintf(xref.events, "%llu END frames=%ld lines=%llu hazards=%llu visible=%llu in_dumped_frames=%llu\n",
  			xref_tick(), xref.fs_count > 0 ? xref.fs_count - 1 : 0,
-@@ -713,6 +722,7 @@
+@@ -713,6 +724,7 @@
  static void xref_dbg_hook(void *sptr, uint32_t pc);
  
  static void xref_reset(struct dragon *md, bool hard) {

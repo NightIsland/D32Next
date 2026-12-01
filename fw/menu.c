@@ -45,6 +45,8 @@
 // toggles fast media (no rotational latency for the FDC, at any turbo;
 // HW_TURBO bit 3, saved as fastdisk=).  Power cycle (15 Nov): the last row
 // reloads the ROMs with a cold reset (RAM cleared), changing nothing.
+// tapefast (1 Dec): the row after "Fast disk", "Fast tape", toggles fast tape
+// loading (media.c tape_fast; saved as fasttape=; default off).
 // P1 (17 Nov): the row before it, "Becker", toggles the Becker port off / Pi
 // (DriveWire on the DOS cartridge, to the Pi's UART; HW_BECKER, saved as
 // becker=; at once, no reset).
@@ -79,12 +81,13 @@ static uint8_t mounted[BOARD_VOLUMES];
 static const char *status = "";
 static int slot = -1;                        // browsing for this slot; -1: main screen
 static int msel;                             // main screen row
-#define MROWS (M_SLOTS + 10 + coco)
+#define MROWS (M_SLOTS + 11 + coco)
 #define R_TURBO (M_SLOTS + 5 + coco)
 #define R_MMU  (M_SLOTS + 6 + coco)
 #define R_FAST (M_SLOTS + 7 + coco)
-#define R_BECK (M_SLOTS + 8 + coco)
-#define R_PWR  (M_SLOTS + 9 + coco)          // last row
+#define R_FTAP (M_SLOTS + 8 + coco)
+#define R_BECK (M_SLOTS + 9 + coco)
+#define R_PWR  (M_SLOTS + 10 + coco)         // last row
 #define R_ROMS (M_SLOTS + 3)
 #define R_MACH (M_SLOTS + 4)
 #define R_ART  (M_SLOTS + 5)                 // CoCo only
@@ -93,9 +96,9 @@ static int msel;                             // main screen row
 static int rl, nfix;                         // ROM page line 0-2; list entries kept first
 static const char *rlab[6] = { "Dragon 32", "Dragon 64", "DOS ROM", "Color BASIC", "Ext. BASIC", "DOS ROM" };
 #define RNAME(l) ((l) == 2 ? dos_name : !(l) ? rom_name : coco ? ext_name : d64_name[0])   // the setting of line l
-static const char *mlabel[M_SLOTS + 11] = { "Drive 1", "Drive 2", "Drive 3", "Drive 4", "Tape", "Cart", "Rewind tape",
+static const char *mlabel[M_SLOTS + 12] = { "Drive 1", "Drive 2", "Drive 3", "Drive 4", "Tape", "Cart", "Rewind tape",
                                             "New disk", "Record", "New tape", "ROMs", "Machine", "Artefacts",
-                                            "Turbo", "MMU", "Fast disk", "Becker", "Power cycle" };
+                                            "Turbo", "MMU", "Fast disk", "Fast tape", "Becker", "Power cycle" };
 static const char *art_txt[3] = { "off", "on, blue/red (KBRW)", "on, red/blue (KRBW)" };
 static const char *mmu_txt[3] = { "off", "i-MMU-nity, 512K", "i-MMU-nity, 2 MB" };
 static const char *turbo_txt[5] = { "1x (0.9 MHz)", "2x (1.8 MHz)", "4x (3.6 MHz)", "8x (7.1 MHz)", "16x (14.2 MHz)" };
@@ -255,6 +258,7 @@ static void main_draw(void)
         else if (r == R_TURBO) v = turbo_txt[turbo];
         else if (r == R_MMU) v = mmu_txt[mmu];
         else if (r == R_FAST) v = fastdisk ? "on" : "off";
+        else if (r == R_FTAP) v = fasttape ? "on" : "off";
         else if (r == R_BECK) v = becker ? "Pi" : "off";
         else if (r == R_ART) v = art_txt[art_mode];
         else if (r == R_ROMS)
@@ -262,7 +266,7 @@ static void main_draw(void)
         osd_text(12, 3 + r, 27, v, *v || ROW_SLOT(r) >= 0 ? (r == msel ? A_CUR : A_DIR) : a);
         if (r < 4 && mslot[r].path[0] && mslot[r].ro) osd_text(36, 3 + r, 3, "RO", r == msel ? A_CUR : A_INFO);
     }
-    osd_text(1, 21, 38, rom_msg, A_INFO);
+    osd_text(1, 21 + coco, 38, rom_msg, A_INFO);   // (the CoCo's rows reach row 21: in the status row)
     if (status[0]) osd_text(1, 22, 38, status, A_INFO);
     osd_text(1, 23, 38, slot == S_ROMS ? "Enter choose  Bksp back  Esc close" : "Enter choose  Bksp eject  Esc close", A_INFO);
     con_puts("osd ready\n");
@@ -383,8 +387,9 @@ static void main_key(int k)
             media_save();
             break;
         }
-        if (msel == R_FAST || msel == R_BECK) {   // fast media (M10.3), Becker port off / Pi (P1): saved
-            if (msel == R_FAST) fastdisk ^= 1; else becker ^= 1;
+        if (msel == R_FAST || msel == R_FTAP || msel == R_BECK) {   // fast media (M10.3), fast tape, Becker port off / Pi (P1): saved
+            if (msel == R_FAST) fastdisk ^= 1; else if (msel == R_FTAP) fasttape ^= 1; else becker ^= 1;
+            tape_fast();
             HW_TURBO = turbo | fastdisk << 3;
             HW_BECKER = becker | BK_RATE;
             media_save();

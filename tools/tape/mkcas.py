@@ -16,6 +16,9 @@ KIND
           an empty section; then, played by MOTORON: a section again from
           offset 0, sections at 65535 Hz and 50/100 Hz, and a section (1200 Hz)
           that starts in the trailer and runs past the end of the file (EOF)
+  short   the "BASIC" program as many archived (TOSEC) .CAS files have it: 16-byte
+          leaders (below XRoar's short-leader threshold) and no byte after the
+          EOF block (tapefast: loads with fast loading as it stands)
 
 Format (Dragon/CoCo BASIC cassette, XRoar tape_cas.c): a file is
   leader (LEADER x $55), filename block, leader, data blocks, EOF block,
@@ -41,16 +44,16 @@ def block(t, data):
     return bytes([0x55, 0x3c, t, len(data)]) + data + bytes([(t + len(data) + sum(data)) & 0xff, 0x55])
 
 
-def cas_file(name, ftype, data, ascii_=False, gap=False, exec_=0, load=0, bsize=255):
+def cas_file(name, ftype, data, ascii_=False, gap=False, exec_=0, load=0, bsize=255, leader=LEADER):
     nb = name.ljust(8)[:8].encode() + bytes([ftype, 0xff if ascii_ else 0, 0xff if gap else 0,
                                              exec_ >> 8, exec_ & 0xff, load >> 8, load & 0xff])
-    out = b'\x55' * LEADER + block(0, nb) + b'\x55' * LEADER
+    out = b'\x55' * leader + block(0, nb) + b'\x55' * leader
     for i in range(0, len(data), bsize):
         if gap and i:
-            out += b'\x55' * LEADER
+            out += b'\x55' * leader
         out += block(1, data[i:i + bsize])
     if gap:
-        out += b'\x55' * LEADER
+        out += b'\x55' * leader
     return out + block(0xff, b'')
 
 
@@ -76,8 +79,8 @@ def tokenise(lines, base=0x1e01):
     return prog + b'\0\0'
 
 
-def basic(name, lines):
-    return cas_file(name, 0, tokenise(lines))
+def basic(name, lines, leader=LEADER):
+    return cas_file(name, 0, tokenise(lines), leader=leader)
 
 
 def mc():
@@ -97,9 +100,11 @@ def mc():
 
 def main():
     kind, out = sys.argv[1:3]
-    if kind == 'basic':
+    if kind in ('basic', 'short'):
         img = basic('BASIC', [(10, 'CLS'), (20, 'FOR I=1 TO 3'), (30, 'PRINT "TAPE OK";I'),
-                              (40, 'NEXT I'), (50, 'PRINT 6*7')])
+                              (40, 'NEXT I'), (50, 'PRINT 6*7')], 16 if kind == 'short' else LEADER)
+        if kind == 'short':
+            img = img[:-1]
     elif kind == 'mc':
         img = mc()
     elif kind == 'two':
