@@ -69,4 +69,26 @@ wait osd ready
 attr 7 1 58
 ps2 5a f0 5a
 wait osd ready
-dump browse
+osd 1  D:/
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 5a f0 5a
+wait osd ready
+osd 1  D:/tapes
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 5a f0 5a
+wait mount tape 1:/TAPES/TEST.CAS
+wait osd ready
+osd 7  Tape       TEST.CAS
+ps2 76 f0 76
+wait menu closed
+type CLOAD"HELLO"|
+sleep 600
+type RUN|
+screen TAPE OK 42
+end

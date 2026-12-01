@@ -76,7 +76,8 @@
 #                                  fmt-short); CoCo RS-DOS: system:coco-short
 # tape: cas_player, recorder       system:tape rec cue rate, board:rec all-short
 # fast tape loading (cas_fast,     system:tapefast tape cue rec (needs xroar-ref
-#   tapefast, fasttape=)           0011), board:rec all-short; fw: FWSCOPE='helper roms'
+#   tapefast, fasttape=)           0011), board:rec all-short tapefast; fw: FWSCOPE=
+#                                  'helper roms tapefast'
 # video: vdg6847, HDMI, scaler     vdg:test hdmi:all, board:all-short cocoall,
 #                                  system:cmp coco-short tmgtest-short
 # board video write side (pause,   board:rstvid all-short cocoall dbg dbgfb

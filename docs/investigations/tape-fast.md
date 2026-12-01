@@ -1,5 +1,24 @@
 # Fast tape loading (tapefast, 1 Dec 2026)
 
+**As built (1 Dec).** Differences from section 2 below:
+* Config is one media register, 0x020 {short leader, enable}; the five PCs and
+  seven variable addresses are constants chosen by COCO (XRoar's "dragon" and
+  "bas1x" tables), so the firmware only checks the CRC and the leader.
+* Engine: a sample whose skip ends inside the running pulse keeps the skip
+  for the next one (2 clks); only edge crossings use the fast-forward port.
+  CBIN costs ~80 CPU cycles of substituted code plus a few BRA loops.
+* Width convention: the hold starts the tick after the hook's boundary, so
+  XRoar's in_pulse_width = the player's cnt + 1; a forward that leaves cnt =
+  0 takes the next pulse in the first tick after the trap (its level a tick
+  late; no CPU access can fall there).
+* Firmware: `fasttape=` / "Fast tape" row (after Fast disk), `tape_fast()`
+  (fw/media.c).  The helper firmware had 4 bytes of its 3 KiB stack margin
+  left, so `mslot` (1176 B) moved from the helper BRAM to SRAM page 14
+  (0x038100, the unused gap before the transfer buffer).
+* Dragon 64 in 64K mode: XRoar's fast mode does not trap there either (no
+  intercept fired in a CLOAD from 64K BASIC; it loads in real time), so
+  gating the traps to map type 0 + ROM 0 gives the same result.
+
 User request (1 Dec): an optional fast tape loading mode modelled on XRoar's
 `-tape-fast`; real-time loading stays the default.
 
@@ -98,7 +117,9 @@ see it:
    mode stays exact; FIXCAS.DOT remains the real-time fix.
 2. rewrite: not implemented (a recording feature, not loading).
 3. Dragon 64 in 64K mode: no traps (the 32K addresses are other code in the
-   64K BASIC); loads in real time.  XRoar traps there anyway (to verify).
+   64K BASIC); loads in real time, as XRoar does (checked: no intercept).
+4. Firmware memory: mslot moved to SRAM (see "As built"); alternatives were
+   lowering the 3 KiB stack assertion or no firmware setting.
 
 ## 4. Test plan
 
