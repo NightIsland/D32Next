@@ -856,20 +856,25 @@ $(DBGT): $(B)/Vdragon_core
 # within two SAM cycles); the BASIC workloads also check the 1x window
 # against XRoar's (tools/m12) and the speed-up against hotspot-jit.md's
 # model (TOL %).  turbo-short (smoke): cputest part 0 and PRINT 1+1.
-# turbo runs turbo-1..5 (each < 2 h for tools/gates.sh, by frames run; sort alone
-# is 5 x 6000; out_turbo-N): TURBOS's scenarios in TURBOS_1..4, the rest in turbo-5
+# turbo runs turbo-1..6 (each < 2 h for tools/gates.sh, by frames run; out_turbo-N):
+# TURBOS's scenarios in TURBOS_1..4 and 6, the rest in turbo-5.  sort (1x +
+# 4 speeds x 6000 frames, ~110 min) is split by speed (run.sh BT): turbo-1
+# x2 x4, turbo-6 x8 x16, each with the 1x run and its checks
 TURBOS ?= cpu m2 sw firq dos tape dbg d64 coco for arith fp print str gfx sort fdos frsdos
 TURBOS_1 := sort
 TURBOS_2 := m2 sw for arith
 TURBOS_3 := cpu firq dos fp print
 TURBOS_4 := tape dbg d64 str gfx
-TURBOS_5 = $(filter-out $(TURBOS_1) $(TURBOS_2) $(TURBOS_3) $(TURBOS_4),$(TURBOS))
-.PHONY: turbo turbo-short turbo-1 turbo-2 turbo-3 turbo-4 turbo-5
-turbo: turbo-1 turbo-2 turbo-3 turbo-4 turbo-5
-turbo-1 turbo-2 turbo-3 turbo-4: $(B)/Vdragon_core
+TURBOS_6 := sort
+TURBOS_5 = $(filter-out $(TURBOS_1) $(TURBOS_2) $(TURBOS_3) $(TURBOS_4) $(TURBOS_6),$(TURBOS))
+.PHONY: turbo turbo-short turbo-1 turbo-2 turbo-3 turbo-4 turbo-5 turbo-6
+turbo: turbo-1 turbo-2 turbo-3 turbo-4 turbo-5 turbo-6
+turbo-1 turbo-2 turbo-3 turbo-4 turbo-6: $(B)/Vdragon_core
+turbo-1: BT := 1 2
+turbo-6: BT := 3 4
 turbo-5: $(B)/Vdragon_core $(B)/cocous/Vdragon_core $(COROM)
-turbo-1 turbo-2 turbo-3 turbo-4 turbo-5:
-	ROOT=$(ROOT) B=$(B) sh $(ROOT)/tools/turbo/run.sh out_$@ $(filter $(TURBOS_$(subst turbo-,,$@)),$(TURBOS))
+turbo-1 turbo-2 turbo-3 turbo-4 turbo-5 turbo-6:
+	BT='$(BT)' ROOT=$(ROOT) B=$(B) sh $(ROOT)/tools/turbo/run.sh out_$@ $(filter $(TURBOS_$(subst turbo-,,$@)),$(TURBOS))
 turbo-short: $(B)/Vdragon_core
 	ROOT=$(ROOT) B=$(B) sh $(ROOT)/tools/turbo/run.sh out_turbo cpu0 m2
 # M10.3 fast media (the turbo scenarios fdos, frsdos: DragonDOS at 1x and 16x,

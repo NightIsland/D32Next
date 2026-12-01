@@ -60,7 +60,7 @@
 # A hit by the full key adds the narrow key if it is missing.
 # The firmware build's own checks (stack >= 3 KiB) are in the fw tier.
 # Split gates (user, 1 Dec: every gate under 2 h, idle containers are
-# reclaimed): system turbo = turbo-1..5, turbo-d1 = turbo-d1-1..2, fmt =
+# reclaimed): system turbo = turbo-1..6, turbo-d1 = turbo-d1-1..2, fmt =
 # fmt-1..3, os9 = os9-1..2; board roms = roms-1..3 (the Makefiles' aggregates
 # of their parts).  The full tier runs the parts, a GATES entry naming the
 # whole runs its parts (each cached on its own), and FWSCOPE naming the whole
@@ -128,12 +128,12 @@ U="sim/vdg:test sim/hdmi:all sim/pia:test sim/sam:test"
 case $T in
 smoke) A="sim/system:cmp sim/system:m2 sim/system:dbgbp sim/system:fmt-short sim/system:os9-short sim/system:media-short sim/system:turbo-short $U"
        B="sim/board:lint sim/board:lint-coco sim/board:synth sim/board:depth sim/board:fmt-short sim/system:coco-short" ;;
-full)  A=$(for t in cmp m2 cart warm ghost cputest dbgbp dbgstep dbgedit dbgbrk dbgmut dbgwp dbghist tape tapefast dos media rec cue rate d64 coco fmt-1 fmt-2 fmt-3 os9-1 os9-2 turbo-1 turbo-2 turbo-3 turbo-4 turbo-5 turbo-d1-1 turbo-d1-2 os9fast mmu mmuoff os9l2 tmgtest; do printf 'sim/system:%s ' $t; done)
+full)  A=$(for t in cmp m2 cart warm ghost cputest dbgbp dbgstep dbgedit dbgbrk dbgmut dbgwp dbghist tape tapefast dos media rec cue rate d64 coco fmt-1 fmt-2 fmt-3 os9-1 os9-2 turbo-1 turbo-2 turbo-3 turbo-4 turbo-5 turbo-6 turbo-d1-1 turbo-d1-2 os9fast mmu mmuoff os9l2 tmgtest; do printf 'sim/system:%s ' $t; done)
        B="$(for t in lint lint-coco all cocoall roms-1 roms-2 roms-3 e2e rec tapefast ce-mutant xadc dbg dbgfb rstvid turbo turbo-d1 synth synth-coco depth depth-coco os9 fmt mmu; do printf 'sim/board:%s ' $t; done)$U tools/os9dw:all" ;;
 gates|fw) [ -n "$GATES" ] || [ $T = fw ] || { sed -n '2,10p' "$0"; exit 2; }
        A=; B=; [ $T = fw ] && B=sim/board:helper
        for g in $GATES; do case $g in   # a split gate runs its parts (header)
-           sim/system:turbo) g=$(seq -f "$g-%g" 5) ;;
+           sim/system:turbo) g=$(seq -f "$g-%g" 6) ;;
            sim/system:fmt|sim/board:roms) g=$(seq -f "$g-%g" 3) ;;
            sim/system:turbo-d1|sim/system:os9) g=$(seq -f "$g-%g" 2) ;; esac
            for g in $g; do case $g in sim/system:*) A="$A $g" ;; *) B="$B $g" ;; esac; done; done ;;

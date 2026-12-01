@@ -54,6 +54,7 @@ touch $S
 TB=$B/${D1:+d1/}Vdragon_core
 CK="python3 $ROOT/tools/turbo/check.py"
 TOL=${TOL:-5}   # speed-up vs model, % (print: 4 x TOL)
+BT=${BT:-}   # the BASIC workloads' turbo speeds (--turbo 1-4 = x2-x16; all if unset: sim/system turbo-1, turbo-6 split sort)
 FMIN=${FMIN:-2}   # fdos: least fast media speed-up (1x, 16x)
 RMIN=${RMIN:-1.5}   # frsdos: the same at 1x (DSKI$ in BASIC is partly CPU-bound: 1.73)
 K2="--hold 2 --gap 2"
@@ -79,7 +80,7 @@ basic() {
 	x=$(sed -n 's/^# .*: window \([0-9]*\)-\([0-9]*\) .*/\1 \2/p' $ROOT/tools/m12/out/$w.summary)
 	[ "$x" = "$a1 $b1" ] || { echo "$w: 1x window $a1-$b1, XRoar $x"; return 1; }
 	r="1x window = XRoar's ($((b1 - a1)) ticks)"
-	for t in 1 2 3 4; do
+	for t in ${BT:-1 2 3 4}; do
 		tb $w.t$t --keys "$k" $K2 --frames $fr --mark 5ff --no-bus --no-frames --turbo $t --iocheck --dump $O/$w.t$t.ram || return 1
 		$CK same $O/$w.1.ram $O/$w.t$t.ram > $O/$w.t$t.same || { cat $O/$w.t$t.same; return 1; }
 		set -- $(mark $O/$w.t$t.log 1) $(mark $O/$w.t$t.log 2)
