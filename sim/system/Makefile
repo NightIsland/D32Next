@@ -1001,7 +1001,8 @@ tapefast: $(B)/Vdragon_core $(if $(filter coco,$(TFS)),$(B)/cocous/Vdragon_core 
 	  m64m)  one m64m 260 '66:EXEC\n;140:CLOADM\n;210:EXEC\n' mc "$(D64R)" "$(D64R) --tape-seed 11" ;; \
 	  m64s)  one m64s 260 '66:EXEC\n;140:CLOAD\n;210:RUN\n' short "$(D64R)" "$(D64R) --tape-seed 12" ;; \
 	  m64x)  tf=--tape-fast-off; one m64x 1281 '$(TFX)' basic "$(D64R) --key-hold 2 --key-gap 1" \
-	           "$(D64R) --tape-seed 13 --hold 2 --gap 1" ;; \
+	           "$(D64R) --tape-seed 13 --hold 2 --gap 1" && \
+	         { grep -q ' [1-9][0-9]* refused' $(TF)/rm64x/tb.log || { echo "m64x: no trap refused"; false; }; } ;; \
 	  *) echo "tapefast: unknown scenario $$t"; false ;; \
 	  esac || fail=1; done; \
 	exit $$fail

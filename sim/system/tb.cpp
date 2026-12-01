@@ -559,7 +559,8 @@ int main(int argc, char **argv) {
 		xm_n++;
 	};
 	bool in_stop = false;                     // --dbg: the machine is stopped (no cycle may end)
-	bool tf_end = false;                      // --tape-fast: a trap's RTS fetched (last tick); its values
+	bool tf_end = false, tf_on = false;       // --tape-fast: a trap's RTS fetched (last tick); its values
+	unsigned tf_n = 0, tf_hits = 0;           // traps ended, traps begun (the rest: refused by the opcode check)
 	unsigned tf_kind = 0, tf_pw = 0, tf_bc = 0, tf_bp = 0, tf_lvl = 0, tf_cnt = 0, tf_act = 0;
 	auto clock = [&]() {
 		top->clk = 0; top->eval();
@@ -908,7 +909,10 @@ int main(int argc, char **argv) {
 		if (ftf) {                            // --tape-fast: a trap ended (its RTS done, the player held until then)
 			auto *rp = top->rootp;
 			bool tend = rp->dragon_core__DOT__tfast__DOT__on && rp->dragon_core__DOT__tfast__DOT__fin;
+			bool on = rp->dragon_core__DOT__tfast__DOT__on;
+			tf_hits += on && !tf_on; tf_on = on;
 			if (tf_end && !tend) {
+				tf_n++;
 				const uint32_t *g = rp->dragon_core__DOT__tb_regs.data();   // {pc, dp, cc, u, s, y, x, b, a}
 				fprintf(ftf, "%c pc=%04x a=%02x b=%02x x=%04x cc=%02x pw=%02x bc=%02x bp=%02x lvl=%d rem=%u\n",
 				        "MSWBC"[tf_kind], g[3] & 0xffff, g[0] & 0xff, g[0] >> 8 & 0xff, g[0] >> 16, g[2] >> 16 & 0xff,
@@ -1069,7 +1073,10 @@ int main(int argc, char **argv) {
 	if (fbus) fclose(fbus);
 	if (ffr) fclose(ffr);
 	if (fev) fclose(fev);
-	if (ftf) { fprintf(ftf, "END s=%04x\n", top->rootp->dragon_core__DOT__tb_regs.data()[1] >> 16); fclose(ftf); }
+	if (ftf) {
+		fprintf(ftf, "END s=%04x\n", top->rootp->dragon_core__DOT__tb_regs.data()[1] >> 16); fclose(ftf);
+		fprintf(stderr, "tape-fast: %u traps, %u refused (not BASIC's first byte)\n", tf_n, tf_hits - tf_n);
+	}
 	for (int d = 0; d < 4; d++) {
 		if (!disk_out[d]) continue;
 		uint32_t g = mreg(false, 4 + d, 0);

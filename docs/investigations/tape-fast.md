@@ -193,3 +193,10 @@ m64s short leader, all = XRoar with 0012 (trap logs, RAM); m64x: a BASIC
 program puts JMPs to copies of the first instruction at all five
 routines, CLOAD then traps nowhere (every check fails) and the RTL equals
 XRoar with fast off (run.sh --tape-fast-off).
+Checked once at bus level too (m64x with bus and events, 1 Dec): 12666
+traps refused, the bus identical to XRoar's with fast off for all 22.8 M
+cycles; 43 of the 5537 tape level changes show 2 ticks late (an edge inside
+a refused trap's hold, before the catch-up), none of them read by the CPU.
+tfcmp.py now ignores bit 7 of the keyboard rollover table $0151-$0158 (PA7,
+the joystick comparator as last scanned: time-driven like TIMER; XRoar
+alone gives $7F or $FF there in 64K mode, fast on or off).
