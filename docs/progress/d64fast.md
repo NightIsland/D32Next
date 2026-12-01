@@ -23,7 +23,7 @@
 ## In progress / next
 - Trial done: m64b (traps = XRoar, RAM after tfcmp PA7 mask), m64x (12666 refused,
   bus identical to XRoar fast-off, 43 tape edges 2 ticks late, CPU-invisible).
-- Rebased on origin/main e8f18e9. Final gates running (sim/gates/d64fast.log):
+- Rebased on origin/main e8f18e9. Final gates running (sim/gates/d64fast.log; sh -c pid 27663):
   `setsid nohup sh -c 'GATES=... sh tools/gates.sh fw; sh tools/gates.sh smoke'`
 - Then: cost from sim/board/build/synth_stat.txt vs /home/claude/tapefast/sim/board/build/synth_stat.txt.
 
