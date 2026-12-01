@@ -967,11 +967,6 @@ ROM page.
   recorder plugged into EAR/MIC; electrical noise from the recorder's
   motor is the likely cause, so try it on batteries, or further away from
   the Next.
-* **The picture blanks for a moment after a reset:** the Dragon's video
-  restarts at the reset, so HDMI and VGA take up the new timing; most
-  screens show the picture again within a second. If yours does not,
-  switch the screen's input away and back, or hold the reset button for
-  a second (the Next restarts) and start the core again.
 * **A game runs too fast or its music sounds wrong:** set Turbo to 1x.
 * **Disk changes are not saved:** the file is read-only (`RO` in the
   menu) or the VDK is write-protected. Give the core 2 seconds after the

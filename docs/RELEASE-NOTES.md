@@ -92,6 +92,16 @@ there is hardware evidence otherwise.
 * An SD card formatted FAT12, FAT16 or FAT32. A second card in the External
   slot is optional (needed for New disk and New tape).
 
+## Changes since 1.0
+
+* **A reset no longer upsets HDMI or VGA screens** (a tester's HDMI
+  monitor lost the picture after a reset). The Dragon's reset (red
+  button, F4/F12, NMI + 4, also one pressed while the debug monitor is
+  open) restarts its video timing, as on a real Dragon; the core now
+  keeps the HDMI/VGA signal steady through it: the screen shows the
+  border colour for two or three frames and then the Dragon again, with
+  no break in the signal. The Dragon itself behaves exactly as before.
+
 ## Changes in 1.0
 
 * **The cores' pictures show in the System/Next 26.11 core browser**

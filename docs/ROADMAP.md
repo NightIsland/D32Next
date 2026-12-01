@@ -210,6 +210,18 @@ Post-v1.0 extras, in order (user, 7 Nov, after M12; docs/investigations/hotspot-
    keep the output running and let the core re-lock over a few frames, or
    blank HDMI's DE for the frame. Check against the M11 monitor too (Esc
    does not leave it; F9 or `g` does).
+   **Done (1 Dec, branch rstmon, agent rstvid):** the output never re-locks.
+   From the reset the board's video write side runs its own stream (border
+   + OSD, as during a pause) while the core runs on; the core's second
+   frame start of the new phase (the first one's frame is 287 lines: the
+   VDG's PAL padding counter runs on over the reset) is held with the
+   existing c_pause until the write side ends its frame, so the stream
+   continues on the output's frame grid (ks3_board.v "Warm reset";
+   dragon_core `warm` output). The Dragon stays XRoar-exact; only the
+   moment it resumes moves (< 1 frame); 2-3 frames show the border.
+   VIDEO_FB builds take the re-phased frames as before. Gate sim/board
+   rstvid (red button, F4, reset in the monitor + F9; CoCo NTSC; FB), and
+   tb.cpp now fails any write-side frame not 312 (262) x 912 ticks.
 
 **M9.3 HD6309 is on hold** (user, 7 Nov): possibly only for a later CoCo 3
 implementation, and it first needs a proper investigation of its benefits

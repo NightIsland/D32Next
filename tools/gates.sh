@@ -77,6 +77,8 @@
 # tape: cas_player, recorder       system:tape rec cue rate, board:rec all-short
 # video: vdg6847, HDMI, scaler     vdg:test hdmi:all, board:all-short cocoall,
 #                                  system:cmp coco-short tmgtest-short
+# board video write side (pause,   board:rstvid all-short cocoall dbg dbgfb
+#   genlock, warm-reset hold)      fb (+ the video row's if the VDG changed)
 # CPU: mc6809i                     system:cputest cmp m2 cart warm ghost d64-short
 #                                  tmgtest-short
 # SAM: sam6883, rates              sam:test, system:rate d64-short cmp
@@ -118,7 +120,7 @@ case $T in
 smoke) A="sim/system:cmp sim/system:m2 sim/system:dbgbp sim/system:fmt-short sim/system:os9-short sim/system:media-short sim/system:turbo-short $U"
        B="sim/board:lint sim/board:lint-coco sim/board:synth sim/board:depth sim/board:fmt-short sim/system:coco-short" ;;
 full)  A=$(for t in cmp m2 cart warm ghost cputest dbgbp dbgstep dbgedit dbgbrk dbgmut dbgwp dbghist tape dos media rec cue rate d64 coco fmt os9 turbo turbo-d1 os9fast mmu mmuoff os9l2 tmgtest; do printf 'sim/system:%s ' $t; done)
-       B="$(for t in lint lint-coco all cocoall roms e2e rec ce-mutant xadc dbg dbgfb turbo turbo-d1 synth synth-coco depth depth-coco os9 fmt mmu; do printf 'sim/board:%s ' $t; done)$U tools/os9dw:all" ;;
+       B="$(for t in lint lint-coco all cocoall roms e2e rec ce-mutant xadc dbg dbgfb rstvid turbo turbo-d1 synth synth-coco depth depth-coco os9 fmt mmu; do printf 'sim/board:%s ' $t; done)$U tools/os9dw:all" ;;
 gates|fw) [ -n "$GATES" ] || [ $T = fw ] || { sed -n '2,10p' "$0"; exit 2; }
        A=; B=; [ $T = fw ] && B=sim/board:helper
        for g in $GATES; do case $g in sim/system:*) A="$A $g" ;; *) B="$B $g" ;; esac; done ;;

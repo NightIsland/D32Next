@@ -904,8 +904,8 @@ wire [31:0] h_mr_wdata, h_mr_rdata;
 reg         c_pause = 1'b0;                   // dragon_core pause (below: video write side)
 wire        dbg_stop;                         // dragon_core debug unit stop (M11)
 wire        c_warm;                           // dragon_core applies a warm reset (its video re-phases)
-reg         rs = 1'b0;                        // since c_warm: the core's video is off the output's frame grid
-wire        c_stop = c_pause | dbg_stop | rs; // the write side runs its own stream (core stopped or re-phased)
+reg  [1:0]  rs = 2'b00;                       // [0] since c_warm: the core's video is off the output's frame grid
+wire        c_stop = c_pause | dbg_stop | rs[0];   // the write side runs its own stream (core stopped or re-phased)
 
 /* verilator lint_off PINCONNECTEMPTY */
 // ROMs: STANDALONE in the core's BRAM (the loader copies them); else read
@@ -1060,14 +1060,19 @@ wire [127:0] diag_bv = {40'd0, ~btn_drive_n, bmf, brst, cas_motor, mic, cas_in, 
 // reset": the VDG line restarts at R, scanline 0), so its next frames would
 // leave the output's frame grid and the genlock would be lost (a malformed
 // frame, a blank on HDMI monitors).  From R (c_warm) the write side runs its
-// own stream (rs, as during a pause) while the core runs on.  Its first frame
-// start of the new phase (rs_t: >= 2047 core ticks after R; the earlier ones
-// are the old phase's, in the 4 ticks of the stream's pipeline, or one left
-// pending by the old phase on the first new line) ends rs, and unless the
-// write side is just at the end of its frame the core is held there (c_pause,
-// pz = the frame's last tick) until it is.  So the core's frame starts where
-// the output expects it and every later frame follows: no relock, the Dragon
-// exact, only the wall-clock moment it resumes moves (<= 1 frame).  That
+// own stream (rs[0], as during a pause) while the core runs on.  The core's
+// frames are regular again from its second frame start of the new phase: the
+// first follows the first scanline wrap after R, which (PAL) still lacks the
+// padding lines its frame start sits on (the VDG's padding counter runs on
+// over the reset), so that frame has 287 lines; NTSC is regular one frame
+// earlier.  Frame starts count (rs[1] = one seen) from 2047 core ticks after
+// R (rs_t): earlier ones are the old phase's, in the 4 ticks of the stream's
+// pipeline or one left pending on the first new line.  The second ends rs,
+// and unless the write side is just at the end of its frame the core is held
+// there (c_pause, pz = the frame's last tick) until it is.  So the core's
+// frame starts where the output expects it and every later frame follows: no
+// relock, the Dragon exact, only the wall-clock moment it resumes moves (by
+// < 1 frame; the picture shows the border for 2-3 frames).  That
 // frame start is visible in the clk before the ce clk that takes it, so
 // c_pause is set there and the tick is not run (the shape of a debug stop).
 // VIDEO_FB builds do not genlock: their frame buffer takes the re-phased
@@ -1094,10 +1099,13 @@ wire       wr   = ce && (c_stop || pix_valid);
 always @(posedge clk_sys) begin
     if (wr && !c_stop && wx_n == H_START && wl_n == V_START + 9'd8 && !pix_blank) bord <= pixel;
     if (wr && !c_stop && line_start && frame_start) fs_seen <= 1'b1;
-    if (ce && !c_pause && !dbg_stop && rs_t != 11'h7ff) rs_t <= rs_t + 11'd1;
-    if (VIDEO_FB == 0 && c_warm) begin rs <= 1'b1; rs_t <= 11'd0; end
-    if (!ce && rs && rs_t == 11'h7ff && !c_pause && line_start && frame_start) begin
-        rs <= 1'b0;
+    if (ce && !c_pause && !dbg_stop) begin    // the core ticks
+        if (rs_t != 11'h7ff) rs_t <= rs_t + 11'd1;
+        if (rs[0] && rs_t == 11'h7ff && line_start && frame_start) rs[1] <= 1'b1;
+    end
+    if (VIDEO_FB == 0 && c_warm) begin rs <= 2'b01; rs_t <= 11'd0; end
+    if (!ce && rs == 2'b11 && !c_pause && line_start && frame_start) begin
+        rs <= 2'b00;
         if (!v_ls || wl < FL - 9'd1) begin c_pause <= 1'b1; pz_x <= 10'd911; pz_l <= FL - 9'd1; end
     end
     if (ce) begin
@@ -1110,7 +1118,7 @@ always @(posedge clk_sys) begin
         end
         if (c_pause && !h_pause && !dbg_stop && wx_n == pz_x && (wl_n == pz_l || pz_l > FL - 9'd1)) c_pause <= 1'b0;
     end
-    if (core_reset) begin c_pause <= 1'b0; fs_seen <= 1'b0; rs <= 1'b0; end
+    if (core_reset) begin c_pause <= 1'b0; fs_seen <= 1'b0; rs <= 2'b00; end
 end
 
 wire [9:0] dx = wx_n + 10'd1 - H_START;       // next tick's position in the window
