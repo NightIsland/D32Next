@@ -1,0 +1,53 @@
+Subject: [PATCH] Dragon 64: symbols for 64K BASIC (tape fast loading, -type in 64K mode)
+
+Hi Ciaran,
+
+Attached is a small patch against XRoar 1.13.1 (0001-d64-64k-tape-symbols.patch).
+
+What it does
+- Adds a symbol table "d64_2" for the Dragon 64's 64K BASIC (CRC 17893a42),
+  as it runs from RAM at $C000, and tags that ROM with it in rom.c.
+- dragon64.c gets its own get_symbol(), which looks in the selected BASIC
+  (PIA1 PB2, the same signal the keyboard chord mode follows).
+- When PB2 changes the selection, the tape interface and auto_kbd replace
+  their breakpoints (new tape_update_breakpoints() and
+  ak_update_breakpoints(); queue_auto_event() now uses the latter).
+
+Why
+Symbols were always looked up in ROM0 (32K BASIC).  In 64K mode, BASIC's
+tape routines are at different addresses ($FB to $80 lower, relocated to
+$C000), so -tape-fast and short-leader padding never trigger there (tapes
+load in real time), and -type stops once EXEC has started 64K BASIC
+(POLCAT is then at $FAEB, not $BBE5).
+
+The 64K table was checked byte for byte against the ROM: the tape code
+($FC9E-$FD16) is the 32K code ($BD99-$BE11) moved by $3F05 with one LBRA
+offset different (motor_on_delay's branch into delay_1ms); BLKIN,
+post_sync and post_blkin moved by $3F80 with JSR $80xx -> $C0xx; the
+$C000 jump table gives the rest.  The RAM variables are the same.  There
+are no BASIC 69 vectors at $A000 in 64K mode, so "basic69" isn't included.
+
+32K mode is unchanged: there, get_symbol() returns exactly what it did
+before.  Two things I couldn't check and left alone: the p:woolham 64K
+BASIC dump (1660ae35) has no table, as I don't have it; and the Dragon
+200-E 64K BASIC (48b985df) is tagged with d64_1, which looks doubtful
+(in 64K mode it now supplies the symbols), but I don't have that ROM.
+
+How it was tested (headless build of 1.13.1 with the patch, plus an
+unpatched build for comparison; Dragon 64 ROMs 84f68bf9 + 17893a42)
+- 64K mode, typed with -type 'EXEC\r...CLOAD...' and checked through
+  -lp-file output: a BASIC program (CLOAD, RUN), a machine-code file
+  (CLOADM, EXEC) and a short-leader (16-byte leader) CAS all load and
+  run.  Time from power-on to the end of the load: BASIC 1.9 s fast /
+  3.9 s normal; machine code 2.0 s / 7.0 s; the short-leader file loads
+  with -tape-fast and fails without it (with -no-tape-pad-auto), as in
+  32K mode.  Unpatched, nothing typed after EXEC arrives.
+- 32K mode: the same tests give the same output and times patched and
+  unpatched (fast and normal).
+- With per-intercept logging added (a test build of 1.12.1 with the same
+  change), 64K-mode CLOAD gives the same intercept sequence as 32K mode,
+  and every 32K-mode log (Dragon 32, Dragon 64 32K mode; CLOAD, CLOADM,
+  CLOAD"NAME", gapped and short-leader files, end of tape) is identical
+  with and without the change.
+
+Thanks for XRoar,
