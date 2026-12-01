@@ -15,9 +15,9 @@
   (fw/media.c).  The helper firmware had 4 bytes of its 3 KiB stack margin
   left, so `mslot` (1176 B) moved from the helper BRAM to SRAM page 14
   (0x038100, the unused gap before the transfer buffer).
-* Dragon 64 in 64K mode: XRoar's fast mode does not trap there either (no
-  intercept fired in a CLOAD from 64K BASIC; it loads in real time), so
-  gating the traps to map type 0 + ROM 0 gives the same result.
+* Dragon 64 in 64K mode: XRoar 1.12.1 does not trap there (no symbols for
+  the 64K BASIC); branch d64fast (section 5) adds the 64K set to the core
+  and the symbols to XRoar.
 
 User request (1 Dec): an optional fast tape loading mode modelled on XRoar's
 `-tape-fast`; real-time loading stays the default.
@@ -116,8 +116,8 @@ see it:
    without fast): not exposed; fast on implies it (as in XRoar).  Real-time
    mode stays exact; FIXCAS.DOT remains the real-time fix.
 2. rewrite: not implemented (a recording feature, not loading).
-3. Dragon 64 in 64K mode: no traps (the 32K addresses are other code in the
-   64K BASIC); loads in real time, as XRoar does (checked: no intercept).
+3. Dragon 64 in 64K mode: no traps in 1.12.1 (the 32K addresses are other
+   code in the 64K BASIC).  Since d64fast: traps there too (section 5).
 4. Firmware memory: mslot moved to SRAM (see "As built"); alternatives were
    lowering the 3 KiB stack assertion or no firmware setting.
 
@@ -136,3 +136,60 @@ see it:
 * With the option off: the existing tape gates (system tape rec cue rate,
   board rec all-short) and smoke, bit-identical.
 * Firmware: the fw tier (menu row, settings), FWSCOPE board gates.
+
+## 5. Dragon 64 in 64K mode (d64fast, 1 Dec)
+
+User request (1 Dec): fast loading in 64K mode too, and a patch giving XRoar
+the same.
+
+**Addresses.** IC18's 64K BASIC (d64_2, CRC 17893a42) runs from its RAM
+copy at $C000 (map type 1, PIA1 PB2 low).  Checked byte for byte against
+the 32K BASIC (d64_1): the tape code $BD99-$BE11 is at $FC9E-$FD16 ($3F05
+lower than +$4000) with one byte different (motor_on_delay's LBRA offset
+to delay_1ms); BLKIN/post_sync/post_blkin move by $3F80 with JSR $80xx ->
+$C0xx; the jump table at $C000 gives the rest.  RAM variables unchanged.
+
+| symbol | 32K | 64K | first byte |
+|---|---|---|---|
+| tape.motor_on_delay | $BDD7 | $FCDC | $9E |
+| tape.sync_leader | $BDED | $FCF2 | $8D |
+| tape.p0_wait_p1 | $BD99 | $FC9E | $8D |
+| BITIN | $BDA5 | $FCAA | $8D |
+| CBIN | $BDAD | $FCB2 | $86 |
+| tape.tape_on / post_bitin | $BDEB / $BDAC | $FCF0 / $FCB1 | |
+| tape.post_sync / post_blkin | $B94D / $B97E | $F8CD / $F8FE | |
+| _CBIN / _BITIN | $8024 / $8027 | $C024 / $C027 | |
+
+The full table (with POLCAT $FAEB, CSRDON $FCEC, kbd.scan_key $C51B,
+delay_1ms $FACB, ...; no BASIC 69 vectors, $A000 is RAM) is "d64_2" in the
+XRoar patch.
+
+**XRoar.** tools/xroar-ref/upstream/0001-d64-64k-tape-symbols.patch, against
+1.13.1 (www.6809.org.uk was refused by the proxy; the user supplied the
+1.13.1 source), with a covering note beside it: symtab "d64_2", tagged on
+17893a42 in rom.c; dragon64.c's get_symbol() reads the selected BASIC's
+table (PB2, as the keyboard chord mode); on a change of PB2's ROM the tape
+interface and auto_kbd replace their breakpoints (so -type also works
+across EXEC into 64K mode).  32K mode unchanged.  Patch 0012 is the same
+change on 1.12.1 for our reference.  XRoar traps by PC only, whatever is in
+RAM there.
+
+**Core.** cas_fast.v takes the 64K set (PCs above) when tf_64 = D64 &&
+map type 1 && ROM 1 selected, enabled by media register 0x020 bit 2 (the
+firmware: IC18's CRC is 17893a42, page 15 of SRAM; tb the same from
+--altbas).  The 32K set and the CoCo keep their conditions.  Opcode check
+(64K only): the trap's first read is the opcode fetch at PC; the substitute
+there is $B6 only if the real byte (the read data before the substitution,
+rd0) is BASIC's, else the real byte, and the trap ends at that strobe:
+the CPU runs the RAM's code unchanged.  The player was held from the
+boundary (kk ticks); it is fast-forwarded by the held ticks (+1 when the
+forward crosses a pulse end and needs a second clk), so the tape stands
+where it would have without the trap (a level change in those ticks shows
+late, but the CPU reads no PIA in them).  Here the core differs from XRoar
+on purpose: XRoar would intercept by PC and replace whatever is there.
+
+**Tests** (sim/system `make tapefast`): m64b CLOAD/RUN, m64m CLOADM/EXEC,
+m64s short leader, all = XRoar with 0012 (trap logs, RAM); m64x: a BASIC
+program puts JMPs to copies of the first instruction at all five
+routines, CLOAD then traps nowhere (every check fails) and the RTL equals
+XRoar with fast off (run.sh --tape-fast-off).

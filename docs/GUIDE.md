@@ -505,9 +505,12 @@ machine.
 * Programs with their own loaders (most commercial games after their first
   part, turbo loaders, copy protection) do not use BASIC's routines; they
   still load at real speed.
-* It needs a known BASIC ROM: Dragon 32, Dragon 64 (its 32K mode; in 64K
-  mode tapes load at real speed) or Colour BASIC 1.0-1.3. With any other
-  ROM, tapes load at real speed.
+* It needs a known BASIC ROM: Dragon 32, Dragon 64 (both its 32K and its
+  64K mode) or Colour BASIC 1.0-1.3. With any other ROM, tapes load at
+  real speed.
+* In the Dragon 64's 64K mode BASIC runs from RAM, so a program can
+  change or replace it. The core checks BASIC is really there before it
+  takes a load over; if it is not, the tape loads at real speed.
 * While a tape loads fast the machine is not exactly accurate (BASIC's
   timing differs); the loaded data is the same. The setting is saved
   (`fasttape=`).

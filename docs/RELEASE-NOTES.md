@@ -92,6 +92,14 @@ there is hardware evidence otherwise.
 * An SD card formatted FAT12, FAT16 or FAT32. A second card in the External
   slot is optional (needed for New disk and New tape).
 
+## Changes since 1.1
+
+* **Fast tape loading on the Dragon 64 in 64K mode** too (it was 32K mode
+  only): BASIC's tape routines in the 64K BASIC are taken over as in 32K
+  mode. 64K BASIC runs from RAM, so the core first checks it is really
+  there; if a program has changed it, the tape loads at real speed
+  (GUIDE.md section 8).
+
 ## Changes in 1.1
 
 * **The boot card is found automatically.** On some Nexts (a tester's,

@@ -12,17 +12,28 @@
 
 ## Done
 - 64K address table verified against roms/d64_2.rom (CRC 17893a42).
-- Upstream XRoar not reachable (proxy 403 on www.6809.org.uk): patch based on 1.12.1.
+- Part A: upstream patch vs 1.13.1 (www.6809.org.uk refused; user gave 1.13.1):
+  tools/xroar-ref/upstream/0001-*.patch + .txt note; standalone builds
+  /home/claude/ref/xroar-1.13.1-{d64fast,plain} tested (64K fast, -type across EXEC).
+- 0012 = same change on 1.12.1 (ref build xroar-build-d64fast); 32K logs unchanged.
+- Part B: cas_fast chk/ops + catch-up, dragon_core tf_64/rd0, reg 0x020 bit 2,
+  fw tape_fast IC18 CRC, tb, run.sh --tape-fast-off, Makefile m64b m64m m64s m64x.
+- Docs: GUIDE, RELEASE-NOTES, ROADMAP, investigations/tape-fast.md section 5.
 
 ## In progress / next
-- Part A: upstream patch (symtab d64_2, rom.c tag, dragon64 get_symbol by PB2, tape re-place).
-- Part B: cas_fast 64K set + opcode check; tapefast 64K scenarios + negative; docs; gates.
+- Trial: `cd sim/system && XROAR=... make tapefast TFS='m64b m64x' J=1` (out_d64fast_trial.log).
+- Then: all tapefast scenarios, rebase on origin/main, gates, cost (board synth).
 
 ## Re-run
-- (to fill)
+- `export XROAR=/home/claude/ref/xroar-build-d64fast/src/xroar`
+- `cd sim/system && make tapefast J=1` (13 scenarios)
+- gates: `GATES='sim/system:tapefast sim/system:tape sim/board:tapefast' sh tools/gates.sh`,
+  `FWSCOPE=... sh tools/gates.sh fw`, `sh tools/gates.sh smoke`
 
 ## Gates passed
 - (none yet)
 
 ## Pitfalls
 - XRoar's 32K/64K BASIC choice is PIA1 PB2 (dragon64.c), not the SAM map type.
+- XRoar 1.13.1: a snapshot + tape CLOAD hangs (pristine too); test with -type instead.
+- m64x typing: hold 2 gap 1, 64K prompt ready ~frame 140.

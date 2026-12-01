@@ -965,18 +965,28 @@ becker: $(B)/Vdragon_core $(B)/cocous/Vdragon_core $(COROM)
 #   cue     the CUE-trailer tape (tb --tape-cue; silences, odd bit timings)
 #   d64     Dragon 64 (32K mode, IC17 BASIC), CLOAD, RUN
 #   coco    CoCo (NTSC; Colour BASIC 1.3 + Extended 1.1), CLOADM, EXEC
+# Dragon 64 in 64K mode (EXEC first: IC18 BASIC copied to RAM at $C000; the
+# reference is XRoar with xroar-ref 0012, the 64K BASIC's symbols):
+#   m64b    CLOAD, RUN               m64m    CLOADM, EXEC
+#   m64s    the short-leader file, CLOAD, RUN
+#   m64x    negative: a BASIC program puts a JMP at each of the five routines
+#           (to a copy of its first instruction, then back), so the RAM
+#           there is not BASIC's: the opcode check refuses every trap and the
+#           RTL equals XRoar with fast loading off (run.sh --tape-fast-off:
+#           XRoar traps by PC alone and would replace the routines)
 TF := out_tapefast
-TFS ?= basic mc two gap short eot cue d64 coco
+TFS ?= basic mc two gap short eot cue d64 coco m64b m64m m64s m64x
+TFX := 66:EXEC\n;150:1READL,T:E=64512+L:A=24576+T:B=PEEK(E):C=PEEK(E+1):X=18:IFB=141THENB=189:X=(L+2+C)AND255:C=252\n;455:2POKEA,B:POKEA+1,C:POKEA+2,X:POKEA+3,126:POKEA+4,252:POKEA+5,L+2:POKEE,126:POKEE+1,96:IFL<242THEN1\n;772:3DATA158,36,170,214,178,151,220,22,242,141\n;921:RUN\n;1021:CLOAD\n;1241:RUN\n
 tapefast: $(B)/Vdragon_core $(if $(filter coco,$(TFS)),$(B)/cocous/Vdragon_core $(COROM))
 	@mkdir -p $(TF); for k in basic mc two gap short cue; do python3 $(ROOT)/tools/tape/mkcas.py $$k $(TF)/$$k.cas > /dev/null || exit 1; done; \
 	fail=0; one() { n=$$1; fr=$$2; k=$$3; c=$$4; xa=$$5; ra=$$6; v=$$7; \
-	  $(ROOT)/tools/xroar-ref/run.sh $$xa --frames $$fr --keys "$$k" --tape $(TF)/$$c.cas --tape-fast --no-bus --no-events --no-frames \
+	  $(ROOT)/tools/xroar-ref/run.sh $$xa --frames $$fr --keys "$$k" --tape $(TF)/$$c.cas $${tf:---tape-fast} --no-bus --no-events --no-frames \
 	    --out $(TF)/x$$n > /dev/null 2>&1 || { echo "$$n: xroar failed"; return 1; }; \
 	  [ -f $(TF)/x$$n/tapefast.txt ] || { echo "$$n: XRoar without xroar-ref patch 0011 (tools/xroar-ref/build.sh)"; return 1; }; \
 	  mkdir -p $(TF)/r$$n; $(B)/$${m:-.}/Vdragon_core $$ra --frames $$fr --keys "$$k" --tape $(TF)/$$c.cas --tape-fast --no-bus --no-frames \
 	    --dump $(TF)/r$$n/dump.bin --out $(TF)/r$$n > $(TF)/r$$n/tb.log 2>&1 || { tail -2 $(TF)/r$$n/tb.log; return 1; }; \
 	  echo "$$n: $$(grep '^tape-fast:' $(TF)/r$$n/tb.log)"; python3 $(ROOT)/tools/tape/tfcmp.py $(TF)/x$$n $(TF)/r$$n $$v; }; \
-	for t in $(TFS); do m=; case $$t in \
+	for t in $(TFS); do m=; tf=; case $$t in \
 	  basic) one basic 160 '66:CLOAD\n;130:RUN\n' basic "" "--tape-seed 1" ;; \
 	  mc)    one mc 160 '66:CLOADM\n;130:EXEC\n' mc "" "--tape-seed 2" ;; \
 	  two)   one two 240 '66:CLOAD"SECOND"\n;200:RUN\n' two "" "--tape-seed 3 --tape-size" ;; \
@@ -987,6 +997,11 @@ tapefast: $(B)/Vdragon_core $(if $(filter coco,$(TFS)),$(B)/cocous/Vdragon_core 
 	  d64)   one d64 160 '66:CLOAD\n;130:RUN\n' basic "$(D64R)" "$(D64R) --tape-seed 8" ;; \
 	  coco)  m=cocous; one coco 250 '140:CLOADM\n;210:EXEC\n' mc "--machine cocous --rom $(COROM)" \
 	           "--machine cocous --rom $(COROM) --tape-seed 9" "--blink 0x94" ;; \
+	  m64b)  one m64b 260 '66:EXEC\n;140:CLOAD\n;210:RUN\n' basic "$(D64R)" "$(D64R) --tape-seed 10" ;; \
+	  m64m)  one m64m 260 '66:EXEC\n;140:CLOADM\n;210:EXEC\n' mc "$(D64R)" "$(D64R) --tape-seed 11" ;; \
+	  m64s)  one m64s 260 '66:EXEC\n;140:CLOAD\n;210:RUN\n' short "$(D64R)" "$(D64R) --tape-seed 12" ;; \
+	  m64x)  tf=--tape-fast-off; one m64x 1281 '$(TFX)' basic "$(D64R) --key-hold 2 --key-gap 1" \
+	           "$(D64R) --tape-seed 13 --hold 2 --gap 1" ;; \
 	  *) echo "tapefast: unknown scenario $$t"; false ;; \
 	  esac || fail=1; done; \
 	exit $$fail

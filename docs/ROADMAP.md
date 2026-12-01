@@ -466,7 +466,11 @@ levels). FP acceleration by PC (option f) goes to the later pile.
   ROM intercepts in rtl/cas_fast.v (CPU-substituted code, the tape held and
   fast-forwarded), setting `fasttape=`; trap logs and RAM = XRoar's on
   sim/system `make tapefast`. Design: docs/investigations/tape-fast.md.
-  Open: pad_auto without fast, rewrite, D64 64K mode (real time).
+  D64 64K mode (user, 1 Dec; branch d64fast): a second trap set for the
+  64K BASIC in RAM, each trap only if the routine's first byte is BASIC's;
+  XRoar gets the same symbols from our patch (tools/xroar-ref 0012, and
+  upstream/0001 against 1.13.1 for Ciaran Anscomb). Open: pad_auto without
+  fast, rewrite.
 
 ## Later pile
 
