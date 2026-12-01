@@ -231,7 +231,8 @@ Post-v1.0 extras, in order (user, 7 Nov, after M12; docs/investigations/hotspot-
    datasheet and hardware evidence; "XRoar wins unless hardware evidence").
    "6309 timing fixes" matter only for M9.3. The rest of 1.13 (CoCo 3 GIME,
    GDB, iMMUnity reporting, RAM dumps, SIGTERM, ide-dragon) does not touch
-   the core. After the fast-tape build.
+   the core. After the fast-tape build. Patch 0012 (D64 64K BASIC symbols)
+   becomes tools/xroar-ref/upstream/0001, already against 1.13.1.
 
 **M9.3 HD6309 is on hold** (user, 7 Nov): possibly only for a later CoCo 3
 implementation, and it first needs a proper investigation of its benefits
