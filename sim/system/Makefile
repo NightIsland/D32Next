@@ -115,7 +115,7 @@ m2:
 	rm -f out_m2/*/bus.txt out_m2/*/events.txt out_m2/*/frames.bin
 
 clean:
-	rm -rf $(B) out out_m2 out_cpu out_cart out_warm out_ghost out_dos out_tape out_media out_fmt out_rec out_cue out_rate out_d64 out_coco out_os9 out_tmgtest out_becker
+	rm -rf $(B) out out_m2 out_cpu out_cart out_warm out_ghost out_dos out_tape out_media out_fmt out_fmt-* out_rec out_cue out_rate out_d64 out_coco out_os9 out_os9-* out_tmgtest out_becker
 
 # Cartridges: name, frames, keys, cart args (run.sh and tb take the same ones)
 CA := out_cart
@@ -389,9 +389,16 @@ media-short:
 #          directory writes, no OK.
 #   w      short: tools/cart/mkcart.py wtrack as the DOS ROM (DSKINIT's Write
 #          Track loop, cylinders 0-2 both sides) on b.vdk: grows a side
-FO := out_fmt
+# fmt runs fmt-1..3 (each < 2 h for tools/gates.sh, by frames run; out_fmt-N):
+# FMT's scenarios in FMT_1, FMT_2, the rest in fmt-3
+FO = out_$@
 FMT ?= g10 s12 t12 f10 f12v
-fmt: $(B)/Vdragon_core
+FMT_1 := g10
+FMT_2 := s12 f10
+FMT_3 = $(filter-out $(FMT_1) $(FMT_2),$(FMT))
+.PHONY: fmt-1 fmt-2 fmt-3
+fmt: fmt-1 fmt-2 fmt-3
+fmt-1 fmt-2 fmt-3: $(B)/Vdragon_core
 	@mkdir -p $(FO); python3 -c "open('$(FO)/b.dsk','wb').write(bytes(184320)); \
 	  open('$(FO)/b.vdk','wb').write(bytes([0x64,0x6b,12,0,0x10,0x10,0x58,0,40,1,0,0])+bytes(184320)); \
 	  open('$(FO)/b4.vdk','wb').write(bytes([0x64,0x6b,12,0,0x10,0x10,0x58,0,4,1,0,0])+bytes(18432))" && \
@@ -417,7 +424,7 @@ fmt: $(B)/Vdragon_core
 	  q10)  one q10 485 ddos10 DSKINIT1,2 vdk b4 ;; \
 	  w)    one w 260 wt G vdk ;; \
 	  *) echo "fmt: unknown scenario $$1"; false ;; esac; }; \
-	fail=0; set -- $(FMT); \
+	fail=0; set -- $(filter $(FMT_$(subst fmt-,,$@)),$(FMT)); \
 	while [ $$# -gt 0 ]; do \
 	  sc $$1 > $(FO)/$$1.log 2>&1 & p1=$$!; a=$$1; shift; \
 	  if [ $(J) -gt 1 ] && [ $$# -gt 0 ]; then sc $$1 > $(FO)/$$1.log 2>&1 & p2=$$!; b=$$1; shift; else p2=; b=; fi; \
@@ -745,10 +752,14 @@ os9-short:
 #           --seekpoll, BOOTed: 34 seeks polled every 17 cycles at all phases,
 #           status and track reads at the ticks of stepping and final events
 # OS9S='...' selects; J as above.  Restart-safe: a scenario whose
-# out_os9/<name>.log already says PASS (an interrupted run) is not run again
-# (make clean or rm -rf out_os9 for a fresh run; the gate scripts do).  ~1 h each on the RTL: in the
-# full tier of tools/gates.sh (os9-short in the smoke tier).
-O9 := out_os9
+# out_os9-N/<name>.log already says PASS (an interrupted run) is not run again
+# (make clean or rm -rf out_os9-N for a fresh run; the gate scripts do).  ~1 h each on the RTL: in the
+# full tier of tools/gates.sh (os9-short in the smoke tier).  os9 runs os9-1, os9-2
+# (each < 2 h for tools/gates.sh, by frames run): OS9S's scenarios in OS9S_1, the rest in os9-2
+O9 = out_$@
+OS9S_1 := seek v12 nitro
+OS9S_2 = $(filter-out $(OS9S_1),$(OS9S))
+.PHONY: os9-1 os9-2
 OS9D ?= $(or $(D32_REF),$(ROOT)/../ref)/os9
 OS9S ?= seek v12 nitro nitro51 b09 flex
 K9V := 130:BOOT\n;1089:86/10/31 12:00:00\n;1224:DIR\n;1477:MDIR\n;1674:FREE\n;1923:COPY STARTUP X\n;2437:DIR\n;2679:LIST X\n;2945:PROCS\n
@@ -757,7 +768,8 @@ K9M := 130:BOOT\n;1111:2004/11/28 12:00:00\n;1454:DIR\n;1750:FREE\n;2013:COPY ST
 K9B := 130:BOOT\n;1089:86/10/31 12:00:00\n;1224:LOAD /D1/CMDS/BASIC09\n;1965:BASIC09\n;2045:DIR\n;2095:MEM\n;2145:$$DIR /D1\n;2436:BYE\n
 K9S := 130:BOOT\n;1089:86/10/31 12:00:00\n;1224:DIR\n
 K9F := 130:BOOT\n;420:10,31,86\n;1050:\n
-os9: $(B)/Vdragon_core
+os9: os9-1 os9-2
+os9-1 os9-2: $(B)/Vdragon_core
 	@mkdir -p $(O9); python3 $(ROOT)/tools/dos/mkdisk.py $(O9)/SEEK.dsk --seekpoll || exit 1; \
 	for f in OS9-1 NITR09 NITR0951 BASIC09 FLEXV132; do \
 	  [ -f $(OS9D)/$$f.DSK ] || { echo "os9: $(OS9D)/$$f.DSK missing"; exit 1; }; \
@@ -791,7 +803,7 @@ os9: $(B)/Vdragon_core
 	  flex)    one flex 1700 '$(K9F)' FLEXV132 ;; \
 	  seek)    one seek 540 '130:BOOT\n' SEEK ;; \
 	  *) echo "os9: unknown scenario $$1"; false ;; esac; }; \
-	fail=0; set -- $(OS9S); \
+	fail=0; set -- $(filter $(OS9S_$(subst os9-,,$@)),$(OS9S)); \
 	ok() { grep -q 'tracediff: PASS' $(O9)/$$1.log 2> /dev/null && ! grep -q DIFFERENT $(O9)/$$1.log; }; \
 	while [ $$# -gt 0 ]; do \
 	  if ok $$1; then echo "$$1: PASS kept from an interrupted run (out_os9/$$1.log)"; cat $(O9)/$$1.log; shift; continue; fi; \
@@ -844,10 +856,20 @@ $(DBGT): $(B)/Vdragon_core
 # within two SAM cycles); the BASIC workloads also check the 1x window
 # against XRoar's (tools/m12) and the speed-up against hotspot-jit.md's
 # model (TOL %).  turbo-short (smoke): cputest part 0 and PRINT 1+1.
+# turbo runs turbo-1..5 (each < 2 h for tools/gates.sh, by frames run; sort alone
+# is 5 x 6000; out_turbo-N): TURBOS's scenarios in TURBOS_1..4, the rest in turbo-5
 TURBOS ?= cpu m2 sw firq dos tape dbg d64 coco for arith fp print str gfx sort fdos frsdos
-.PHONY: turbo turbo-short
-turbo: $(B)/Vdragon_core $(B)/cocous/Vdragon_core $(COROM)
-	ROOT=$(ROOT) B=$(B) sh $(ROOT)/tools/turbo/run.sh out_turbo $(TURBOS)
+TURBOS_1 := sort
+TURBOS_2 := m2 sw for arith
+TURBOS_3 := cpu firq dos fp print
+TURBOS_4 := tape dbg d64 str gfx
+TURBOS_5 = $(filter-out $(TURBOS_1) $(TURBOS_2) $(TURBOS_3) $(TURBOS_4),$(TURBOS))
+.PHONY: turbo turbo-short turbo-1 turbo-2 turbo-3 turbo-4 turbo-5
+turbo: turbo-1 turbo-2 turbo-3 turbo-4 turbo-5
+turbo-1 turbo-2 turbo-3 turbo-4: $(B)/Vdragon_core
+turbo-5: $(B)/Vdragon_core $(B)/cocous/Vdragon_core $(COROM)
+turbo-1 turbo-2 turbo-3 turbo-4 turbo-5:
+	ROOT=$(ROOT) B=$(B) sh $(ROOT)/tools/turbo/run.sh out_$@ $(filter $(TURBOS_$(subst turbo-,,$@)),$(TURBOS))
 turbo-short: $(B)/Vdragon_core
 	ROOT=$(ROOT) B=$(B) sh $(ROOT)/tools/turbo/run.sh out_turbo cpu0 m2
 # M10.3 fast media (the turbo scenarios fdos, frsdos: DragonDOS at 1x and 16x,
@@ -856,14 +878,19 @@ turbo-short: $(B)/Vdragon_core
 fastdisk: $(B)/Vdragon_core $(B)/cocous/Vdragon_core $(COROM)
 	ROOT=$(ROOT) B=$(B) sh $(ROOT)/tools/turbo/run.sh out_fastdisk fdos frsdos
 # M10.2b: the same scenarios on dragon_core DEAD1 = 1 (dead cycles in 1 clk)
+# turbo-d1 runs turbo-d1-1, turbo-d1-2 (each < 2 h for tools/gates.sh; out_turbo-d1-N):
+# TURBOS_D1's scenarios in TURBOS_D1_1, the rest in turbo-d1-2
 TURBOS_D1 ?= cpu m2 dbg firq for fp print sort
-.PHONY: turbo-d1
+TURBOS_D1_1 := sort
+TURBOS_D1_2 = $(filter-out $(TURBOS_D1_1),$(TURBOS_D1))
+.PHONY: turbo-d1 turbo-d1-1 turbo-d1-2
 $(B)/d1/Vdragon_core: tb.cpp $(ROOT)/fw/caswr.c $(ROOT)/fw/caswr.h $(ROOT)/tools/dw/dwserver.h $(RTL) $(ROOT)/rtl/lint.vlt $(B)/ram_init.hex
 	mkdir -p $(B)/d1
 	verilator --cc --exe --build -j 2 $(VFLAGS) --top-module dragon_core -GDEAD1=1 \
 	  -GRAM_INIT='"$(abspath $(B)/ram_init.hex)"' -Mdir $(B)/d1/obj $(RTL) $(abspath tb.cpp) $(ROOT)/fw/caswr.c -o ../Vdragon_core
-turbo-d1: $(B)/d1/Vdragon_core
-	D1=1 TOL=10 ROOT=$(ROOT) B=$(B) sh $(ROOT)/tools/turbo/run.sh out_turbo-d1 $(TURBOS_D1)
+turbo-d1: turbo-d1-1 turbo-d1-2
+turbo-d1-1 turbo-d1-2: $(B)/d1/Vdragon_core
+	D1=1 TOL=10 ROOT=$(ROOT) B=$(B) sh $(ROOT)/tools/turbo/run.sh out_$@ $(filter $(TURBOS_D1_$(subst turbo-d1-,,$@)),$(TURBOS_D1))
 # M10.3 fast media under OS-9 (turbo scenario fos9: BOOT, COPY at 1x = XRoar's
 # image, at 16x --fastdisk = 1x's screen and image; ~1 h; per-branch gate for
 # FDC and turbo changes)

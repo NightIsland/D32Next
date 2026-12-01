@@ -59,6 +59,12 @@
 # firmware change re-runs only the board gates that show what it changed.
 # A hit by the full key adds the narrow key if it is missing.
 # The firmware build's own checks (stack >= 3 KiB) are in the fw tier.
+# Split gates (user, 1 Dec: every gate under 2 h, idle containers are
+# reclaimed): system turbo = turbo-1..5, turbo-d1 = turbo-d1-1..2, fmt =
+# fmt-1..3, os9 = os9-1..2; board roms = roms-1..3 (the Makefiles' aggregates
+# of their parts).  The full tier runs the parts, a GATES entry naming the
+# whole runs its parts (each cached on its own), and FWSCOPE naming the whole
+# names its parts.  board fmt (one RTL run, ~2.3 h) is not split.
 #
 # Rebase-then-gate: a branch rebases onto current master before its final
 # targeted gates + smoke, so the merge is a fast-forward of the tested tree
@@ -122,11 +128,15 @@ U="sim/vdg:test sim/hdmi:all sim/pia:test sim/sam:test"
 case $T in
 smoke) A="sim/system:cmp sim/system:m2 sim/system:dbgbp sim/system:fmt-short sim/system:os9-short sim/system:media-short sim/system:turbo-short $U"
        B="sim/board:lint sim/board:lint-coco sim/board:synth sim/board:depth sim/board:fmt-short sim/system:coco-short" ;;
-full)  A=$(for t in cmp m2 cart warm ghost cputest dbgbp dbgstep dbgedit dbgbrk dbgmut dbgwp dbghist tape tapefast dos media rec cue rate d64 coco fmt os9 turbo turbo-d1 os9fast mmu mmuoff os9l2 tmgtest; do printf 'sim/system:%s ' $t; done)
-       B="$(for t in lint lint-coco all cocoall roms e2e rec tapefast ce-mutant xadc dbg dbgfb rstvid turbo turbo-d1 synth synth-coco depth depth-coco os9 fmt mmu; do printf 'sim/board:%s ' $t; done)$U tools/os9dw:all" ;;
+full)  A=$(for t in cmp m2 cart warm ghost cputest dbgbp dbgstep dbgedit dbgbrk dbgmut dbgwp dbghist tape tapefast dos media rec cue rate d64 coco fmt-1 fmt-2 fmt-3 os9-1 os9-2 turbo-1 turbo-2 turbo-3 turbo-4 turbo-5 turbo-d1-1 turbo-d1-2 os9fast mmu mmuoff os9l2 tmgtest; do printf 'sim/system:%s ' $t; done)
+       B="$(for t in lint lint-coco all cocoall roms-1 roms-2 roms-3 e2e rec tapefast ce-mutant xadc dbg dbgfb rstvid turbo turbo-d1 synth synth-coco depth depth-coco os9 fmt mmu; do printf 'sim/board:%s ' $t; done)$U tools/os9dw:all" ;;
 gates|fw) [ -n "$GATES" ] || [ $T = fw ] || { sed -n '2,10p' "$0"; exit 2; }
        A=; B=; [ $T = fw ] && B=sim/board:helper
-       for g in $GATES; do case $g in sim/system:*) A="$A $g" ;; *) B="$B $g" ;; esac; done ;;
+       for g in $GATES; do case $g in   # a split gate runs its parts (header)
+           sim/system:turbo) g=$(seq -f "$g-%g" 5) ;;
+           sim/system:fmt|sim/board:roms) g=$(seq -f "$g-%g" 3) ;;
+           sim/system:turbo-d1|sim/system:os9) g=$(seq -f "$g-%g" 2) ;; esac
+           for g in $g; do case $g in sim/system:*) A="$A $g" ;; *) B="$B $g" ;; esac; done; done ;;
 *)     sed -n '2,10p' "$0"; exit 2 ;;
 esac
 S=$G/$T.txt
@@ -173,7 +183,7 @@ lane() { for g; do d=${g%%:*}; t=${g#*:}; l=$G/$(basename $d)_$t.log; s=$(date +
     grep -q "^PASS $d $t " "$S" && continue
     f=$(case $d in sim/system|sim/board) ;; *) unset XROAR ;; esac; fp)
     n=; [ $d = sim/board ] && n=$(NOFW=1 fp)   # the narrow key (header)
-    k="$t $f"; [ -n "$FWSCOPE" ] && [ -n "$n" ] && ! echo " $FWSCOPE " | grep -q " $t " && k="$t@nofw $n"
+    k="$t $f"; [ -n "$FWSCOPE" ] && [ -n "$n" ] && ! echo " $FWSCOPE " | grep -qE " ($t|${t%-[1-9]}) " && k="$t@nofw $n"
     if [ -z "$NOCACHE" ] && h=$(cat "$C" "$SC" 2> /dev/null | grep -m1 "^$d $k PASS "); then
         echo "PASS $d $t 0s (cached $(echo $h | cut -d" " -f7))" >> "$S"
         # a hit by the full key records the narrow key too (so older PASSes gain one)
@@ -183,7 +193,7 @@ lane() { for g; do d=${g%%:*}; t=${g#*:}; l=$G/$(basename $d)_$t.log; s=$(date +
     # a gate's own outputs only (coco-short runs in lane B in the smoke tier);
     # cleared before the run too, so a stale summary line is never read
     case $d:$t in sim/system:cmp) o=out ;; sim/system:cputest) o=out_cpu ;; sim/system:dbg*) o=out_dbg ;; sim/system:*) o=out_${t%-short} ;; *) o= ;; esac
-    [ -n "$o" ] && rm -rf "$R/sim/system/$o"
+    [ -n "$o" ] && rm -rf "$R/sim/system/$o" "$R/sim/system/$o"-[1-9]   # -N: a split gate's parts (fmt-short)
     # the unit sims use XROAR as the XRoar source directory: not the binary
     if (cd "$R/$d" && case $d in sim/system|sim/board) ;; *) unset XROAR ;; esac && make J=1 "$t") > "$l" 2>&1
     then r=PASS; else r=FAIL; fi
@@ -195,7 +205,7 @@ $d $t@nofw $n $c}"
         echo "$c" >> "$C"; (flock 9; echo "$c" >&9) 9>> "$SC"
     elif [ $r = PASS ]; then r="PASS (inputs changed during the run: not cached)"; fi
     echo "$r $d $t ${e}s" | sed 's/^\(PASS\) (\(.*\)) \(.*\)/\1 \3 (\2)/' >> "$S"
-    [ -n "$o" ] && rm -rf "$R/sim/system/$o"
+    [ -n "$o" ] && rm -rf "$R/sim/system/$o" "$R/sim/system/$o"-[1-9]
     [ $d = sim/board ] && find "$R/sim/board/out" \( -name 'bus*.txt' -o -name 'frames.bin' -o -name 'events.txt' -o -name '*.img' \) -print0 2>/dev/null | xargs -0 rm -f
     done; }
 s0=$(date +%s)

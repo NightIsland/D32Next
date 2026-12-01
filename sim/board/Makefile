@@ -525,7 +525,13 @@ rec: $(B)/nce/Vks3_board
 #           the menu opens on the ROM page, which picks the BASIC ROM from
 #           D:/ROMS/D32.ROM (card list, folders; romhome2.script), saved as
 #           rom=1:/ROMS/D32.ROM in C:'s machines/dragon/d32next.cfg
-roms: romfw romsd rom12a romnone rom64 romsel romcoco romhome
+# roms runs roms-1..3 (each < 2 h for tools/gates.sh; 1 Dec: romsel 38 min,
+# romcoco 27, rom12a 14, rom64 13, romhome 8, romfw 7, romsd 6, romnone 0.4)
+.PHONY: roms-1 roms-2 roms-3
+roms: roms-1 roms-2 roms-3
+roms-1: romsel
+roms-2: romsd romcoco romhome
+roms-3: romfw rom12a romnone rom64
 ROMRUN = $(B)/dos/Vks3_board --rom $(ROM) --dos $(DOS) --frames 100000 --no-ce --sd0 out/$@/external.img \
 	  --sd1 out/$@/internal.img:sdsc --fwcfg --bus out/$@/bus --out out/$@
 ROMLOG = > out/$@/log.txt || { tail -n 40 out/$@/log.txt; exit 1; }; grep -E "^fw: rom|^rom:|^bus|^rom port|^helper: stack|^clock|^video: [0-9]|RESULT" out/$@/log.txt
