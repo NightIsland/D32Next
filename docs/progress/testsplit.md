@@ -1,52 +1,53 @@
-# testsplit: every gate under 2 h (user, 1 Dec)
+# testsplit: every gate under 2 h (user, 1 Dec) -- PARKED
+
+PARKED 1 Dec 22:25 (v1.1 release): runs 1-2 killed (their own process groups),
+runs 3-4 never started.  Resume after the release from here.
 
 ## Resume after interruption
-1. `cd /home/claude/testsplit && rm -rf sim/*/build`
-2. `git log --oneline -3`; `cat sim/gates/gates.txt` (PASS lines are kept:
-   gates.sh skips them; a run that stopped has no DONE line).
-3. `pgrep -f 'tools/gates.sh'` empty: restart the remaining runs (below) with
-   setsid nohup and a run_in_background waiter; never two runs in this dir.
+1. `cd /home/claude/testsplit && rm -rf sim/*/build` (and in /home/claude/testsplit-b)
+2. `git log --oneline -3`; results so far: sim/gates/run1.txt here,
+   /home/claude/testsplit-b/sim/gates/run2.txt (copies of gates.txt).
+3. Before a new run: `rm sim/gates/gates.txt` in that worktree (it holds
+   old-definition turbo-1/turbo-2 PASS lines that gates.sh would skip).
+4. Never two runs in one dir; at most 2 runs on the container (time proof);
+   setsid nohup + a run_in_background waiter re-armed until DONE.
 
 ## Task
-Split the gates over 2 h into parts of <= ~90 min: system turbo (360 min),
-fmt (201), turbo-d1 (157), os9 (123); board roms (179), fmt (141).
-Original names stay as aggregates; gates.sh full tier + area table use parts.
+Split the gates over 2 h into parts of <= ~90 min, original names kept as
+aggregates; gates.sh full tier, GATES and FWSCOPE use the parts.
 
-## Done
-- Design: each part filters the scenario list (TURBOS, FMT, OS9S,
-  TURBOS_D1); the last part takes every scenario not named in an earlier
-  one, so the union = the list by construction and FMT=/OS9S= overrides
-  (fmt-short, os9-short) still work.  Out dir per part: out_<part>.
-- Split by cost (simulated frames; roms by the 1 Dec tapefast mtimes:
-  romsel 2282 s, romcoco 1600, rom12a 811, rom64 794, romhome 460,
-  romfw 400, romsd 375, romnone 23).
+## Done (head: 26268dc code, progress notes after it; on origin/main 6759570)
+- system turbo = turbo-1..10, turbo-d1 = turbo-d1-1..5, fmt = fmt-1..3,
+  os9 = os9-1..2; board roms = roms-1..3.  Each part filters the scenario
+  list (last part = the rest), so union = list; sort split by speed via
+  tools/turbo/run.sh BT (turbo-1 / turbo-d1-1 x2 x4, turbo-6 / turbo-d1-3
+  x8 x16; each repeats the 1x run and its checks).
+- Coverage (e2444c8): make -n old target vs union of parts: same lines
+  (out dir, list normalized; roms exact).  Re-check needed for 26268dc.
+- Measured 1 Dec, 2 CPUs at load 3-4 (d64fast's run alongside): BASIC
+  workloads 60-70 min each, sw 41, firq 14, tape 17, m2 13; old whole sort
+  131 min, old m2+sw+for+arith 177 min (both superseded).
 
-- Makefiles + gates.sh (e2444c8, on origin/main 6759570).  Coverage: make -n
-  of the old target (HEAD~ Makefile) vs the union of the parts: same lines
-  (out dir and list normalized; roms exact); lists: turbo sort|m2 sw for
-  arith|cpu firq dos fp print|tape dbg d64 str gfx|coco fdos frsdos;
-  turbo-d1 sort|cpu m2 dbg firq for fp print; fmt g10|s12 f10|t12 f12v;
-  os9 seek v12 nitro|nitro51 b09 flex; roms romsel|romsd romcoco romhome|
-  romfw rom12a romnone rom64.
+## Gates passed (wall time)
+- board roms-1 2333 s, roms-2 3462 s, roms-3 3630 s (e2444c8)
+- system turbo-1 5180 s (f915c88, same def), turbo-6 4736 s (same def; "not
+  cached": checkout moved mid-run), turbo-3 5624 s, turbo-4 5497 s (26268dc)
 
-## In progress / next
-- 26268dc: turbo = turbo-1..10, turbo-d1 = turbo-d1-1..5 (one BASIC workload
-  per part; measured at load 4: BASIC 60-70 min each, sw 41, m2 13; old
-  full sort 131 min).  turbo-1 (sort x2 x4) PASSed on f915c88 = same def.
-- Run 1 (here, PID 1153): ..., turbo-2 (OLD def, timing only), turbo-3 (new),
-  fmt-1, os9-1, turbo-d1-1.  Run 2 (testsplit-b, PID 6161): turbo-1, turbo-6,
-  turbo-4, turbo-5, fmt-2, fmt-3, os9-2.
-- Run 3 (here, after run 1 DONE; run1.txt keeps run 1's results): turbo-2
-  turbo-7 turbo-8 turbo-d1-2 turbo-d1-4.  Run 4 (testsplit-b, after run 2;
-  run2.txt): turbo-9 turbo-10 turbo-d1-3 turbo-d1-5.  Then smoke here,
-  coverage re-check (make -n), remove testsplit-b (git worktree remove).
-
-## Re-run commands
-cd <worktree>; setsid nohup env GATES='sim/system:<part> ...' sh tools/gates.sh > sim/gates/runN.log 2>&1 &
-Results: sim/gates/gates.txt (+ run1.txt / run2.txt) in each worktree.
-
-## Gates passed
-- roms-1 2333 s, roms-2 3462 s, roms-3 3630 s; turbo-1 5180 s (load 4)
+## Still to run
+- here:  GATES='sim/system:fmt-1 sim/system:os9-1 sim/system:turbo-d1-1 sim/system:turbo-2 sim/system:turbo-7 sim/system:turbo-8 sim/system:turbo-d1-2 sim/system:turbo-d1-4'
+- testsplit-b (git checkout --detach testsplit first):
+  GATES='sim/system:turbo-5 sim/system:fmt-2 sim/system:fmt-3 sim/system:os9-2 sim/system:turbo-9 sim/system:turbo-10 sim/system:turbo-d1-3 sim/system:turbo-d1-5'
+  (fmt-1, turbo-5 were cut off mid-run: no result)
+- cmd: setsid nohup env GATES='...' sh tools/gates.sh > sim/gates/runN.log 2>&1 &
+- then: make -n coverage re-check for turbo/turbo-d1 (old HEAD~N Makefile vs
+  the union of the parts, BT and out dir normalized); rebase onto
+  origin/main; `sh tools/gates.sh smoke` here; git worktree remove
+  /home/claude/testsplit-b; report.
 
 ## Pitfalls
-- board fmt is one RTL run (fmt.script, DSKINIT1,2 via the menu): not split.
+- board fmt is one RTL run (fmt.script, DSKINIT1,2 via the menu, 141 min
+  recorded): not split; report it.
+- fmt/os9 parts are untested for time yet: fmt-1 (g10, 8500 frames) may be
+  near 90 min under load; split further if a part goes over ~100 min.
+- CLAUDE.md's example FWSCOPE='helper roms' GATES='sim/board:roms' still
+  works (gates.sh expands roms to its parts; FWSCOPE matches the base name).
