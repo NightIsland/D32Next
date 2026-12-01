@@ -25,7 +25,10 @@
 // (`sk`, CPU cycles) and advances the tape at each simulated PIA read by sk
 // x 16 ticks through the player's fast-forward port (XRoar
 // do_skip_read_time), then by the rest at the end; `lvl`/`eot` are XRoar's
-// in_pulse (eot: < 0, the player has stopped at the end of the tape).
+// in_pulse (eot: < 0, the player has stopped at the end of the tape).  A
+// read whose skip ends inside the running pulse (sk x 16 < its remaining
+// width) leaves the level as it is: the skip is kept and applied with the
+// next one (advancing is additive), so such a sample takes 2 clks.
 // Every flop changes only in ce clks (ce = the core's cep).
 `default_nettype none
 
@@ -50,11 +53,12 @@ module cas_fast (
     output wire        sub,           // read at addr is answered with sub_d
     output reg  [7:0]  sub_d,
     output wire        hold,          // CAS player held
-    output reg         ff_go /*verilator public_flat_rd*/ = 1'b0,  // CAS player fast-forward by ff_n ticks
-    output reg  [23:0] ff_n /*verilator public_flat_rd*/ = 24'd0,
+    output reg         ff_go = 1'b0,  // CAS player fast-forward by ff_n ticks
+    output reg  [23:0] ff_n = 24'd0,
     input  wire        ff_busy,
     input  wire        p_active,      // CAS player: a pulse is running (else end of tape)
-    input  wire        p_level
+    input  wire        p_level,
+    input  wire [22:0] p_cnt          // its remaining ticks - 1 (XRoar in_pulse_width - 1)
 );
 
 localparam [4:0] IDLE = 5'd0, ADV = 5'd1, ADW = 5'd2, W_S = 5'd3, W_C = 5'd4, P0 = 5'd5, P1 = 5'd6,
@@ -137,6 +141,8 @@ wire [7:0] cc_ad  = {cc[7:6], dec_bc[4] ^ adr60[4], cc[4], adr60[7], adr60[7:0] 
 wire [8:0] mx     = {1'b0, pw} - {1'b0, maxpw};                         // L_BDC3: CMPB <maxpw; BHI
 wire [7:0] cc_bit = f_sub(cc[7:4], pw - 8'd1, mincw);                        // bitin: DECB; CMPB <mincw
 wire [7:0] inc_bc = bc + 8'd1;
+wire [7:0] cc_mn  = f_sub(cc[7:4], pw, minpw);                         // L_BDC3: CMPB <minpw
+wire [7:0] cc_60  = f_sub(cc[7:4], inc_bc, 8'h60);                     // L_BDF3: INC bcount; LDA; CMPA #$60
 wire       bhi    = !(cc[2] | cc[0]);
 
 
@@ -175,7 +181,11 @@ always @(posedge clk)
         ADV: begin ff_go <= 1'b1; ff_n <= {sk, 4'd0}; sk <= 20'd0; st <= ADW; end   // do_skip_read_time (16 ticks a cycle)
         ADW: if (!ff_go && !ff_busy) begin lvl <= p_level; eot <= !p_active; st <= adr; end
         // tape_wait_p0 (wt = 1: until in_pulse) / tape_wait_p1 (wt = 0)
-        W_S: begin sk <= sk + 20'd18; pw <= pw + 8'd1; adr <= W_C; st <= ADV; end   // BSR, INC, LDB
+        W_S: begin                                                      // BSR, INC, LDB; then the PIA read
+                sk <= sk + 20'd18; pw <= pw + 8'd1;
+                if (eot || {sk + 20'd18, 4'd0} > {1'b0, p_cnt}) begin adr <= W_C; st <= ADV; end
+                else st <= W_C;                                         // within the pulse: level as it is, the skip kept for later
+             end
         W_C: if (eot) st <= wr;
              else if (lvl == wt) begin sk <= sk + 20'd15; st <= wr; end  // RORB RTS, Bcc, RTS
              else begin sk <= sk + 20'd10; st <= W_S; end
@@ -188,7 +198,7 @@ always @(posedge clk)
              else begin                                                 // [BRA] LDB CMPB BHI
                 st <= cr;
                 if (!(mx[7:0] == 8'd0 || mx[8])) begin bc <= 8'd0; cc <= {cc[7:4], 4'b0100}; sk <= sk + (ct ? 20'd25 : 20'd22); end
-                else begin cc <= f_sub(cc[7:4], pw, minpw); sk <= sk + (ct ? 20'd23 : 20'd20); end
+                else begin cc <= cc_mn; sk <= sk + (ct ? 20'd23 : 20'd20); end
              end
         // bitin (tape_wait_2p: CLR, TST, BNE)
         B0:  begin pw <= 8'd0; sk <= sk + 20'd22; pt <= bp == 8'd0; pr <= B1; st <= P0; end
@@ -207,7 +217,7 @@ always @(posedge clk)
         Y_DEFp: begin sk <= sk + 20'd3; st <= bhi ? Y_DFF : Y_DF3; end
         Y_DF3: if (eot) st <= FIN; else begin sk <= sk + 20'd7; ct <= 1'b0; cr <= Y_DF3p; st <= C0; end
         Y_DF3p: if (cc[0]) begin sk <= sk + 20'd3; st <= Y_E03; end
-             else begin bc <= inc_bc; ph <= inc_bc; cc <= f_sub(cc[7:4], inc_bc, 8'h60); sk <= sk + 20'd18; st <= Y_E0D; end
+             else begin bc <= inc_bc; ph <= inc_bc; cc <= cc_60; sk <= sk + 20'd18; st <= Y_E0D; end
         Y_DFF: if (eot) st <= FIN; else begin sk <= sk + 20'd7; ct <= 1'b0; cr <= Y_DFFp; st <= C0; end
         Y_DFFp: begin sk <= sk + 20'd3; st <= bhi ? Y_DEF : Y_E03; end
         Y_E03: if (eot) st <= FIN; else begin sk <= sk + 20'd7; ct <= 1'b1; cr <= Y_E03p; st <= C0; end

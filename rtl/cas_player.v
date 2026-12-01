@@ -103,6 +103,7 @@ module cas_player (
     input  wire [23:0] ff_n,
     output wire        ff_busy,
     output wire        active_o,      // a pulse is running (motor on: else end of tape)
+    output wire [22:0] cnt_o,         // its remaining ticks - 1 while held
     output reg         level /*verilator public_flat_rd*/ = 1'b1,  // tape level >= 0.5
     output reg         motor = 1'b0,
     output wire        rd_req,
@@ -197,6 +198,7 @@ always @(posedge clk)
 
 assign ff_busy  = ff_left != 24'd0;
 assign active_o = active;
+assign cnt_o    = cnt;
 
 // Prefetch (loads in any clk: ce_excl).  An answer to a request made before a
 // cold reset or a tape change is dropped.  Plain: the byte at pos.  CUE: the

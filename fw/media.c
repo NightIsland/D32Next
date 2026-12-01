@@ -9,7 +9,8 @@
 //   pages  12-13   machine ROMs, loaded here (M5d)
 //   page   14      Next firmware config page (256 B at 0, read by the board at
 //                  power-on); from 0x800 the helper's buffers (M5h, media.h):
-//                  transfer buffer 0x038800, menu entries 0x039000-0x03BFFF
+//                  media slots 0x038100 (tapefast), transfer buffer 0x038800,
+//                  menu entries 0x039000-0x03BFFF
 //   page   15      d32next.cfg as the Next firmware loaded it (core.cfg
 //                  resource=, romsimp; main.c copies it), then the Dragon
 //                  64 IC18 ROM (M6; page 12: IC17)
@@ -67,7 +68,7 @@ _Static_assert(MON_BASE >= 0x112000u && MON_BASE + MON_MAX <= SLOT_DRV(0), "moni
 #define WB_IDLE      (2 * TIMER_HZ)        // write-back after 2 s without new writes
 #define POLL         (TIMER_HZ / 20)
 
-struct mslot mslot[M_SLOTS];
+_Static_assert(M_SLOTS * sizeof mslot[0] <= 0x700, "media slots exceed their SRAM area");
 const char *media_msg = "";
 static uint32_t ctrl;                      // CTRL shadow
 static uint8_t tape_unseen;                // tape ejected, the core hasn't run since
@@ -542,34 +543,27 @@ static const uint32_t nt[16] = { 0x00000000, 0x1db71064, 0x3b6e20c8, 0x26d930ac,
 
 // tapefast (1 Dec): fast tape loading, XRoar 1.12.1's tape "fast" ROM
 // intercepts (rtl/cas_fast.v; docs/investigations/tape-fast.md).  As XRoar,
-// only for a BASIC ROM whose CRC-32 has a symbol table in its rom.c ("dragon":
-// D32 BASIC, D64 IC17 32K BASIC incl. the 200-E's; "bas10".."bas13": Colour
-// BASIC): its addresses from symtab.c; the short-leader flag from the tape:
-// fewer $55/$AA bytes at the start than 114 (Dragon) / 130 (CoCo) (tape_cas.c
-// leader_count; a CUE table that starts with a silence counts 0).  Media
-// registers 0x020-0x025 (dragon_core.v).  Called after the ROMs are loaded,
-// a tape is mounted and the setting changes.
+// only with a BASIC ROM whose CRC-32 has a symbol table in its rom.c
+// ("dragon": D32 BASIC, D64 IC17 incl. the 200-E's; "bas10".."bas13": Colour
+// BASIC; the core has those addresses).  Short leader: fewer $55/$AA bytes
+// at the start than 114 (Dragon) / 130 (CoCo) (tape_cas.c leader_count; a
+// CUE table that starts with a silence counts 0).  Media register 0x020.
+// Called after the ROMs are loaded, a tape is mounted, the setting changes.
 void tape_fast(void)
 {
-    static const uint32_t kd[] = { 0xe3879310, 0xff7bf41e, 0x9c7eed69, 0x84f68bf9, 0x60a4634c, 0xee33ae92, 0x95af0a0a },
-                          kc[] = { 0x00b50aaa, 0x6270955a, 0x54368805, 0xd8f4d15e, 0xd918156e, 0xd11b1c96 };
-    const volatile uint8_t *r = SRAM + PG_ROM + (coco ? 8192 : 0), *t = SRAM + SLOT_TAPE;
-    uint32_t c = ~0u, ok = 0, n = mslot[M_TAPE].size, p = 0, lead = 0, cue = MR(0x01e);
-    for (uint32_t i = 0; i < (coco ? 8192u : 16384u); i++) { c ^= r[i]; c = c >> 4 ^ nt[c & 15]; c = c >> 4 ^ nt[c & 15]; }
-    for (int i = 0; i < (coco ? 6 : 7); i++) ok |= ~c == (coco ? kc : kd)[i];
-    if (cue) {                                 // the first entry after the bit timings (cas_player.v)
-        const volatile uint8_t *e = t + cue;
+    static const uint32_t k[] = { 0xe3879310, 0xff7bf41e, 0x9c7eed69, 0x84f68bf9, 0x60a4634c, 0xee33ae92, 0x95af0a0a,
+                                  0x00b50aaa, 0x6270955a, 0x54368805, 0xd8f4d15e, 0xd918156e, 0xd11b1c96 };
+    const volatile uint8_t *r = SRAM + PG_ROM + coco * 8192, *t = SRAM + SLOT_TAPE, *e = t + MR(0x01e);
+    uint32_t c = ~0u, ok = 0, n = mslot[M_TAPE].size, p = 0;
+    for (uint32_t i = 0; i < 16384u >> coco; i++) { c ^= r[i]; c = c >> 4 ^ nt[c & 15]; c = c >> 4 ^ nt[c & 15]; }
+    for (int i = coco * 7; i < 7 + coco * 6; i++) ok |= ~c == k[i];
+    if (e != t) {                              // the first entry after the bit timings (cas_player.v)
         while (*e == 3) e += 7;
-        p = *e == 2 ? e[1] | e[2] << 8 | e[3] << 16 : n;
+        p = *e == 2 ? (uint32_t)(e[1] | e[2] << 8 | e[3] << 16) : n;
     }
-    while (p < n && (t[p] == 0x55 || t[p] == 0xaa)) { lead++; p++; }
-    MR(0x021) = coco ? 0xa782a7d1 : 0xbdedbdd7;   // sync_leader, motor_on_delay
-    MR(0x022) = coco ? 0xa755a769 : 0xbda5bd99;   // BITIN, p0_wait_p1
-    MR(0x023) = coco ? 0xa749 : 0xbdad;           // CBIN
-    MR(0x024) = coco ? 0x8f848283 : 0x92848382;   // mincw1200, bphase, bcount, pwcount
-    MR(0x025) = coco ? 0x8a9091 : 0x959493;       // motor_delay, maxpw1200, minpw1200
-    MR(0x020) = (fasttape && ok) | (lead < (coco ? 130u : 114u)) << 1 | !coco << 2;
-    con_puts(fasttape ? ok ? "tape: fast loading on\n" : "tape: fast loading off (ROM unknown)\n" : "tape: fast loading off\n");
+    uint32_t p0 = p;
+    while (p < n && (t[p] == 0x55 || t[p] == 0xaa)) p++;
+    MR(0x020) = (fasttape && ok) | (p - p0 < (coco ? 130u : 114u)) << 1;
 }
 
 int media_roms(int force)                      // force: the menu changed the choice (saved here)

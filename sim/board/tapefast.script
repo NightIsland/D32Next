@@ -1,0 +1,72 @@
+# sim/board fast tape loading (make tapefast; mkcards.py cards): F11, Down to
+# "Fast tape", Enter: on (fw/media.c tape_fast: D32 BASIC's CRC known); Up
+# to Tape, mount tapes/TEST.CAS; CLOAD"HELLO" must be done within 0.6 s (real
+# time: ~3 s), RUN prints TAPE OK 42.  Then Fast tape off again (saved).
+wait C: mounted
+wait ready
+menu 0
+screen OK
+
+ps2 78 f0 78
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+osd 18  Fast tape  off
+ps2 5a f0 5a
+wait cfg: saved
+wait osd ready
+osd 18  Fast tape  on
+ps2 e0 75 e0 f0 75
+wait osd ready
+ps2 e0 75 e0 f0 75
+wait osd ready
+ps2 e0 75 e0 f0 75
+wait osd ready
+ps2 e0 75 e0 f0 75
+wait osd ready
+ps2 e0 75 e0 f0 75
+wait osd ready
+ps2 e0 75 e0 f0 75
+wait osd ready
+ps2 e0 75 e0 f0 75
+wait osd ready
+ps2 e0 75 e0 f0 75
+wait osd ready
+ps2 e0 75 e0 f0 75
+wait osd ready
+ps2 e0 75 e0 f0 75
+wait osd ready
+ps2 e0 75 e0 f0 75
+wait osd ready
+attr 7 1 58
+ps2 5a f0 5a
+wait osd ready
+dump browse

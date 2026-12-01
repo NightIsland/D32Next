@@ -17,8 +17,9 @@ struct mslot {
     uint16_t hsize;         // JVC header bytes (size % 128, as the core takes it)
     uint8_t ro;             // never written back (read-only file / VDK flag)
 };
-extern struct mslot mslot[M_SLOTS];
 // helper buffers in SRAM page 14 (M5h; the config block is its first 256 B)
+#define SLOT_MSLOT  0x038100u          // the media slots (tapefast, 1 Dec: out of the helper's BRAM), < 1792 B
+#define mslot ((struct mslot *)(SRAM + SLOT_MSLOT))   // (cleared by main() at start-up)
 #define SLOT_HBUF   0x038800u          // media transfer buffer, 2 KiB
 #define HBUF_SIZE   2048u
 #define SLOT_ENTS   0x039000u          // menu entry list (menu.c), < 7 KiB

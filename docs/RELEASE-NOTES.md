@@ -101,6 +101,12 @@ there is hardware evidence otherwise.
   keeps the HDMI/VGA signal steady through it: the screen shows the
   border colour for two or three frames and then the Dragon again, with
   no break in the signal. The Dragon itself behaves exactly as before.
+* **Fast tape loading** (new **Fast tape** row, off by default; saved as
+  `fasttape=`): as XRoar's "fast" tape option, BASIC's tape routines
+  (`CLOAD`, `CLOADM`, `SKIPF`, data files) read straight from the `.CAS`
+  file, so a program loads in a second or two, and short-leader archive
+  tapes load without FIXCAS.DOT. Programs with their own loaders still load
+  at real speed, and real-time loading stays the default (GUIDE.md section 8).
 
 ## Changes in 1.0
 

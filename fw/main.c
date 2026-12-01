@@ -175,6 +175,7 @@ int main(void)
     // in its page (kept in SRAM) sd.c starts the core anyway HOLD_CAP from
     // here (card slow: media_roms reloads later, docs/MEDIA.md M5d)
     while (HW_ROM & ROM_BUSY) ;
+    memset(mslot, 0, M_SLOTS * sizeof mslot[0]);   // (in SRAM, kept over a core reboot)
     if ((coco = HW_ROM >> 6 & 1)) art_mode = HW_VIDEO & 3;   // M7: CoCo bitstream; the board's default artefacts (NTSC: on)
     if (rom_known(HW_ROMCRC, coco ? 7 : 0)) hold_t0 = HW_TIMER | 1;
     con_puts("D32Next helper firmware\n");

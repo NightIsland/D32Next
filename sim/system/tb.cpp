@@ -109,7 +109,7 @@
 // they show.
 // --tape-fast (D32Next tapefast): fast loading on, configured as the helper
 // firmware does (fw/media.c tape_fast): the ROM's CRC-32 (Dragon: --rom;
-// CoCo: its Colour BASIC half) picks XRoar's addresses, the leader length
+// CoCo: its Colour BASIC half) must be one XRoar has the symbols for, the leader length
 // (XRoar leader_count: $55/$AA bytes from the start; a CUE table starting
 // with a silence: 0) the short-leader flag.  OUT/tapefast.txt: one line per
 // trap as tools/xroar-ref 0011 (registers after the RTS, the variables, the
@@ -756,12 +756,8 @@ int main(int argc, char **argv) {
 			p = sram[e] == 2 ? sram[e + 1] | sram[e + 2] << 8 | sram[e + 3] << 16 : tape_len;
 		}
 		while (p < tape_len && (sram[base[4] + p] == 0x55 || sram[base[4] + p] == 0xaa)) { lead++; p++; }
-		mreg(true, 0x20, ok | (lead < (coco ? 130u : 114u)) << 1 | !coco << 2);
-		mreg(true, 0x21, coco ? 0xa782a7d1 : 0xbdedbdd7);
-		mreg(true, 0x22, coco ? 0xa755a769 : 0xbda5bd99);
-		mreg(true, 0x23, coco ? 0xa749 : 0xbdad);
-		mreg(true, 0x24, coco ? 0x8f848283 : 0x92848382);
-		mreg(true, 0x25, coco ? 0x8a9091 : 0x959493);
+		uint32_t v = ok | (lead < (coco ? 130u : 114u)) << 1;
+		if (mreg(true, 0x20, v), mreg(false, 0x20, 0) != v) die("tape-fast register readback");
 		fprintf(stderr, "tape-fast: ROM CRC %08x %s, leader %u\n", c, ok ? "known" : "unknown (off)", lead);
 		if (!(ftf = fopen((std::string(out) + "/tapefast.txt").c_str(), "w"))) die("can't write tapefast.txt");
 	}
@@ -907,12 +903,6 @@ int main(int argc, char **argv) {
 		if (fev && tlevel != prev_tlevel)
 			fprintf(fev, "%llu TAPE %d\n", (unsigned long long)(t - (motor && !prev_motor)), tlevel);
 		prev_motor = motor; prev_tlevel = tlevel;
-		if (ftf && getenv("TB_TFDBG")) {      // (debug) the trap engine's tape advances: the result of the previous one first
-			auto *rp = top->rootp;
-			if (rp->dragon_core__DOT__tfast__DOT__ff_go)
-				fprintf(stderr, " -> %d %u\nADV %u pw=%02x bc=%02x t=%llu on=%d", rp->dragon_core__DOT__tape__DOT__active ? (int)rp->dragon_core__DOT__tape__DOT__level : -1,
-				        rp->dragon_core__DOT__tape__DOT__cnt + 1, rp->dragon_core__DOT__tfast__DOT__ff_n >> 4, rp->dragon_core__DOT__tfast__DOT__pw, rp->dragon_core__DOT__tfast__DOT__bc, (unsigned long long)t, (int)rp->dragon_core__DOT__tfast__DOT__on);
-		}
 		if (ftf) {                            // --tape-fast: a trap ended (its RTS done, the player held until then)
 			auto *rp = top->rootp;
 			bool tend = rp->dragon_core__DOT__tfast__DOT__on && rp->dragon_core__DOT__tfast__DOT__fin;

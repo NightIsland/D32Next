@@ -359,6 +359,7 @@ The bottom line of the screen always shows the keys you can use. Messages
 | **Turbo**                  | 1x (0.9 MHz) to 16x (14.2 MHz)                        | next speed                                        |                         |
 | **MMU**                    | off / i-MMU-nity, 512K / i-MMU-nity, 2 MB             | next setting                                      |                         |
 | **Fast disk**              | off / on                                              | switch                                            |                         |
+| **Fast tape**              | off / on                                              | switch (section 8)                                |                         |
 | **Becker**                 | off / Pi                                              | switch (section 18; in development)               |                         |
 | **Power cycle**            |                                                       | switch off and on (a cold reset, memory cleared)  |                         |
 
@@ -463,10 +464,35 @@ with their original gaps and timing.
 * The tape position is not remembered: after a restart the tape is back
   at the start.
 
+### Fast tape loading
+
+The **Fast tape** row (off by default) loads tapes almost at once, as
+XRoar's "fast" tape option does. Real-time loading stays the normal way:
+with Fast tape off the tape plays at real speed, exactly as on a real
+machine.
+
+* With Fast tape on, when BASIC's own tape routines read the tape (`CLOAD`,
+  `CLOADM`, `SKIPF`, `OPEN "I",#-1` and data files, and programs that call
+  those routines), the core works out what they would read straight from
+  the `.CAS` file. A program of a few kilobytes loads in a second or two;
+  the tape counter moves on just as if it had played.
+* Tapes with short leaders (many archived TOSEC files) load as they are,
+  without `FIXCAS.DOT`.
+* Programs with their own loaders (most commercial games after their first
+  part, turbo loaders, copy protection) do not use BASIC's routines; they
+  still load at real speed.
+* It needs a known BASIC ROM: Dragon 32, Dragon 64 (its 32K mode; in 64K
+  mode tapes load at real speed) or Colour BASIC 1.0-1.3. With any other
+  ROM, tapes load at real speed.
+* While a tape loads fast the machine is not exactly accurate (BASIC's
+  timing differs); the loaded data is the same. The setting is saved
+  (`fasttape=`).
+
 ### Tape images that will not load (FIXCAS.DOT)
 
 Many `.CAS` files from archives (TOSEC, for example) were made for
-emulators that load tapes instantly. Played at real speed, as on a real
+emulators that load tapes instantly (Fast tape on loads them as they are).
+Played at real speed, as on a real
 machine, they give `?IO ERROR` straight away or never finish loading,
 because two things a real recording has are missing:
 
@@ -753,6 +779,7 @@ You can edit it by hand on a computer. One setting per line:
 | `artefact=`                                          | CoCo: `0` off, `1` KBRW, `2` KRBW                                             | Artefacts         |                |
 | `turbo=`                                             | `0` to `4` (1x, 2x, 4x, 8x, 16x)                                              | Turbo             |                |
 | `fastdisk=`                                          | `0` off, `1` on                                                               | Fast disk         |                |
+| `fasttape=`                                          | `0` off, `1` on                                                               | Fast tape         |                |
 | `mmu=`                                               | `0` off, `1` 512K, `2` 2 MB                                                   | MMU               |                |
 | `becker=`                                            | `0` off, `1` Pi (section 18)                                                  | Becker            |                |
 | `drive1=` ... `drive4=`, `tape=`, `cart=`, `record=` | `<path>                                                                       | <name>`, or empty | the media rows |

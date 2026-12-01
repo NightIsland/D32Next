@@ -452,6 +452,12 @@ levels). FP acceleration by PC (option f) goes to the later pile.
   2.64x faster; 16x fast 3.14x) + frsdos (CoCo RS-DOS LOADM + DSKI$ at 1x
   fast = plain 1x, DSKI$ 1.73x faster). GUIDE section 11, RELEASE-NOTES updated.
 
+* **Fast tape loading** (user, 1 Dec; branch tapefast): XRoar's `-tape-fast`
+  ROM intercepts in rtl/cas_fast.v (CPU-substituted code, the tape held and
+  fast-forwarded), setting `fasttape=`; trap logs and RAM = XRoar's on
+  sim/system `make tapefast`. Design: docs/investigations/tape-fast.md.
+  Open: pad_auto without fast, rewrite, D64 64K mode (real time).
+
 ## Later pile
 
 * DOS and filesystems: DOSPlus 4.9b / SuperDOS checks; exFAT.

@@ -307,6 +307,15 @@ sados: $(B)/sados/Vks3_board
 E2E_KEYS := 130:DIR\n;300:LOAD"HELLO"\n;450:RUN\n;550:SAVE"NEW"\n;800:SAVE"NEW2"\n;1050:SAVE"NEW3"\n
 E2E_MT  := MTOOLS_SKIP_CHECK=1
 dos cas: e2e
+# tapefast (1 Dec): fast tape loading through the firmware: the menu row,
+# tape_fast() (ROM CRC, leader) and a fast CLOAD (tapefast.script)
+tapefast: $(B)/Vks3_board
+	rm -rf out/tapefast && mkdir -p out/tapefast
+	python3 $(ROOT)/tools/helper/mkcards.py out/tapefast --roms $(ROOT)/roms
+	$(B)/Vks3_board --rom $(ROM) --frames 100000 --sd1 out/tapefast/internal.img:sdsc --fwcfg \
+	  --sd0 out/tapefast/external.img --script tapefast.script --no-ce --out out/tapefast
+.PHONY: tapefast
+
 e2e: $(B)/dos/Vks3_board
 	rm -rf out/e2e && mkdir -p out/e2e
 	python3 $(ROOT)/tools/helper/mkcards.py out/e2e --roms $(ROOT)/roms

@@ -953,7 +953,9 @@ becker: $(B)/Vdragon_core $(B)/cocous/Vdragon_core $(COROM)
 # RTS, pwcount/bcount/bphase, the tape's level and the remaining width of its
 # pulse) identical line for line, the RAM identical outside TIMER, the blink
 # counter and the IRQ frames below S (the trap costs CPU cycles where XRoar's
-# costs none, so the idle machine's time differs), the screen shown.
+# costs none, so the idle machine's time differs), the screen shown.  The
+# RTL's load takes a few frames (~140 CPU cycles a byte), so the keys after
+# it come >= 30 frames after the command.
 #   basic   CLOAD, RUN                    mc      CLOADM, EXEC
 #   two     CLOAD"SECOND" (skips FIRST)   gap     gapped file: motor stops,
 #                                                 delay + sync per block
@@ -975,15 +977,15 @@ tapefast: $(B)/Vdragon_core $(if $(filter coco,$(TFS)),$(B)/cocous/Vdragon_core 
 	    --dump $(TF)/r$$n/dump.bin --out $(TF)/r$$n > $(TF)/r$$n/tb.log 2>&1 || { tail -2 $(TF)/r$$n/tb.log; return 1; }; \
 	  echo "$$n: $$(grep '^tape-fast:' $(TF)/r$$n/tb.log)"; python3 $(ROOT)/tools/tape/tfcmp.py $(TF)/x$$n $(TF)/r$$n $$v; }; \
 	for t in $(TFS); do m=; case $$t in \
-	  basic) one basic 140 '66:CLOAD\n;110:RUN\n' basic "" "--tape-seed 1" ;; \
-	  mc)    one mc 140 '66:CLOADM\n;110:EXEC\n' mc "" "--tape-seed 2" ;; \
-	  two)   one two 150 '66:CLOAD"SECOND"\n;120:RUN\n' two "" "--tape-seed 3 --tape-size" ;; \
-	  gap)   one gap 150 '66:CLOAD\n;120:RUN\n' gap "" "--tape-seed 4" ;; \
-	  short) one short 140 '66:CLOAD\n;110:RUN\n' short "" "--tape-seed 5" ;; \
-	  eot)   one eot 140 '66:CLOAD\n;110:CLOAD\n' basic "" "--tape-seed 6" --prefix ;; \
-	  cue)   one cue 140 '66:CLOADM\n;110:EXEC\n' cue "" "--tape-seed 7 --tape-cue" ;; \
-	  d64)   one d64 140 '66:CLOAD\n;110:RUN\n' basic "$(D64R)" "$(D64R) --tape-seed 8" ;; \
-	  coco)  m=cocous; one coco 230 '140:CLOADM\n;190:EXEC\n' mc "--machine cocous --rom $(COROM)" \
+	  basic) one basic 160 '66:CLOAD\n;130:RUN\n' basic "" "--tape-seed 1" ;; \
+	  mc)    one mc 160 '66:CLOADM\n;130:EXEC\n' mc "" "--tape-seed 2" ;; \
+	  two)   one two 240 '66:CLOAD"SECOND"\n;200:RUN\n' two "" "--tape-seed 3 --tape-size" ;; \
+	  gap)   one gap 170 '66:CLOAD\n;140:RUN\n' gap "" "--tape-seed 4" ;; \
+	  short) one short 160 '66:CLOAD\n;130:RUN\n' short "" "--tape-seed 5" ;; \
+	  eot)   one eot 160 '66:CLOAD\n;130:CLOAD\n' basic "" "--tape-seed 6" --prefix ;; \
+	  cue)   one cue 160 '66:CLOADM\n;130:EXEC\n' cue "" "--tape-seed 7 --tape-cue" ;; \
+	  d64)   one d64 160 '66:CLOAD\n;130:RUN\n' basic "$(D64R)" "$(D64R) --tape-seed 8" ;; \
+	  coco)  m=cocous; one coco 250 '140:CLOADM\n;210:EXEC\n' mc "--machine cocous --rom $(COROM)" \
 	           "--machine cocous --rom $(COROM) --tape-seed 9" "--blink 0x94" ;; \
 	  *) echo "tapefast: unknown scenario $$t"; false ;; \
 	  esac || fail=1; done; \
