@@ -1641,7 +1641,7 @@ can't take the genlock output.  Start then
 with a sim that runs clk_pix from its own free-running period (not a
 ratio of clk_sys) and checks border dots in every buffer shown.
 
-## 2026-12-01 — Boot card not found on a tester's KS3 (open; branch to come)
+## 2026-12-01 — Boot card not found on a tester's KS3 (closed: branch bootcard)
 
 Tester Steve (via the user, 1 Dec), Next core 3.02.04 (not 3.03.03): ROMs
 copied to C:/machines/dragon/ (Browser shows d32.rom), but the core says
@@ -1667,3 +1667,26 @@ EXTEND, Esc = BREAK), the helper's slow reboot answer with no ROM chosen
 (the board's 9.4 s fallback was hit), GUIDE: tested Next core/NextZXOS,
 and a failed settings save shown on the menu (media.c says it only on the
 helper console; user confirmed Steve's settings were not saved).
+
+Done (branch bootcard, 2 Dec; firmware, installer and docs only, no rtl/):
+* fw/main.c finds the boot card at start-up: each card scores 4 if its
+  <core folder>/d32next.cfg (config block +32) is what the firmware
+  preloaded in page 15, 2 if core3.bit is there, 1 if it mounts; the
+  higher is C: (volume 0), a tie CS1; CS1 is tried first and CS0 is not
+  read when CS1 scores 7.  board_vols[].cs is set from it, so C:/D:
+  labels, Tab and "1:/" paths follow.  Console: "boot card: CS<n> (CS1 a,
+  CS0 b)".  No line on the diagnostics screen (it is RTL).
+* A failed d32next.cfg write stays on the menu's status row ("Settings NOT
+  saved (C: d32next.cfg)") until a save works.
+* Footers name the Next keys (Bksp/DELETE, Esc/BREAK, Tab/EXTEND); EXTEND
+  (membrane 40) is Tab in the menu.
+* Slow reboot with no ROM chosen: not reproduced in sim (sim/board
+  bootcard run 4: long RESET with no ROM chosen, menu closed; the helper
+  answers at once: media_poll runs on every main-loop pass, menu open or
+  not).  If seen again, note whether the menu or the monitor was open.
+* sim/board bootcard: cards swapped (boot card on CS0, tb --fwcfg0), CS0
+  only, both cards with the folder (C: = the preload's card), save failure
+  and long RESET with no ROM.  mkcards.py's boot card has core3.bit.
+* INSTALL.BAS: guided flow, ROM files picked from a list (any names), Next
+  core version check; the FB cores are no longer packaged.
+

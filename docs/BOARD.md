@@ -149,7 +149,7 @@ player, ROM cartridges, EAR/MIC.
 | variant | how | output | use |
 |---|---|---|---|
 | **default** (firmware, genlock) | `vivado -mode batch -source tools/vivado/build.tcl` | `build/ks3/` | First choice. The helper loads the ROMs named in d32next.cfg from the boot card C: (M5d; romsimp: no default names, core.cfg has only `resource=d32next.cfg,15`). 576p with 624 lines. |
-| **HDMI fallback** | `D32_FB=1 vivado ...` | `build/ks3-fb/` | If the screen shows nothing or "unsupported" with the default on HDMI. Standard 625-line 576p50 at 27.000 MHz. |
+| **HDMI fallback** | `D32_FB=1 vivado ...` | `build/ks3-fb/` | Not shipped (user, 1 Dec: known faults, docs/ISSUES.md "VIDEO_FB builds fail"; release.sh builds no fb folders). The RTL and its sim gates stay. Standard 625-line 576p50 at 27.000 MHz. |
 | **standalone** | `D32_ROM=/path/d32.rom [D32_DOS=/path/ddos10.rom] vivado ...` | `build/ks3-sa/` | If the firmware can't start third-party cores, or loads it without the ROM (JTAG, other firmware). BASIC (and DragonDOS) are in the bitstream. |
 | **standalone + fallback** | `D32_FB=1 D32_ROM=... vivado ...` | `build/ks3-fb-sa/` | Both problems at once. |
 

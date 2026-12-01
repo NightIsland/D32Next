@@ -70,12 +70,11 @@ once per core; the variant comes from Tcl variables:
 |---|---|---|
 | Dragon | (none) | `build/ks3/` |
 | CoCo | `set D32_MACHINE coco` | `build/coco/` |
-| CoCo fallback HDMI | `set D32_MACHINE coco; set D32_FB 1` | `build/coco-fb/` |
-| Dragon fallback HDMI | `set D32_MACHINE dragon; set D32_FB 1` | `build/ks3-fb/` |
 
 Each run ends with `WNS=... WHS=...`; both must be >= 0 or the bitstream
-must not be used. Batch: `D32_MACHINE=coco D32_FB=1 vivado -mode batch
--source tools/vivado/build.tcl`. Then `sh tools/next/release.sh <version>
+must not be used. Batch: `D32_MACHINE=coco vivado -mode batch
+-source tools/vivado/build.tcl`. (`D32_FB=1` builds the frame buffer
+fallback; it is not shipped: known faults in docs/ISSUES.md.) Then `sh tools/next/release.sh <version>
 build out` writes the SD-card package (no ROMs) and a source zip. Full
 details: docs/BOARD.md.
 

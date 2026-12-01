@@ -54,11 +54,6 @@ Each folder contains:
 * `README.txt`: a short summary of the keys;
 * `carts/`, `disks/`, `tapes/`: small test files made by us (section 4).
 
-Your package may also have a fallback version of a core in a folder such
-as `machines/cocofb/`. Use it only if your screen will not show the normal
-version over HDMI (section 12). It uses the same ROM files and settings as the
-normal version, in `machines/dragon/` or `machines/coco/`.
-
 Next to the `machines` folder the package has `INSTALL.BAS`, a NextBASIC
 program that installs the cores on the right card (section 3), its text,
 `INSTALL.TXT`, and `FIXCAS.DOT`, a tape fixer (section 8).
@@ -85,6 +80,16 @@ other one **D: other card**, as NextZXOS does. The core never looks for its
 files on D: by itself: a ROM comes from D: only if you choose it there on
 the ROM page (section 10). Inside the core the cards are drives `0:` (C:)
 and `1:` (D:).
+
+The core finds the boot card by itself each time it starts. Which of the
+Next's two SD slots that is (SD chip select 0 or 1) depends on the Next's
+own core version, so the core looks: the card whose `machines/dragon/`
+(or `machines/coco/`) holds the `d32next.cfg` the Next firmware has just
+passed to it is C:; failing that, the card with the core's folder and
+`core3.bit`; failing that, chip select 1. D32Next is tested on Next core
+3.03.03 (System/Next 26.11); Next core 3.02.04, where the boot card is on
+the other chip select, is handled the same way. Updating the Next to
+3.03.03 or later is still recommended (the installer says so).
 
 **One card for everything.** Keep the core folders, your ROMs and the
 settings on C:. A setup that needs both cards to be in place is easy to
@@ -131,7 +136,7 @@ is still used; the menu just shows a warning.
 from the card it boots from, which NextZXOS calls C:. Each core then reads
 its ROM files, its settings file `d32next.cfg` and `d32mon.bin` from its
 folder on that same card, and nowhere else. So keep `machines/dragon/` and
-`machines/coco/` (and the `fb` folders) on C:. A copy on the other card
+`machines/coco/` on C:. A copy on the other card
 (D:) is never used, and it is easy to put your ROMs or settings there by
 mistake and wonder why they are not used. NextZXOS's Browser cannot copy
 files from one card to the other, so the package includes an installer
@@ -140,37 +145,54 @@ that does it.
 ### With the installer (recommended)
 
 1. Unzip the package onto either card: into a folder (for example
-   `D:/D32Next/`) or onto the root.
+   `D:/D32Next/`; long names with spaces are fine) or onto the root.
 2. On the Next, open the Browser, go to that folder and press Enter on
-   `INSTALL.BAS`. It shows where it was started from and a menu:
-   * **1 Install the cores on C:** asks for each core in the package
-     (`dragon`, `dragonfb`, `coco`, `cocofb`; Enter = yes) and copies its
-     folder, with `carts/`, `disks/` and `tapes/`, to `C:/machines/`. Files
-     from an older version are replaced; your own files there are kept,
-     and if C: has a `d32next.cfg` already it asks before replacing it
-     (Enter = keep yours).
-     Then it offers to install the tape fixer as `C:/dot/FIXCAS` (Enter =
-     yes; section 8), and carries on with 2 and 3. (If the package is on
-     the root of C: already, the cores are in place and it goes straight to
-     the tape fixer and 2.)
-   * **2 Copy your ROM files to C:** for `machines/dragon/` and
-     `machines/coco/` on C: (the `fb` versions use these too), asks for
-     the folder holding your ROMs (Enter = the same folder on D:), copies
-     the standard ROM files that are there (section 2), and asks before
-     replacing a file that C: has already. Then you can type the names of
-     other files to copy, such as another DOS ROM (Enter alone = done).
-     Last, it lists the standard ROMs now on C: and asks whether to set
-     them in the core's `d32next.cfg` (Enter = yes), so the core starts
-     with them straight away. Your other settings are kept.
-   * **3 Tidy up old folders on the other card** asks for that card's
-     drive letter (Enter = D), then for each core folder found in its
-     `machines` folder offers: **R** rename it to `<name>.old` (Enter;
-     nothing is lost), **D** delete it with everything in it (it asks
-     first; then answer Y to NextZXOS's "Erase ...?" questions), **L**
-     leave it. A folder that is not on C: yet is left alone.
-   * **0 Quit:** the installer clears itself away (`NEW`) and you are back
-     at the NextZXOS main menu (no reset).
-3. Start the core (below).
+   `INSTALL.BAS`. It shows where it was started from, the Next's core
+   version (below 3.03.03 it adds "D32Next is tested on Next core
+   3.03.03; updating is recommended", a warning only), and three keys:
+   **ENTER** install step by step, **T** tidy up old folders on the other
+   card, **Q** quit.
+3. **ENTER** goes through three steps:
+   * **Step 1, the cores.** For each core in the package (`dragon`,
+     `coco`; Enter = yes) it copies the folder, with `carts/`, `disks/`
+     and `tapes/`, to `C:/machines/`. Files from an older version are
+     replaced; your own files there are kept, and if C: has a
+     `d32next.cfg` already it asks before replacing it (Enter = keep
+     yours). Then it offers to install the tape fixer as `C:/dot/FIXCAS`
+     (Enter = yes; section 8). If the package is on the root of C:
+     already, the cores are in place and it goes on.
+   * **Step 2, your ROM files.** It asks "Where are your Dragon ROM files
+     now?" and the same for the CoCo: type the folder (for example
+     `D:/ROMS` or `C:/Dragon 32 roms`), or press Enter for none. For each
+     core it lists the `.ROM` files in that folder, whatever their names
+     (long names too), with a key and the size of each, and asks for each
+     ROM in turn: Dragon 32 BASIC, DragonDOS, Dragon 64 IC17 and IC18;
+     Colour BASIC, Extended BASIC and RS-DOS. Press the file's key, or
+     Enter to skip that ROM. A file of the wrong size is refused. The
+     chosen files are copied to the core's folder on C: (a short name
+     without spaces is kept; any other name becomes the standard one,
+     such as `d32.rom` or `d64_1.rom`) and named in its `d32next.cfg`, so
+     the core starts with them straight away. Your other settings are
+     kept. Choosing the two Dragon 64 ROMs and no Dragon 32 BASIC makes
+     the machine a Dragon 64. A folder that cannot be read is asked for
+     again.
+   * **Step 3, check.** For each core it lists the ROMs its
+     `d32next.cfg` names and whether C: has them, for example
+     `Dragon 32 BASIC: d32.rom ok` or `RS-DOS: none (optional)`, and
+     ends with the next step: start the core from the cores menu (below).
+   Between the steps the installer reloads itself (you may see the
+   screen clear); it leaves a small `D32INST.TMP` beside `INSTALL.BAS`.
+   Running it again over an existing installation is safe: keep your
+   `d32next.cfg` (Enter), and press Enter for a ROM folder to keep the
+   ROMs you have.
+4. **T, tidy up old folders on the other card** asks for that card's
+   drive letter (Enter = D), then for each core folder found in its
+   `machines` folder offers: **R** rename it to `<name>.old` (Enter;
+   nothing is lost), **D** delete it with everything in it (it asks
+   first; then answer Y to NextZXOS's "Erase ...?" questions), **L**
+   leave it. A folder that is not on C: yet is left alone.
+5. **Q** clears the installer away (`NEW`) and you are back at the
+   NextZXOS main menu (no reset).
 
 Instead of copying your ROMs, you can leave them on the other card and
 choose them in the core's ROM page (section 10). Copying them is better:
@@ -207,8 +229,8 @@ Start the core from the Next:
      NextBASIC's `.CORE` command can start it (for example `.CORE DRAGON`).
 
    The firmware knows a flashed core by the name inside its bitstream:
-   `d32_dragon`, `d32_dragonfb`, `d32_coco` and `d32_cocofb` (one per
-   folder, so all four can be flashed side by side).
+   `d32_dragon` and `d32_coco` (one per folder, so both can be flashed
+   side by side).
 
 **Updating from 1.0-RC1.** The RC1 bitstreams had a long header that the
 Next firmware does not accept, and all four were called `ks3_top`, so they
@@ -228,8 +250,7 @@ scanlines and HDMI sound on.
 the Next firmware loads the core's settings file into the core's memory as
 it starts it, so the core does not have to look for it. The firmware stops
 with `ERROR` if `d32next.cfg` is missing, so do not delete it (the package
-has one with no ROMs chosen). The `fb` folders have no such line and no
-settings file: they use the one in `machines/dragon/` or `machines/coco/`.
+has one with no ROMs chosen).
 Do not change the `config=14,0` line. The core loads its ROMs itself.
 
 ## 4. First start
@@ -317,7 +338,7 @@ has that symbol in another place. The PS/2 keyboard uses the UK layout.
 | keypad          |                      | the same characters                     |
 
 On the Next's keyboard, SYMBOL SHIFT plus a key gives that key's red
-symbol, where the Dragon has it. EXTEND, GRAPH, TRUE VIDEO, INV VIDEO and
+symbol, where the Dragon has it. GRAPH, TRUE VIDEO, INV VIDEO and
 the DRIVE button are not used. The CoCo uses the same keys as the Dragon.
 
 The PS/2 keyboard's lights (Caps Lock and so on) are not controlled.
@@ -337,9 +358,12 @@ the menu again. Press **Esc** or **F11** to close it.
 | Enter or Right                        | ENTER or cursor right | choose / open                     |
 | Backspace, Delete or Left             | DELETE or cursor left | eject (main screen), or go back   |
 | Esc                                   | BREAK                 | close the menu                    |
+| Tab                                   | EXTEND                | file browser: the other card      |
 | A-Z, 0-9                              | letters, digits       | type a name (New disk / New tape) |
 
-The bottom line of the screen always shows the keys you can use. Messages
+The bottom line of the screen always shows the keys you can use, with
+the PS/2 name and the Next key name where they differ (`Bksp/DELETE`,
+`Esc/BREAK`, `Tab/EXTEND`). Messages
 (such as "Disk inserted") appear just above it.
 
 ### Main screen
@@ -707,11 +731,10 @@ slightly non-standard (624 lines instead of 625 for the Dragon, 524
 instead of 525 for the CoCo). Every tester's screen has accepted it, on
 many different monitors, but a very strict one might not.
 
-If your screen shows "no signal", "unsupported" or a rolling picture,
-use the **fallback** version of the core if your package has one (a folder
-ending in `fb`). It sends a fully standard signal. The cost: about one
-frame more delay, a frame shown twice or skipped every few seconds (the
-Next's clock and the machine's differ slightly), and no 15 kHz VGA.
+If your screen shows "no signal", "unsupported" or a rolling picture with
+the core, please report it (the display's make and model): a fallback
+version with a fully standard signal exists in the source code, but it has
+known faults and is not in the package (section 16).
 
 ### VGA and RGB
 
@@ -764,8 +787,7 @@ The core keeps its settings in a plain text file on the boot card (C:):
 The menu writes it each time you change something; you do not need to edit
 it. The Next firmware loads it for the core as it starts it (`core.cfg`,
 section 3), so it must be there: the package and the installer put one in
-place, with no ROMs chosen. The `fb` versions read the same file from
-`machines/dragon/` or `machines/coco/`.
+place, with no ROMs chosen.
 
 You can edit it by hand on a computer. One setting per line:
 
@@ -820,8 +842,7 @@ package). Without it, F9 does nothing.
 `cols 80` switches the monitor to **80 columns** (smaller characters):
 the registers fit on one line, and 18 lines of disassembly sit beside 18
 lines of memory. `cols 40` switches back. The choice is kept until the
-Next is switched off. The fallback HDMI version (with the frame buffer)
-has 40 columns only.
+Next is switched off.
 
 ### Commands
 
@@ -912,9 +933,8 @@ changes the byte under the cursor, one digit at a time; in the character
 column, typing a character stores it. Every change is written at once.
 Esc or Enter leaves the editor.
 
-**v** hides the monitor so you can see the machine's screen. On the
-fallback HDMI version this shows the last picture before the stop; on the
-others only the border colour shows, as the picture is not stored
+**v** hides the monitor so you can see the machine's screen. Only the
+border colour shows, as the picture is not stored
 (`scr` shows the text screen instead).
 
 ## 16. Troubleshooting
@@ -975,8 +995,15 @@ ROM page.
   nothing to measure. Or use its H-position setting, or HDMI. A monitor
   with no such controls (seen on an 11-inch one) cannot be corrected.
 * **No picture on HDMI:** try the VGA output, or press F10 to see whether
-  the diagnostics screen appears. If the core is running but your screen
-  will not show the HDMI picture, use the fallback version (section 12).
+  the diagnostics screen appears. If the core is running but your
+  display shows no picture with it, please report it, with the display's
+  make and model: a fallback video mode exists in the source code
+  (section 12).
+* **`Settings NOT saved (C: d32next.cfg)` on the menu:** the core could
+  not write its settings file in its folder on the boot card (C:): the
+  card is write-protected or full, or the folder is missing. The message
+  stays until a save works. Your choices still apply until the core is
+  restarted.
 * **A tape gives `?IO ERROR` at once, or never finishes loading:** make
   a fixed copy with `FIXCAS.DOT` (section 8, "Tape images that will not
   load").
@@ -1000,9 +1027,10 @@ ROM page.
   disk stops, or eject the disk, before switching off.
 * **Which card is which:** the boot card (C:) is the card the Next boots
   from, the one with `TBBLUE.FW`; the core reads its folder, ROMs and
-  settings from that card only (on the KS3, SD chip select 1). A copy of
-  `machines/dragon/` on the other card is never used (`INSTALL.BAS`, menu
-  3, renames such copies; section 3).
+  settings from that card only. The core finds it at start-up (section
+  2), whichever SD slot it is in. A copy of `machines/dragon/` on the
+  other card is never used (`INSTALL.BAS`, key T, renames such copies;
+  section 3).
 
 ## 17. Known limitations
 
@@ -1019,8 +1047,8 @@ ROM page.
 * The MMU shares memory with the disk drives: 512K leaves drives 1 to 3,
   2 MB leaves drive 1 only. OS-9 boots from a disk image in a drive; there
   is no OS-9 driver for the SD card itself.
-* The default HDMI signal is slightly non-standard (section 12); the
-  fallback version has one frame more delay and no 15 kHz VGA.
+* The HDMI signal is slightly non-standard (section 12); no display has
+  refused it so far.
 * Debug monitor: no 80-column screen or frozen picture yet. If it stops
   the machine in the very first moments after a cold reset (before the
   first picture), the picture rolls once more when it carries on.

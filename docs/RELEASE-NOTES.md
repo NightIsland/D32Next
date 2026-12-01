@@ -39,8 +39,7 @@ use it: [GUIDE.md](GUIDE.md).
   to or loaded from the SD card.
 * **Video:** HDMI 720x576 at 50 Hz (Dragon) or 720x480 at 60 Hz (CoCo),
   locked to the machine for smooth motion; VGA at 31 kHz or 15 kHz RGB;
-  scanlines; CoCo artefact colours. A fallback HDMI version is available
-  for screens that need a fully standard signal.
+  scanlines; CoCo artefact colours.
 * Next membrane and PS/2 keyboards, two joysticks, sound on the audio jack,
   speaker and HDMI, EAR/MIC for real cassettes, and a diagnostics screen.
 
@@ -92,7 +91,36 @@ there is hardware evidence otherwise.
 * An SD card formatted FAT12, FAT16 or FAT32. A second card in the External
   slot is optional (needed for New disk and New tape).
 
-## Changes since 1.0
+## Changes in 1.1
+
+* **The boot card is found automatically.** On some Nexts (a tester's,
+  with Next core 3.02.04) the boot card sits on the other SD chip select,
+  and the core could not find its ROMs or save its settings there. At
+  start-up the core now picks as C: the card whose `d32next.cfg` matches
+  the one the Next firmware passed to it (else the card with the core's
+  folder and `core3.bit`), so it matches NextZXOS's C: on every Next core
+  version. Tested on Next core 3.03.03 (System/Next 26.11); 3.02.04 is now
+  handled too (GUIDE.md section 2).
+* **A failed settings save is shown on the menu:** `Settings NOT saved
+  (C: d32next.cfg)` stays on the status line until a save works (before,
+  only the helper's console said so).
+* **The menu names the Next's keys** in its bottom line: `Bksp/DELETE`,
+  `Esc/BREAK`, `Tab/EXTEND`. EXTEND now switches the file browser to the
+  other card, as Tab does.
+* **Step-by-step installer.** `INSTALL.BAS` now goes through the cores,
+  then your ROM files, then a check: it asks where your ROM files are now
+  (any folder, long names with spaces too), lists the `.ROM` files there,
+  whatever they are called, and asks which is which, one key each; it
+  copies them to the core's folder and names them in `d32next.cfg`, then
+  shows what each core will use ("Dragon 32 BASIC: d32.rom ok") and the
+  next step. It also shows the Next's core version and recommends 3.03.03
+  or later. Tidying old folders on the other card is its T key.
+* **The fallback HDMI (frame buffer) cores are no longer in the package**:
+  they have known faults (garbage over the picture, a blank screen while
+  the ROM page is open). Every tester's display has taken the normal
+  cores. If yours shows no picture with the core, please report it
+  (GUIDE.md section 16).
+
 
 * **A reset no longer upsets HDMI or VGA screens** (a tester's HDMI
   monitor lost the picture after a reset). The Dragon's reset (red
@@ -213,7 +241,7 @@ there is hardware evidence otherwise.
 
 * **Hardware testing.** Confirmed on real KS3s by the testers: the default
   HDMI signal (624 / 524 lines instead of 625 / 525) on every screen tried,
-  so far with no need for the fallback version; the Next firmware's video
+  so far; the Next firmware's video
   settings; loading original tapes through EAR and saving through MIC (to a
   cassette recorder and to a PC, both loaded back); the cores' entries in the
   26.11 core browser (details and picture in the list and card views);
@@ -235,11 +263,8 @@ there is hardware evidence otherwise.
   has been tested with 2 MB. OS-9 boots from a disk image in a
   drive, as on a real Dragon; there is no OS-9 driver for the SD card
   itself.
-* The fallback HDMI version has about one frame more delay, repeats or
-  drops a frame every few seconds, and has no 15 kHz VGA.
 * Dragon 32 HDMI sound runs at 48.3 kHz instead of 48 kHz.
-* Debug monitor: no 80-column screen on the fallback HDMI version; a stop
-  in the first moments after a cold reset causes one extra picture roll.
+* Debug monitor: a stop in the first moments after a cold reset causes one extra picture roll.
 * The PS/2 keyboard's lights are not set.
 * In development: a DriveWire "Becker port" joined to the accelerator Pi's
   serial port (menu row "Becker", off by default), for hard disks and later
