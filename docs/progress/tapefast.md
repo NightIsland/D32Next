@@ -31,6 +31,13 @@
   helper PASS, all-short PASS; roms, tapefast, rec (narrow key), then smoke running
   (log sim/gates/tf_gates2.log; restart command: see Re-run, with these GATES).
 
+## Rebase (main 9fb501d, rstvid)
+- Trial rebase done in scratch worktree /tmp/claude-0/-home-claude/3329d2a9-4c5e-5b8c-b009-5d86c763870f/scratchpad/rb
+  (conflicts: RELEASE-NOTES both bullets kept; gates.sh full lists = main's + tapefast).
+  Its system gates (tapefast tape cue rec) run there (cache shared); tapefast + tape PASS.
+  Branch reset to it here and force-pushed (on 9fb501d). Now here: fw tier + board
+  all-short roms tapefast rec, then smoke (sim/gates/tf_gates3.log).
+
 ## Pitfalls
 - D64 64K BASIC has the tape routines $FB lower: traps only in map type 0, ROM 0.
 - Each debug stop costs a video frame on the board: never stop the machine per trap.
