@@ -92,6 +92,8 @@
 # board glue, helper RTL           board:all-short os9-short ce-mutant mmu-short
 # firmware only (fw/, no rtl/)     the fw tier + the board gates whose scripts show
 #                                  the change, named in FWSCOPE; no smoke
+#   start-up from the cards, boot  FWSCOPE='helper roms bootcard' GATES='sim/board:roms
+#   card, ROM page, settings save  sim/board:bootcard' (bootcard: cards swapped, ~25 min)
 # XADC reader (helper XADC0/1)     board:xadc all-short ce-mutant synth
 # debug unit, monitor (M11)        system:dbgbp dbgstep dbgedit dbgbrk dbgmut
 #                                  dbgwp dbghist, board:dbg (OSD / frame
