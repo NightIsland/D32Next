@@ -1599,3 +1599,24 @@ no "split configuration" that needs two particular cards.
    the boot card on CS1 (volume 1 in the hwfix numbering) and D64 ROMs,
    DragonDOS and TEST.DSK booting.
 
+
+## 2026-12-01 — VIDEO_FB builds fail on first hardware test (open, parked)
+
+First hardware run of the frame buffer cores (user, 1 Dec; both
+d32_dragonfb on a Dragon 32 and d32_cocofb on a CoCo 1; same HDMI monitor
+the genlock cores work on).  Photo: 576p50 geometry right (border, text
+window in place), core running.  The text window is mostly still green;
+the border area is random colours (power-up SRAM content) that shimmer.
+NMI+M (menu, core stopped: the OSD stream goes to the third buffer P and
+the output shows P) turns the noisy part the right blue, and exiting
+brings the green back with the noise.
+So the 16-bit SRAM writes and reads work (buffer P is right), and the
+fault is in the running path: the border dots of the machine frame are
+not reaching the buffers the output shows, or the output alternates with
+a buffer that was never written (W/L/R rotation with clk_sys and clk_pix
+truly asynchronous, which no sim run has: the tb steps both clocks at a
+fixed ratio).  Every sim fb gate passes.
+Decision (user, 1 Dec): genlock cores only; the FB cores are revisited
+only if someone's display can't take the genlock output.  Start then
+with a sim that runs clk_pix from its own free-running period (not a
+ratio of clk_sys) and checks border dots in every buffer shown.
