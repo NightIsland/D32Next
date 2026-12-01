@@ -29,7 +29,7 @@
   sim/gates/ is git-ignored: recreate the script from this note if lost)
 
 ## Gates passed
-(none yet)
+- board:rstvid PASS (3505 s, 1 Dec). 1st try: FB part "unexpected repeat/drop" -> --want any (776b27a).
 
 ## Pitfalls
 - Never two gate runs in one directory; kill only own PIDs.
