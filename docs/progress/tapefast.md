@@ -25,7 +25,10 @@
 - then `rm -f sim/gates/smoke.txt; setsid nohup sh -c 'sh tools/gates.sh smoke; echo RUN-DONE' > sim/gates/tf_smoke.log 2>&1 &`
 
 ## Gates passed
-- (see sim/gates/fw.txt, smoke.txt)
+- Batch 1 (sim/gates/fw1.txt): system tapefast tape cue rec, board helper rec roms tapefast
+  PASS; board all-short FAIL (keys: F1 answered late: the boot-time ROM CRC) -> fw fix 7th commit.
+- Batch 2 running (sim/gates/tf_gates2.log): fw tier FWSCOPE='helper roms tapefast all-short',
+  then smoke.
 
 ## Pitfalls
 - D64 64K BASIC has the tape routines $FB lower: traps only in map type 0, ROM 0.
