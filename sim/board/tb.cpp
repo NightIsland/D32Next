@@ -1472,7 +1472,7 @@ done:
 	if (!keytest && !btntest && !diagtest && !tapetest) {
 		printf("video: %ld input frames, %ld output frames checked, lock acquired %d time(s), lost %d\n",
 		       frames_seen, frames_checked, lock_events, relocks);
-		if (resets_seen && !fb) printf("video: %d Dragon reset(s) (core warm resets), every write-side frame %d x 912 ticks\n", resets_seen, FLINES);
+		if (resets_seen && !fb) printf("video: %d core warm reset clks (Dragon resets), every write-side frame %d x 912 ticks\n", resets_seen, FLINES);
 		if (lock_events < 1 || lock_events > 1 + cold_resets + dbg_early) FAIL("lock acquired %d times (%d later cold resets)", lock_events, cold_resets);
 		if (frames_checked + frames_skipped < (fb ? frames / 2 : frames - 2)) FAIL("only %ld frames checked", frames_checked);
 		if (frames_skipped) printf("video: %ld output frames after core cold resets not compared\n", frames_skipped);

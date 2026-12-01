@@ -11,14 +11,22 @@
   the board's write side follows the core's stream, frame start lands off the output's
   grid -> ks3_board relocks (one frame of ~1470 lines).
 
+- tb strict check (write-side frame period), `resets` script command, sim/board rstvid
+  (rstvid.script Dragon + monitor; rstbas.script CoCo NTSC + Dragon FB).
+- RED on 94afb4c RTL (out/rstred): write-side frames 405312/261744 ticks, genlock lost,
+  1463/1328-line output frames, all 3 routes. Note: the 1st new-phase frame is 287 lines.
+- Fix: ks3_board rs[1:0]/rs_t + hold of the core's 2nd new-phase frame start (dragon_core
+  `warm` output). GREEN: Dragon 382/384 frames checked, 0 relocks; CoCo 314/316, 0 relocks.
+- Docs: ROADMAP 7, GUIDE (entry removed), RELEASE-NOTES "Changes since 1.0", gates.sh row.
+
 ## In progress / next
-- tb strict check (write-side frame period), sim/board target rstvid (rstvid.script: red
-  button, F4, reset in the monitor + F9; BASIC answers after each), red on old RTL.
-- Fix in ks3_board: rs (write side free-runs from R) + c_pause hold of the core's first
-  new-phase frame start until the write side ends its frame.
+- Gates: sim/gates/rstvid_run.sh (targeted, then smoke), log sim/gates/rstvid_run.log.
+- Then: report (no merge).
 
 ## Re-run
-- `cd sim/board && make rstvid` (Dragon) ; CoCo part inside the same target.
+- `cd sim/board && make rstvid` (Dragon + monitor, CoCo, FB; ~30 min)
+- `setsid nohup sh sim/gates/rstvid_run.sh > sim/gates/rstvid_run.log 2>&1 &` (restart-safe;
+  sim/gates/ is git-ignored: recreate the script from this note if lost)
 
 ## Gates passed
 (none yet)
