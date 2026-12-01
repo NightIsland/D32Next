@@ -12,7 +12,10 @@
 # level/motor trace, 0007 HAZARD tags for fetches XRoar makes late with a new GM0,
 # 0008 debug monitor reference (XREF_DBG*: register log and edits at the
 # instruction hook), 0009 i-MMU-nity reference (upstream fix, trace hook),
-# 0010 PIA delayed IRQ follows the flag and its enable (hardware, piafix).
+# 0010 PIA delayed IRQ follows the flag and its enable (hardware, piafix),
+# 0011 tapefast trap log and RAM at exit, 0012 Dragon 64 64K BASIC symbols
+# (upstream/0001 ported to 1.12.1: fast tape loading in 64K mode; upstream/
+# holds patches for XRoar's author, not applied here).
 #
 # Result: $BUILD_DIR/src/xroar.  Needs only gcc + make (zlib/libpng optional).
 set -eu

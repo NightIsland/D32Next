@@ -1,0 +1,266 @@
+Dragon 64: symbols for 64K BASIC; tape fast loading works in 64K mode
+
+The Dragon 64's 64K BASIC (CRC 17893a42) had no symbol table, and symbols
+were always looked up in the 32K BASIC.  In 64K mode, breakpoints placed by
+symbol (tape fast loading and short-leader padding, -tape-rewrite, -type)
+landed on 32K BASIC addresses, which are RAM there: tapes loaded in real
+time, and typing stopped once 64K BASIC started.
+
+- symtab.c: new table "d64_2" for 64K BASIC as run from RAM at $C000.
+- rom.c: 64K BASIC 17893a42 uses it.
+- dragon64.c: get_symbol() looks in the selected BASIC (PIA1 PB2, as for
+  the keyboard chord mode).  When the selection changes, the tape interface
+  and auto_kbd replace their breakpoints.
+- tape.c, auto_kbd.c: tape_update_breakpoints(), ak_update_breakpoints().
+
+32K mode is unchanged.  Against XRoar 1.13.1.  Apply with: patch -p1 < FILE
+
+diff --git a/src/auto_kbd.c b/src/auto_kbd.c
+index 16bf550..b8d51ec 100644
+--- a/src/auto_kbd.c
++++ b/src/auto_kbd.c
+@@ -607,8 +607,14 @@ static sds parse_string(struct auto_kbd *ak, sds s) {
+ }
+ 
+ static void queue_auto_event(struct auto_kbd *ak, struct auto_event *ae) {
+-	machine_remove_breakpoint_all(ak->machine, ak);
+ 	ak->auto_event_list = slist_append(ak->auto_event_list, ae);
++	ak_update_breakpoints(ak);
++}
++
++// Machine's ROM symbols have moved: replace any breakpoints.
++
++void ak_update_breakpoints(struct auto_kbd *ak) {
++	machine_remove_breakpoint_all(ak->machine, ak);
+ 	if (ak->auto_event_list) {
+ 		machine_add_breakpoint_list(ak->machine, basic_command_breakpoint, ak);
+ 	}
+diff --git a/src/auto_kbd.h b/src/auto_kbd.h
+index d6aebe2..97fd4b7 100644
+--- a/src/auto_kbd.h
++++ b/src/auto_kbd.h
+@@ -53,4 +53,9 @@ void ak_parse_type_string(struct auto_kbd *ak, const char *str);
+ 
+ void ak_type_file(struct auto_kbd *ak, const char *filename);
+ 
++// Called by machine when the addresses of ROM symbols change (e.g. Dragon 64
++// switching between 32K and 64K BASIC) so that breakpoints can be moved.
++
++void ak_update_breakpoints(struct auto_kbd *ak);
++
+ #endif
+diff --git a/src/dragon/dragon64.c b/src/dragon/dragon64.c
+index f1581fc..5b29e0d 100644
+--- a/src/dragon/dragon64.c
++++ b/src/dragon/dragon64.c
+@@ -27,6 +27,7 @@
+ #include <assert.h>
+ #include <stdlib.h>
+ 
++#include "auto_kbd.h"
+ #include "dragon/dragon.h"
+ #include "keyboard.h"
+ #include "mc6809/mc6809.h"
+@@ -37,6 +38,8 @@
+ #include "ram.h"
+ #include "rombank.h"
+ #include "romlist.h"
++#include "symtab.h"
++#include "tape.h"
+ #include "xroar.h"
+ 
+ // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+@@ -61,6 +64,8 @@ static void dragon64_reset(struct machine *, bool hard);
+ static bool dragon64_read_byte(struct dragon *, unsigned A);
+ static bool dragon64_write_byte(struct dragon *, unsigned A);
+ 
++static int32_t dragon64_get_symbol(struct machine *, const char *label);
++
+ static void dragon64_pia1b_data_postwrite(void *);
+ 
+ // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+@@ -97,6 +102,7 @@ static struct part *dragon64_allocate(void) {
+ 	dragon_allocate_common(md);
+ 
+ 	m->reset = dragon64_reset;
++	m->debug.get_symbol = dragon64_get_symbol;
+ 
+ 	md->read_byte = dragon64_read_byte;
+ 	md->write_byte = dragon64_write_byte;
+@@ -273,6 +279,7 @@ static void dragon64_pia1b_data_postwrite(void *sptr) {
+ 	struct dragon *md = &mdp->dragon;
+ 
+ 	bool is_32k = PIA_VALUE_B(md->PIA1) & 0x04;
++	struct rombank *old_rom = mdp->rom;
+ 	if (is_32k) {
+ 		mdp->rom = mdp->dragon.ROM0;
+ 		keyboard_set_chord_mode(md->keyboard.interface, keyboard_chord_mode_dragon_32k_basic);
+@@ -280,5 +287,23 @@ static void dragon64_pia1b_data_postwrite(void *sptr) {
+ 		mdp->rom = mdp->ROM1;
+ 		keyboard_set_chord_mode(md->keyboard.interface, keyboard_chord_mode_dragon_64k_basic);
+ 	}
++	// Symbols follow the selected BASIC, so move any breakpoints placed
++	// by symbol
++	if (mdp->rom != old_rom) {
++		tape_update_breakpoints(md->tape_interface);
++		if (xroar.auto_kbd) {
++			ak_update_breakpoints(xroar.auto_kbd);
++		}
++	}
+ 	dragon_pia1b_data_postwrite(sptr);
+ }
++
++// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
++
++// Look up symbols in the selected BASIC: 32K mode BASIC runs from ROM at
++// $8000, 64K mode BASIC from its copy in RAM at $C000.
++
++static int32_t dragon64_get_symbol(struct machine *m, const char *label) {
++	struct dragon64 *mdp = (struct dragon64 *)m;
++	return sym_find(&mdp->rom->symtab, label);
++}
+diff --git a/src/rom.c b/src/rom.c
+index 53c7108..25762f7 100644
+--- a/src/rom.c
++++ b/src/rom.c
+@@ -58,6 +58,7 @@ struct rom_meta_internal {
+ 
+ // Some associate with symbol tables
+ #define S_D64_1 .symtab = "d64_1"
++#define S_D64_2 .symtab = "d64_2"
+ #define S_D32 .symtab = "d32"
+ #define S_BAS10 .symtab = "bas10"
+ #define S_BAS11 .symtab = "bas11"
+@@ -95,7 +96,7 @@ struct rom_meta_internal {
+ static const struct rom_meta_internal rom_internal[] = {
+ 	// Dragon system ROMs
+ 	{ DESC(0x84f68bf9, 0x4000, "Dragon 64 32K BASIC (1983) (Dragon Data Ltd)"), P_DRAGON64, S_D64_1 },
+-	{ DESC(0x17893a42, 0x4000, "Dragon 64 64K BASIC (1983) (Dragon Data Ltd)"), P_DRAGON64, .bank = 1 },
++	{ DESC(0x17893a42, 0x4000, "Dragon 64 64K BASIC (1983) (Dragon Data Ltd)"), P_DRAGON64, S_D64_2, .bank = 1 },
+ 	{ DESC(0xe3879310, 0x4000, "Dragon 32 BASIC (1982) (Dragon Data Ltd)"), P_DRAGON32, S_D32 },
+ 	{ DESC(0x95af0a0a, 0x4000, "Dragon 200-E 32K BASIC (Eurohard S.A.)"), P_DRAGON64, S_D64_1 },
+ 	{ DESC(0x48b985df, 0x4000, "Dragon 200-E 64K BASIC (Eurohard S.A.)"), P_DRAGON64, S_D64_1, .bank = 1 },
+diff --git a/src/symtab.c b/src/symtab.c
+index 5b0bddd..04a7a46 100644
+--- a/src/symtab.c
++++ b/src/symtab.c
+@@ -229,6 +229,77 @@ struct symtab_def_internal symtab_d64_1[] = {
+ 	SYM("SERSET",   0xbea6),
+ };
+ 
++// Dragon 64 64K BASIC, as run from RAM at $C000.  Mostly the 32K BASIC
++// relocated, but not all by the same offset.  No BASIC 69 vectors at $A000:
++// that's RAM in 64K mode.
++
++struct symtab_def_internal symtab_d64_2[] = {
++	SYM("_HWINIT",  0xc000),
++	SYM("_SWINIT",  0xc003),
++	SYM("_POLCAT",  0xc006),
++	SYM("_CBLINK",  0xc009),
++	SYM("_CHROUT",  0xc00c),
++	SYM("_LPOUT",   0xc00f),
++	SYM("_JOYIN",   0xc012),
++	SYM("_CASON",   0xc015),
++	SYM("_CASOFF",  0xc018),
++	SYM("_WRTLDR",  0xc01b),
++	SYM("_CBOUT",   0xc01e),
++	SYM("_CSRDON",  0xc021),
++	SYM("_CBIN",    0xc024),
++	SYM("_BITIN",   0xc027),
++	SYM("_SERIN",   0xc02a),
++	SYM("_SEROUT",  0xc02d),
++	SYM("_SERSET",  0xc030),
++
++	SYM("POLCAT",   0xfaeb),
++	SYM("CHROUT",   0xfbb1),
++	SYM("CSRDON",   0xfcec),
++	SYM("BLKIN",    0xf8be),
++	SYM("BLKOUT",   0xf919),
++	SYM("JOYIN",    0xfc57),
++	SYM("WRTLDR",   0xfd6d),
++
++	SYM("HWINIT",   0xf39b),
++	SYM("SWINIT",   0xf3de),
++	SYM("CBLINK",   0xfab5),
++	SYM("LPOUT",    0xfc1f),
++	SYM("CASON",    0xfcd4),
++	SYM("CASOFF",   0xfce1),
++	SYM("CBOUT",    0xfd17),
++	SYM("CBIN",     0xfcb2),
++	SYM("BITIN",    0xfcaa),
++	SYM("SERIN",    0xfd80),
++	SYM("SEROUT",   0xfd9d),
++	SYM("SERSET",   0xfdab),
++
++	SYM("CkClBrak", 0xc9a4),
++	SYM("CkOpBrak", 0xc9a7),
++	SYM("CkComa",   0xc9aa),
++	SYM("CkChar",   0xc9ac),
++	SYM("GETVAR",   0xca94),
++
++	SYM("delay_1ms",        0xfacb),
++
++	SYM("kbd.scan_key",     0xc51b),
++
++	SYM("tape.pwcount",     0x0082),
++	SYM("tape.bcount",      0x0083),
++	SYM("tape.bphase",      0x0084),
++	SYM("tape.minpw1200",   0x0093),
++	SYM("tape.maxpw1200",   0x0094),
++	SYM("tape.mincw1200",   0x0092),
++	SYM("tape.motor_delay", 0x0095),
++
++	SYM("tape.motor_on_delay",      0xfcdc),
++	SYM("tape.tape_on",             0xfcf0),
++	SYM("tape.sync_leader",         0xfcf2),
++	SYM("tape.p0_wait_p1",          0xfc9e),
++	SYM("tape.post_sync",           0xf8cd),
++	SYM("tape.post_bitin",          0xfcb1),
++	SYM("tape.post_blkin",          0xf8fe),
++};
++
+ struct symtab_def_internal symtab_bas11[] = {
+ 	INC("bas10"),
+ };
+@@ -259,6 +330,7 @@ struct symtab_idx_internal symtab_idx[] = {
+ 	{ "mc10", symtab_mc10, ARRAY_N_ELEMENTS(symtab_mc10) },
+ 	{ "d32", symtab_d32, ARRAY_N_ELEMENTS(symtab_d32) },
+ 	{ "d64_1", symtab_d64_1, ARRAY_N_ELEMENTS(symtab_d64_1) },
++	{ "d64_2", symtab_d64_2, ARRAY_N_ELEMENTS(symtab_d64_2) },
+ 	{ "bas11", symtab_bas11, ARRAY_N_ELEMENTS(symtab_bas11) },
+ 	{ "bas12", symtab_bas12, ARRAY_N_ELEMENTS(symtab_bas12) },
+ 	{ "bas13", symtab_bas13, ARRAY_N_ELEMENTS(symtab_bas13) },
+diff --git a/src/tape.c b/src/tape.c
+index e0e6a0e..2767374 100644
+--- a/src/tape.c
++++ b/src/tape.c
+@@ -803,6 +803,13 @@ void tape_set_motor(struct tape_interface *ti, bool motor) {
+ 	ui_update_state(tip->msgr_client_id, ui_tag_tape_motor, tip->motor, NULL);
+ }
+ 
++// Machine's ROM symbols have moved: replace any breakpoints.
++
++void tape_update_breakpoints(struct tape_interface *ti) {
++	struct tape_interface_private *tip = (struct tape_interface_private *)ti;
++	set_breakpoints(tip);
++}
++
+ // Manual motor control.  UI-triggered play/pause.  Call with play=0 to pause.
+ 
+ static void tape_ui_set_playing(void *sptr, int tag, void *smsg) {
+diff --git a/src/tape.h b/src/tape.h
+index 4b4ec76..92cc2b5 100644
+--- a/src/tape.h
++++ b/src/tape.h
+@@ -139,6 +139,11 @@ int tape_autorun(struct tape_interface *ti, const char *filename);
+ 
+ void tape_set_motor(struct tape_interface *ti, bool motor);
+ 
++// Called by machine when the addresses of ROM symbols change (e.g. Dragon 64
++// switching between 32K and 64K BASIC) so that breakpoints can be moved.
++
++void tape_update_breakpoints(struct tape_interface *ti);
++
+ // Called by machine to reflect change in tape output level.
+ 
+ void tape_update_output(struct tape_interface *ti, uint8_t value);
