@@ -30,7 +30,7 @@
 
 ## Gates passed
 - pre-run (before rebase): bootcard PASS 1387 s; helper FAIL: expected
-  until the rebase on d64fast (tf_cfg ce_excl, 9aa704a); roms running.
+  until the rebase on d64fast (tf_cfg ce_excl, 9aa704a); roms PASS 7834 s (02:00 London, tree 2312d05 + docs). Main still f1d4a00 at 02:00: waiting for d64fast.
 
 ## Pitfalls
 - Emulator: /home/claude/chernandezba/bc (start.sh with --enable-mmc-2,
@@ -38,5 +38,6 @@
   installer). NextZXOS 2.10a there: a later GO TO/RETURN/RESTORE went astray
   ("No DEFPROC, 8512:1") after trapped errors, typed INPUT or READs, so each
   step starts from a fresh LOAD; no FOR loop is left early; no number in DATA.
+- tools/gates.sh is read by the running sh: never edit it during a run (the committed version is newer: `git checkout tools/gates.sh` after the run).
 - helper BRAM: stack must stay >= 3 KiB (link.ld); 3352 B after the fw changes.
 - worktree needs the untracked roms -> /home/claude/d32next/roms link.
