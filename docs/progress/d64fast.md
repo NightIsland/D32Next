@@ -35,12 +35,12 @@
   then `sh tools/gates.sh smoke`; results sim/gates/{fw,smoke}.txt
 
 ## Gates passed
-- fw tier (sim/gates/fw.txt): helper PASS (after tf_cfg ce_excl), board rec all-short
-  tapefast, system tape cue rec PASS. smoke 17/17 PASS (sim/gates/smoke.txt).
-- system tapefast: run 1 FAIL m64s (S, end frame -> 270), run 2 FAIL m64m ($011E, D64
-  IRQ countdown -> tfcmp --skip 0x11e). Run 3 (GATES='sim/system:tapefast' sh
-  tools/gates.sh, log sim/gates/d64fast3.log, sh pid 14376) in progress.
-- Next: rebase onto main once ef5987a + bootcard land; re-run what the cache misses.
+- Earlier tree (pre-a066ccc): fw tier helper PASS, board rec all-short tapefast, system
+  tape cue rec PASS; smoke 17/17 PASS. tapefast fixes since: m64s end 270, --skip 0x11e.
+- 2 Dec: container restart; rebased onto a066ccc (bootcard + ef5987a), fw rebuilt.
+  Final run: GATES='sim/system:tapefast sim/system:tape sim/system:cue sim/system:rec
+  sim/board:rec sim/board:all-short sim/board:tapefast' sh tools/gates.sh fw; then smoke
+  (log sim/gates/d64fast4.log). Cached gates are skipped.
 
 ## Pitfalls
 - XRoar's 32K/64K BASIC choice is PIA1 PB2 (dragon64.c), not the SAM map type.
