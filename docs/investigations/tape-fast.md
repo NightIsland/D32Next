@@ -200,3 +200,9 @@ a refused trap's hold, before the catch-up), none of them read by the CPU.
 tfcmp.py now ignores bit 7 of the keyboard rollover table $0151-$0158 (PA7,
 the joystick comparator as last scanned: time-driven like TIMER; XRoar
 alone gives $7F or $FF there in 64K mode, fast on or off).
+The Dragon 64 scenarios (d64, m64*) also leave out $011E (tfcmp --skip):
+both D64 ROMs' IRQ code ($BF35 / $FE2D) decrements it every frame and
+reloads it on a key, clearing the rollover table when it reaches 0, so it
+follows the machine's time like TIMER (XRoar alone: $22 $19 $0F $05 $FB at
+frames 240-280 of m64m).  m64m differed there ($0F / $0E) on 2 Dec.  m64s
+ends at frame 270: at 260 XRoar is inside a subroutine (S $BF15).

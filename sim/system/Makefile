@@ -966,7 +966,8 @@ becker: $(B)/Vdragon_core $(B)/cocous/Vdragon_core $(COROM)
 #   d64     Dragon 64 (32K mode, IC17 BASIC), CLOAD, RUN
 #   coco    CoCo (NTSC; Colour BASIC 1.3 + Extended 1.1), CLOADM, EXEC
 # Dragon 64 in 64K mode (EXEC first: IC18 BASIC copied to RAM at $C000; the
-# reference is XRoar with xroar-ref 0012, the 64K BASIC's symbols):
+# reference is XRoar with xroar-ref 0012, the 64K BASIC's symbols; the D64
+# scenarios leave out $011E, the D64 ROM's per-frame IRQ countdown: tfcmp.py):
 #   m64b    CLOAD, RUN               m64m    CLOADM, EXEC
 #   m64s    the short-leader file, CLOAD, RUN
 #   m64x    negative: a BASIC program puts a JMP at each of the five routines
@@ -994,14 +995,14 @@ tapefast: $(B)/Vdragon_core $(if $(filter coco,$(TFS)),$(B)/cocous/Vdragon_core 
 	  short) one short 160 '66:CLOAD\n;130:RUN\n' short "" "--tape-seed 5" ;; \
 	  eot)   one eot 160 '66:CLOAD\n;130:CLOAD\n' basic "" "--tape-seed 6" --prefix ;; \
 	  cue)   one cue 160 '66:CLOADM\n;130:EXEC\n' cue "" "--tape-seed 7 --tape-cue" ;; \
-	  d64)   one d64 160 '66:CLOAD\n;130:RUN\n' basic "$(D64R)" "$(D64R) --tape-seed 8" ;; \
+	  d64)   one d64 160 '66:CLOAD\n;130:RUN\n' basic "$(D64R)" "$(D64R) --tape-seed 8" "--skip 0x11e" ;; \
 	  coco)  m=cocous; one coco 250 '140:CLOADM\n;210:EXEC\n' mc "--machine cocous --rom $(COROM)" \
 	           "--machine cocous --rom $(COROM) --tape-seed 9" "--blink 0x94" ;; \
-	  m64b)  one m64b 260 '66:EXEC\n;140:CLOAD\n;210:RUN\n' basic "$(D64R)" "$(D64R) --tape-seed 10" ;; \
-	  m64m)  one m64m 260 '66:EXEC\n;140:CLOADM\n;210:EXEC\n' mc "$(D64R)" "$(D64R) --tape-seed 11" ;; \
-	  m64s)  one m64s 270 '66:EXEC\n;140:CLOAD\n;210:RUN\n' short "$(D64R)" "$(D64R) --tape-seed 12" ;; \
+	  m64b)  one m64b 260 '66:EXEC\n;140:CLOAD\n;210:RUN\n' basic "$(D64R)" "$(D64R) --tape-seed 10" "--skip 0x11e" ;; \
+	  m64m)  one m64m 260 '66:EXEC\n;140:CLOADM\n;210:EXEC\n' mc "$(D64R)" "$(D64R) --tape-seed 11" "--skip 0x11e" ;; \
+	  m64s)  one m64s 270 '66:EXEC\n;140:CLOAD\n;210:RUN\n' short "$(D64R)" "$(D64R) --tape-seed 12" "--skip 0x11e" ;; \
 	  m64x)  tf=--tape-fast-off; one m64x 1281 '$(TFX)' basic "$(D64R) --key-hold 2 --key-gap 1" \
-	           "$(D64R) --tape-seed 13 --hold 2 --gap 1" && \
+	           "$(D64R) --tape-seed 13 --hold 2 --gap 1" "--skip 0x11e" && \
 	         { grep -q ' [1-9][0-9]* refused' $(TF)/rm64x/tb.log || { echo "m64x: no trap refused"; false; }; } ;; \
 	  *) echo "tapefast: unknown scenario $$t"; false ;; \
 	  esac || fail=1; done; \
