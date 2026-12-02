@@ -30,7 +30,7 @@
 
 ## Gates passed
 - pre-run (before rebase): bootcard PASS 1387 s; helper FAIL: expected
-  until the rebase on d64fast (tf_cfg ce_excl, 9aa704a); roms PASS 7834 s (02:00 London, tree 2312d05 + docs). Rebased on origin/main ef5987a (tf_cfg ce_excl only; d64fast not in v1.1) at 01:56; final run started: helper PASS 259 s; bootcard, roms running (log sim/gates/fw-final.log).
+  until the rebase on d64fast (tf_cfg ce_excl, 9aa704a); roms PASS 7834 s (02:00 London, tree 2312d05 + docs). Rebased on origin/main ef5987a (tf_cfg ce_excl only; d64fast not in v1.1) at 01:56; final gates (restarted after the 02:00 container restart): helper PASS 259 s, bootcard PASS 791 s, roms PASS 4284 s; DONE 5077 s wall, 0 FAIL. Done; report sent, not merged.
 
 ## Pitfalls
 - Emulator: /home/claude/chernandezba/bc (start.sh with --enable-mmc-2,
