@@ -1,10 +1,11 @@
 # D32Next release notes
 
-**Version:** 1.0
-**Date:** 30 November 2026
+**Version:** 1.1
+**Date:** 2 December 2026
 
 D32Next is a Dragon 32, Dragon 64 and Tandy CoCo 2 core for the ZX
-Spectrum Next KS3. This is its first public release. How to install and
+Spectrum Next KS3. Version 1.1 follows the first public release (1.0, 30
+November 2026); what is new is under "Changes in 1.1". How to install and
 use it: [GUIDE.md](GUIDE.md).
 
 ## Headline features

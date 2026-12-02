@@ -6,7 +6,7 @@ Dragon 32, a Dragon 64 or a Tandy Colour Computer 2. It is a hardware
 reimplementation of the original chips, not an emulator program, and every
 part of it is checked cycle by cycle against the XRoar 1.12.1 emulator.
 
-**Status:** version 1.0 (30 November 2026). Running on real KS3 hardware
+**Status:** version 1.1 (2 December 2026; 1.0 was released on 30 November). Running on real KS3 hardware
 since 21 November 2026 (Dragon 32 and 64, DragonDOS, disks, tapes,
 cartridges, turbo up to 16x), on several testers' machines and screens. The
 few points marked "to be confirmed on hardware" in the guide are still being
