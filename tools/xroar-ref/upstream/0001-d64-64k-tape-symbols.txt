@@ -15,8 +15,8 @@ What it does
 
 Why
 Symbols were always looked up in ROM0 (32K BASIC).  In 64K mode, BASIC's
-tape routines are at different addresses ($FB to $80 lower, relocated to
-$C000), so -tape-fast and short-leader padding never trigger there (tapes
+tape routines are at different addresses (the ROM is relocated to $C000,
+moving them $3F05 or $3F80 higher), so -tape-fast and short-leader padding never trigger there (tapes
 load in real time), and -type stops once EXEC has started 64K BASIC
 (POLCAT is then at $FAEB, not $BBE5).
 
