@@ -21,11 +21,7 @@
 - Docs: GUIDE, RELEASE-NOTES, ROADMAP, investigations/tape-fast.md section 5.
 
 ## In progress / next
-- Trial done: m64b (traps = XRoar, RAM after tfcmp PA7 mask), m64x (12666 refused,
-  bus identical to XRoar fast-off, 43 tape edges 2 ticks late, CPU-invisible).
-- Rebased on origin/main e8f18e9. Final gates running (sim/gates/d64fast.log; sh -c pid 27663):
-  `setsid nohup sh -c 'GATES=... sh tools/gates.sh fw; sh tools/gates.sh smoke'`
-- Then: cost from sim/board/build/synth_stat.txt vs /home/claude/tapefast/sim/board/build/synth_stat.txt.
+- Done; reported to the Architect. Not merged, no Vivado build.
 
 ## Re-run
 - `export XROAR=/home/claude/ref/xroar-build-d64fast/src/xroar`
@@ -34,13 +30,11 @@
   sim/system:rec sim/board:rec sim/board:all-short sim/board:tapefast' sh tools/gates.sh fw`,
   then `sh tools/gates.sh smoke`; results sim/gates/{fw,smoke}.txt
 
-## Gates passed
-- Earlier tree (pre-a066ccc): fw tier helper PASS, board rec all-short tapefast, system
-  tape cue rec PASS; smoke 17/17 PASS. tapefast fixes since: m64s end 270, --skip 0x11e.
-- 2 Dec: container restart; rebased onto a066ccc (bootcard + ef5987a), fw rebuilt.
-  Final run: GATES='sim/system:tapefast sim/system:tape sim/system:cue sim/system:rec
-  sim/board:rec sim/board:all-short sim/board:tapefast' sh tools/gates.sh fw; then smoke
-  (log sim/gates/d64fast4.log). Cached gates are skipped.
+## Gates passed (tree 637694d on a066ccc; head = that + RELEASE-NOTES on 6006b8b, docs only)
+- fw tier: helper (stack 1280/3768); system tapefast (13 scenarios) tape cue rec;
+  board rec all-short tapefast - all PASS (sim/gates/fw.txt).
+- smoke 17/17 PASS (sim/gates/smoke.txt). Earlier runs: sim/gates/prev/.
+- Cost (board synth vs tapefast's): +104 LUT, +15 FF, +21 CARRY4 (cas_fast +83 LUT, +14 FF).
 
 ## Pitfalls
 - XRoar's 32K/64K BASIC choice is PIA1 PB2 (dragon64.c), not the SAM map type.
