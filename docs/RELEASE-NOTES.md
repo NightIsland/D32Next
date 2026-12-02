@@ -120,8 +120,6 @@ there is hardware evidence otherwise.
   the ROM page is open). Every tester's display has taken the normal
   cores. If yours shows no picture with the core, please report it
   (GUIDE.md section 16).
-
-
 * **A reset no longer upsets HDMI or VGA screens** (a tester's HDMI
   monitor lost the picture after a reset). The Dragon's reset (red
   button, F4/F12, NMI + 4, also one pressed while the debug monitor is
@@ -135,6 +133,7 @@ there is hardware evidence otherwise.
   file, so a program loads in a second or two, and short-leader archive
   tapes load without FIXCAS.DOT. Programs with their own loaders still load
   at real speed, and real-time loading stays the default (GUIDE.md section 8).
+  Dragon 64: in 32K mode; 64K mode loads at real speed for now.
 
 ## Changes in 1.0
 
