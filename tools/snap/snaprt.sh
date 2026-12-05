@@ -36,13 +36,13 @@ fail=0
 # ticks: NT random ticks in frames [lo, hi) of scenario n (seeded)
 ticks() { python3 -c "import random; r = random.Random('$1:$SEED'); print(' '.join(str(r.randrange($2 * $FR, $3 * $FR)) for _ in range($NT)))"; }
 # suffix A C: C's file is the end of A's (and not empty)
-suffix() { n=$(stat -c %s $2) && [ $n -gt 0 ] && tail -c $n $1 | cmp -s - $2; }
+suffix() { sz=$(stat -c %s $2) && [ $sz -gt 0 ] && tail -c $sz $1 | cmp -s - $2; }
 # same A C: all outputs of two runs from the stop on (whole files with full=1)
 same() { for f in bus.txt frames.bin events.txt; do
 	if [ "${3:-}" = full ]; then cmp -s $1/$f $2/$f || { echo "$f differs"; return 1; }
 	else suffix $1/$f $2/$f || { echo "$f is not a suffix of A's"; return 1; }; fi; done
 	cmp -s $1/ram.bin $2/ram.bin || { echo "RAM at the end differs"; return 1; }; }
-tbrun() { d=$1; shift; mkdir -p $d; $TB "$@" --events --dump $d/ram.bin --out $d > $d/tb.log 2>&1 || { echo "tb failed: $(tail -1 $d/tb.log)"; return 1; }; }
+tbrun() { o_=$1; shift; mkdir -p $o_; $TB "$@" --events --dump $o_/ram.bin --out $o_ > $o_/tb.log 2>&1 || { echo "tb failed: $(tail -1 $o_/tb.log)"; return 1; }; }
 clean() { rm -f $1/bus.txt $1/frames.bin $1/events.txt; }
 
 # one scenario: name, frames, first/last frame of the save ticks, tb args
