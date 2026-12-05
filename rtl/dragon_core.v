@@ -1838,7 +1838,7 @@ always @(posedge clk) begin
         sn_iq <= fdc_idle && !mp_busy && !mp_fq && !mp_tq && !mp_rq && !tape_req;
     end
     if (sn_sh) begin sn_cnt <= sn_cnt - 6'd1; sn_dat <= {sn_o, sn_dat[31:1]}; end
-    if (!dbg_stopped) sn_cnt <= 6'd0;
+    if (ce && !dbg_stopped) sn_cnt <= 6'd0;
     if (reset) begin
         dbg_stopped <= 1'b0; dbg_skip <= 1'b0; dbg_tk <= {40{1'b1}}; dbg_cyc <= 32'd0;
         dbg_wh <= 1'b0; dbg_hwp <= 9'd0; dbg_hwrap <= 1'b0;
