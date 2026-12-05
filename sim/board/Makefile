@@ -710,17 +710,11 @@ dac: $(B)/dac/Vsd_dac
 	$(B)/dac/Vsd_dac
 
 # dragon_core (and helper SoC) logic depth per register endpoint (yosys, tools/board/logic_depth.py):
-# a proxy for the c1_sys (35.2 ns) timing paths, ~30 LUT levels max.
-# yosys-abc's abc9 mapping can fail on this netlist ("Mapping of GIA has
-# failed", box order; snap1, 5 Dec: main gives an assertion warning there
-# too): then the map is redone with plain abc, whose levels are not timing
-# driven (larger; compare them only with another plain-abc run)
-ABC9_OR_ABC = yosys -q -l $(1).log $(1).ys || { echo "depth: abc9 mapping failed, plain abc (levels not comparable with abc9 runs)"; \
-	sed -i 's| -abc9||' $(1).ys && yosys -q -l $(1).log $(1).ys; }
+# a proxy for the c1_sys (35.2 ns) timing paths, ~30 LUT levels max
 depth:
 	mkdir -p $(B)
 	sed 's|^read_verilog .*|read_verilog $(CORE)|; s|build/core_depth.json|$(B)/core_depth.json|' depth.ys > $(B)/depth.ys
-	$(call ABC9_OR_ABC,$(B)/depth)
+	yosys -q -l $(B)/depth.log $(B)/depth.ys
 	python3 $(ROOT)/tools/board/logic_depth.py $(B)/core_depth.json dragon_core --top 30
 	# the single-cycle paths only (into or out of the ce_excl flops, BRAM, ports)
 	python3 $(ROOT)/tools/board/logic_depth.py $(B)/core_depth.json dragon_core --top 30 --xdc $(ROOT)/rtl/board/ks3_timing.xdc
@@ -747,7 +741,7 @@ synth-coco:
 depth-coco:
 	mkdir -p $(B)/coco
 	sed 's|^read_verilog .*|read_verilog $(CORE)\nchparam -set COCO 1 dragon_core|; s|build/core_depth.json|$(B)/coco/core_depth.json|' depth.ys > $(B)/coco/depth.ys
-	$(call ABC9_OR_ABC,$(B)/coco/depth)
+	yosys -q -l $(B)/coco/depth.log $(B)/coco/depth.ys
 	python3 $(ROOT)/tools/board/logic_depth.py $(B)/coco/core_depth.json dragon_core --top 30
 	python3 $(ROOT)/tools/board/logic_depth.py $(B)/coco/core_depth.json dragon_core --top 30 --xdc $(ROOT)/rtl/board/ks3_timing.xdc
 lint-coco:
