@@ -86,8 +86,17 @@ module vdg6847 #(
     output reg        pix_blank,       // pixel is HBLANK (i<134, i>=878) or padding
     output wire       in_padding,
     input  wire       pal,             // 1: PAL padding interposer present
-    input  wire       pal_hs_inhibit   // 1: no HS falls during padding (D64)
+    input  wire       pal_hs_inhibit,  // 1: no HS falls during padding (D64)
+    // snapshot state chain (docs/investigations/snapshots.md): shift while
+    // sn_sh; vb: the snap-safe raster window (the line being built and the
+    // line being shown are not active lines, so lbuf and vram hold nothing a
+    // resumed run needs)
+    input  wire       sn_sh,
+    input  wire       sn_i,
+    output wire       sn_o,
+    output wire       vb
 );
+reg [3:0] sn_q = 4'd0;   // snapshot chain: each segment's output bit
 
 localparam [3:0] GREEN = 4'd0, WHITE = 4'd4, ORANGE = 4'd7,
                  BLACK = 4'd8, DGREEN = 4'd9, DORANGE = 4'd10, BORANGE = 4'd11;
@@ -179,6 +188,8 @@ always @(posedge clk) begin
             end
         end
     end
+    if (sn_sh) {pos, scan, pad, pal_line, vfall, pfall, nb, issued, hr, vq_on, vq, hs_n, fs_n, sn_q[0]}
+            <= {sn_i, pos, scan, pad, pal_line, vfall, pfall, nb, issued, hr, vq_on, vq, hs_n, fs_n};
 end
 
 // Fetched data, built as dragon.c vdg_fetch_handler: {¬INT/EXT, D7..D0}
@@ -195,6 +206,8 @@ reg [31:0] fat;
 wire [31:0] fat_keep = nb[5] ? 32'hffffffff : ((32'd1 << nb[4:0]) - 32'd1);
 integer   k;
 integer   m;
+// SNAP-SKIP: fv fattr fidx fat vram (fetch: no fetch in the snap-safe window; fat follows gm[0] while nb = 0)
+// SNAP-SKIP: k m (loop variables)
 
 always @(posedge clk) begin
     fv <= vdg_fetch;
@@ -227,6 +240,7 @@ always @(posedge clk) begin
     end else if (ce) begin
         d_pos <= pos; d_scan <= scan; d_vfall <= vfall; d_pfall <= pfall; d_soft <= soft_reset;
     end
+    if (sn_sh) {d_pos, d_scan, d_vfall, d_pfall, d_soft, sn_q[1]} <= {sn_q[0], d_pos, d_scan, d_vfall, d_pfall, d_soft};
 end
 
 // VDG state (names follow struct MC6847_private)
@@ -633,6 +647,14 @@ always @(posedge clk) begin
         rborder_remaining <= n_rb; beam_pos <= n_beam;
         h_rem <= n_h_rem; h_half <= n_h_half; h_c0 <= n_h_c0; h_c1 <= n_h_c1; h_idx <= n_h_idx;
     end
+    if (sn_sh) {nA_G, CSS, CSSa, CSSb, nA_S, have_border_only, burst_r, GM, row, vram_bit, vram_g_data,
+                vram_sg_data, s_fg_colour, s_bg_colour, fg_colour, bg_colour, cg_colours, border_colour,
+                bcol, render_mode, vram_index, vram_remaining, lborder_remaining, rborder_remaining,
+                beam_pos, h_rem, h_half, h_c0, h_c1, h_idx, sn_q[2]}
+            <= {sn_q[1], nA_G, CSS, CSSa, CSSb, nA_S, have_border_only, burst_r, GM, row, vram_bit, vram_g_data,
+                vram_sg_data, s_fg_colour, s_bg_colour, fg_colour, bg_colour, cg_colours, border_colour,
+                bcol, render_mode, vram_index, vram_remaining, lborder_remaining, rborder_remaining,
+                beam_pos, h_rem, h_half, h_c0, h_c1, h_idx};
 end
 
 // ---------------------------------------------------------------------------
@@ -644,8 +666,9 @@ end
 // is written at T+i+1, so one buffer suffices.
 
 reg [3:0] lbuf [0:743];
-reg [3:0] tail [0:33];
+reg [135:0] tail;        // 34 x 4 (flat, for the snapshot chain): index i at [4i +: 4]
 reg [3:0] lb_rd;
+// SNAP-SKIP: lbuf lb_rd (the active part of a line: not built or shown in the snap-safe window)
 reg       o_on, o_new, o_burst, o_frame, fs_pend;
 reg       tail0, o_tail0;   // tail is all GREEN (soft reset memset) / for the output line
 reg [1:0] o_kind;
@@ -664,10 +687,11 @@ always @(posedge clk) begin
         if (o_i_n >= 10'd134 && o_i_n < 10'd878) lb_rd <= lbuf[lb_ra];
     end
 end
+assign vb = !active && !r_active && !ended_active && o_kind != L_ACTIVE;
 
 always @(posedge clk) begin
     if (reset) begin
-        for (m = 0; m < 34; m = m + 1) tail[m] <= GREEN;
+        tail <= {34{GREEN}};
         tail0 <= 1'b0; o_tail0 <= 1'b0;
         o_on <= 1'b0; o_new <= 1'b0; o_burst <= 1'b0; o_frame <= 1'b0;
         fs_pend <= 1'b0; o_kind <= L_BLANK; o_bcol <= GREEN; o_i <= 10'd0;
@@ -675,8 +699,9 @@ always @(posedge clk) begin
         frame_start <= 1'b0; burst <= 1'b0; pix_blank <= 1'b1;
     end else if (ce) begin
         if (t_we) begin
-            if (tail0) for (m = 0; m < 34; m = m + 1) tail[m] <= GREEN;
-            tail[t_wa] <= wcol;
+            if (tail0) tail <= {34{GREEN}};
+            for (m = 0; m < 34; m = m + 1)   // (a loop: a variable part-select write can't share the chain's concatenation in yosys)
+                if (t_wa == m[5:0]) tail[m*4 +: 4] <= wcol;
         end
         tail0 <= d_soft | (tail0 & ~t_we);
         // stage 1: index for render tick g
@@ -699,10 +724,15 @@ always @(posedge clk) begin
         pix_blank <= o_kind == L_BLANK || o_i < 10'd134 || o_i >= 10'd878;
         pixel <= o_kind == L_BLANK ? BLACK
                : o_i < 10'd134 ? GREEN
-               : o_i >= 10'd878 ? (o_tail0 ? GREEN : tail[t_ra])
+               : o_i >= 10'd878 ? (o_tail0 ? GREEN : tail[{t_ra, 2'b00} +: 4])
                : o_kind == L_BORDER ? o_bcol : lb_rd;
     end
+    if (sn_sh) {tail, tail0, o_tail0, o_on, o_new, o_burst, o_frame, fs_pend, o_kind, o_bcol, o_i,
+                pixel, pix_valid, line_start, frame_start, burst, pix_blank, sn_q[3]}
+            <= {sn_q[2], tail, tail0, o_tail0, o_on, o_new, o_burst, o_frame, fs_pend, o_kind, o_bcol, o_i,
+                pixel, pix_valid, line_start, frame_start, burst, pix_blank};
 end
+assign sn_o = sn_q[3];
 
 initial begin
     // BEGIN FONT (font_6847[] bits 5..1, generated by sim/vdg/mkfont.py)

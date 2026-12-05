@@ -109,8 +109,16 @@ module cas_player (
     output wire        rd_req,
     output wire [21:0] rd_addr,       // byte offset in the image
     input  wire [7:0]  rd_data,
-    input  wire        rd_ack
+    input  wire        rd_ack,
+    // snapshot state chain (docs/investigations/snapshots.md): shift while
+    // sn_sh (the machine is stopped: ce = 0, no request in flight).  The tape
+    // position is pos (next byte), nb/np (bit, pulse), the CUE engine c_*
+    // and the prefetched unit (rbyte, rvalid)
+    input  wire        sn_sh,
+    input  wire        sn_i,
+    output wire        sn_o
 );
+reg [1:0] sn_q = 2'd0;
 
 reg  [21:0] pos = 22'd0;              // next byte to play
 reg         pres_q = 1'b0;            // present at the last tick
@@ -159,7 +167,7 @@ wire take   = !warm && run_on && (hold ? fft : mtake || (active && cnt <= 23'd1)
 wire eof    = take && start && !srun && eot;
 wire consume = take && start && !srun && !eot;
 
-always @(posedge clk)
+always @(posedge clk) begin
     if (reset) begin
         level <= 1'b1; motor <= 1'b0; pos <= 22'd0; cur <= 8'd0; nb <= 3'd0; np <= 1'b0;
         cnt <= 23'd0; active <= 1'b0; ph <= 2'd0; bcnt <= 8'd0; pres_q <= present; s_rem <= 24'd0; ff_left <= 24'd0;
@@ -195,6 +203,9 @@ always @(posedge clk)
             endcase
         end
     end
+    if (sn_sh) {level, motor, pos, pres_q, cur, nb, np, cnt, active, ph, bcnt, pw0, pw1, s_rem, ff_left, sn_q[0]}
+            <= {sn_i, level, motor, pos, pres_q, cur, nb, np, cnt, active, ph, bcnt, pw0, pw1, s_rem, ff_left};
+end
 
 assign ff_busy  = ff_left != 24'd0;
 assign active_o = active;
@@ -243,7 +254,11 @@ always @(posedge clk) begin
         c_on <= cue != 22'd0; c_tp <= cue; c_pos <= 22'd0; c_end <= 24'd0; c_k <= 3'd0;
         c_w0 <= 18'd203; c_w1 <= 18'd109; c_sil <= 1'b0; c_eot <= 1'b0;
     end else if (ce && consume) rvalid <= 1'b0;
+    // SNAP-SKIP: rbusy rdrop (request handshake: none in flight when the chain shifts)
+    if (sn_sh) {rbyte, rvalid, c_on, c_tp, c_pos, c_k, c_kind, c_a, c_end, c_w0, c_w1, c_sil, c_eot, sn_q[1]}
+            <= {sn_q[0], rbyte, rvalid, c_on, c_tp, c_pos, c_k, c_kind, c_a, c_end, c_w0, c_w1, c_sil, c_eot};
 end
+assign sn_o = sn_q[1];
 
 endmodule
 

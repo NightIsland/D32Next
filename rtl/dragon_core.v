@@ -431,6 +431,14 @@ always @(posedge clk)
     if (reset) started <= 1'b0;
     else if (cep) started <= 1'b1;
 
+// snapshot state chain (docs/investigations/snapshots.md; the controller is in
+// the debug unit, "Snapshots"): sn_i -> cpu -> sam -> pia0 -> pia1 -> vdg ->
+// fdc -> tape -> the glue's segments (sn_k) -> sn_o -> SDATA
+wire       sn_sh, sn_i, sn_o, sn_c1, sn_c2, sn_c3, sn_c4, sn_c5, sn_c6, sn_c7;
+reg  [6:0] sn_k = 7'd0;
+reg        dbg_snap = 1'b0;            // SNAP armed: stop at the next snap-safe boundary (turbo off meanwhile)
+wire       vdg_vb, fdc_quiet, fdc_idle;
+
 
 wire        e_fall, q_fall, cycle_start;
 wire [2:0]  s;
@@ -656,7 +664,7 @@ always @(posedge clk)
             if (cs && a == 16'hffff && rnw && !(cs_t && t_dead) && t_id) begin fq <= {1'b1, cpu_d}; fq_h <= rom_hi; end
         end
         if (cep) begin
-            tw <= turbo != 3'd0 && started && !cas_motor && !(cart_dos && fdc_busy) && !warm_req && !reset_warm;
+            tw <= turbo != 3'd0 && started && !cas_motor && !(cart_dos && fdc_busy) && !warm_req && !reset_warm && !dbg_snap;
             tstep <= turbo;
             tq <= tm && t_slow && !cs && !sc && !(cycle_start && take);
             pq <= pw; pq_a <= pw_a[{pw_r, 4'd0} +: 16]; pq_d <= pw_d[{pw_r, 3'd0} +: 8];
@@ -698,7 +706,7 @@ always @(posedge clk)
 // MMU register writes at the cycle end (XRoar immunity_cpu_cycle); a reset
 // sets init0 only (immunity_reset)
 integer mmu_i;
-always @(posedge clk)
+always @(posedge clk) begin
     if (reset || warm) mmu_i0 <= 8'h80;
     else if (e_fall && !rnw_cyc) begin
         for (mmu_i = 0; mmu_i < 16; mmu_i = mmu_i + 1)   // (a loop: a variable part-select write gives yosys an unnamed mask flop)
@@ -706,6 +714,10 @@ always @(posedge clk)
         if (mmu_w9 && !a_cyc[0]) mmu_i0 <= dout_cyc;
         if (mmu_w9 && a_cyc[0]) mmu_i1 <= dout_cyc;
     end
+    if (sn_sh) {mmu_tr, mmu_i0, mmu_i1, sn_k[0]} <= {sn_c7, mmu_tr, mmu_i0, mmu_i1};
+end
+// SNAP-SKIP: mmu_q (the mmu setting, taken at reset); mmu_i (loop variable)
+// SNAP-SKIP: a_cyc rnw_cyc dout_cyc s_cyc ras0_cyc mmu_x mmu_xa mmu_rg mmu_w9 (the cycle's bus state: loaded at the cycle start after a boundary)
 
 assign cpu_d = tm && !sc ? t_val : rnw_cyc ? rd : dout_cyc;
 
@@ -722,7 +734,8 @@ mc6809i cpu (
     .clk(clk), .e_fall(cs | reset | ((ce & (~started | warm_d)) & ~(pause | dbg_hold))), .q_fall(q_fall),
     .BS(), .BA(), .nIRQ(~(irq | tst_lines[0])), .nFIRQ(~(firq | tst_lines[1])), .nNMI(~(tst_lines[2] | dos_nmi)),
     .AVMA(), .BUSY(), .LIC(), .nHALT(~(tst_lines[3] | (dos_halt & cart_dos))), .nRESET(~(reset | warm)), .nDMABREQ(1'b1),
-    .RegData(dbg_regs), .BOUNDARY(dbg_bnd), .dbg_we(dbg_we), .dbg_sel(dbg_sel), .dbg_wd(mr_wdata[15:0]));
+    .RegData(dbg_regs), .BOUNDARY(dbg_bnd), .dbg_we(dbg_we), .dbg_sel(dbg_sel), .dbg_wd(mr_wdata[15:0]),
+    .sn_sh(sn_sh), .sn_i(sn_i), .sn_o(sn_c1));
 
 sam6883 sam (
     .clk(clk), .ce(cep), .reset(reset | ~started | warm),
@@ -731,7 +744,8 @@ sam6883 sam (
     .ram_we_n(ram_we_n), .ras0(ras0), .ras1(ras1_unused), .zrow(zrow), .zcol(zcol),
     .vdg_fetch(vdg_fetch), .vrow(vrow), .vcol(vcol),
     .hs_n(hs_n), .fs_n(fs_n), .cr(sam_cr),
-    .ta(a), .trnw(rnw), .ts(ts), .tras0(tras0), .tz(tz));
+    .ta(a), .trnw(rnw), .ts(ts), .tras0(tras0), .tz(tz),
+    .sn_sh(sn_sh), .sn_i(sn_c1), .sn_o(sn_c2));
 /* verilator lint_on PINCONNECTEMPTY */
 
 // ---------------------------------------------------------------------------
@@ -836,7 +850,7 @@ end
 localparam [20:0] CART_T = 21'd1431818;
 reg [20:0] cart_cnt = 21'd0;
 reg        cart_tgl = 1'b0, cart_lvl = 1'b0;
-always @(posedge clk)
+always @(posedge clk) begin
     if (reset) begin
         cart_cnt <= 21'd0; cart_tgl <= 1'b0; cart_lvl <= 1'b0;
     end else if (cep) begin
@@ -846,6 +860,8 @@ always @(posedge clk)
             if (cart_tgl) cart_lvl <= ~cart_lvl;
         end
     end
+    if (sn_sh) {cart_cnt, cart_tgl, cart_lvl, sn_k[1]} <= {sn_k[0], cart_cnt, cart_tgl, cart_lvl};
+end
 wire cart_firq = cart_lvl & cart_autorun & cart_present;
 
 // ---------------------------------------------------------------------------
@@ -997,7 +1013,8 @@ wd2797 #(.RSDOS(COCO)) fdc (
     .dsk_rdata(med_rdata), .dsk_ack(med_ack && mp_own == 2'd0),
     .becker(becker), .dsk_present(mp_dp & {4{cart_dos}}), .dsk_wp(mp_wp), .dsk_size(mp_size[87:0]),
     .dsk_ins(dsk_ins), .dsk_bad(dsk_bad), .dsk_geom(dsk_geom), .regs(fdc_regs),
-    .fast(fast_media), .busy(fdc_busy));
+    .fast(fast_media), .busy(fdc_busy),
+    .sn_sh(sn_sh), .sn_i(sn_c5), .sn_o(sn_c6), .quiet(fdc_quiet), .idle(fdc_idle));
 
 // Becker port (P1; XRoar becker.c on the DOS cartridge, see "becker" in the
 // header): two 1 KiB byte queues in one 2048 x 8 true dual-port RAM (one
@@ -1066,9 +1083,11 @@ wire [7:0] p0_ddra, p0_ora, p0_cra, p0_ddrb, p0_orb, p0_crb, p1_ddrb, p1_orb, p1
 // PIA only once it has been low.  CA1 = HS: XRoar's latch rises at tick 64
 // (mc6847_unpause); here it rises at tick 1, which nothing can observe.
 reg fs_seen_low = 1'b0;
-always @(posedge clk)
+always @(posedge clk) begin
     if (reset) fs_seen_low <= 1'b0;
     else if (cep && !fs_n) fs_seen_low <= 1'b1;
+    if (sn_sh) {fs_seen_low, sn_k[2]} <= {sn_k[1], fs_seen_low};
+end
 
 /* verilator lint_off PINCONNECTEMPTY */
 pia6821 pia0 (
@@ -1083,7 +1102,8 @@ pia6821 pia0 (
     .irqa(p0_irqa), .irqb(p0_irqb),
     .pa_preread(), .pb_preread(), .pa_postwrite(), .pb_postwrite(),
     .ca_postwrite(), .cb_postwrite(),
-    .ddra(p0_ddra), .ora(p0_ora), .cra(p0_cra), .ddrb(p0_ddrb), .orb(p0_orb), .crb(p0_crb));
+    .ddra(p0_ddra), .ora(p0_ora), .cra(p0_cra), .ddrb(p0_ddrb), .orb(p0_orb), .crb(p0_crb),
+    .sn_sh(sn_sh), .sn_i(sn_c2), .sn_o(sn_c3));
 
 pia6821 pia1 (
     .clk(clk), .ce(cep), .reset(reset | (warm & ~pia_rd[1]) | pia_late[1]),
@@ -1097,7 +1117,8 @@ pia6821 pia1 (
     .irqa(p1_irqa), .irqb(p1_irqb),
     .pa_preread(), .pb_preread(), .pa_postwrite(), .pb_postwrite(),
     .ca_postwrite(), .cb_postwrite(),
-    .ddra(p1_ddra), .ora(p1_ora), .cra(p1_cra), .ddrb(p1_ddrb), .orb(p1_orb), .crb(p1_crb));
+    .ddra(p1_ddra), .ora(p1_ora), .cra(p1_cra), .ddrb(p1_ddrb), .orb(p1_orb), .crb(p1_crb),
+    .sn_sh(sn_sh), .sn_i(sn_c3), .sn_o(sn_c4));
 /* verilator lint_on PINCONNECTEMPTY */
 
 assign irq  = p0_irqa | p0_irqb;
@@ -1242,7 +1263,8 @@ cas_player tape (
     .ca2_new(!(dout_cyc[5] & dout_cyc[4] & !dout_cyc[3])),
     .hold(tf_hold), .ff_go(tf_ffgo), .ff_n(tf_ffn), .ff_busy(tf_ffbusy), .active_o(tf_active), .cnt_o(tf_cnt),
     .level(tape_level), .motor(cas_motor),
-    .rd_req(tape_req), .rd_addr(tape_addr), .rd_data(med_rdata), .rd_ack(med_ack && mp_own == 2'd1));
+    .rd_req(tape_req), .rd_addr(tape_addr), .rd_data(med_rdata), .rd_ack(med_ack && mp_own == 2'd1),
+    .sn_sh(sn_sh), .sn_i(sn_c6), .sn_o(sn_c7));
 
 // ---------------------------------------------------------------------------
 // TAPE RECORDER (D32Next M5f): XRoar 1.12.1 tape.c tape_update_output /
@@ -1410,6 +1432,7 @@ always @(posedge clk) begin
         bus_hi <= bus_hi_new;
         if (snd_state != snd_prev || (fs_n && !fs_prev)) snd_valid <= 1'b1;
     end
+    if (sn_sh) {snd_prev, snd_valid, bus_hi, fs_prev, sn_k[3]} <= {sn_k[2], snd_prev, snd_valid, bus_hi, fs_prev};
 end
 
 // CoCo: PB0 unconnected; PB2 reads PIA0's PB6 output (pia1b_data_preread_coco64k)
@@ -1429,7 +1452,7 @@ assign rom_hi = m64 && !p1_pb_out_sink[2];
 reg  [7:0] acia_cmd = 8'd0, acia_ctl = 8'd0;
 wire [7:0] acia_q = a_cyc[1:0] == 2'd1 ? 8'h10 : a_cyc[1:0] == 2'd2 ? acia_cmd :
                     a_cyc[1:0] == 2'd3 ? acia_ctl : 8'h00;
-always @(posedge clk)
+always @(posedge clk) begin
     if (reset || warm) begin acia_cmd <= 8'd0; acia_ctl <= 8'd0; end
     else if (e_fall && s_cyc == 3'd4 && io_a2 && !rnw_cyc)
         case (a_cyc[1:0])
@@ -1438,6 +1461,8 @@ always @(posedge clk)
         2'd3:    acia_ctl <= dout_cyc;
         default: ;
         endcase
+    if (sn_sh) {acia_cmd, acia_ctl, sn_k[4]} <= {sn_k[3], acia_cmd, acia_ctl};
+end
 
 // ---------------------------------------------------------------------------
 // VDG: mode from PIA1 PB7..3 (dragon_update_vdg_mode), ¬INT/EXT = GM0 inside
@@ -1453,7 +1478,8 @@ vdg6847 #(.T1(VDG_T1),
     .hs_n(hs_n), .fs_n(fs_n),
     .pixel(pixel), .pix_valid(pix_valid), .line_start(line_start),
     .frame_start(frame_start), .burst(burst), .pix_blank(pix_blank),
-    .in_padding(in_padding), .pal(COCO == 0 || COCO_PAL != 0), .pal_hs_inhibit(m64 && D64_HS_INHIBIT != 0));
+    .in_padding(in_padding), .pal(COCO == 0 || COCO_PAL != 0), .pal_hs_inhibit(m64 && D64_HS_INHIBIT != 0),
+    .sn_sh(sn_sh), .sn_i(sn_c4), .sn_o(sn_c5), .vb(vdg_vb));
 
 // ---------------------------------------------------------------------------
 // Data transfer at cycle end
@@ -1476,8 +1502,10 @@ always @* begin
 end
 assign rd = tf_sub ? tf_d : rd0;        // tapefast: a trapped ROM routine's substitute
 
-always @(posedge clk)
+always @(posedge clk) begin
     if (cs) dbus <= cyc_data;
+    if (sn_sh) {dbus, sn_k[5]} <= {sn_k[4], dbus};
+end
 
 // the CPU's cycles (turbo: also the fast ones; a posted write at its strobe)
 assign cyc_end  = cs;
@@ -1529,6 +1557,23 @@ reg  [39:0]  dbg_tk = 40'd0, dbg_tstop = 40'd0;
 reg  [31:0]  dbg_cyc = 32'd0;
 reg  [18:0]  dbg_age = 19'd0;              // ticks since BRK without a boundary
 localparam [18:0] DBG_MID = 19'd284544;    // one PAL frame
+// Snapshots (snap1; docs/investigations/snapshots.md): SCTL/SDATA (header,
+// DEBUG 0x0C4/0x0C5) shift the state chain 32 bits at a time while the
+// machine is stopped by SNAP (reason 9).  The chain moves only in ce clks
+// (sn_sh), so its flops stay in the multicycle set; a shift waits until the
+// media port and the FDC's disk port are idle (sn_iq: no answer can arrive
+// while the chain moves).  snap_ok is made of ce flops only (the every-clk
+// conditions are sampled into sn_ok), like the other stop conditions.
+// BEGIN SNAP_LAYOUT (generated by tools/snap/chain.py)
+localparam [11:0] SNAP_LEN = 12'd1824;      // chain length in bits (a multiple of 32)
+localparam [15:0] SNAP_ID  = 16'hbb6c;     // layout id (CRC-16 of the field list)
+localparam        SNAP_PAD = 9;            // pad bits that make SNAP_LEN a multiple of 32
+// END SNAP_LAYOUT
+reg  [5:0]   sn_cnt = 6'd0;                // shifts left
+reg          sn_rot = 1'b0;                // rotate: the bits leaving the chain re-enter it
+reg  [31:0]  sn_dat = 32'd0;               // SDATA: bit i = the i-th bit out (or in)
+reg          sn_ok = 1'b0, sn_iq = 1'b0;   // every-clk parts of snap_ok / of the shift start, sampled at ce
+reg  [SNAP_PAD-1:0] sn_pad = {SNAP_PAD{1'b0}};
 reg  [7:0]   dbg_bpm;
 reg  [2:0]   dbg_bpi;
 // phase 2: watchpoints and the trace ring.  The flops loaded at the CPU
@@ -1569,7 +1614,17 @@ wire h_tick  = dbg_b && dbg_tick && dbg_tk >= dbg_tstop;
 wire h_brk   = dbg_b && dbg_brk;
 wire h_wp    = dbg_b && dbg_wh;
 wire h_mid   = dbg_bwin && !dbg_skip && dbg_brk && dbg_age == DBG_MID;
-wire dbg_hit = DEBUG != 0 && (h_bp | h_tbp | h_fin | h_step | h_tick | h_brk | h_wp | h_mid);
+// SNAP: a boundary in the snap-safe window (docs/investigations/snapshots.md
+// section 2): 1x with no posted write, vertical blank (vdg_vb), FDC quiet,
+// tape motor off and fast tape idle, no warm reset, and (sn_ok) the recorder
+// disarmed and idle, the Becker queues empty
+wire snap_ok = !tm && pw_n == 3'd0 && !tq && vdg_vb && fdc_quiet && !cas_motor && !tf_hold && !warm_d && started && sn_ok;
+wire h_snap  = dbg_b && dbg_snap && snap_ok;
+wire dbg_hit = DEBUG != 0 && (h_bp | h_tbp | h_fin | h_step | h_tick | h_brk | h_wp | h_mid | h_snap);
+wire sn_stop = dbg_stopped && dbg_why == 4'd9;   // stopped by SNAP: the chain may shift
+assign sn_sh = DEBUG != 0 && ce && sn_cnt != 6'd0 && sn_iq && sn_stop;
+assign sn_i  = sn_rot ? sn_o : sn_dat[0];
+assign sn_o  = sn_k[6];
 assign dbg_hold = dbg_hit | dbg_stopped;
 assign dbg_stop = dbg_hold;
 `ifdef VERILATOR
@@ -1631,7 +1686,7 @@ wire [7:0]  p1_pa = p1_pa_out_sink & {7'h7f, ~(cas_in & tape_level)};
 wire [7:0]  p1_pb = (p1_pb_out_source | p1_pb_in_source) & p1_pb_out_sink & p1_pb_in_sink;
 reg  [31:0] dbg_q;
 always @* case (mr_addr[6:0])
-    7'h00:   dbg_q = {3'd0, dbg_tick, dbg_fin, dbg_tbp, dbg_step, dbg_brk, 7'd0, 1'b1, 4'd0,
+    7'h00:   dbg_q = {2'd0, dbg_snap, dbg_tick, dbg_fin, dbg_tbp, dbg_step, dbg_brk, 7'd0, 1'b1, 4'd0,
                       1'b0, dbg_idx, dbg_why, 1'b0, pause, dbg_at, dbg_stopped};
     7'h01:   dbg_q = {16'd0, dbg_cnt};
     7'h02:   dbg_q = {dbg_tbv, dbg_tba};
@@ -1668,6 +1723,8 @@ always @* case (mr_addr[6:0])
     7'h37:   dbg_q = {10'd0, XROM != 0, rom_hi, cart_dos, cart_present, COCO != 0, m64, acia_ctl, acia_cmd};
     7'h40:   dbg_q = {22'd0, dbg_hwrap, dbg_hwp};
     7'h41:   dbg_q = dbgx_hq;
+    7'h44:   dbg_q = {SNAP_ID, SNAP_LEN, sn_stop, dbg_snap, sn_rot, sn_cnt != 6'd0};
+    7'h45:   dbg_q = sn_dat;
     default: dbg_q = 32'd0;
 endcase
 
@@ -1683,9 +1740,9 @@ always @(posedge clk) begin
     end
     if (dbg_hit && !dbg_stopped && ce) begin
         dbg_stopped <= 1'b1;
-        dbg_why <= h_bp ? 4'd2 : h_tbp ? 4'd4 : h_fin ? 4'd5 : h_step ? 4'd3 : h_tick ? 4'd7 : h_brk ? 4'd1 : h_wp ? 4'd6 : 4'd8;
+        dbg_why <= h_snap ? 4'd9 : h_bp ? 4'd2 : h_tbp ? 4'd4 : h_fin ? 4'd5 : h_step ? 4'd3 : h_tick ? 4'd7 : h_brk ? 4'd1 : h_wp ? 4'd6 : 4'd8;
         dbg_idx <= h_bp ? dbg_bpi : {1'b0, dbg_whit[26:25]};
-        {dbg_brk, dbg_step, dbg_tbp, dbg_fin, dbg_tick} <= 5'd0;
+        {dbg_brk, dbg_step, dbg_tbp, dbg_fin, dbg_tick, dbg_snap} <= 6'd0;
         dbg_wh <= 1'b0;
     end
     // watchpoints: the first hit since the last stop, at the CPU strobe
@@ -1717,7 +1774,7 @@ always @(posedge clk) begin
     if (dbg_aw)
         case (dbg_wa)
         7'h00: begin
-            if (dbg_wv[8]) {dbg_brk, dbg_step, dbg_tbp, dbg_fin, dbg_tick} <= 5'd0;
+            if (dbg_wv[8]) {dbg_brk, dbg_step, dbg_tbp, dbg_fin, dbg_tick, dbg_snap} <= 6'd0;
             if (dbg_wv[0]) dbg_brk <= 1'b1;
             if (dbg_wv[1] && dbg_stopped) begin dbg_stopped <= 1'b0; dbg_skip <= 1'b1; end
             if (dbg_wv[2]) dbg_step <= 1'b1;
@@ -1731,6 +1788,11 @@ always @(posedge clk) begin
         7'h03: dbg_fs <= dbg_wv[15:0];
         7'h22: dbg_tstop[31:0] <= dbg_wv;
         7'h23: dbg_tstop[39:32] <= dbg_wv[7:0];
+        7'h44: begin                                   // SCTL
+            if (dbg_wv[2]) dbg_snap <= 1'b1;
+            if (dbg_wv[0] && sn_stop && sn_cnt == 6'd0) begin sn_cnt <= 6'd32; sn_rot <= dbg_wv[1]; end
+        end
+        7'h45: if (sn_cnt == 6'd0) sn_dat <= dbg_wv;   // SDATA
         default: ;
         endcase
     for (dbg_j = 0; dbg_j < 8; dbg_j = dbg_j + 1)
@@ -1741,11 +1803,32 @@ always @(posedge clk) begin
     end
     if (dbg_w && mr_addr[6:0] == 7'h28) dbgx_ra <= mr_wdata[15:0];
     if (mr_req && dbg_mr && mr_addr[6:0] == 7'h29 && dbg_stopped) dbgx_ra <= dbgx_ra + 16'd1;   // RDATA read or write
+    // snapshots: the sampled conditions, the shift
+    if (ce) begin
+        sn_ok <= !warm_req && !reset_warm && !mp_ra && !mp_rarm && !rc_busy &&
+                 bk_twp == bk_trp && bk_rwp == bk_rrp && !bk_rok && !bk_tok;
+        sn_iq <= fdc_idle && !mp_busy && !mp_fq && !mp_tq && !mp_rq && !tape_req;
+    end
+    if (sn_sh) begin sn_cnt <= sn_cnt - 6'd1; sn_dat <= {sn_o, sn_dat[31:1]}; end
+    if (!dbg_stopped) sn_cnt <= 6'd0;
     if (reset) begin
         dbg_stopped <= 1'b0; dbg_skip <= 1'b0; dbg_tk <= {40{1'b1}}; dbg_cyc <= 32'd0;
         dbg_wh <= 1'b0; dbg_hwp <= 9'd0; dbg_hwrap <= 1'b0;
     end
+    if (sn_sh) {dbg_tk, sn_pad, sn_k[6]} <= {sn_k[5], dbg_tk, sn_pad};
 end
+// SNAP-SKIP: started (1 at every snap point: snap_ok)
+// SNAP-SKIP: warm_req warm_d pia_late (no warm reset pending at a snap point: snap_ok)
+// SNAP-SKIP: tm sc tq pd pw_n pw_r pw_a pw_d tdiv tw tstep tq_a tq_r tq_d tclk fq fq_h pq pq_a pq_d xm_tq pw_i (turbo: snap_ok needs tm = 0 and no posted write; turbo is not exact by design, the rest is reloaded)
+// SNAP-SKIP: ram_q vdata rom_q cart_q xm_q xm_go xm_req xm_addr xm_we xm_wdata xm_ti xm_tf (memory read registers and the ROM port: per cycle)
+// SNAP-SKIP: ram (the RAM_ chunk, through RADDR/RDATA)
+// SNAP-SKIP: rom cart xm_tc (ROM images and the turbo ROM cache: settings)
+// SNAP-SKIP: rclr_a (counts during a cold reset only)
+// SNAP-SKIP: mp_* med_* mr_* tf_cfg (media port and helper registers: settings and handshakes, every clk; the recorder is disarmed at a snap point)
+// SNAP-SKIP: bk_* (Becker port: both queues empty at a snap point)
+// SNAP-SKIP: kin r_low c_low row_lo col_lo col_src (keyboard matrix: recomputed every clk from the keys and PIA0, settled 5 clks after a load)
+// SNAP-SKIP: dbg_* dbgx_* (debug unit: user settings, the stop state, the trace ring; dbg_tk, the TICK, is chained)
+// SNAP-SKIP: sn_cnt sn_rot sn_dat sn_ok sn_iq (the chain's controller)
 
 endmodule
 

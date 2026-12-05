@@ -104,7 +104,11 @@ module sam6883 #(
     output wire        tras0,
     output wire [15:0] tz,
     input  wire [15:0] wa,
-    input  wire        wrnw
+    input  wire        wrnw,
+    // snapshot state chain (docs/investigations/snapshots.md): shift while sn_sh
+    input  wire        sn_sh,
+    input  wire        sn_i,
+    output wire        sn_o
 );
 
 // Divider configurations (vdg_ydivs/vdg_xdivs/vdg_hclrs)
@@ -182,6 +186,7 @@ reg         nwe_q = 1'b1, ras0_q = 1'b0, ras1_q = 1'b0;
 reg  [7:0]  zrow_q = 8'd0, zcol_q = 8'd0;
 reg  [7:0]  vrow_q = 8'd0, vcol_q = 8'd0;
 reg         hs_prev = 1'b1, fs_prev = 1'b1;
+reg         sn_q = 1'b0;        // snapshot chain output bit
 
 // vcounter network: values and latched inputs.  Outputs are derived:
 // B3_0=b3[3], XDIV2=xdiv2, XDIV3=xdiv3[1], B4=b4, YDIV2=ydiv2, YDIV3=ydiv3[1],
@@ -539,7 +544,16 @@ always @(posedge clk) begin
         hs_prev <= hs_n;
         fs_prev <= fs_n;
     end
+    // snapshot chain (the machine is stopped: ce = 0).  At a boundary the
+    // next tick starts a cycle (at_start), which reloads the cycle latches:
+    // SNAP-SKIP: s_q nwe_q ras0_q ras1_q zrow_q zcol_q (reloaded at the cycle start after a boundary)
+    // SNAP-SKIP: vrow_q vcol_q (VDG fetch address: no fetch in the snap-safe window, vertical blank)
+    if (sn_sh) {pos, n_q, running_fast, extend_slow, cr_q, b3, xdiv2, xdiv3, b4, ydiv2, ydiv3, ydiv4,
+                b15, vin, hs_prev, fs_prev, sn_q}
+            <= {sn_i, pos, n_q, running_fast, extend_slow, cr_q, b3, xdiv2, xdiv3, b4, ydiv2, ydiv3, ydiv4,
+                b15, vin, hs_prev, fs_prev};
 end
+assign sn_o = sn_q;
 
 endmodule
 

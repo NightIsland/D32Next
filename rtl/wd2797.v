@@ -156,8 +156,18 @@ module wd2797 #(
     output wire [47:0] dsk_geom,       // {drive 3..0} x {grown, split, sides[1:0], cylinders[7:0]}
     output wire [39:0] regs,           // M11 debug shadow: {CR, DR, SR, TR, ST} (no side effects)
     input  wire        fast,           // M10.3 fast media: no rotational latency (see "Fast media")
-    output wire        busy            // M10.2 auto-1x: a command runs (ST busy) or HALT (RS-DOS) enabled (DragonDOS leaves NMI enabled)
+    output wire        busy,           // M10.2 auto-1x: a command runs (ST busy) or HALT (RS-DOS) enabled (DragonDOS leaves NMI enabled)
+    // snapshot state chain (docs/investigations/snapshots.md): the ce-side
+    // state shifts while sn_sh (the machine is stopped: ce = 0).  quiet: no
+    // command, zero-time chain or time pipeline running (ce flops); idle: the
+    // disk port side has nothing pending (every-clk flops)
+    input  wire        sn_sh,
+    input  wire        sn_i,
+    output wire        sn_o,
+    output wire        quiet,
+    output wire        idle
 );
+reg sn_q = 1'b0;
 
 localparam [31:0] TPER = 32'd2872576;      // (6400-128) * 458: one revolution
 localparam [31:0] TRIDX = 32'd28396;       // index pulse width (6272/100)*458
@@ -976,7 +986,7 @@ wire [31:0] p_at = p_kind == K_DT ? p_now + p_dt : p_kind == K_IDX ? p_ix :
 reg trace = 1'b0;
 initial trace = $test$plusargs("fdctrace") != 0;
 `endif
-always @(posedge clk)
+always @(posedge clk) begin
     if (reset) begin
         tick <= 32'd0;
         st <= 8'd0; tr <= 8'd0; sr <= 8'd0; dr <= 8'd0; cr <= 8'd0; tmp <= 8'd0;
@@ -1063,6 +1073,22 @@ always @(posedge clk)
         if (trace && n_lay) $display("%0d FDC layout drive %0d cyl %0d side %0d = %0d", tick1, sel, cyl, side, $signed(n_lay_wd));
 `endif
     end
+    // SNAP-SKIP: p_kind0 p_k p_r p_x0 p_dt0 p_now0 p_s0 p_ts p_ix p_kind p_x p_dt p_now p_q p_tmh (time pipeline: empty when quiet, reloaded before use)
+    // SNAP-SKIP: fr_go fr_we fr_k fr_r fr_wd fr_wt fr_sec fr_j f_zero f_k f_r (disk byte requests: none when quiet)
+    // SNAP-SKIP: wt_* (write track: no command when quiet; set up by the next write track)
+    // SNAP-SKIP: f_tog f_we f_drv f_off f_wd gr_tog gr_d gr_c gr_h lay_tog lay_wa lay_wd z_tog z_drv z_base z_mask (disk port handshakes: settled when idle)
+    // SNAP-SKIP: trk_off idc w_sr w_sh w_k w_r w_ts (recomputed every tick from the registers; used by a running command or fast media)
+    if (sn_sh) {tick, st, tr, sr, dr, cr, tmp, state, ev_q, ev_at, ev_rdy, p1, p2, p3, ev_dr, idx_dr, ridx_dr,
+                dir, side, dden, type1, int_idx, int_imm, hen, iq, is_step, sdel, bl, holes, nmi_q, drq,
+                idx_st, idx_q, ridx_q, fdc_first, idx_at, ridx_at, tstart, hk, hr, rk, rr, rrem, cyls, sel,
+                nmi_en, wps, pres, m_v, m_st, m_now, m_rk, m_rr, sr_d, lw_d, sn_q}
+            <= {sn_i, tick, st, tr, sr, dr, cr, tmp, state, ev_q, ev_at, ev_rdy, p1, p2, p3, ev_dr, idx_dr, ridx_dr,
+                dir, side, dden, type1, int_idx, int_imm, hen, iq, is_step, sdel, bl, holes, nmi_q, drq,
+                idx_st, idx_q, ridx_q, fdc_first, idx_at, ridx_at, tstart, hk, hr, rk, rr, rrem, cyls, sel,
+                nmi_en, wps, pres, m_v, m_st, m_now, m_rk, m_rr, sr_d, lw_d};
+end
+assign sn_o  = sn_q;
+assign quiet = !st[0] && !hen && !m_v && !p1 && !p2 && !p3 && !fr_go;
 
 // ---------------------------------------------------------------------------
 // Disk port (every clk; not ce-only): image header reads after an insertion,
@@ -1234,6 +1260,12 @@ always @(posedge clk) begin
     end
 end
 
+// SNAP-SKIP: q_st h h_i h_pres h_d h_rem h_cyl h_bad h_wp h_nh2 h_nh0 h_base f_done f_q dsk_req dsk_we dsk_drv dsk_addr dsk_wdata (disk port: idle; headers decoded again at the insertion)
+// SNAP-SKIP: g_ok g_bad g_wp g_nh2 g_nh0 g_ncyl g_base g_split g_grown g_lim (geometry: decoded again when the disk is inserted)
+// SNAP-SKIP: lay (track layouts: the LAY_ chunk, phase 3)
+// SNAP-SKIP: gr_done lay_done z_done sw_act sw_ins sw_d sw_oh sw_i sw_oc z_act z_s z_j zq_drv zq_base zq_mask (disk port jobs: done when idle)
+// SNAP-SKIP: h_j di (loop variables)
+assign idle = q_st == 4'd0 && f_tog == f_done && !z_act && !sw_act && gr_tog == gr_done && lay_tog == lay_done;
 assign regs = {cr, dr, sr, tr, st};
 assign busy = st[0] | hen;
 assign dsk_geom = {g_grown[3], g_split[3], g_nh0[3] ? 2'd0 : g_nh2[3] ? 2'd2 : 2'd1, g_ncyl[31:24],

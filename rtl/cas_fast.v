@@ -165,6 +165,7 @@ wire [7:0] cc_60  = f_sub(cc[7:4], inc_bc, 8'h60);                     // L_BDF3
 wire       bhi    = !(cc[2] | cc[0]);
 
 
+// SNAP-SKIP: * (fast tape: not exact by design; idle with the motor off: snap_ok needs !hold)
 always @(posedge clk)
     if (reset) begin
         on <= 1'b0; run <= 1'b0; go <= 1'b0; fin <= 1'b0; st <= IDLE; ff_go <= 1'b0; cu <= 1'b0;
