@@ -1,8 +1,8 @@
 # Installer for 1.2: spec (draft for the user's comments)
 
 Agreed with the user on 4-5 Dec 2026 (his outline, then this design). Status:
-draft, not built. The 1.1 installer (tools/next/install.txt) stays until this
-replaces it.
+approved by the user (5 Dec); built on branch inst12, where it replaces the
+1.1 installer (tools/next/install.txt).
 
 ## Goals
 
@@ -109,6 +109,41 @@ installer writing d32next.cfg, a normal install never sees it.
 * NextBASIC MOVE of a file between folders on the same card.
 * The NextBASIC fault above on real hardware (user's 1.1 installer runs).
 * Cursor-key codes from the Next keyboard and a PS/2 keyboard via INKEY$.
+
+Findings (inst12, 5 Dec, ZEsarUX 13.1-B1 with NextZXOS 2.10a, two cards):
+
+* `.CRC32`: yes. `OPEN #2,"o>C:/tmp/crc.txt":.$ crc32 x$:CLOSE #2` writes
+  the 8 hex digits and CHR$ 13; the file reads back with `DIM #4 TO`. The
+  dot command takes no drive letter (`.crc32 c:/x` = "No such file or
+  dir"): CD to the folder first and pass the name, in double quotes for a
+  long name with spaces. `.$ CMD x$` passes a variable as the arguments.
+  635 KB took under 10 s at 28 MHz. So the installer checks size and CRC.
+* MOVE: works with full paths on one card, files and folders
+  (`MOVE "C:/tmp/a/x" TO "C:/machines/x"`, `MOVE "C:/tmp/ma" TO
+  "C:/machines/ma"`); onto an existing file it fails (ERASE first);
+  across cards "No rename between drives". (2.06H needed a CD first.)
+* Cursor keys: the Next's arrows are CAPS SHIFT+5-8 in the matrix, and
+  INKEY$ gives 8 left, 10 down, 11 up, 9 right; EDIT 7, DELETE 12. ZEsarUX
+  cannot send a PS/2 arrow, so the PS/2 keyboard is left to the user's
+  hardware test. BREAK is no INKEY$ code: it is an error (13, then 21 while
+  held) that ON ERROR traps, so "BREAK back" is a trap that reloads the
+  previous screen (a LOAD: no GO TO after the trapped error).
+* The GO TO/RETURN fault: the small reproducers of 1 Dec (trapped errors
+  in a GO SUB, a FOR left early, INPUT LINE, READ) all run correctly now;
+  the one-program 1.1 draft (68f382b) still goes astray in ZEsarUX (after
+  "Skipped." in step 2 the program ends silently instead of going on). Not
+  explained, not shown on hardware: the fallback stands, each screen is a
+  freshly LOADed program (REG 127 = the screen, the state in a file).
+* Also found: `.UNZIP` takes no drive letter either and extracts into the
+  current folder, so the zip is copied into `<card>:/tmp/d32next` and
+  unzipped there (a ROM zip with -j into `<card>:/tmp/d32roms`). `.BROWSE`
+  returns the bare file name (long name; -8 for 8.3) and leaves the
+  current folder at the file's folder (PWD gives it); SPACE = none. ERASE
+  "*.*" asks per file, `.rm *.*` does not (files only). MKDIR sometimes
+  reports "Already exists" after creating the folder: the result is
+  checked with CD. The Browser and the 64-column modes are not text the
+  emulator's OCR reads: the installer stays in 32 columns, so the title
+  is two lines ("D32Next 1.2 installer" / "Step n of 4: ...").
 
 ## Testing
 

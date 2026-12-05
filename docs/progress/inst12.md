@@ -7,10 +7,12 @@
 
 ## Done
 - (start) worktree from main 4518043.
+- Open checks done, findings in the spec (Open checks: Findings).
+- tools/next/emu.py: private ZEsarUX driver (port 10712, cards in
+  tools/next/emu_out/, ignored).
 
 ## In progress
-- Open checks in ZEsarUX (CRC32 read-back, MOVE on one card, cursor keys,
-  GO TO/RETURN fault).
+- install.txt rewrite (screens via REG 127 + fresh LOAD).
 
 ## Next
 - install.txt rewrite, package.sh/release.sh (two zips, MANIFEST, VERSION),

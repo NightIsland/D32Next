@@ -17,3 +17,4 @@ sim/golden/d32_boot/*.gz
 sim/golden/d32_boot/last_frame.ppm
 sim/golden/d32_boot/md5.new
 sim/golden/d32_boot/cmdline.txt
+tools/next/emu_out/
