@@ -1,7 +1,7 @@
 #autostart 10
 10 REM D32Next installer (docs/investigations/installer-1.2.md). GPLv3, Claude Opus and Ian Wellock. Source: tools/next/install.txt; package.sh puts the version into line 20. Each screen is a freshly LOADed program (REG 127 = the screen, the state in C:/tmp/d32inst.dat): NextBASIC 2.10a in ZEsarUX sent later GO TO/RETURN astray after trapped errors, INPUT or READ (the spec's open checks)
 20 LET v$="@VER@":RUN AT 3:POKE 23692,255:POKE USR "a",0:POKE USR "a"+1,1:POKE USR "a"+2,3:POKE USR "a"+3,6:POKE USR "a"+4,140:POKE USR "a"+5,216:POKE USR "a"+6,112:POKE USR "a"+7,32
-30 LET b=0:LET p$="":LET g$="C:/tmp":LET k=3:GO SUB 8000:GO SUB 7450:LET s$=x$:LET o$="D":IF s$(1)<>"C" THEN LET o$=s$(1)
+30 LET b=0:LET p$="":LET lg=0:LET g$="C:/tmp":LET k=3:GO SUB 8000:GO SUB 7450:LET s$=x$:LET o$="D":IF s$(1)<>"C" THEN LET o$=s$(1)
 40 LET g$=s$+"INSTALL.BAS":LET k=5:GO SUB 8000:IF e THEN CLS:PRINT "Open INSTALL.BAS in the Browser"'"and press ENTER (its folder is"'"then the current one).":STOP
 60 LET f=REG 127:REG 127,255:DIM t$(40,100):IF f<2 OR f>9 THEN LET f=1
 70 IF f>1 THEN LET g$="C:/tmp/d32inst.dat":LET k=12:GO SUB 8000:IF e THEN LET f=1
@@ -121,9 +121,9 @@
 663 IF j<40 THEN GO TO 662
 664 LET q=1:LET r=5:IF a(p)>1 THEN GO SUB 7500:LET g(p)=o(q):LET f$="":GO SUB 7600
 665 LET j=g(p):IF NOT j THEN GO TO 655
-666 LET x$=t$(j,42 TO ):GO SUB 7400:LET r$=x$:IF t$(j,9)<>"k" THEN PRINT x$;": ";("not a known ROM" AND t$(j,9)="u");("a known bad dump" AND t$(j,9)="b");"; use it as ";b$;" anyway? (Y/N) ";:GO SUB 7000:IF NOT a THEN GO TO 655
+666 LET x$=t$(j,42 TO ):GO SUB 7400:LET r$=x$:IF t$(j,9)<>"k" THEN LET x$=r$+": "+("not a known ROM" AND t$(j,9)="u")+("a known bad dump" AND t$(j,9)="b")+"; use it as "+b$+" anyway? (Y/N)":LET cc=0:GO SUB 7900:GO SUB 7000:IF NOT a THEN GO TO 655
 668 LET x$=t$(j,10 TO 21):GO SUB 7400:LET f$=x$:IF f$="" THEN LET f$=y$:LET x$=r$:GO SUB 7300:IF x$=r$ AND LEN r$<=12 THEN LET f$=r$
-670 LET h$=d$(2 TO ):GO SUB 7850:IF x$<>"" AND x$<>"none" AND x$<>f$ THEN LET g$=cf$+x$:LET k=5:GO SUB 8000:IF NOT e THEN PRINT "Your settings use ";x$;"; use ";f$;" instead? (Y/N) ";:GO SUB 7000:IF NOT a THEN GO TO 655
+670 LET h$=d$(2 TO ):GO SUB 7850:IF x$<>"" AND x$<>"none" AND x$<>f$ THEN LET g$=cf$+x$:LET k=5:GO SUB 8000:IF NOT e THEN LET x$="Your settings use "+x$+"; use "+f$+" instead? (Y/N)":LET cc=0:GO SUB 7900:GO SUB 7000:IF NOT a THEN GO TO 655
 672 LET g$=cf$+f$:LET x$=a$+r$:GO SUB 7200:LET h$=x$:LET x$=g$:GO SUB 7200:LET e=0:IF x$<>h$ THEN LET f$=a$+r$:LET k=1:GO SUB 8000:LET f$=g$(LEN cf$+1 TO )
 674 IF e THEN PRINT f$;": COPY FAILED (error ";e;")":GO TO 655
 676 LET nl$=nl$+d$(2 TO )+"="+f$+CHR$ 10:LET p$=p$+(b$+"               ")( TO 16)+f$+CHR$ 13:LET u=u+1:GO TO 655
@@ -142,7 +142,7 @@
 720 LET m=m+1:LET m$(m)="Back":LET q=1:LET r=5:GO SUB 7500:LET x=1:IF q<m THEN LET x$=u$(q):GO SUB 7400:LET c$=x$(1):LET n$=x$(2 TO ):LET x=5
 725 GO TO 7750
 800 REM screen 8: finish (also saved as install.log in the core folder)
-805 LET b=1:LET y=0:LET e$="Finished":LET f$="":GO SUB 7600:LET p$="D32Next "+v$+" installer: "+y$+CHR$ 10:LET cc=0:FOR j=7 TO 8:LET x$=t$(j):GO SUB 7400:IF x$<>"" THEN GO SUB 7900:PRINT :LET cc=0
+805 LET b=1:LET y=0:LET e$="Finished":LET f$="":GO SUB 7600:LET lg=1:LET p$="D32Next "+v$+" installer: "+y$+CHR$ 10:LET cc=0:FOR j=7 TO 8:LET x$=t$(j):GO SUB 7400:IF x$<>"" THEN GO SUB 7900:PRINT :LET cc=0
 810 NEXT j:LET g$=cf$+"d32next.cfg":LET r$=CHR$ 10:LET k=9:GO SUB 8000:LET u$=r$+CHR$ 10:IF e THEN LET x$="No "+y$+" core in "+cf$:GO SUB 7900:PRINT :GO TO 850
 815 RESTORE 8800:IF n$="coco" THEN RESTORE 8810
 820 READ d$:IF d$="" THEN GO TO 845
@@ -221,8 +221,8 @@
 7865 LET x$=u$(e TO ):LET i=1
 7870 IF i<=LEN x$ THEN IF x$(i)>" " THEN LET i=i+1:GO TO 7870
 7875 LET x$=x$( TO i-1):RETURN
-7900 REM print x$ word-wrapped to 32 columns from column cc, and add it to the log p$
-7910 LET p$=p$+x$+CHR$ 10:LET wi=1
+7900 REM print x$ word-wrapped to 32 columns from column cc; lg=1: add it to the log p$
+7910 LET p$=p$+(x$+CHR$ 10 AND lg):LET wi=1
 7920 IF wi>LEN x$ THEN RETURN
 7930 LET wj=wi
 7940 IF wj<=LEN x$ THEN IF x$(wj)<>" " THEN LET wj=wj+1:GO TO 7940

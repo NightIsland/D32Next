@@ -239,7 +239,7 @@ def update11():   # over a 1.1 install (no VERSION.TXT), F = fresh
 def coco_zip():   # CoCo, ROMs from a zip: two Colour BASICs (cursor pick), an unknown disk ROM refused
     z = os.path.join(E, 'AAROMS.ZIP')
     with zipfile.ZipFile(z, 'w') as f:
-        for n, k in (('bas13.rom', 'bas13'), ('Colour BASIC 1.2.rom', 'bas12'), ('extbas11.rom', 'extbas11'), ('roms/disk_x.rom', 'odd')): f.writestr(n, R[k])
+        for n, k in (('bas13.rom', 'bas13'), ('Colour BASIC 1.2.rom', 'bas12'), ('roms/extbas11.rom', 'extbas11'), ('disk_x.rom', 'odd')): f.writestr(n, R[k])
     start(tree(os.path.join(E, 'd'), dict(pkg, **{'D32Next 1.2/AAROMS.ZIP': open(z, 'rb').read()})))
     run('k:1', 'w:the Next from?', 'k:y', 'w90:Replaced (core', 'e', 'w90:for the ROMs', 'k: ', *ZIP, 'w90:choose the')
     s = ocr(); pick = 'bas12.rom' if re.search(r'^2 Colour BASIC 1\.2', s, re.M) else 'bas13.rom'
