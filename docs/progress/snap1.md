@@ -36,9 +36,10 @@ d64fast (cas_fast.v, dragon_core tapefast, fw/media.c) merges soon: rebase.
 - Synth (yosys): LUT 18591 -> 20109 (+1518), FF 8488 -> 8452.
 
 ## Next
-- board depth FAILed (yosys-abc abc9 box-order failure); sim/board Makefile
-  now falls back to plain abc -> after ALL-DONE, re-run the sim/board gates
-  (delete their lines in sim/gates/gates.txt; cached ones skip) + depth.
+- board depth FAILed: yosys-abc abc9 "Mapping of GIA has failed" (box
+  order), reproduced alone twice; main gives an abc9 assertion warning in
+  the same run but completes.  Coordinator: re-run depth alone after the
+  run; if it fails, report the log (gate unchanged; fallback reverted).
 - Report to the coordinator; do not merge.
 
 ## Commands
