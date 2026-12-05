@@ -14,7 +14,8 @@
 //   page   15      d32next.cfg as the Next firmware loaded it (core.cfg
 //                  resource=, romsimp; main.c copies it), then the Dragon
 //                  64 IC18 ROM (M6; page 12: IC17)
-//   pages  16-21   Next firmware pages - not used
+//   pages  16-21   Next firmware pages while it loads; M10.4: page 19 (free
+//                  after that) = the patched copy of page 12 (ks3_board FP_PAGE)
 //   pages  22-46   tape image + its CUE table, <= 400 KiB  0x058000-0x0BBFFF
 //   page   47      cartridge image, 16 KiB             0x0BC000-0x0BFFFF
 //   pages  48-71   frame buffer (VIDEO_FB builds)      0x0C0000-0x11FFFF; its
@@ -516,7 +517,7 @@ int media_mount(int s, const char *path, const char *name, int save)
 #define PG_ROM2 0x03C000u                      // page 15 (ROM2_PAGE): Dragon 64 IC18
 char rom_name[ROMN], dos_name[ROMN], ext_name[ROMN], d64_name[2][ROMN];   // blank: not chosen (romsimp)
 char rom_msg[48], rom_dir[24];
-uint8_t rom_err, machine64, coco, art_mode, turbo, mmu, fastdisk, other, becker, fasttape;
+uint8_t rom_err, machine64, coco, art_mode, turbo, mmu, fastdisk, other, becker, fasttape, fastfp;
 
 int rom_known(uint32_t crc, int kind)
 {
@@ -571,9 +572,19 @@ void tape_fast(void)
     MR(0x020) = (fasttape ? ok : 0) | (p - p0 < (coco ? 130u : 114u)) << 1;
 }
 
+// M10.4 fast FP multiply (docs/investigations/patched-rom.md): when the BASIC
+// ROM's CRC fpc (Dragon: the BASIC / IC17 file; CoCo: Colour BASIC) changes,
+// FASTFP (media register 0x021) is cleared before the cold reset, so the core
+// runs page 12; main.c then has the monitor overlay's patcher (mon.h, mon.c:
+// fastfp.pat in ROM_DIR, a section per known CRC, only our bytes) make page 19
+// and sets FASTFP = {1, safe_pc}: the core runs the copy while turbo is above
+// 1x (dragon_core "Fast FP multiply").  No overlay, no file, a bad one or no
+// section: no patch, quietly.
+uint32_t fp_crc = 1;                           // the BASIC CRC FASTFP is for (1: none yet)
+uint8_t fp_new;                                // main.c: make page 19 for fp_crc
 int media_roms(int force)                      // force: the menu changed the choice (saved here)
 {
-    uint32_t st = HW_ROM, lcrc[2] = { HW_ROMCRC, HW_CARTCRC }, c = ~0u, cc = 0, pz = 2;
+    uint32_t st = HW_ROM, lcrc[2] = { HW_ROMCRC, HW_CARTCRC }, c = ~0u, cc = 0, pz = 2, fpc = 0;
     if (st & ROM_SA) return 0;                 // standalone: the ROMs are in the bitstream
     if (force) {
         media_save();
@@ -632,6 +643,7 @@ int media_roms(int force)                      // force: the menu changed the ch
             *p = 0;
         }
         if ((k == 2 && (~c != lcrc[1] || (st & ROM_NODOS))) || (k == two && ~(k ? cc : c) != lcrc[0])) reload |= 1;
+        if (k == coco) fpc = fc;
     }
     if (rom_err) {                             // no BASIC ROM: say so on the OSD (the core runs whatever it has)
         HW_ROM = 1;
@@ -640,6 +652,12 @@ int media_roms(int force)                      // force: the menu changed the ch
         return -1;
     }
     if ((st & ROM_DOS) && !dos && !(st & ROM_NODOS)) reload |= 1;
+    if (fpc != fp_crc) {                       // M10.4 (above): no patched page until main.c makes it
+        MR(0x021) = 0;
+        fastfp = 0;
+        fp_crc = fpc;
+        fp_new = 1;
+    }
     if (reload > 0) {
         HW_ROM = 2 | !dos << 2 | d64 << 3;     // pages -> core, cold reset (RAM cleared); releases the core
         while (HW_ROM & ROM_BUSY) ;

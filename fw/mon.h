@@ -27,4 +27,8 @@ struct mon_api {
 struct mon_hdr {
     uint32_t magic, id, end;                // id = BUILD_ID of both images; end = SRAM end of .bss + .noinit
     void (*entry)(const struct mon_api *api);   // returns when the user resumes the machine (go)
+    // M10.4 (fastfp, 5 Dec): the fast FP multiply patcher lives here, outside the
+    // resident's BRAM: page 19 from DIR fastfp.pat for the BASIC ROM CRC crc;
+    // returns the value for FASTFP (media register 0x021), 0 = no patch
+    uint32_t (*fastfp)(const struct mon_api *api, uint32_t crc, const char *dir);
 };

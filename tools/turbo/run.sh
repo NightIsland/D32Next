@@ -40,6 +40,13 @@
 #            then the window: DSKI$ of the 36 sectors of tracks 0-1 (LOADM
 #            itself is CPU-bound); the file in RAM and the screen equal, the
 #            window >= RMIN (1.5) times shorter
+#   ffp32 ffp64 ffpcc  M10.4 fast FP multiply (tools/fastfp; Dragon 32, Dragon
+#            64, CoCo on cocous): fp and arith at 16x without and with --fastfp
+#            (fastfp.pat): the BASIC results equal, a swap to the patched page,
+#            the patched speed-up (speed.txt); d32 also at 1x with --fastfp:
+#            the window = XRoar's (the patch is used only in turbo), no swap
+#   ffpsw    sw's loop (SQR, so multiplies) with --fastfp and the turbo
+#            switched 16x/1x/4x/1x/8x/1x/16x: results = plain 1x's, >= 6 swaps
 #   fos9     M10.3 fast media under OS-9 (Dragon 64, the user's OS9-1.DSK, OS-9
 #            Level One V1.2; ${OS9D:-$D32_REF/os9}): BOOT, the date, COPY STARTUP X
 #            at XRoar's key frames (sim/board os9's), at 1x and at 16x with
@@ -244,6 +251,47 @@ fos9)  grep -q "^PASS fos9 " $S && return 0
        cmp -s -i 47104 -n 512 $O/o9.1.ram $O/o9.tf.ram || { echo "fos9: 16x fast OS-9 screen != 1x's"; return 1; }
        rm -f $O/o9.dsk $O/o9.x/disk.dsk
        ok fos9 "1x disk image = XRoar's; 16x fast: OS-9 screen and disk image = 1x; $(grep -h '^tb: turbo' $O/o9.tf.log)" ;;
+ffp32|ffp64|ffpcc) m=${1#ffp}; m=${m%%cc}; m=${m:-coco}; [ $m = 32 ] && m=d32; [ $m = 64 ] && m=d64
+       grep -q "^PASS ffp $m " $S && return 0
+       [ -s $O/fastfp.pat ] || python3 $ROOT/tools/fastfp/mkpat.py $O/fastfp.pat || return 1
+       c=
+       case $m in
+       d32)  a= f0=66 ;;
+       d64)  a="--machine dragon64 --rom $ROOT/roms/d64_1.rom --altbas $ROOT/roms/d64_2.rom" f0=66 ;;
+       coco) a="--machine cocous --rom $B/coco.rom" f0=140; TB=$B/cocous${D1:+-d1}/Vdragon_core ;;
+       esac
+       for w in fp arith; do
+         case $w in fp) p='10 POKE1535,1:FORI=1TO30:A=SIN(I)*SQR(I)+LOG(I):NEXT:POKE1535,2|' ;; arith) p='10 POKE1535,1:FORI=1TO200:A=A+I*2-I/3:NEXT:POKE1535,2|' ;; esac
+         k=$(keys "$p" $f0) n=f$m$w
+         for v in t tp; do f=; [ $v = tp ] && f="--fastfp $O/fastfp.pat"
+           tb $n.$v $a --keys "$k" $K2 --frames 2000 --mark 5ff --no-bus --no-frames --turbo 4 --iocheck --dump $O/$n.$v.ram $f ||
+             { TB=$B/${D1:+d1/}Vdragon_core; return 1; }; done
+         $CK same $O/$n.t.ram $O/$n.tp.ram > $O/$n.same || { cat $O/$n.same; TB=$B/${D1:+d1/}Vdragon_core; return 1; }
+         grep -q '^tb: fastfp: [1-9]' $O/$n.tp.log || { echo "ffp $m $w: no swap"; TB=$B/${D1:+d1/}Vdragon_core; return 1; }
+         set -- $(mark $O/$n.t.log 1) $(mark $O/$n.t.log 2) $(mark $O/$n.tp.log 1) $(mark $O/$n.tp.log 2)
+         rm -f $O/$n.t.ram $O/$n.tp.ram
+         v="$w 16x window $(($4 - $1)) -> $((${10} - $7)) ticks (x$(python3 -c "print('%.3f' % (($4 - $1) / (${10} - $7)))"))"
+         echo "ffp $m $v" >> $O/speed.txt; c="$c$v; "
+       done
+       TB=$B/${D1:+d1/}Vdragon_core
+       if [ $m = d32 ]; then
+         tb fd32.1p --keys "$(keys '10 POKE1535,1:FORI=1TO30:A=SIN(I)*SQR(I)+LOG(I):NEXT:POKE1535,2|')" $K2 --frames 2000 --mark 5ff --no-bus --no-frames \
+           --fastfp $O/fastfp.pat || return 1
+         set -- $(mark $O/fd32.1p.log 1) $(mark $O/fd32.1p.log 2)
+         x=$(sed -n 's/^# .*: window \([0-9]*\)-\([0-9]*\) .*/\1 \2/p' $ROOT/tools/m12/out/fp.summary)
+         [ "$x" = "$1 $4" ] || { echo "ffp: 1x window with the patch $1-$4, XRoar $x"; return 1; }
+         grep -q '^tb: fastfp: 0 swaps' $O/fd32.1p.log || { echo "ffp: a swap at 1x"; return 1; }
+         c="${c}1x with the patch: fp window = XRoar's, no swap"
+       fi
+       ok ffp $m "results = without the patch; $c" ;;
+ffpsw) grep -q "^PASS ffpsw " $S && return 0
+       [ -s $O/fastfp.pat ] || python3 $ROOT/tools/fastfp/mkpat.py $O/fastfp.pat || return 1
+       k=$(keys '10 FORI=1TO100:A=A+SQR(I):NEXT:PRINTA|')
+       r=$(pair ffpsw 4@0,0@77000000,2@77500000,0@78000000,3@78500000,0@79000000,4@79500000 "" --keys "$k" $K2 --frames 650 --no-bus --no-frames \
+         --fastfp $O/fastfp.pat) || { echo "ffpsw: $r"; return 1; }
+       n=$(sed -n 's/^tb: fastfp: \([0-9]*\) swaps/\1/p' $O/ffpsw.t.log)
+       [ "${n:-0}" -ge 6 ] || { echo "ffpsw: $n swaps"; return 1; }
+       ok ffpsw "$r; $n swaps; $(grep -h '^tb: turbo' $O/ffpsw.t.log)" ;;
 d64)   grep -q "^PASS d64 " $S && return 0
        r=$(pair d64 4 "" --machine dragon64 --rom $ROOT/roms/d64_1.rom --frames 150 --keys '66:PRINT 1+1\n' --no-bus --no-frames) ||
          { echo "d64: $r"; return 1; }

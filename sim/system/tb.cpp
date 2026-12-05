@@ -11,7 +11,7 @@
 //      [--pause N[,SEED]] [--base0] [--rec FILE [--rec-in FILE]]
 //      [--machine dragon32|dragon64 [--altbas FILE]|coco|cocous|coco2b|coco2bus]
 //      [--dbg SCRIPT [--dbg-log FILE] [--dbg-seed N] [--dbg-hold N]]
-//      [--turbo N[@T][,N@T...] [--iocheck]] [--mark ADDR] [--dump FILE]
+//      [--turbo N[@T][,N@T...] [--iocheck]] [--mark ADDR] [--dump FILE] [--fastfp PAT]
 //      [--becker X0[,X1..] [--becker-out FILE] [--becker-log FILE] [--becker-init N] [--becker-lat N]]
 //      [--snap-save TICK FILE [--snap-save ...] [--snap-vbmut] | --snap-load FILE [--snap-drop FIELD] [--snap-flip FIELD]]
 //
@@ -53,6 +53,11 @@
 // strobe; DEAD1: a strobe in a clk without ce at the tick before).  --iocheck: the I/O accesses ($FF00-$FFDF) as the devices see them
 // (the SAM cycles that carry one) must be the CPU's I/O cycles, in the same
 // order with the same data (at the end at most a posted write is left).
+// --fastfp PAT (D32Next M10.4): as the helper (fw/media.c): the section of
+// tools/fastfp/mkpat.py's PAT whose CRC is the BASIC ROM's (Dragon: --rom;
+// CoCo: its Colour BASIC half) is applied to a copy of the ROM page at page
+// 19 (xm_romp) and FASTFP (0x021) = {1, safe_pc}; no section: FASTFP stays 0.
+// The swaps of the core's fp_on are counted ("tb: fastfp: N swaps").
 // --mark ADDR: "tb: mark TICK VALUE" for every CPU write to ADDR (hex); a
 // write of 2 ends the run 2 frames later.  --dump: the 64K RAM array at the
 // end, by CPU address (read through the debug unit's RADDR/RDATA while
@@ -332,7 +337,7 @@ int main(int argc, char **argv) {
 	bool cart_autorun = false;
 	const char *tape_fn = nullptr, *rec_fn = nullptr, *rec_in = nullptr;
 	const char *dbg_fn = nullptr, *dbg_log_fn = nullptr;
-	const char *turbo_spec = nullptr, *dump_fn = nullptr;
+	const char *turbo_spec = nullptr, *dump_fn = nullptr, *fastfp_fn = nullptr;
 	bool fastdisk = false;                    // --fastdisk: dragon_core fast_media (M10.3)
 	int mmu = 0;                              // --mmu N: dragon_core mmu (M9.2 i-MMU-nity: 1 512K, 2 2 MB; its RAM in xs)
 	bool iocheck = false;
@@ -405,6 +410,7 @@ int main(int argc, char **argv) {
 		else if (a == "--rec-in") rec_in = next();
 		else if (a == "--tape-size") tape_size = true;
 		else if (a == "--tape-fast") tape_fast = true;
+		else if (a == "--fastfp") fastfp_fn = next();
 		else if (a == "--tape-cue") tape_cue = tape_size = true;
 		else if (a == "--tape-fill") tape_fill = strtoul(next(), nullptr, 0);
 		else if (a == "--tape-seed") tape_seed = strtoul(next(), nullptr, 0);
@@ -521,7 +527,8 @@ int main(int argc, char **argv) {
 	std::vector<uint32_t> ioq;                // --iocheck: the CPU's I/O cycles not yet seen by a device
 	size_t ioq_h = 0;
 	uint64_t nvec[4] = {0, 0, 0, 0};
-	uint64_t t_on = 0, t_off = 0, t_auto = 0, t_late = 0;   // --turbo: switches, auto-1x ticks, ticks in turbo after tw fell
+	uint64_t t_on = 0, t_off = 0, t_auto = 0, t_late = 0;
+	unsigned ffp_n = 0, ffp_on = 0;           // --fastfp: fp_on changes (per tick), its value   // --turbo: switches, auto-1x ticks, ticks in turbo after tw fell
 	int t_tm = 0;          // vector fetches: FIRQ $FFF6, IRQ $FFF8, SWI $FFFA, NMI $FFFC
 	uint64_t io_n = 0;
 	top->keys = 0;
@@ -547,7 +554,7 @@ int main(int argc, char **argv) {
 	top->med_ack = 0;
 	top->med_rdata = 0;
 	top->mr_req = 0;
-	top->xm_rom0 = 12; top->xm_rom1 = 15; top->xm_cart = 47; top->xm_cart8k = 0;
+	top->xm_rom0 = 12; top->xm_rom1 = 15; top->xm_romp = 19; top->xm_cart = 47; top->xm_cart8k = 0;
 	top->xm_ack = 0;
 	std::vector<uint8_t> xs(1 << 22, 0xff);  // ROM port SRAM model
 	std::copy(rom.begin(), rom.begin() + 16384, xs.begin() + 12 * 16384);
@@ -800,6 +807,27 @@ int main(int argc, char **argv) {
 		if (mreg(true, 0x20, v), mreg(false, 0x20, 0) != v) die("tape-fast register readback");
 		fprintf(stderr, "tape-fast: ROM CRC %08x %s, %sleader %u\n", c, ok ? "known" : "unknown (off)", ok64 ? "64K BASIC known, " : "", lead);
 		if (!(ftf = fopen((std::string(out) + "/tapefast.txt").c_str(), "w"))) die("can't write tapefast.txt");
+	}
+	if (fastfp_fn) {                          // as fw/media.c's patcher
+		std::vector<uint8_t> pat;
+		if (!(f = fopen(fastfp_fn, "rb"))) die("can't open ", fastfp_fn);
+		for (int c; (c = fgetc(f)) != EOF; ) pat.push_back(c);
+		fclose(f);
+		auto crc = [](const uint8_t *p, size_t n) { uint32_t c = ~0u;
+			while (n--) { c ^= *p++; for (int k = 0; k < 8; k++) c = c >> 1 ^ (0xedb88320u & -(c & 1)); } return ~c; };
+		auto u = [&](size_t i, int n) { uint32_t v = 0; while (n--) v = v << 8 | pat.at(i + n); return v; };
+		if (pat.size() < 10 || memcmp(pat.data(), "D32P\x01", 5) || u(pat.size() - 4, 4) != crc(pat.data(), pat.size() - 4))
+			die("--fastfp: not a fastfp.pat");
+		bool coco = r64 && !d64;
+		uint32_t c = crc(rom.data() + coco * 8192, 16384 - coco * 8192), v = 0;
+		for (size_t p = 8, k = 0; k < pat[5]; k++, p += 12 + (u(p + 8, 4) + 3) / 4 * 4)
+			if (u(p, 4) == c) {
+				std::copy(xs.begin() + 12 * 16384, xs.begin() + 13 * 16384, xs.begin() + 19 * 16384);
+				std::copy(pat.begin() + p + 12, pat.begin() + p + 12 + u(p + 8, 4), xs.begin() + 19 * 16384 + u(p + 6, 2) - 0x8000);
+				v = 1u << 16 | u(p + 4, 2);
+			}
+		if (mreg(true, 0x21, v), mreg(false, 0x21, 0) != v) die("fastfp register readback");
+		fprintf(stderr, "fastfp: ROM CRC %08x: %s\n", c, v ? "patched page 19" : "no section (off)");
 	}
 	// tape recording: the writer's file image and work areas, then arm
 	std::vector<uint8_t> rec_img(1 << 20);
@@ -1135,6 +1163,8 @@ int main(int argc, char **argv) {
 		for (; tsi < tsched.size() && tsched[tsi].first <= t; tsi++) top->turbo = tsched[tsi].second;
 		top->clk = 0;
 		top->eval();
+		ffp_n += top->rootp->dragon_core__DOT__fp_on != ffp_on;
+		ffp_on = top->rootp->dragon_core__DOT__fp_on;
 		if (turbo_spec && !top->dbg_stop) {          // auto 1x: back at 1x within two SAM cycles
 			int tm = top->rootp->dragon_core__DOT__tb_tm, tw = top->rootp->dragon_core__DOT__tb_tw;
 			if (tm != t_tm) (tm ? t_on : t_off)++;
@@ -1268,6 +1298,7 @@ int main(int argc, char **argv) {
 		fclose(f);
 		printf("tb: recorder: %u records, file %u bytes\n", rec_n, cw_len);
 	}
+	if (fastfp_fn) printf("tb: fastfp: %u swaps\n", ffp_n);
 	if (turbo_spec)
 		printf("tb: turbo: %llu switches to turbo, %llu back to 1x, %llu ticks auto 1x\n", (unsigned long long)t_on,
 		       (unsigned long long)t_off, (unsigned long long)t_auto);

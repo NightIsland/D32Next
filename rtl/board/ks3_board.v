@@ -79,6 +79,7 @@ module ks3_board #(
     parameter        CART_AUTORUN = 1,      // CART line toggled as XRoar's autorun ROM cart
     parameter [6:0]  DOS_PAGE   = 7'd13,    // resource=ddos10.rom,13 (8 KiB)
     parameter [6:0]  ROM2_PAGE  = 7'd15,    // Dragon 64 IC18 (64K BASIC), loaded by the helper (M6)
+    parameter [6:0]  FP_PAGE    = 7'd19,    // M10.4: the helper's patched copy of ROM_PAGE (fast FP multiply, turbo only)
     parameter        DOS_LOAD   = 0,        // 1: no cartridge selected -> DragonDOS ROM into the cartridge port
     parameter        STANDALONE = 0,        // 1: ROMs from BRAM (ROM_HEX, DOS_HEX), not SRAM
     parameter        ROM_HEX    = "",       // $readmemh image of the 16 KiB BASIC ROM
@@ -918,7 +919,7 @@ dragon_core #(.RAM_INIT(RAM_INIT), .RAM_CLEAR(1), .D64(STANDALONE == 0 && COCO =
     .clk(clk_sys), .ce(ce), .reset(core_reset), .reset_warm(warm_reset),
     .rom_we(rom_we), .rom_addr(rom_addr), .rom_din(rom_din),
     .cart_we(cart_we), .cart_addr(rom_addr[13:0]), .cart_din(rom_din),
-    .xm_rom0({1'b0, ROM_PAGE}), .xm_rom1({1'b0, ROM2_PAGE}),
+    .xm_rom0({1'b0, ROM_PAGE}), .xm_rom1({1'b0, ROM2_PAGE}), .xm_romp({1'b0, FP_PAGE}),
     .xm_cart(cart_on ? cart_src[21:14] : {1'b0, DOS_PAGE}), .xm_cart8k(!cart_on),
     .xm_req(xm_req), .xm_addr(xm_addr), .xm_we(xm_we), .xm_wdata(xm_wdata), .xm_rdata(s_rdata[7:0]), .xm_ack(s_done && gnt == 3'd5),
     .cart_present(cart_on | dos_on), .cart_autorun(CART_AUTORUN != 0 && !dos_on),

@@ -94,7 +94,8 @@
 //                 The byte is then the one the BRAM would give at e_fall:
 //                 the CPU address and the D64 ROM select are stable from the
 //                 clk after cycle_start to e_fall.  xm_addr: ROM {xm_rom0
-//                 (D64 ROM 1: xm_rom1), A13..0}; cartridge {xm_cart, A13..0}
+//                 (D64 ROM 1: xm_rom1; M10.4 fast FP: xm_romp while fp_on),
+//                 A13..0}; cartridge {xm_cart, A13..0}
 //                 with A13 = 0 when xm_cart8k (an 8 KiB ROM mirrored, the
 //                 DragonDOS page).  Pages are 16 KiB SRAM pages; they may
 //                 change only while reset is held.  Not reset by `reset` (a
@@ -121,6 +122,8 @@
 //                 auto 1x while the cassette motor runs or the FDC is busy).
 //                 Any time; it takes effect at a SAM cycle boundary.  Needs ce
 //                 at most every other clk (the board).  See "CPU turbo".
+//                 M10.4: with FASTFP set, turbo != 0 also selects the
+//                 patched BASIC page (see "Fast FP multiply").
 //   fast_media    M10.3: the user's fast media option: the FDC finds a
 //                 read/write sector's sector without waiting for the disk
 //                 (wd2797.v "fast media"), in turbo and (fd1x, 16 Nov) at 1x;
@@ -193,6 +196,9 @@
 //                            passed it)
 //     0x01D       RRP   rw   [21:0] the helper's read offset (records up to
 //                            it are free; 0 before the arm)
+//     0x021       FASTFP rw  M10.4 (see "Fast FP multiply"): [15:0] safe_pc,
+//                            [16] the patched page xm_romp is valid; read
+//                            [17]: fp_on (ROM 0 reads come from xm_romp)
 //     0x01E       CUE   rw   [21:0] M5g: offset of the tape's CUE table from
 //                            the tape BASE, 0 = none (plain .CAS); taken at
 //                            the tape's insert and at a cold reset (see
@@ -373,6 +379,7 @@ module dragon_core #(
     input  wire [7:0]  cart_din,
     input  wire [7:0]  xm_rom0,        // (XROM = 1 only)
     input  wire [7:0]  xm_rom1,
+    input  wire [7:0]  xm_romp,        // M10.4: the patched copy of xm_rom0's page
     input  wire [7:0]  xm_cart,
     input  wire        xm_cart8k,
     /* verilator lint_on UNUSEDSIGNAL */
@@ -460,7 +467,7 @@ always @(posedge clk)
 // the debug unit, "Snapshots"): sn_i -> cpu -> sam -> pia0 -> pia1 -> vdg ->
 // fdc -> tape -> the glue's segments (sn_k) -> sn_o -> SDATA
 wire       sn_sh, sn_i, sn_o, sn_c1, sn_c2, sn_c3, sn_c4, sn_c5, sn_c6, sn_c7;
-reg  [6:0] sn_k = 7'd0;
+reg  [7:0] sn_k = 8'd0;
 reg        dbg_snap = 1'b0;            // SNAP armed: stop at the next snap-safe boundary (turbo off meanwhile)
 wire       vdg_vb, fdc_quiet, fdc_idle;
 
@@ -661,11 +668,14 @@ wire        pv  = DEAD1 != 0 ? pq : pw;       // (DEAD1: pw may change in any cl
 wire [15:0] pv_a = DEAD1 != 0 ? pq_a : pw_a[{pw_r, 4'd0} +: 16];
 wire [7:0]  pv_d = DEAD1 != 0 ? pq_d : pw_d[{pw_r, 3'd0} +: 8];
 reg         fq_h = 1'b0;               // DEAD1: fq's D64 ROM select
+reg         fp_on /*verilator public_flat_rd*/ = 1'b0;   // M10.4: ROM 0 from xm_romp ("Fast FP multiply")
+reg         fp_tc = 1'b0, fp_clr = 1'b0;   // the copy the ROM cache holds; its sweep
+reg  [16:0] fp_cfg = 17'd0;            // FASTFP (0x021): {valid, safe_pc}
 wire [7:0]  cpu_d;                     // the CPU's D input
 wire        t_io  = a[15:8] == 8'hff && a[7:5] != 3'd7;                    // $FF00-$FFDF
 wire        t_pst = !rnw && t_io && !(a[7:5] == 3'd6 && a[4:1] >= 4'd10) && !t_mreg;   // postable
 wire        t_rom = rnw && (ts == 3'd1 || ts == 3'd2 || (ts == 3'd3 && cart_present));
-wire        t_hit = XROM == 0 || (!rom_hi && xm_tq[8]);
+wire        t_hit = XROM == 0 || (!rom_hi && xm_tq[8] && !fp_clr && fp_on == fp_tc);
 wire        t_ram = tras0 && (rnw || r64 || !a[15]);   // RAM (S = 0 read, S = 7 write; 64K: any RAM write)
 wire        t_dead = DEAD1 != 0 && a == 16'hffff && rnw && fq[8] && fq_h == rom_hi && t_id;
 wire        t_slow = !tw || !t_id || !(t_ram || (t_rom && (t_hit || t_dead)) || t_pst);
@@ -810,10 +820,11 @@ reg       xm_go = 1'b0;
 (* ram_style = "block" *) reg [8:0] xm_tc [0:32767];
 reg [14:0] xm_ti = 15'd0;
 reg        xm_tf = 1'b0;
+wire       fp_fill = xm_ack && xm_tf;     // (a fill goes before the M10.4 sweep's clear)
 always @(posedge clk)
     if (XROM != 0) begin
         xm_tq <= xm_tc[a[14:0]];
-        if (reset || (xm_ack && xm_tf)) xm_tc[reset ? rclr_a[14:0] : xm_ti] <= reset ? 9'd0 : {1'b1, xm_rdata};
+        if (reset || fp_fill || fp_clr) xm_tc[reset || !fp_fill ? rclr_a[14:0] : xm_ti] <= reset || !fp_fill ? 9'd0 : {1'b1, xm_rdata};
     end
 always @(posedge clk)
     if (XROM == 0) begin
@@ -830,7 +841,7 @@ always @(posedge clk)
         if (xm_ack) begin xm_req <= 1'b0; xm_q <= xm_rdata; end
         if (xm_go && (mmu_x || (XROM != 0 && (rom_s || cart_s)))) begin
             xm_req <= 1'b1; xm_we <= mmu_x && !rnw_cyc; xm_wdata <= dout_cyc;
-            xm_addr <= mmu_x ? {1'b1, mmu_xa} : rom_s ? {rom_hi ? xm_rom1 : xm_rom0, a[13:0]} : {xm_cart, a[13] & ~xm_cart8k, a[12:0]};
+            xm_addr <= mmu_x ? {1'b1, mmu_xa} : rom_s ? {rom_hi ? xm_rom1 : fp_on ? xm_romp : xm_rom0, a[13:0]} : {xm_cart, a[13] & ~xm_cart8k, a[12:0]};
             xm_ti <= a[14:0]; xm_tf <= sc && !rom_hi && !mmu_x;
         end
     end
@@ -856,7 +867,10 @@ end
 // pattern holds at any length (the 64K pattern is the 32K one twice).
 reg  [15:0] rclr_a = 16'd0;
 wire        rclr = RAM_CLEAR != 0 && reset;
-always @(posedge clk) if (reset) rclr_a <= rclr_a + 16'd1;   // (also the ROM cache clear)
+always @(posedge clk)                       // (also the ROM cache clear, and the M10.4 sweep)
+    if (reset) rclr_a <= rclr_a + 16'd1;
+    else if (fp_on != fp_tc) rclr_a <= 16'd0;   // (a new swap restarts a sweep)
+    else if (fp_clr && !fp_fill) rclr_a <= rclr_a + 16'd1;
 wire [15:0] ra = rclr ? {rclr_a[15] & r64, rclr_a[14:0]} : DEBUG != 0 && dbg_stopped ? dbgx_ra :
                 tm && !sc ? {tz[15] & r64, tz[14:0]} : {zcol[7] & r64, zcol[6:0], zrow};
 
@@ -926,7 +940,7 @@ reg  [109:0] mp_base = 110'd0, mp_size = 110'd0;   // {tape, drive 3..0} x 22 bi
 wire [3:0]   dsk_ins, dsk_bad;
 wire [47:0]  dsk_geom;
 integer      mp_j;
-wire         mr_reg = mr_addr[9:5] == 5'd0 || mr_addr == 10'h020;
+wire         mr_reg = mr_addr[9:5] == 5'd0 || mr_addr[9:1] == 9'h010;
 reg  [2:0]   tf_cfg = 3'd0;                         // tapefast: {64K enable, short leader, enable} (0x020)
 wire [2:0]   mr_m = mr_addr[3:1];          // medium of BASE/SIZE (0x10-0x19)
 wire         mr_bs = mr_addr[9:4] == 6'd1 && mr_m <= 3'd4;
@@ -942,6 +956,7 @@ always @(posedge clk) begin
         if (mr_addr == 10'h01d) mp_rrp <= mr_wdata[21:0];
         if (mr_addr == 10'h01e) mp_cue <= mr_wdata[21:0];
         if (mr_addr == 10'h020) tf_cfg <= mr_wdata[2:0];
+        if (mr_addr == 10'h021) fp_cfg <= mr_wdata[16:0];
         for (mp_j = 0; mp_j < 5; mp_j = mp_j + 1)
             if (mr_bs && mr_m == mp_j[2:0]) begin
                 if (!mr_addr[0]) mp_base[mp_j*22 +: 22] <= mr_wdata[21:0];
@@ -958,6 +973,7 @@ always @(posedge clk) begin
                     mr_addr[9:1] == 9'h00e ? {10'd0, mr_addr[0] ? mp_rrp : mp_rwp} :
                     mr_addr == 10'h01e ? {10'd0, mp_cue} :
                     mr_addr == 10'h020 ? {29'd0, tf_cfg} :
+                    mr_addr == 10'h021 ? {14'd0, fp_on, fp_cfg} :
                     mr_addr[9:2] == 8'd1 ? {20'd0, dsk_geom[mr_addr[1:0] * 12 +: 12]} :
                     !mr_bs ? 32'd0 : {10'd0, mr_addr[0] ? mp_size[mr_m * 22 +: 22] : mp_base[mr_m * 22 +: 22]};
     end
@@ -1566,6 +1582,31 @@ wire [39:0]  fdc_regs;                     // wd2797 {cr, dr, sr, tr, st}
 /* verilator lint_on UNUSEDSIGNAL */
 wire         dbg_bnd;
 wire [15:0]  dbg_pc = dbg_regs[111:96], dbg_s = dbg_regs[63:48];
+
+// ---------------------------------------------------------------------------
+// Fast FP multiply (D32Next M10.4; docs/investigations/patched-rom.md).  The
+// helper puts a copy of the BASIC page with our multiply (tools/fastfp/
+// fastfp.s) at xm_romp and sets FASTFP (0x021) {valid, safe_pc}.  While fp_on,
+// ROM 0 reads (not D64 ROM 1) come from that copy.  fp_on follows fp_want =
+// valid && turbo != 0, so at 1x from a cold reset the machine is the 1x
+// machine; it changes only at a cold reset or at the CPU's opcode fetch of
+// safe_pc (BASIC's statement executor), because the two copies have
+// different instruction boundaries and return addresses in the patched
+// range: there no FP routine is on the stack.  The ROM cache holds bytes of
+// copy fp_tc: when fp_on differs from it (a swap, a snapshot load), it is
+// swept (rclr_a over all 32768 entries, a fill goes first; ~1.2 ms on the
+// board) and not used meanwhile (t_hit: the CPU reads through SAM cycles).
+// fp_on is chained (a snapshot keeps which copy runs; the helper re-creates
+// the copy and FASTFP before a load resumes).
+wire fp_want = fp_cfg[16] && turbo != 3'd0;
+always @(posedge clk) begin
+    if (reset) fp_on <= fp_want;
+    else if (cs && dbg_bnd && a == fp_cfg[15:0]) fp_on <= fp_want;
+    if (reset) begin fp_tc <= fp_want; fp_clr <= 1'b0; end
+    else if (fp_on != fp_tc) begin fp_tc <= fp_on; fp_clr <= 1'b1; end
+    else if (!fp_fill && rclr_a[15]) fp_clr <= 1'b0;
+    if (sn_sh) {fp_on, sn_k[6]} <= {sn_k[5], fp_on};
+end
 wire         dbg_aw;                       // a register write applies in this (ce) clk
 wire [6:0]   dbg_wa;
 wire [31:0]  dbg_wv;
@@ -1591,8 +1632,8 @@ localparam [18:0] DBG_MID = 19'd284544;    // one PAL frame
 // conditions are sampled into sn_ok), like the other stop conditions.
 // BEGIN SNAP_LAYOUT (generated by tools/snap/chain.py)
 localparam [11:0] SNAP_LEN = 12'd1824;      // chain length in bits (a multiple of 32)
-localparam [15:0] SNAP_ID  = 16'hbb6c;     // layout id (CRC-16 of the field list)
-localparam        SNAP_PAD = 9;            // pad bits that make SNAP_LEN a multiple of 32
+localparam [15:0] SNAP_ID  = 16'h80b7;     // layout id (CRC-16 of the field list)
+localparam        SNAP_PAD = 7;            // pad bits that make SNAP_LEN a multiple of 32
 // END SNAP_LAYOUT
 reg  [5:0]   sn_cnt = 6'd0;                // shifts left
 reg          sn_rot = 1'b0;                // rotate: the bits leaving the chain re-enter it
@@ -1652,7 +1693,7 @@ wire dbg_hit = DEBUG != 0 && (h_bp | h_tbp | h_fin | h_step | h_tick | h_brk | h
 wire sn_stop = dbg_stopped && dbg_why == 4'd9;   // stopped by SNAP: the chain may shift
 assign sn_sh = DEBUG != 0 && ce && sn_cnt != 6'd0 && sn_iq && sn_stop;
 assign sn_i  = sn_rot ? sn_o : sn_dat[0];
-assign sn_o  = sn_k[6];
+assign sn_o  = sn_k[7];
 assign dbg_hold = dbg_hit | dbg_stopped;
 assign dbg_stop = dbg_hold;
 `ifdef VERILATOR
@@ -1843,7 +1884,7 @@ always @(posedge clk) begin
         dbg_stopped <= 1'b0; dbg_skip <= 1'b0; dbg_tk <= {40{1'b1}}; dbg_cyc <= 32'd0;
         dbg_wh <= 1'b0; dbg_hwp <= 9'd0; dbg_hwrap <= 1'b0;
     end
-    if (sn_sh) {dbg_tk, sn_pad, sn_k[6]} <= {sn_k[5], dbg_tk, sn_pad};
+    if (sn_sh) {dbg_tk, sn_pad, sn_k[7]} <= {sn_k[6], dbg_tk, sn_pad};
 end
 // SNAP-SKIP: started (1 at every snap point: snap_ok)
 // SNAP-SKIP: warm_req warm_d pia_late (no warm reset pending at a snap point: snap_ok)
@@ -1852,7 +1893,8 @@ end
 // SNAP-SKIP: ram (the RAM_ chunk, through RADDR/RDATA)
 // SNAP-SKIP: rom cart xm_tc (ROM images and the turbo ROM cache: settings)
 // SNAP-SKIP: rclr_a (counts during a cold reset only)
-// SNAP-SKIP: mp_* med_* mr_* tf_cfg (media port and helper registers: settings and handshakes, every clk; the recorder is disarmed at a snap point)
+// SNAP-SKIP: fp_tc fp_clr (the ROM cache's copy and its sweep: as xm_tc; a snapshot load that changes fp_on sweeps it)
+// SNAP-SKIP: mp_* med_* mr_* tf_cfg fp_cfg (media port and helper registers: settings and handshakes, every clk; the recorder is disarmed at a snap point)
 // SNAP-SKIP: bk_* (Becker port: both queues empty at a snap point)
 // SNAP-SKIP: kin r_low c_low row_lo col_lo col_src (keyboard matrix: recomputed every clk from the keys and PIA0, settled 5 clks after a load)
 // SNAP-SKIP: dbg_* dbgx_* (debug unit: user settings, the stop state, the trace ring; dbg_tk, the TICK, is chained)

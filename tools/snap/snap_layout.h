@@ -6,12 +6,13 @@
 #define SNAP_LAYOUT_H
 #define SNAP_LEN    1824u
 #define SNAP_WORDS  57u
-#define SNAP_ID     0xbb6cu
-#define SNAP_NFIELD 296u
+#define SNAP_ID     0x80b7u
+#define SNAP_NFIELD 297u
 struct snap_field { const char *name; unsigned short id, off; unsigned char w; };
 #ifdef SNAP_FIELDS
 static const struct snap_field snap_fields[SNAP_NFIELD] = {
-	{"dbg_tk", 0x69a6, 10, 40},
+	{"dbg_tk", 0x69a6, 8, 40},
+	{"fp_on", 0x63a3, 49, 1},
 	{"dbus", 0x5bb0, 51, 8},
 	{"acia_ctl", 0x3ee3, 60, 8},
 	{"acia_cmd", 0x0600, 68, 8},
