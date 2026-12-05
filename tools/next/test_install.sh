@@ -261,7 +261,8 @@ def romsonly():   # over scenario 1's cards (AAROMS + SuperDOS): two DOS ROMs, S
     k = re.search(r'^(\d) SuperDOS E6', ocr(), re.M).group(1)
     run('k:' + k, 'w90:instead?'); s = ocr()
     assert 'Your settings use ddos10.rom; use sdose6.rom' in ' '.join(s.split()), s
-    run('k:n', 'w90:Press a key', 'k: ', 'w90:Press a key for the menu'); run('stop')
+    run('k:n', 'w90:anyway?'); assert 'a known bad dump' in ocr()     # AAROMS still has scenario 1's files
+    run('k:y', 'w90:Set in d32next.cfg', 'w:Press a key', 'k: ', 'w90:Press a key for the menu'); run('stop')
     assert cfg(0, 'dragon')['dos'] == 'ddos10.rom' and ls(0, 'machines/dragon').count('sdose6.rom') == 0
 def tidy():
     c0 = tree(os.path.join(E, 'c'), {'machines/coco/core.cfg': b'x'})

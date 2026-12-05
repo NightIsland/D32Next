@@ -87,14 +87,14 @@
 535 LET g$=a$:LET k=6:GO SUB 8000:LET h$="-j -q roms.zip":LET k=15:GO SUB 8000:LET x=e:LET g$=a$+"roms.zip":LET k=2:GO SUB 8000:IF x THEN PRINT "Cannot unzip it (error ";x;")":LET a$="":GO TO 595
 540 CLS:PRINT "Looking at the ROM files in"'a$:FOR j=16 TO 40:LET t$(j)="":NEXT j:LET g$="C:/tmp/d32cat.txt":LET h$=a$+"*.*":LET fz=1:GO SUB 8100:LET g$=a$:LET k=6:GO SUB 8000:LET p=0:LET j=0:LET u$=n$(1)
 545 LET j=j+1:IF j>m OR p=25 THEN GO TO 595
-550 LET g$=a$+j$(j, TO l(j)):LET k=5:GO SUB 8000:IF e OR (l<>8192 AND l<>16384) THEN GO TO 545
+550 LET g$=a$+j$(j, TO l(j)):LET k=5:GO SUB 8000:LET sz=l:IF e OR (l<>8192 AND l<>16384) THEN GO TO 545
 555 LET x$=j$(j, TO l(j)):GO SUB 8200:PRINT (x$+"                    ")( TO 21);" ";r$:RESTORE 8510
 560 READ x$:IF x$="*" THEN GO TO 575
 565 READ g$,f$,e$,h$:IF x$<>r$ OR g$(1)<>u$ THEN GO TO 560
 570 LET p=p+1:LET t$(15+p)=g$:LET t$(15+p,9)=("k" AND h$="")+("b" AND h$<>""):LET t$(15+p,10 TO 21)=f$:LET t$(15+p,22 TO 41)=e$:LET t$(15+p,42 TO )=j$(j, TO l(j)):GO TO 545
-575 LET x$=j$(j, TO l(j))+"   ":GO SUB 7200:LET g$=(u$+"rom" AND u$="d" AND l=16384)+(u$+"dos" AND u$="d" AND l=8192)
-580 IF u$="c" AND l=8192 THEN LET g$="crom":IF x$(1 TO 3)="EXT" THEN LET g$="cext"
-585 IF u$="c" AND l=8192 AND (x$(1 TO 3)="DIS" OR x$(1 TO 3)="DOS" OR x$(1 TO 3)="RSD") THEN LET g$="cdos"
+575 LET x$=j$(j, TO l(j))+"   ":GO SUB 7200:LET g$=(u$+"rom" AND u$="d" AND sz=16384)+(u$+"dos" AND u$="d" AND sz=8192)
+580 IF u$="c" AND sz=8192 THEN LET g$="crom":IF x$(1 TO 3)="EXT" THEN LET g$="cext"
+585 IF u$="c" AND sz=8192 AND (x$(1 TO 3)="DIS" OR x$(1 TO 3)="DOS" OR x$(1 TO 3)="RSD") THEN LET g$="cdos"
 590 IF g$<>"" THEN LET p=p+1:LET t$(15+p)=g$:LET t$(15+p,9)="u":LET t$(15+p,22 TO 41)="unknown":LET t$(15+p,42 TO )=j$(j, TO l(j))
 592 GO TO 545
 595 LET x=6:GO TO 7750
