@@ -398,6 +398,19 @@ Phase 1 (this note): the user decides. **Phase 2-4 only after approval.**
   the speed-up), D32 fp at 1x with the patch = XRoar's window (no swap), and
   the turbo switched 16x/1x/4x/1x/8x/1x/16x during a SQR loop with the patch
   (results = 1x's, >= 6 swaps).
+* Measured (sim/system fastfp, tb at 16x, POKE1535 windows; speed-up vs
+  XRoar's 1x window):
+
+  | ROM | fp 16x plain | fp 16x patched | patch | arith plain | arith patched | patch |
+  |---|---|---|---|---|---|---|
+  | Dragon 32 | x15.85 | **x25.15** | x1.587 | x15.69 | x16.00 | x1.020 |
+  | Dragon 64 (32K mode) | x15.84 | **x25.13** | x1.586 | x15.64 | x15.95 | x1.019 |
+  | CoCo (cocous) | | | x1.575 | | | x1.020 |
+
+  (CoCo: the tb's NTSC machine against XRoar's PAL window is not like for
+  like, so only the patched/plain ratio.) The ratio in turbo is a little
+  below the 1x one (x1.604): what turbo does not speed up (SAM cycles for
+  I/O and cache misses, the frame IRQ's own I/O) is a larger share at 16x.
 * sim/board `make fastfp`: fastfp.pat + d32mon.bin on the card; page 19
   bytes, FASTFP, "+FP" on the Turbo row, an FP program at 16x and 1x prints
   XRoar's value, the swap and the swap back; run 2 with a file whose CRCs
