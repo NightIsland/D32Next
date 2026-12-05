@@ -50,9 +50,9 @@ wait osd ready
 osd 15  Turbo      16x (14.2 MHz) +FP
 ps2 76 f0 76
 wait menu closed
-type 10 A=0:FORI=1TO30:A=A+SIN(I)*SQR(I):NEXT:PRINT"R"A|RUN|
+type 10 A=0:FORI=1TO30:A=A+SIN(I)+SQR(I):NEXT:PRINT"R"A|RUN|
 timeout 1000
-screen R-2.97694942
+screen R 112.362896
 fastfp 384dc
 ps2 78 f0 78
 wait osd ready
@@ -63,6 +63,6 @@ ps2 76 f0 76
 wait menu closed
 type CLS:RUN|
 timeout 8000
-screen R-2.97694942
+screen R 112.362896
 fastfp 184dc
 end
