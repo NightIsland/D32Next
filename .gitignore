@@ -7,6 +7,7 @@ sim/out/
 sim/board/out/
 sim/gates/
 tools/m12/out/*/
+tools/fastfp/out/
 tools/m12/out/*.dsk
 tools/m12/out/*.bin
 tools/m12/out/*.log
@@ -18,3 +19,4 @@ sim/golden/d32_boot/last_frame.ppm
 sim/golden/d32_boot/md5.new
 sim/golden/d32_boot/cmdline.txt
 tools/next/emu_out/
+tools/fastfp/*.log
