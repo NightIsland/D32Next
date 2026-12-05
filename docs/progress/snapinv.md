@@ -14,11 +14,13 @@
 - Decision: state chain (shift) + snap-safe stop (vblank, FDC quiet, tape
   motor off, 1x); own chunked format; XRoar via host converter.
 
+- docs/investigations/snapshots.md written (all 7 sections).
+
 ## In progress
-- Writing docs/investigations/snapshots.md.
+- Nothing; report to the caller. Branch not merged (by brief).
 
 ## Next
-- Write snapshots.md: inventory, fidelity, format, UI, cost, testing, phases.
+- Architect/user decide: questions in snapshots.md section 7.
 
 ## Pitfalls
 - Docs only: no rtl/ fw/ changes, no tools/gates.sh (d64fast is gating).
