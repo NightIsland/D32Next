@@ -438,4 +438,16 @@ installer-1.2.md lists it among the replaced core files.
 
 ### 8.5 Cost
 
-TODO
+* RTL (yosys synth_xilinx of ks3_top, sim/board synth / synth-coco, vs
+  snap1 c2c7e53): Dragon **+66 LUT, +21 FF, 0 BRAM** (dragon_core +68 LUT);
+  CoCo dragon_core +60 LUT, +21 FF (the CoCo total moved +221, of which
+  ~+160 is abc's variation in unchanged modules: wd2797 +162, vdg -20).
+  New flops: fp_cfg 17, fp_on, fp_tc, fp_clr, one chain link. Timing:
+  fp_cfg/fp_tc/fp_clr are in ce_excl (they load in any clk), fp_on is in
+  the multicycle set (DEAD1: with the strobe flops); the depth gates pass.
+  Vivado (WNS, LUT) is the user's build.
+* Firmware: resident text 34,260 -> 34,396 (+136), data +7, bss +4; stack
+  area 3,247 -> **3,100 B** (guard 3,072; MEM_KB 40). Board stack
+  high-water: 1,328 B (helper), 816 B (fastfp). Overlay d32mon.bin text
+  31,592 -> 32,028 (+436), bss +2,048 (the file buffer): 46,124 of 49,152.
+* SD: one 336-byte file read at start-up and after a ROM change.
