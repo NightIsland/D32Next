@@ -62,6 +62,67 @@ fw/menu.c (rows), fw/board_cfg.h (SD clock). XRoar 1.13.1 `src/snapshot.c`,
 * **Effort: phases 1-2 (RTL, tb, gates, firmware, UI) 32-46 agent-h**; polish
   6-10 h; XRoar interop 12-18 h (§7).
 
+## Decisions (user, 5 Dec 2026; binding)
+
+1. **Media by reference, never embedded**: a snapshot names each medium by
+   file name with its size and CRC-32. On load the media are reloaded; if
+   one can't be found or has changed, the user may continue anyway.
+   * **Tape**: the snapshot stores the tape file reference and the exact
+     position (pulse index within the .cas: byte `tape.pos`, bit/pulse
+     `tape.nb`/`tape.np`, the CUE engine `tape.c_*`, the phase and the motor
+     state, all chain fields). On load with the same file the tape is wound
+     to that position, so a multi-load game continues at the right block.
+     Missing or changed file: the user chooses "continue without tape",
+     "keep the current tape at its position" or "keep it rewound". A real
+     tape on EAR is noted, not restored.
+   * **Recorder**: the file and the write position are stored; on load the
+     default is to keep recording at the end of the file (never overwrite
+     what was recorded after the snapshot).
+   * A **tape counter** on the media menu's tape row is wanted (phase 2 UI);
+     phase 1 exposes the position as the chain fields above
+     (tools/snap/snap_layout.h).
+2. **XRoar snapshot conversion**: later (phase 4), not now.
+3. **Snapshots are in every build**: no build parameter leaves them out (the
+   `SNAP = 0` parameter of section 5.1 is dropped).
+
+## Phase 1 as built (snap1, 5 Dec)
+
+* **Chain**: 296 fields, 1,815 bits + 9 pad = **1,824 bits (57 words)**,
+  the same for the Dragon and CoCo builds (one layout id). Each module ends
+  every always block that owns chained flops with `if (sn_sh) {fields...,
+  link} <= {link_in, fields...};` (the last assignment wins, so nothing else
+  in the block changes; a 1-bit link flop per segment). Differences from
+  section 1.1: the CPU is chained whole (225 bits: no reliance on dead
+  temporaries at a boundary); the tape player's running pulse (`cnt`,
+  `active`, `ff_left`) and the prefetched unit (`rbyte`, `rvalid`) are
+  chained too (the CUE engine reads one unit ahead, so a re-fetch would skip
+  one); the VDG's `tail` is a flat 136-bit register; cas_fast is all
+  SNAP-SKIP (snap_ok needs its hold low).
+* **Registers** (dragon_core header, DEBUG): SCTL 0x0C4 W [2] SNAP, [0] shift
+  32, [1] rotate; R [0] shifting, [3] stopped by SNAP, [15:4] length, [31:16]
+  id. SDATA 0x0C5: bit i = the i-th bit out / in, so a save and a load use
+  the same word order; the pad makes every transfer whole words. Stop reason
+  9; DCTL R [29] SNAP armed.
+* **Timing**: the chain shifts only in ce clks (`sn_sh = ce && ...`), so the
+  chained flops stay in the multicycle set (no XDC change); snap_ok is made
+  of ce flops (the every-clk conditions are sampled at ce into `sn_ok`); a
+  shift waits until the media port and the FDC's disk port are idle
+  (`sn_iq`), so no answer can arrive while the chain moves.
+* **tools/snap/chain.py**: yosys `proc` (no flatten) of dragon_core for both
+  builds; every flop and written memory must be chained or in a `//
+  SNAP-SKIP: names (reason)` comment of its module; checks the segments'
+  links; writes dragon_core's SNAP_LEN/SNAP_ID/SNAP_PAD and
+  `tools/snap/snap_layout.h` (name, id = CRC-16 of the name, offset, width);
+  `--check` fails if either is stale (sim/system `snapchain`). The layout and
+  the format code (`tools/snap/snapfile.h`: chunks, CORE as named fields)
+  live in tools/snap/ for now; phase 2 includes them from the firmware.
+* **Test bench**: sim/system tb `--snap-save TICK FILE` (repeatable),
+  `--snap-load FILE`, mutants `--snap-drop FIELD`, `--snap-flip FIELD`,
+  `--snap-vbmut`. Gate `snap` / `snap-short` (tools/snap/snaprt.sh):
+  scenarios bas (keys, sound), raster (mid-row writes), cart (autorun
+  timer), d64 (64K mode, ACIA), dos (DIR after the load), tape (gapped file,
+  motor stops between blocks), coco (NTSC CoCo), mmu (2 MB walk), mut.
+
 ## 1. State inventory
 
 "R" = readable today (M11 debug map, helper registers), "W" = writable today.
@@ -387,8 +448,8 @@ Result: Dragon ~16.6k LUT (~80 %), CoCo ~16.9k (~81 %). BRAM unchanged at
 39.5/50. **Timing**: the chain mux adds a level in front of D only where the
 existing D logic has no free LUT input. The critical single-cycle path (CPU ->
 SAM -> BRAM address, ~7 ns slack) stays out because zrow/zcol/s_q are skipped.
-The CPU registers are on multicycle-2 paths. A `SNAP = 0` parameter removes
-the chain, for builds that need the LUTs (e.g. a future 6309 build).
+The CPU registers are on multicycle-2 paths. (A `SNAP = 0` parameter was
+proposed here; the user chose snapshots in every build, 5 Dec.)
 
 ### 5.2 Firmware
 
@@ -493,7 +554,7 @@ New gate area `snap` in tools/gates.sh: `snap-short`, `snap` (long), lint
   interrupt pipeline have no direct XRoar field, so the converter derives
   them, and the cross gates prove it.
 
-**Questions for the user**
+**Questions for the user** (answered 5 Dec: see "Decisions" at the top)
 
 1. **Disks: reference or embed?** Recommended: by path + CRC-32, with a
    "changed since the snapshot" prompt. The alternative embeds each mounted

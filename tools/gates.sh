@@ -112,6 +112,11 @@
 # Becker port, Pi UART (P1/P2)    system:becker dos-short d64-short coco-short
 #                                  cart, board:becker all-short cocoall os9-short
 #                                  (becker: lwtools + ToolShed, NitrOS-9 checkout)
+# snapshots (snap1): the state     system:snapchain snap-short, board:synth;
+#   chain, SNAP, SCTL/SDATA,       every chained module (mc6809i, sam6883,
+#   tools/snap/                    pia6821, vdg6847, wd2797, cas_player,
+#                                  dragon_core glue) adds system:snapchain
+#                                  snap-short to its own row's gates
 # The CoCo bitstream's synth/depth/lint: board:synth-coco depth-coco lint-coco.
 export D32_REF=${D32_REF:-/home/claude/ref}
 R=$(cd "$(dirname "$0")/.." && pwd)
