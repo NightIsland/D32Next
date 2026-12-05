@@ -21,6 +21,10 @@
 - Phase 3 RTL (dragon_core page mux + safe-point swap), phase 4 firmware.
 
 ## Re-run
+- final gates: `setsid nohup sh -c "GATES='$G' sh tools/gates.sh fw; sh tools/gates.sh smoke" > sim/gates/final.log 2>&1 &`
+  G = sim/system:{fastfp,turbo-d1-short,cputest,d64-short,snapchain,snap-short}
+      sim/board:{fastfp,turbo,roms,all-short,cocoall,synth-coco,depth-coco,ce-mutant,turbo-d1}
+      tools/fastfp:harness-short
 - long harness: `make -C tools/fastfp harness` (KEEP=1 resumes; log tools/fastfp/harness_long.log)
 - safe_pc proof + windows: `sh tools/fastfp/safepc.sh` (out/safepc/RESULTS, restart-safe)
 - `cd sim/system && make fastfp` (out_fastfp/summary.txt, speed.txt); `cd sim/board && make fastfp`
