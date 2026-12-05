@@ -9,7 +9,7 @@
 # run unchanged); every C's bus trace, frames and events are A's from the
 # stop on (a suffix of A's, byte for byte) and its RAM at the end is A's.
 # Mutants (scenario "mut", after bas and dos): a field dropped from the load
-# (PIA1 CRB, a SAM counter, the FDC's track start), a field's bit flipped (the
+# (PIA1 CRB, a SAM counter, the FDC head cylinders), a field's bit flipped (the
 # VDG scanline), and the vertical-blank rule of snap_ok switched off: each
 # must make its C differ from A, which shows the gate sees a missing or
 # wrong field and that the rule is needed.
@@ -75,7 +75,7 @@ sc() { case $1 in
 	raster) one raster 160 70 150 $R --cart $O/m/midrow.rom --keys '66:EXEC 49152\n' ;;
 	cart)   one cart 200 5 190 $R --cart $O/m/auto.rom --cart-autorun --keys '140:A;165:\e' ;;
 	d64)    one d64 260 120 250 $D64R --keys '66:EXEC\n;140:POKE65286,11:POKE65287,30:?PEEK(65286)\;PEEK(65287)\;MEM\n' ;;
-	dos)    one dos 420 180 290 $R --dos $ROOT/roms/ddos10.rom --disk $O/m/test.dsk --keys '130:DIR\n;300:DIR\n' ;;
+	dos)    one dos 420 190 290 $R --dos $ROOT/roms/ddos10.rom --disk $O/m/test.dsk --keys '130:DIR\n;300:LOAD"HELLO"\n;380:RUN\n' ;;
 	tape)   one tape 380 70 330 $R --tape $O/m/gap.cas --tape-seed 4 --keys '66:CLOAD\n;345:RUN\n' ;;
 	coco)   [ -x $B/cocous/Vdragon_core ] || { echo "coco: $B/cocous/Vdragon_core missing"; return 1; }
 	        TB=$B/cocous/Vdragon_core; one coco 200 60 190 --machine cocous --rom $B/coco.rom --keys '140:PRINT 1+1\n;170:CLS 3\n'; r=$?
@@ -88,7 +88,7 @@ sc() { case $1 in
 	        mut bas 0 "drop pia1.side_b.cr (PIA1 CRB)" $R --keys '66:PRINT 1+1\n;90:SOUND 200,4\n;120:CLS 5:PRINT"SNAP"\n' --frames 150 --snap-drop pia1.side_b.cr || m=1
 	        mut bas 0 "drop sam.b15 (SAM V counter)" $R --keys '66:PRINT 1+1\n;90:SOUND 200,4\n;120:CLS 5:PRINT"SNAP"\n' --frames 150 --snap-drop sam.b15 || m=1
 	        mut bas 0 "flip vdg.scan bit 0" $R --keys '66:PRINT 1+1\n;90:SOUND 200,4\n;120:CLS 5:PRINT"SNAP"\n' --frames 150 --snap-flip vdg.scan || m=1
-	        mut dos 0 "drop fdc.tstart (FDC track start)" $R --dos $ROOT/roms/ddos10.rom --disk $O/m/test.dsk --keys '130:DIR\n;300:DIR\n' --frames 420 --snap-drop fdc.tstart || m=1
+	        mut dos 0 "drop fdc.cyls (FDC head cylinders)" $R --dos $ROOT/roms/ddos10.rom --disk $O/m/test.dsk --keys '130:DIR\n;300:LOAD"HELLO"\n;380:RUN\n' --frames 420 --snap-drop fdc.cyls || m=1
 	        # vertical-blank rule off: a save armed in the active area of a line
 	        d=$O/bas; tbrun $d/v $R --keys '66:PRINT 1+1\n;90:SOUND 200,4\n;120:CLS 5:PRINT"SNAP"\n' --frames 150 \
 	          --snap-save $((100 * FR + 100 * 912)) $d/sv.d32s --snap-vbmut || m=1
@@ -97,5 +97,5 @@ sc() { case $1 in
 	        [ $m = 0 ] && { echo "PASS mut 5 mutants caught" | tee -a $S; clean $O/bas/a; clean $O/dos/a; } ;;
 	*) echo "snaprt: unknown scenario $1"; false ;;
 	esac; }
-for n; do sc $n || { echo "FAIL $n" | tee -a $S; fail=1; }; done
+for s_ in "$@"; do sc $s_ || { echo "FAIL $s_" | tee -a $S; fail=1; }; done
 exit $fail

@@ -119,11 +119,20 @@ fw/menu.c (rows), fw/board_cfg.h (SD clock). XRoar 1.13.1 `src/snapshot.c`,
 * **Keys** (so that phase 2 needs no RTL): helper MENU [3] = F5 / NMI+5,
   [4] = F6 / NMI+6, press edges, menu open or not, W 1 clears
   (rtl/board/helper/helper.v, ks3_board.v).
+* **Cost** (sim/board `synth`, yosys synth_xilinx of ks3_top, 5 Dec, vs
+  origin/main f19203e): LUT 18,591 -> 20,109 (**+1,518**, +8.2 %), FF 8,488
+  -> 8,452 (-36: the flattened VDG tail and the link/controller flops are
+  offset by flops yosys now merges), BRAM unchanged. Per module: wd2797
+  +391, dragon_core +319 (MMU registers, controller, SCTL/SDATA read), vdg
+  +221, mc6809i +182, cas_player +152, PIAs +95, sam +65. Yosys counts
+  ~1.18x Vivado's LUTs on this design (18.6k vs Vivado's ~15.7k = 75.7 %),
+  so expect **~+1,300 LUT in Vivado (~82 %)**: the top of section 5.1's
+  range (700-1,300); the Vivado build (LUT, WNS) is the user's.
 * **Test bench**: sim/system tb `--snap-save TICK FILE` (repeatable),
   `--snap-load FILE`, mutants `--snap-drop FIELD`, `--snap-flip FIELD`,
   `--snap-vbmut`. Gate `snap` / `snap-short` (tools/snap/snaprt.sh):
   scenarios bas (keys, sound), raster (mid-row writes), cart (autorun
-  timer), d64 (64K mode, ACIA), dos (DIR after the load), tape (gapped file,
+  timer), d64 (64K mode, ACIA), dos (LOAD and RUN after the load: seek, rotation and index exact), tape (gapped file,
   motor stops between blocks), coco (NTSC CoCo), mmu (2 MB walk), mut.
 
 ## 1. State inventory
