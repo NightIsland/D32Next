@@ -102,6 +102,10 @@
 # CPU turbo (M10.2), ROM cache     system:turbo-short turbo-d1-short cputest cmp
 #                                  m2 dbgbp (fast disk M10.3: os9fast fastdisk), board:turbo all-short ce-mutant depth
 #                                  (turbo-d1 too if DEAD1 timing changed)
+# M10.4 fast FP (tools/fastfp,    system:fastfp turbo-short snapchain snap-short,
+#   FASTFP, page mux, fastfp.pat,  board:fastfp turbo all-short ce-mutant synth,
+#   the overlay's patcher)         tools/fastfp:harness-short (XRoar + lwasm);
+#                                  the long harness: tools/fastfp:harness
 # MMU (M9.2 i-MMU-nity), xm_* writes system:mmu mmuoff-short os9l2-short cmp m2
 #                                  d64-short turbo-short turbo-d1-short cputest,
 #                                  board:mmu-short all-short ce-mutant synth depth

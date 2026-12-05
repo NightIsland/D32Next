@@ -12,7 +12,9 @@
 #              them, the files are copied anyway); ROMDIR "none" = the public
 #              package: no ROMs are checked or copied, d32next.cfg names none
 #   OUTDIR     created: OUTDIR/machines/DIR/{core3.bit, core.cfg,
-#              d32next.cfg, README.txt, d32.rom, ddos10.rom, carts/, disks/, tapes/}
+#              d32next.cfg, README.txt, d32mon.bin, fastfp.pat (M10.4: needs
+#              lwasm, $LWASM or $D32_REF/tools/bin), d32.rom, ddos10.rom,
+#              carts/, disks/, tapes/}
 #   DIR, NAME  optional: core directory (default dragon) and menu name
 #              (default "Dragon 32/64"), e.g. a second build on the same card
 #              (the frame buffer builds are not shipped: release.sh).  romsimp: d32next.cfg
@@ -120,6 +122,7 @@ if [ "${MACHINE:-dragon}" = coco ]; then           # M7: the CoCo bitstream
     mkdir -p "$d/carts" "$d/disks" "$d/tapes"
     cores
     cp "$root/fw/d32mon.bin" "$d/"              # M11: the CPU debug monitor (F9)
+    python3 "$root/tools/fastfp/mkpat.py" "$d/fastfp.pat"   # M10.4: fast FP multiply in turbo (only our bytes; patcher in d32mon.bin)
     if [ -n "$pub" ]; then cfgs "$here/core_coco.cfg" machine=coco ext= rom= dos=
     else cfgs "$here/core_coco.cfg" machine=coco ext=extbas11.rom rom=bas13.rom dos=disk11.rom; fi
     python3 "$here/mknxi.py" "${NXI_IMAGE:-$here/splash/coco.png}" "$d/core.nxi"
@@ -170,6 +173,7 @@ done
 mkdir -p "$d/carts" "$d/disks" "$d/tapes"
 cores                               # core3.bit (26.11 firmware: issue 5 loads core3.bit)
 cp "$root/fw/d32mon.bin" "$d/"       # M11: the CPU debug monitor overlay (F9; fw/Makefile)
+python3 "$root/tools/fastfp/mkpat.py" "$d/fastfp.pat"   # M10.4: fast FP multiply in turbo (only our bytes; patcher in d32mon.bin)
 if [ -n "$pub" ]; then cfgs "$here/core.cfg" machine=d32 rom= dos= d64rom1= d64rom2=
 else case "$opt" in
     *d64_1*) cfgs "$here/core.cfg" machine=d32 rom=d32.rom dos=ddos10.rom d64rom1=d64_1.rom d64rom2=d64_2.rom ;;

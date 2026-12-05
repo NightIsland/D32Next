@@ -57,7 +57,8 @@ arrows move). Menus use a highlighted line moved with the cursor keys
    later." The path is always `<card>:/machines/<core>`.
 3. **Plan, then install.** One screen lists what will happen, then ENTER
    does it, BREAK cancels:
-   * replaced: the core files (core3.bit, core.cfg, d32mon.bin, core.nxi,
+   * replaced: the core files (core3.bit, core.cfg, d32mon.bin, fastfp.pat
+     (M10.4, the fast FP multiply; its patcher is in d32mon.bin), core.nxi,
      VERSION.TXT, MANIFEST.TXT), always together;
    * kept: d32next.cfg (the user's settings), disks/, tapes/, carts/,
      snaps/, ROM files;
