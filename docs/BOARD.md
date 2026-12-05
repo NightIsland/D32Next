@@ -1014,7 +1014,10 @@ and the `e` editor screen; the Pi server is phase 3).
   `.D32S` chunk code (named CORE fields) the tb uses and phase 2's firmware
   will. sim/system `snap` / `snap-short`: save at random ticks, load into a
   fresh run, continue = the uninterrupted run (bus, frames, events, RAM),
-  plus mutants. Phase 2 (F5/F6, the Snapshots page, files) is firmware only.
+  plus mutants. The helper's MENU register has the quick keys already:
+  [3] **F5 / NMI+5** (quick save), [4] **F6 / NMI+6** (quick load), set by
+  the press edge whether the menu is open or not, write 1 to clear. Phase 2
+  (the Snapshots page, slots, files) is firmware only.
 * **Board**: `dbg_stop` is high in the first held ce clk already; `c_stop =
   c_pause | dbg_stop` takes over the write-side stream there, `c_pause` is
   set with the core's last written position and released by the usual

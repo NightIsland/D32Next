@@ -1207,6 +1207,7 @@ helper #(.MEM_KB(HELPER_KB), .FW_HEX(FW_HEX), .VID_ART(COCO != 0 && COCO_PAL == 
     .s_ack(h_ack), .s_rdata(s_rdata),
     .ps2_stb(p_stb), .ps2_byte(p_hist[7:0]), .mem_keys({mem_x, mem_k}),
     .hotkey(p_down[8'h78] | (bmf & mem_k[37])), .hotkey_mon(p_down[8'h01] | (bmf & mem_k[21])),   // F11 / NMI+M, F9 / NMI+9
+    .hotkey_snap({p_down[8'h0b] | (bmf & mem_k[24]), p_down[8'h03] | (bmf & mem_k[19])}),           // F6 / NMI+6, F5 / NMI+5 (snapshots)
     .osd_re(wr), .osd_ra(o_ra), .osd_rq(o_rq), .menu(menu),
     .pause(h_pause), .paused(c_pause),
     .mr_req(h_mr_req), .mr_we(h_mr_we), .mr_addr(h_mr_addr), .mr_wdata(h_mr_wdata),

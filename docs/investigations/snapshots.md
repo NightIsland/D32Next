@@ -116,6 +116,9 @@ fw/menu.c (rows), fw/board_cfg.h (SD clock). XRoar 1.13.1 `src/snapshot.c`,
   `--check` fails if either is stale (sim/system `snapchain`). The layout and
   the format code (`tools/snap/snapfile.h`: chunks, CORE as named fields)
   live in tools/snap/ for now; phase 2 includes them from the firmware.
+* **Keys** (so that phase 2 needs no RTL): helper MENU [3] = F5 / NMI+5,
+  [4] = F6 / NMI+6, press edges, menu open or not, W 1 clears
+  (rtl/board/helper/helper.v, ks3_board.v).
 * **Test bench**: sim/system tb `--snap-save TICK FILE` (repeatable),
   `--snap-load FILE`, mutants `--snap-drop FIELD`, `--snap-flip FIELD`,
   `--snap-vbmut`. Gate `snap` / `snap-short` (tools/snap/snaprt.sh):
