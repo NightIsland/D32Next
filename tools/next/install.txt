@@ -30,7 +30,7 @@
 320 LET v$=r$( TO i-1):LET u$="":IF i<LEN r$ THEN LET u$=r$(i+1 TO )
 330 RESTORE 8500:LET a$=v$:GO SUB 2000:IF f THEN GO SUB 2900:LET r$=a$:LET w$=u$:LET f=2:OPEN #4,"o>"+s$+"D32INST.TMP":PRINT #4;r$;CHR$ 10;w$;:CLOSE #4:REG 127,f:CD s$:LOAD s$+"INSTALL.BAS"
 340 RESTORE 8510:LET a$=u$:GO SUB 2000:IF f THEN GO SUB 2900:LET r$="":LET w$=a$:LET f=2:OPEN #4,"o>"+s$+"D32INST.TMP":PRINT #4;r$;CHR$ 10;w$;:CLOSE #4:REG 127,f:CD s$:LOAD s$+"INSTALL.BAS"
-350 PRINT '"Press a key for step 3.":GO SUB 7100:LET f=3:OPEN #4,"o>"+s$+"D32INST.TMP":PRINT #4;r$;CHR$ 10;w$;:CLOSE #4:REG 127,f:CD s$:LOAD s$+"INSTALL.BAS"
+350 PRINT '"Press a key for step 3.":GO SUB 7100:LET f=3:OPEN #4,"o>"+s$+"D32INST.TMP":PRINT #4;v$;CHR$ 10;u$;:CLOSE #4:REG 127,f:CD s$:LOAD s$+"INSTALL.BAS"
 500 REM the Next core version: REG 1 = major and minor (nibbles), REG 14 = sub-minor
 510 LET v=REG 1:LET a=INT (v/16):LET b=v-16*a:LET c=REG 14
 520 PRINT "Next core ";a;".";("0" AND b<10);b;".";("0" AND c<10);c
