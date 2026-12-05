@@ -52,9 +52,10 @@ arrows move). Menus use a highlighted line moved with the cursor keys
    highlighted, ENTER takes it. An install with no VERSION.TXT (1.1 or older)
    shows `installed: earlier version`.
 2. **Where.** "Install on the card you started the Next from? (Y/N)". N:
-   "Install on the other card instead? (Y/N)", with the line "The Next only
-   shows cores from the card it starts from; use this card as that card
-   later." The path is always `<card>:/machines/<core>`.
+   "Install on the other card instead? (Y/N)", with the note "The Cores menu
+   only lists cores on the card the Next starts from. To use this copy,
+   start the Next from this card." (Reworded 5 Dec: the user found the
+   first wording confusing.) The path is always `<card>:/machines/<core>`.
 3. **Plan, then install.** One screen lists what will happen, then ENTER
    does it, BREAK cancels:
    * replaced: the core files (core3.bit, core.cfg, d32mon.bin, core.nxi,
