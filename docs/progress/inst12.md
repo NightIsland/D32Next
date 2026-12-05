@@ -15,9 +15,11 @@
   C:/tmp/d32inst.dat); package.sh (VERSION.TXT, MANIFEST.TXT), release.sh
   (two zips + INSTALL.BAS beside); test_install.sh host part PASS.
 
+- test_install.sh emu: 8 ZEsarUX scenarios all PASS (tools/next/emu_out/emu.txt,
+  keyed by the INSTALL.BAS + script hash).
+
 ## In progress
-- test_install.sh emu: 8 ZEsarUX scenarios (results tools/next/emu_out/emu.txt,
-  restart-safe; delete it for a fresh run).
+- rebase on origin/main, final gates, report.
 
 - tools/next/Makefile (test_install, emu), gates.sh area row, GUIDE s.1/3.
 
@@ -30,7 +32,7 @@
 - emulator: the same + ` emu` (log: tools/next/emu_out/emu.log of the run)
 
 ## Gates passed
-- none yet
+- host test PASS; emu 8/8 PASS (before the rebase)
 
 ## Pitfalls
 - emu.py waits must see text drawn last (footers are drawn first); BREAK

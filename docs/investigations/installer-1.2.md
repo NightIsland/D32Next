@@ -151,3 +151,14 @@ tools/next/test_install.sh extended (manifest, version file, the replace/keep
 rule), and ZEsarUX runs (/home/claude/chernandezba/bc): fresh install,
 update over 1.1, update over 1.2, ROMs from a folder and from a zip, unknown
 and bad dumps, other-card install, ROMs only, BREAK at every step.
+
+Results (inst12, 5 Dec): `make -C tools/next test_install` (host) and
+`make -C tools/next emu` (8 scripted ZEsarUX scenarios: fresh install +
+ROMs from a folder with a bad dump and an unknown file; update over 1.2;
+update over 1.1 with F; CoCo with ROMs from a zip, two candidates and an
+unknown dump; other-card install; ROMs only with a changed setting refused;
+Tidy; BREAK on every screen, Look elsewhere and "Try again / Skip") all
+PASS. Fake ROMs carry real CRCs (random bytes + 4 chosen ones), so no ROM
+data is needed. Left to hardware: the Next keyboard's and a PS/2
+keyboard's arrows in the menus, BREAK, the speed of the CRC checks on a
+real card, and the GO TO fault (1.1 runs).
