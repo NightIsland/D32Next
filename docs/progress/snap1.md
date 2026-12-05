@@ -36,6 +36,9 @@ d64fast (cas_fast.v, dragon_core tapefast, fw/media.c) merges soon: rebase.
 - Synth (yosys): LUT 18591 -> 20109 (+1518), FF 8488 -> 8452.
 
 ## Next
+- board depth FAILed (yosys-abc abc9 box-order failure); sim/board Makefile
+  now falls back to plain abc -> after ALL-DONE, re-run the sim/board gates
+  (delete their lines in sim/gates/gates.txt; cached ones skip) + depth.
 - Report to the coordinator; do not merge.
 
 ## Commands
