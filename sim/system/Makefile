@@ -856,10 +856,13 @@ turbo-short: $(B)/Vdragon_core
 	ROOT=$(ROOT) B=$(B) sh $(ROOT)/tools/turbo/run.sh out_turbo cpu0 m2
 # M10.4 fast FP multiply (tools/fastfp; the turbo scenarios ffp32 ffp64 ffpcc
 # ffpsw: fp/arith at 16x with and without tb --fastfp, results equal, the
-# speed-up; Dragon 32 at 1x with the patch = XRoar; turbo switched mid-run)
-.PHONY: fastfp
+# speed-up; Dragon 32 at 1x with the patch = XRoar; turbo switched mid-run).
+# fastfp-short (per branch): ffp32 ffpsw; fastfp (full tier): all four (~3 h)
+.PHONY: fastfp fastfp-short
 fastfp: $(B)/Vdragon_core $(B)/cocous/Vdragon_core $(COROM)
 	ROOT=$(ROOT) B=$(B) sh $(ROOT)/tools/turbo/run.sh out_fastfp ffp32 ffp64 ffpcc ffpsw
+fastfp-short: $(B)/Vdragon_core
+	ROOT=$(ROOT) B=$(B) sh $(ROOT)/tools/turbo/run.sh out_fastfp ffp32 ffpsw
 # M10.3 fast media (the turbo scenarios fdos, frsdos: DragonDOS at 1x and 16x,
 # RS-DOS at 1x, with and without it; per-branch gate for FDC and turbo changes)
 .PHONY: fastdisk
