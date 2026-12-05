@@ -121,6 +121,12 @@ set_false_path -from [get_ports sd_miso_i]
 #                 registers: the debug write port changes them only while
 #                 the machine is stopped, thousands of clks before the next ce
 #                 (sim/board's check allows exactly that, in clks with dbg_we)
+#   fp_cfg, fp_tc, fp_clr
+#                 D32Next M10.4 fast FP (dragon_core.v "Fast FP multiply"):
+#                 FASTFP, written by the register port in any clk (as
+#                 tf_cfg); the copy the ROM cache holds and its sweep, every
+#                 clk (with rclr_a).  fp_on stays in the set (it loads at the
+#                 CPU strobe, a ce clk at DEAD1 = 0; ks3_dead1.xdc)
 #   bk_*          D32Next P1 Becker port queues (dragon_core.v "Becker port"):
 #                 the outside side (bk_rx_*, bk_tx_*) and the head registers
 #                 run every clk
@@ -175,6 +181,9 @@ set ce_excl {
     board/core/med_*_reg*
     board/core/mr_*_reg*
     board/core/tf_cfg_reg*
+    board/core/fp_cfg_reg*
+    board/core/fp_tc_reg*
+    board/core/fp_clr_reg*
     board/core/bk_*_reg*
 }
 # M10.2b (D32_DEAD1 = 1): tools/vivado/build.tcl reads ks3_dead1.xdc after
