@@ -19,9 +19,11 @@
 - test_install.sh emu: 8 ZEsarUX scenarios (results tools/next/emu_out/emu.txt,
   restart-safe; delete it for a fresh run).
 
+- tools/next/Makefile (test_install, emu), gates.sh area row, GUIDE s.1/3.
+
 ## Next
-- tools/next/Makefile (test_install, emu) + gates.sh area row; GUIDE/README
-  text; rebase on origin/main; final gates; report.
+- emu scenarios all PASS; rebase on origin/main; final gates
+  (GATES='tools/next:test_install tools/next:emu' sh tools/gates.sh); report.
 
 ## Re-run commands
 - host test: TXT2BAS=/home/claude/ref/tools/txt2bas/node_modules/.bin/txt2bas sh tools/next/test_install.sh

@@ -158,7 +158,7 @@ def ls(n, p):
     r = subprocess.run(['mdir', '-b', '-i', card(n), '::/' + p], env=env, capture_output=True, text=True)
     return sorted(os.path.basename(l.rstrip('/')) for l in r.stdout.split('\n') if l) if r.returncode == 0 else None
 def tree(d, files):
-    shutil.rmtree(d, ignore_errors=True)
+    shutil.rmtree(d, ignore_errors=True); os.makedirs(d)
     for p, b in files.items():
         os.makedirs(os.path.dirname(os.path.join(d, p)), exist_ok=True); open(os.path.join(d, p), 'wb').write(b)
     return d
@@ -183,14 +183,17 @@ def cfg(n, core):
         if '=' in l: v[l.split('=')[0]] = l.split('=', 1)[1]
     return v
 # Browser (64 columns, no OCR; the keys counted): it opens in INSTALL.BAS's folder,
-# ".", "..", then AAROMS (folder), AAROMS.ZIP, the zips, INSTALL.BAS
+# ".", "..", then AAROMS (a folder) or AAROMS.ZIP, the zips, INSTALL.BAS
 DOWN = lambda n: ['c:6'] * n
 FOLDER = ['w:ENTER Browser', 'e', 's:3'] + DOWN(2) + ['e', 's:2'] + DOWN(2) + ['e', 's:2']     # AAROMS, its first file
-ZIP = ['w:ENTER Browser', 'e', 's:3'] + DOWN(3) + ['e', 's:2']
+ZIP = ['w:ENTER Browser', 'e', 's:3'] + DOWN(2) + ['e', 's:2']
 def scen(name, f):
     if 'PASS ' + name + '\n' in done: print('PASS', name, '(done before)'); return
     try: f(); r = 'PASS'
-    except Exception as x: r = 'FAIL'; print(name, 'FAILED:', repr(x)); print(ocr())
+    except Exception as x:
+        r = 'FAIL'; print(name, 'FAILED:', repr(x))
+        try: print(ocr())
+        except Exception: pass
     open(res, 'a').write('%s %s\n' % (r, name)); print(r, name)
 def install_d(card='C'):   # menu 2 (Dragon), where, plan, ENTER
     run('k:2', 'w:the Next from?', *(['k:y'] if card == 'C' else ['k:n', 'w:instead?', 'k:y']), 'w90:Replaced (core', 'e', 'w90:for the ROMs', 'k: ')
@@ -203,7 +206,7 @@ def fresh():
     s = ocr(); assert 'Dragon 32 BASIC: d32.rom ok' in s and 'open the core browser' in s, s
     keep('s1')
     for f, _, crc in (l.split(' ') for l in zd.read('machines/dragon/MANIFEST.TXT').decode().split('\n') if l):
-        d = get(0, 'machines/dragon/' + f); assert d is not None and '%08X' % zlib.crc32(d) == crc, f
+        d = get(0, 'machines/dragon/' + f); assert d is not None and ('%08X' % zlib.crc32(d) == crc or f == 'd32next.cfg'), f
     assert get(0, 'machines/dragon/VERSION.TXT') == b'1.2\n' and get(0, 'machines/dragon/MANIFEST.TXT') == zd.read('machines/dragon/MANIFEST.TXT')
     v = cfg(0, 'dragon'); assert (v['rom'], v['dos'], v['d64rom1'], v['d64rom2']) == ('d32.rom', 'ddos10.rom', 'd64_1.rom', 'd64_2.rom'), v
     assert get(0, 'machines/dragon/d32.rom') == R['d32'] and get(0, 'machines/dragon/d64_1.rom') == R['d64bad'], 'ROM copies'
@@ -237,7 +240,7 @@ def coco_zip():   # CoCo, ROMs from a zip: two Colour BASICs (cursor pick), an u
     z = os.path.join(E, 'AAROMS.ZIP')
     with zipfile.ZipFile(z, 'w') as f:
         for n, k in (('bas13.rom', 'bas13'), ('Colour BASIC 1.2.rom', 'bas12'), ('extbas11.rom', 'extbas11'), ('roms/disk_x.rom', 'odd')): f.writestr(n, R[k])
-    start(tree(os.path.join(E, 'd'), dict(pkg, **{'D32Next 1.2/AAROMS.ZIP': open(z, 'rb').read(), 'D32Next 1.2/AAROMS/x.txt': b'x'})))
+    start(tree(os.path.join(E, 'd'), dict(pkg, **{'D32Next 1.2/AAROMS.ZIP': open(z, 'rb').read()})))
     run('k:1', 'w:the Next from?', 'k:y', 'w90:Replaced (core', 'e', 'w90:for the ROMs', 'k: ', *ZIP, 'w90:ROMs found:')
     s = ocr(); pick = 'bas12.rom' if re.search(r'^2 Colour BASIC 1\.2', s, re.M) else 'bas13.rom'
     run('k:2', 'w90:anyway?'); assert 'not a known ROM' in ocr()
@@ -252,9 +255,11 @@ def other():      # the other card (D:): the note, then the finish says so
     run('k:y', 'w90:Replaced (core', 'e', 'w90:for the ROMs', 'k: ', 'w:ENTER Browser', 'c: ', 'w90:Press a key for the menu')
     assert 'This copy is on D:' in ' '.join(ocr().split())
     run('stop'); assert get(1, 'machines/dragon/VERSION.TXT') == b'1.2\n' and ls(0, 'machines/dragon') is None
-def romsonly():   # over scenario 1's cards: SuperDOS offered, the setting (ddos10.rom) kept
+def romsonly():   # over scenario 1's cards (AAROMS + SuperDOS): two DOS ROMs, SuperDOS picked, the setting (ddos10.rom) kept
     start(tree(os.path.join(E, 'd'), {'D32Next 1.2/INSTALL.BAS': pkg['D32Next 1.2/INSTALL.BAS'], 'D32Next 1.2/AAROMS/sdose6.rom': R['sdose6']}), ref='s1')
-    run('k:4', 'w:which core', 'e', *FOLDER, 'w90:instead?'); s = ocr()
+    run('k:4', 'w:which core', 'e', *FOLDER, 'w90:ROMs found:')
+    k = re.search(r'^(\d) SuperDOS E6', ocr(), re.M).group(1)
+    run('k:' + k, 'w90:instead?'); s = ocr()
     assert 'Your settings use ddos10.rom; use sdose6.rom' in ' '.join(s.split()), s
     run('k:n', 'w90:Press a key', 'k: ', 'w90:Press a key for the menu'); run('stop')
     assert cfg(0, 'dragon')['dos'] == 'ddos10.rom' and ls(0, 'machines/dragon').count('sdose6.rom') == 0

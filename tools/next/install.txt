@@ -55,7 +55,8 @@
 376 IF u THEN PRINT "Kept (yours):":LET cc=0:LET x$=("d32next.cfg " AND q$<>"F")+"disks/ tapes/ carts/ snaps/ ROM files":GO SUB 7900:PRINT
 380 PRINT "New:":LET cc=0:FOR j=1 TO m:IF w(j)=3 OR (w(j)=4 AND NOT u) THEN LET x$=j$(j, TO l(j)):GO SUB 7900
 382 NEXT j:IF u AND NOT x THEN PRINT "nothing";
-384 IF u THEN PRINT ''("F  fresh install: d32next.cfg"'"   kept as d32next.bak, the"'"   package's one used" AND q$="F");("F  fresh install (off)" AND q$<>"F")
+384 IF u AND q$="F" THEN PRINT ''"F  fresh install: d32next.cfg"'"   kept as d32next.bak, the"'"   package's one used"
+385 IF u AND q$<>"F" THEN PRINT ''"F  fresh install (off)"
 386 GO SUB 7100:IF k$="f" OR k$="F" THEN LET q$=("F" AND q$<>"F"):GO TO 370
 388 IF k$<>CHR$ 13 THEN GO TO 386
 400 LET f$=a$+"FIXCAS.DOT":LET g$="C:/dot/FIXCAS":LET k=1:GO SUB 8000:LET fx=e:LET e$="installing":LET f$="":GO SUB 7600:LET x=0:PRINT "Checking the files";:LET g$=b$:LET k=6:GO SUB 8000:FOR j=1 TO m:LET g$=b$+j$(j, TO l(j)):LET k=5:GO SUB 8000:LET r$="":LET x$=j$(j, TO l(j)):IF NOT e AND l=z(j) THEN GO SUB 8200
@@ -116,7 +117,7 @@
 655 READ d$:IF d$="" THEN GO TO 690
 660 READ b$,x$,y$:LET p=p+1:IF a(p)<2 THEN GO TO 664
 661 LET f$="":GO SUB 7600:PRINT "Two or more ";b$;" ROMs found:":LET m=0:LET j=15
-662 LET j=j+1:IF t$(j, TO 8)=(d$+"        ")( TO 8) AND t$(j,9)="k" AND m<8 THEN LET m=m+1:LET m$(m)=t$(j,22 TO 41)+" "+t$(j,42 TO 50):LET i$(m)=t$(j,42 TO 73):LET o(m)=j
+662 LET j=j+1:IF t$(j, TO 8)=(d$+"        ")( TO 8) AND t$(j,9)="k" AND m<8 THEN LET m=m+1:LET m$(m)=t$(j,22 TO 37)+" "+t$(j,42 TO 54):LET i$(m)=t$(j,42 TO 73):LET o(m)=j
 663 IF j<40 THEN GO TO 662
 664 LET q=1:LET r=5:IF a(p)>1 THEN GO SUB 7500:LET g(p)=o(q):LET f$="":GO SUB 7600
 665 LET j=g(p):IF NOT j THEN GO TO 655
