@@ -24,7 +24,7 @@
 # install + ROMs from a folder (with a bad dump and an unknown file), update
 # over 1.2, update over 1.1 with F (fresh), CoCo with ROMs from a zip (two
 # candidates, an unknown dump), other-card install, ROMs only (a changed
-# setting refused), Tidy, BREAK at every step + ROMs not found. Each result is
+# setting refused), Tidy, BREAK at every step + Look elsewhere + ROMs not found. Each result is
 # written to tools/next/emu_out/emu.txt as soon as it is known; a scenario
 # already PASS there for the same INSTALL.BAS and scripts is skipped.
 set -e
@@ -219,7 +219,7 @@ def update12():   # over scenario 1's cards: a stale core3.bit replaced, the use
               ['mcopy', '-o', '-i', os.path.join(E, 'u0.mmc@@1M'), os.path.join(E, 'stale.bit'), '::/machines/dragon/disks/MINE.DSK']):
         subprocess.check_call(a, env=env)
     start(tree(os.path.join(E, 'd'), {}), ref='u')
-    assert 'installed: 1.2 -> reinstall' in ocr()
+    run('c:6', 'w:reinstall'); assert 'installed: 1.2 -> reinstall' in ocr()
     run('k:2', 'w:the Next from?', 'k:y', 'w90:Replaced (core'); s = ocr()
     assert 'Kept (yours):' in s and 'd32next.cfg' in s and 'New:' in s and 'nothing' in s, s
     run('e', 'w90:for the ROMs', 'k: ', 'w:ENTER Browser', 'c: ', 'w90:Press a key for the menu')
@@ -241,7 +241,7 @@ def coco_zip():   # CoCo, ROMs from a zip: two Colour BASICs (cursor pick), an u
     with zipfile.ZipFile(z, 'w') as f:
         for n, k in (('bas13.rom', 'bas13'), ('Colour BASIC 1.2.rom', 'bas12'), ('extbas11.rom', 'extbas11'), ('roms/disk_x.rom', 'odd')): f.writestr(n, R[k])
     start(tree(os.path.join(E, 'd'), dict(pkg, **{'D32Next 1.2/AAROMS.ZIP': open(z, 'rb').read()})))
-    run('k:1', 'w:the Next from?', 'k:y', 'w90:Replaced (core', 'e', 'w90:for the ROMs', 'k: ', *ZIP, 'w90:ROMs found:')
+    run('k:1', 'w:the Next from?', 'k:y', 'w90:Replaced (core', 'e', 'w90:for the ROMs', 'k: ', *ZIP, 'w90:choose the')
     s = ocr(); pick = 'bas12.rom' if re.search(r'^2 Colour BASIC 1\.2', s, re.M) else 'bas13.rom'
     run('k:2', 'w90:anyway?'); assert 'not a known ROM' in ocr()
     run('k:n', 'w90:Set in d32next.cfg', 'w:Press a key', 'k: ', 'w90:Press a key for the menu')
@@ -257,7 +257,7 @@ def other():      # the other card (D:): the note, then the finish says so
     run('stop'); assert get(1, 'machines/dragon/VERSION.TXT') == b'1.2\n' and ls(0, 'machines/dragon') is None
 def romsonly():   # over scenario 1's cards (AAROMS + SuperDOS): two DOS ROMs, SuperDOS picked, the setting (ddos10.rom) kept
     start(tree(os.path.join(E, 'd'), {'D32Next 1.2/INSTALL.BAS': pkg['D32Next 1.2/INSTALL.BAS'], 'D32Next 1.2/AAROMS/sdose6.rom': R['sdose6']}), ref='s1')
-    run('k:4', 'w:which core', 'e', *FOLDER, 'w90:ROMs found:')
+    run('k:4', 'w:which core', 'e', *FOLDER, 'w90:choose the')
     k = re.search(r'^(\d) SuperDOS E6', ocr(), re.M).group(1)
     run('k:' + k, 'w90:instead?'); s = ocr()
     assert 'Your settings use ddos10.rom; use sdose6.rom' in ' '.join(s.split()), s
@@ -271,7 +271,8 @@ def tidy():
     assert 'coco.old' in ls(1, 'machines') and 'coco' not in ls(1, 'machines') and 'dragon' in ls(1, 'machines')
 def breaks():     # BREAK on every screen goes back; no ROM chosen: "Try again / Skip"
     start(tree(os.path.join(E, 'd'), pkg))
-    run('k:2', 'w:the Next from?', 'c: ', 'w:Quit', 'k:2', 'w:the Next from?', 'k:n', 'w:instead?', 'c: ', 'w:Quit')
+    run('k:3', 's:4', *DOWN(3), 'e', 'w:the Next from?'); assert 'Dragon 32/64 1.2' in ocr()   # Look elsewhere: the Dragon zip
+    run('c: ', 'w:Quit', 'k:2', 'w:the Next from?', 'c: ', 'w:Quit', 'k:2', 'w:the Next from?', 'k:n', 'w:instead?', 'c: ', 'w:Quit')
     run('k:2', 'w:the Next from?', 'k:y', 'w90:Replaced (core', 'c: ', 'w:the Next from?', 'k:y', 'w90:Replaced (core', 'e', 'w90:for the ROMs', 'k: ')
     run('w:ENTER Browser', 'e', 's:3', 'k: ', 'w90:needed ROM was not found')   # SPACE in the Browser = none
     run('k:2', 'w90:Press a key for the menu', 'c: ', 'w:Quit', 'c: ', 'w:Logical drives')

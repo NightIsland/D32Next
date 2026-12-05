@@ -24,8 +24,8 @@
 186 IF q=p+4 THEN CD s$:CLS:NEW
 190 CLS:PRINT "Choose a D32Next zip.":CD s$:.browse -t zip -m -p "Choose a D32Next zip: D32Next-<version>-Dragon.zip or -CoCo.zip" r$
 192 LET x=1:IF r$="" THEN GO TO 7750
-194 GO SUB 7450:LET z$=x$+r$:LET x$=r$:GO SUB 7200:GO SUB 7700:LET x=2:IF n$<>"" THEN GO TO 7750
-196 PRINT r$'"is not a D32Next zip: its name"'"says neither Dragon nor CoCo."'"Press a key.":GO SUB 7100:LET x=1:GO TO 7750
+194 LET f$=r$:GO SUB 7450:LET z$=x$+f$:LET x$=f$:GO SUB 7200:GO SUB 7700:LET x=2:IF n$<>"" THEN GO TO 7750
+196 PRINT f$'"is not a D32Next zip: its name"'"says neither Dragon nor CoCo."'"Press a key.":GO SUB 7100:LET x=1:GO TO 7750
 200 REM screen 2: where (the card the Next started from, C:, or the other card)
 210 LET b=1:LET y=2:LET e$="where":LET f$="Y/N  BREAK back":GO SUB 7600:PRINT y$;" ";w$''"Install on the card you started"'"the Next from? (Y/N) ";:GO SUB 7000:LET c$="C":LET x=3:IF a THEN GO TO 7750
 220 LET g$=o$+":/":LET k=6:GO SUB 8000:IF e THEN PRINT '"There is no other card (";o$;":)."'"Press a key.":GO SUB 7100:LET x=2:GO TO 7750
@@ -82,8 +82,8 @@
 507 GO SUB 7100:IF k$<>CHR$ 13 THEN GO TO 507
 510 CLS:PRINT "Choose a ROM file or a zip.":CD s$:.browse -t rom -t bin -t zip -m -p "Choose a ROM file in your ROM folder, or a .zip of ROMs" r$
 515 LET x=6:LET a$="":IF r$="" THEN GO TO 7750
-520 GO SUB 7450:LET a$=x$:LET x$="    "+r$:GO SUB 7200:IF x$(LEN x$-3 TO )<>".ZIP" THEN GO TO 540
-530 LET f$=a$+r$:LET a$=c$+":/tmp/d32roms/":LET g$=c$+":/tmp":LET k=3:GO SUB 8000:LET g$=a$( TO LEN a$-1):GO SUB 8000:LET g$=a$:LET k=6:GO SUB 8000:LET k=17:GO SUB 8000:LET g$=a$+"roms.zip":LET k=1:GO SUB 8000:IF e THEN PRINT "Cannot copy the zip (error ";e;")":LET a$="":GO TO 595
+520 LET f$=r$:GO SUB 7450:LET a$=x$:LET x$="    "+f$:GO SUB 7200:IF x$(LEN x$-3 TO )<>".ZIP" THEN GO TO 540
+530 LET f$=a$+f$:LET a$=c$+":/tmp/d32roms/":LET g$=c$+":/tmp":LET k=3:GO SUB 8000:LET g$=a$( TO LEN a$-1):GO SUB 8000:LET g$=a$:LET k=6:GO SUB 8000:LET k=17:GO SUB 8000:LET g$=a$+"roms.zip":LET k=1:GO SUB 8000:IF e THEN PRINT "Cannot copy the zip (error ";e;")":LET a$="":GO TO 595
 535 LET g$=a$:LET k=6:GO SUB 8000:LET h$="-j -q roms.zip":LET k=15:GO SUB 8000:LET x=e:LET g$=a$+"roms.zip":LET k=2:GO SUB 8000:IF x THEN PRINT "Cannot unzip it (error ";x;")":LET a$="":GO TO 595
 540 CLS:PRINT "Looking at the ROM files in"'a$:FOR j=16 TO 40:LET t$(j)="":NEXT j:LET g$="C:/tmp/d32cat.txt":LET h$=a$+"*.*":LET fz=1:GO SUB 8100:LET g$=a$:LET k=6:GO SUB 8000:LET p=0:LET j=0:LET u$=n$(1)
 545 LET j=j+1:IF j>m OR p=25 THEN GO TO 595
@@ -116,7 +116,7 @@
 650 PRINT :LET p=0:LET nl$="":LET u=0:RESTORE 8800:IF n$="coco" THEN RESTORE 8810
 655 READ d$:IF d$="" THEN GO TO 690
 660 READ b$,x$,y$:LET p=p+1:IF a(p)<2 THEN GO TO 664
-661 LET f$="":GO SUB 7600:PRINT "Two or more ";b$;" ROMs found:":LET m=0:LET j=15
+661 LET f$="":GO SUB 7600:PRINT "Two ROMs or more; choose the"'b$;":":LET m=0:LET j=15
 662 LET j=j+1:IF t$(j, TO 8)=(d$+"        ")( TO 8) AND t$(j,9)="k" AND m<8 THEN LET m=m+1:LET m$(m)=t$(j,22 TO 37)+" "+t$(j,42 TO 54):LET i$(m)=t$(j,42 TO 73):LET o(m)=j
 663 IF j<40 THEN GO TO 662
 664 LET q=1:LET r=5:IF a(p)>1 THEN GO SUB 7500:LET g(p)=o(q):LET f$="":GO SUB 7600
@@ -186,7 +186,7 @@
 7410 LET tj=LEN x$
 7420 IF tj THEN IF x$(tj)<=" " THEN LET tj=tj-1:GO TO 7420
 7430 LET x$=x$( TO tj):RETURN
-7450 REM x$ = the current folder (PWD), drive letter in capitals, ending in /
+7450 REM x$ = the current folder (PWD), drive letter in capitals, ending in / (r$ is used)
 7460 LET g$="C:/tmp/d32pwd.txt":LET k=16:GO SUB 8000:LET r$="":LET k=9:GO SUB 8000:LET x$=r$:GO SUB 7400:IF LEN x$<2 THEN LET x$="C:"
 7470 IF x$(1)>="a" THEN LET x$(1)=CHR$ (CODE x$(1)-32)
 7480 IF x$(LEN x$)<>"/" THEN LET x$=x$+"/"
