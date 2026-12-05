@@ -45,7 +45,7 @@
 #            (fastfp.pat): the BASIC results equal, a swap to the patched page,
 #            the patched speed-up (speed.txt); d32 also at 1x with --fastfp:
 #            the window = XRoar's (the patch is used only in turbo), no swap
-#   ffpsw    sw's loop (SQR, so multiplies; 400 times) with --fastfp and the turbo
+#   ffpsw    sw's loop (SQR, so multiplies; 200 times) with --fastfp and the turbo
 #            switched 16x/1x/4x/1x/8x/1x/16x: results = plain 1x's, >= 6 swaps
 #   fos9     M10.3 fast media under OS-9 (Dragon 64, the user's OS9-1.DSK, OS-9
 #            Level One V1.2; ${OS9D:-$D32_REF/os9}): BOOT, the date, COPY STARTUP X
@@ -286,8 +286,8 @@ ffp32|ffp64|ffpcc) m=${1#ffp}; m=${m%%cc}; m=${m:-coco}; [ $m = 32 ] && m=d32; [
        ok ffp $m "results = without the patch; $c" ;;
 ffpsw) grep -q "^PASS ffpsw " $S && return 0
        [ -s $O/fastfp.pat ] || python3 $ROOT/tools/fastfp/mkpat.py $O/fastfp.pat || return 1
-       k=$(keys '10 FORI=1TO400:A=A+SQR(I):NEXT:PRINTA|')   # (TO100 ends before the last switches)
-       r=$(pair ffpsw 4@0,0@77000000,2@77500000,0@78000000,3@78500000,0@79000000,4@79500000 "" --keys "$k" $K2 --frames 650 --no-bus --no-frames \
+       k=$(keys '10 FORI=1TO200:A=A+SQR(I):NEXT:PRINTA|')   # (TO100 ends before the last switches; 1x: ~900 frames)
+       r=$(pair ffpsw 4@0,0@77000000,2@77500000,0@78000000,3@78500000,0@79000000,4@79500000 "" --keys "$k" $K2 --frames 1100 --no-bus --no-frames \
          --fastfp $O/fastfp.pat) || { echo "ffpsw: $r"; return 1; }
        n=$(sed -n 's/^tb: fastfp: \([0-9]*\) swaps/\1/p' $O/ffpsw.t.log)
        [ "${n:-0}" -ge 6 ] || { echo "ffpsw: $n swaps"; return 1; }
