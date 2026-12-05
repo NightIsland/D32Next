@@ -29,15 +29,23 @@ d64fast (cas_fast.v, dragon_core tapefast, fw/media.c) merges soon: rebase.
 - First manual round trip (bas): bus/frames/events/RAM identical; mmu PASS.
 
 ## In progress
-- snap-short dev run: `cd sim/system && make snap-short > snapdev.log`
-- baseline synth of origin/main in the scratchpad (mainsyn) for the cost.
+- Rebased on main ddfc423 (d64fast: cas_fast stays SNAP-SKIP *, chain
+  unchanged: 1824 bits, id bb6c).  Final gates running (sim/gates/final.log):
+  targeted list below, then smoke.
+- Pre-rebase dev runs PASS: snap-short (bas d64 dos tape coco mut), mmu.
+- Synth (yosys): LUT 18591 -> 20109 (+1518), FF 8488 -> 8452.
 
 ## Next
-- board synth on this branch; rebase on main when d64fast lands (cas_fast
-  flops: SNAP-SKIP *), chain.py; final gates (every area short + smoke +
-  snapchain + snap-short).
+- Report to the coordinator; do not merge.
 
 ## Commands
+- final: `setsid nohup sh -c 'GATES="$G" sh tools/gates.sh; sh tools/gates.sh smoke' > sim/gates/final.log 2>&1 &`
+  with G = system: snapchain snap-short dos-short d64-short os9fast fastdisk
+  coco-short tape rec cue rate tapefast cmp tmgtest-short cputest m2 cart
+  warm ghost dbgbp dbgstep dbgedit dbgbrk dbgmut dbgwp dbghist turbo-short
+  turbo-d1-short mmu mmuoff-short os9l2-short; board: os9-short rec
+  all-short tapefast cocoall ce-mutant mmu-short dbg dbgfb turbo synth depth
+  synth-coco depth-coco lint-coco helper; vdg/pia/sam test.
 - `python3 tools/snap/chain.py [--check|--mutant]`
 - `cd sim/system && make snap-short` (or SNAPS='bas mut' NT=2 make snap)
 
