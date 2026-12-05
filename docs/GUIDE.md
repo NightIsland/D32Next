@@ -54,9 +54,12 @@ Each folder contains:
 * `README.txt`: a short summary of the keys;
 * `carts/`, `disks/`, `tapes/`: small test files made by us (section 4).
 
-Next to the `machines` folder the package has `INSTALL.BAS`, a NextBASIC
-program that installs the cores on the right card (section 3), its text,
-`INSTALL.TXT`, and `FIXCAS.DOT`, a tape fixer (section 8).
+There are two zips, `D32Next-<version>-Dragon.zip` and
+`D32Next-<version>-CoCo.zip`, each with its core's folder, and `INSTALL.BAS`,
+a NextBASIC program that installs them (section 3), beside them and in each
+zip. Each core folder also holds `VERSION.TXT` (the version) and
+`MANIFEST.TXT` (every file with its size and CRC-32, which the installer
+checks). Each zip also has `FIXCAS.DOT`, a tape fixer (section 8).
 
 **Not included:** no ROMs and no disk images. The Dragon and CoCo BASIC
 ROMs and the disk operating systems (DragonDOS, RS-DOS) are still under
@@ -144,67 +147,75 @@ that does it.
 
 ### With the installer (recommended)
 
-1. Unzip the package onto either card: into a folder (for example
-   `D:/D32Next/`; long names with spaces are fine) or onto the root.
+1. Put `INSTALL.BAS` and the zips you want (Dragon, CoCo or both) in one
+   folder on either card, for example `D:/D32Next/` (long names with
+   spaces are fine). No need to unzip them.
 2. On the Next, open the Browser, go to that folder and press Enter on
-   `INSTALL.BAS`. It shows where it was started from, the Next's core
-   version (below 3.03.03 it adds "D32Next is tested on Next core
-   3.03.03; updating is recommended", a warning only), and three keys:
-   **ENTER** install step by step, **T** tidy up old folders on the other
-   card, **Q** quit.
-3. **ENTER** goes through three steps:
-   * **Step 1, the cores.** For each core in the package (`dragon`,
-     `coco`; Enter = yes) it copies the folder, with `carts/`, `disks/`
-     and `tapes/`, to `C:/machines/`. Files from an older version are
-     replaced; your own files there are kept, and if C: has a
-     `d32next.cfg` already it asks before replacing it (Enter = keep
-     yours). Then it offers to install the tape fixer as `C:/dot/FIXCAS`
-     (Enter = yes; section 8). If the package is on the root of C:
-     already, the cores are in place and it goes on.
-   * **Step 2, your ROM files.** It asks "Where are your Dragon ROM files
-     now?" and the same for the CoCo: type the folder (for example
-     `D:/ROMS` or `C:/Dragon 32 roms`), or press Enter for none. For each
-     core it lists the `.ROM` files in that folder, whatever their names
-     (long names too), with a key and the size of each, and asks for each
-     ROM in turn: Dragon 32 BASIC, DragonDOS, Dragon 64 IC17 and IC18;
-     Colour BASIC, Extended BASIC and RS-DOS. Press the file's key, or
-     Enter to skip that ROM. A file of the wrong size is refused. The
-     chosen files are copied to the core's folder on C: (a short name
-     without spaces is kept; any other name becomes the standard one,
-     such as `d32.rom` or `d64_1.rom`) and named in its `d32next.cfg`, so
-     the core starts with them straight away. Your other settings are
-     kept. Choosing the two Dragon 64 ROMs and no Dragon 32 BASIC makes
-     the machine a Dragon 64. A folder that cannot be read is asked for
-     again.
-   * **Step 3, check.** For each core it lists the ROMs its
-     `d32next.cfg` names and whether C: has them, for example
-     `Dragon 32 BASIC: d32.rom ok` or `RS-DOS: none (optional)`, and
-     ends with the next step: start the core from the cores menu (below).
-   Between the steps the installer reloads itself (you may see the
-   screen clear); it leaves a small `D32INST.TMP` beside `INSTALL.BAS`.
-   Running it again over an existing installation is safe: keep your
-   `d32next.cfg` (Enter), and press Enter for a ROM folder to keep the
-   ROMs you have.
-4. **T, tidy up old folders on the other card** asks for that card's
-   drive letter (Enter = D), then for each core folder found in its
-   `machines` folder offers: **R** rename it to `<name>.old` (Enter;
-   nothing is lost), **D** delete it with everything in it (it asks
-   first; then answer Y to NextZXOS's "Erase ...?" questions), **L**
-   leave it. A folder that is not on C: yet is left alone.
-5. **Q** clears the installer away (`NEW`) and you are back at the
-   NextZXOS main menu (no reset).
+   `INSTALL.BAS`. Every screen says what it is for and which keys work:
+   the cursor keys move the highlight, ENTER chooses (the numbers are
+   shortcuts), BREAK goes back.
+3. **Step 1 of 4, what to install.** It lists the zips beside it with
+   what is installed now, for example `installed: 1.1 -> update`,
+   `installed: earlier version` (1.1 and older have no `VERSION.TXT`) or
+   `not installed`, and also *Look elsewhere (Browser)* (a zip in another
+   folder), *ROMs only*, *Tidy* and *Quit*.
+4. **Step 2 of 4, where.** "Install on the card you started the Next
+   from? (Y/N)". Y installs in `C:/machines/<core>`, the usual place. N
+   offers the other card instead, with the note: "The Cores menu only
+   lists cores on the card the Next starts from. To use this copy, start
+   the Next from this card."
+5. **Step 3 of 4, the plan, then install.** It reads the zip and lists
+   what will happen: *replaced* (the core files: `core3.bit`, `core.cfg`,
+   `d32mon.bin`, `core.nxi`, `README.txt`, `VERSION.TXT`, `MANIFEST.TXT`,
+   always together), *kept* (your settings `d32next.cfg`, your disks,
+   tapes, cartridges, snapshots and ROM files) and *new* (anything in the
+   package that is missing, such as the test disk). ENTER installs, BREAK
+   goes back. **F** (fresh install) keeps your old `d32next.cfg` as
+   `d32next.bak` and uses the package's one instead. It unzips into the
+   card's `tmp/d32next` folder, checks every file's size and CRC-32
+   against `MANIFEST.TXT` (a damaged download is not installed), moves the
+   files into place, installs the tape fixer as `C:/dot/FIXCAS` (section 8)
+   and removes the temporary folder.
+6. **Step 4 of 4, your ROM files.** Press ENTER and choose any ROM file in
+   the folder where your ROMs are, or a `.zip` of ROMs, in the Browser
+   (Space = none). The installer looks at every file of 8 or 16 KiB in
+   that folder (or in the zip) and recognises it by its CRC-32 (the ROM
+   list of the XRoar emulator: Dragon 32 and 64, Dragon 200-E, Colour,
+   Extended and Disk BASIC, DragonDOS, DOSplus, SuperDOS; known bad dumps
+   are marked), whatever its name. A table shows what it found, such as
+   `Dragon 32 BASIC  d32.rom  ok` or `Dragon 64 IC17  none (optional)`. It
+   asks only when it must: two ROMs for one place (pick one with the
+   cursor), a file it does not know or a known bad dump ("use it
+   anyway? Y/N"), or a change to a ROM your settings name already ("Your
+   settings use ddos12a.rom; use ddos10.rom instead? Y/N"). The chosen
+   files are copied into the core's folder under their standard names
+   (`d32.rom`, `ddos10.rom`, `d64_1.rom`, `bas13.rom`, ...) and named in its
+   `d32next.cfg`; your other settings stay. The two Dragon 64 ROMs and no
+   Dragon 32 BASIC make the machine a Dragon 64. If a needed ROM is not
+   found: *Try again* (another folder) or *Skip* (choose them later on the
+   core's ROM page, section 10). BREAK skips this step.
+7. **Finished.** A summary of what was done, each ROM with `ok`,
+   `MISSING` or `none`, what is still needed, and the next step ("Open the
+   core browser and choose Dragon 32/64"). If the core was flashed to a
+   slot, the Next asks once to update it. The same text is saved as
+   `install.log` in the core's folder.
+
+*ROMs only* runs step 4 for a core that is installed already (on either
+card). *Tidy* renames a `machines/dragon` or `machines/coco` on the other
+card, when the boot card has one too, to `dragon.old` / `coco.old` (it asks
+for each; nothing is deleted). Running the installer again is always safe:
+it updates the core files and never loses your settings, media or ROMs.
+Between screens it reloads itself (the screen clears); it keeps its notes
+in `C:/tmp` (`d32inst.dat` and a few small `d32*.txt` files).
 
 Instead of copying your ROMs, you can leave them on the other card and
 choose them in the core's ROM page (section 10). Copying them is better:
 everything the core needs is then on one card, and the core still starts
 if D: is taken out.
 
-If the package has no `INSTALL.BAS` (only `INSTALL.TXT`), make it on the
-Next with `.txt2bas INSTALL.TXT` in the folder.
-
 ### By hand
 
-1. Copy the `machines` folder from the package onto the root of the boot
+1. Unzip the package and copy its `machines` folder onto the root of the boot
    card (C:). It merges with the `machines` folder that is already there.
    Keep your own `d32next.cfg` if you have one.
 2. Copy your ROM files into `machines/dragon/` and `machines/coco/`
@@ -1032,7 +1043,7 @@ ROM page.
   from, the one with `TBBLUE.FW`; the core reads its folder, ROMs and
   settings from that card only. The core finds it at start-up (section
   2), whichever SD slot it is in. A copy of `machines/dragon/` on the
-  other card is never used (`INSTALL.BAS`, key T, renames such copies;
+  other card is never used (`INSTALL.BAS`, *Tidy*, renames such copies;
   section 3).
 
 ## 17. Known limitations

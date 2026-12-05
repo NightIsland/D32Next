@@ -16,6 +16,7 @@
 140 LET x$=j$(j, TO l(j)):GO SUB 7200:GO SUB 7700:IF n$="" OR (x$+"        ")( TO 8)<>"D32NEXT-" THEN GO TO 130
 150 LET p=p+1:LET u$(p)=j$(j, TO l(j)):LET m$(p)=y$+"  "+w$:LET x$="C":GO SUB 7800:LET i$(p)=x$:GO TO 130
 160 IF NOT p THEN PRINT "(none: Look elsewhere finds one)"
+165 IF REG 1*256+REG 14<13059 THEN PRINT AT 18,0;"Next core ";INT (REG 1/16);".";REG 1-16*INT (REG 1/16);".";REG 14;": D32Next is"'"tested on 3.03.03; updating the"'"Next is recommended."
 170 LET m$(p+1)="Look elsewhere (Browser)":LET m$(p+2)="ROMs only":LET m$(p+3)="Tidy":LET m$(p+4)="Quit":LET i$(p+1)="Choose a D32Next zip":LET i$(p+2)="Find and set an installed core's ROMs":LET i$(p+3)="Old core folders on "+o$+": to .old"
 180 LET m=p+4:LET q=1:LET r=5:GO SUB 7500:IF q<=p THEN LET x$=u$(q):GO SUB 7400:LET z$=s$+x$:GO SUB 7200:GO SUB 7700:LET x=2:GO TO 7750
 182 LET x=7:IF q=p+2 THEN GO TO 7750

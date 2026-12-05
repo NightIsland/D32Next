@@ -26,7 +26,7 @@
 # candidates, an unknown dump), other-card install, ROMs only (a changed
 # setting refused), Tidy, BREAK at every step + ROMs not found. Each result is
 # written to tools/next/emu_out/emu.txt as soon as it is known; a scenario
-# already PASS there is skipped (delete the file for a new run).
+# already PASS there for the same INSTALL.BAS and scripts is skipped.
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
 t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
@@ -121,13 +121,15 @@ echo "INSTALL.BAS: $(wc -c < "$o/INSTALL.BAS") bytes, same lines as install.txt"
 
 # --- the emulator runs ---
 E=$here/emu_out; mkdir -p "$E/ref"; touch "$E/emu.txt"; export EMU=$E
+k=$(cat "$o/INSTALL.BAS" "$here/emu.py" "$0" | sha256sum | cut -c1-16)    # results of another installer are void
+[ "$(head -1 "$E/emu.txt")" = "tree $k" ] || echo "tree $k" > "$E/emu.txt"
 [ -f "$E/ref/card0.orig" ] || cp "${EMUREF:-/home/claude/chernandezba/bc}/card0.orig" "$E/ref/card0.orig"
 if [ ! -f "$E/ref/card1.orig" ]; then        # a blank D: card, the reference card's FAT emptied
     cp "${EMUREF:-/home/claude/chernandezba/bc}/card1.orig" "$E/ref/card1.orig"
     MTOOLS_SKIP_CHECK=1 mdir -b -i "$E/ref/card1.orig@@1M" ::/ | while read -r f; do
         MTOOLS_SKIP_CHECK=1 mdeltree -i "$E/ref/card1.orig@@1M" "$f" 2> /dev/null || MTOOLS_SKIP_CHECK=1 mdel -i "$E/ref/card1.orig@@1M" "$f"; done
 fi
-python3 - "$o" "$E" "$here/emu.py" <<'PY'
+python3 -u - "$o" "$E" "$here/emu.py" <<'PY'
 import os, random, re, shutil, subprocess, sys, zipfile, zlib
 o, E, emu = sys.argv[1:]
 env = dict(os.environ, MTOOLS_SKIP_CHECK='1')
@@ -191,7 +193,7 @@ def scen(name, f):
     except Exception as x: r = 'FAIL'; print(name, 'FAILED:', repr(x)); print(ocr())
     open(res, 'a').write('%s %s\n' % (r, name)); print(r, name)
 def install_d(card='C'):   # menu 2 (Dragon), where, plan, ENTER
-    run('k:2', 'w:the Next from?', *(['k:y'] if card == 'C' else ['k:n', 'w:instead?', 'k:y']), 'w90:BREAK back', 'e', 'w90:for the ROMs', 'k: ')
+    run('k:2', 'w:the Next from?', *(['k:y'] if card == 'C' else ['k:n', 'w:instead?', 'k:y']), 'w90:Replaced (core', 'e', 'w90:for the ROMs', 'k: ')
 def fresh():
     start(tree(os.path.join(E, 'd'), dict(pkg, **{'D32Next 1.2/AAROMS/Dragon 32 BASIC.rom': R['d32'], 'D32Next 1.2/AAROMS/ddos10.rom': R['ddos10'],
         'D32Next 1.2/AAROMS/odd.bin': R['odd'], 'D32Next 1.2/AAROMS/d64a.rom': R['d64bad'], 'D32Next 1.2/AAROMS/d64b.rom': R['d64_2']})))
@@ -215,7 +217,7 @@ def update12():   # over scenario 1's cards: a stale core3.bit replaced, the use
         subprocess.check_call(a, env=env)
     start(tree(os.path.join(E, 'd'), {}), ref='u')
     assert 'installed: 1.2 -> reinstall' in ocr()
-    run('k:2', 'w:the Next from?', 'k:y', 'w90:BREAK back'); s = ocr()
+    run('k:2', 'w:the Next from?', 'k:y', 'w90:Replaced (core'); s = ocr()
     assert 'Kept (yours):' in s and 'd32next.cfg' in s and 'New:' in s and 'nothing' in s, s
     run('e', 'w90:for the ROMs', 'k: ', 'w:ENTER Browser', 'c: ', 'w90:Press a key for the menu')
     run('stop')
@@ -236,7 +238,7 @@ def coco_zip():   # CoCo, ROMs from a zip: two Colour BASICs (cursor pick), an u
     with zipfile.ZipFile(z, 'w') as f:
         for n, k in (('bas13.rom', 'bas13'), ('Colour BASIC 1.2.rom', 'bas12'), ('extbas11.rom', 'extbas11'), ('roms/disk_x.rom', 'odd')): f.writestr(n, R[k])
     start(tree(os.path.join(E, 'd'), dict(pkg, **{'D32Next 1.2/AAROMS.ZIP': open(z, 'rb').read(), 'D32Next 1.2/AAROMS/x.txt': b'x'})))
-    run('k:1', 'w:the Next from?', 'k:y', 'w90:BREAK back', 'e', 'w90:for the ROMs', 'k: ', *ZIP, 'w90:ROMs found:')
+    run('k:1', 'w:the Next from?', 'k:y', 'w90:Replaced (core', 'e', 'w90:for the ROMs', 'k: ', *ZIP, 'w90:ROMs found:')
     s = ocr(); pick = 'bas12.rom' if re.search(r'^2 Colour BASIC 1\.2', s, re.M) else 'bas13.rom'
     run('k:2', 'w90:anyway?'); assert 'not a known ROM' in ocr()
     run('k:n', 'w90:Set in d32next.cfg', 'w:Press a key', 'k: ', 'w90:Press a key for the menu')
@@ -247,7 +249,7 @@ def other():      # the other card (D:): the note, then the finish says so
     start(tree(os.path.join(E, 'd'), pkg))
     run('k:2', 'w:the Next from?', 'k:n', 'w:instead?')
     s = ' '.join(ocr().split()); assert 'The Cores menu only lists cores on the card the Next starts from. To use this copy, start the Next from this card.' in s, s
-    run('k:y', 'w90:BREAK back', 'e', 'w90:for the ROMs', 'k: ', 'w:ENTER Browser', 'c: ', 'w90:Press a key for the menu')
+    run('k:y', 'w90:Replaced (core', 'e', 'w90:for the ROMs', 'k: ', 'w:ENTER Browser', 'c: ', 'w90:Press a key for the menu')
     assert 'This copy is on D:' in ' '.join(ocr().split())
     run('stop'); assert get(1, 'machines/dragon/VERSION.TXT') == b'1.2\n' and ls(0, 'machines/dragon') is None
 def romsonly():   # over scenario 1's cards: SuperDOS offered, the setting (ddos10.rom) kept
@@ -265,7 +267,7 @@ def tidy():
 def breaks():     # BREAK on every screen goes back; no ROM chosen: "Try again / Skip"
     start(tree(os.path.join(E, 'd'), pkg))
     run('k:2', 'w:the Next from?', 'c: ', 'w:Quit', 'k:2', 'w:the Next from?', 'k:n', 'w:instead?', 'c: ', 'w:Quit')
-    run('k:2', 'w:the Next from?', 'k:y', 'w90:BREAK back', 'c: ', 'w:the Next from?', 'k:y', 'w90:BREAK back', 'e', 'w90:for the ROMs', 'k: ')
+    run('k:2', 'w:the Next from?', 'k:y', 'w90:Replaced (core', 'c: ', 'w:the Next from?', 'k:y', 'w90:Replaced (core', 'e', 'w90:for the ROMs', 'k: ')
     run('w:ENTER Browser', 'e', 's:3', 'k: ', 'w90:needed ROM was not found')   # SPACE in the Browser = none
     run('k:2', 'w90:Press a key for the menu', 'c: ', 'w:Quit', 'c: ', 'w:Logical drives')
 for n, f in (('fresh', fresh), ('update12', update12), ('update11', update11), ('coco_zip', coco_zip), ('other', other),

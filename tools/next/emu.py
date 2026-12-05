@@ -59,7 +59,8 @@ def run(steps, c):
             while arg not in ocr():
                 if time.time() - t0 > lim: print('TIMEOUT waiting for', arg); print(ocr()); sys.exit(1)
                 ei(); time.sleep(1)
-            time.sleep(1)               # the rest of the screen, and the key loop
+            t, p = ocr(), None          # then until the screen stands still: the program is
+            while t != p: time.sleep(1.5); p, t = t, ocr()   # in its key loop (a key sent earlier is lost)
         elif op == '!':
             if arg in ocr(): print('UNEXPECTED', arg); print(ocr()); sys.exit(1)
         elif op == 'k': c('send-keys-string 120 ' + arg); time.sleep(0.3); ei()

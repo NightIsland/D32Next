@@ -118,6 +118,9 @@
 #                                  dragon_core glue) adds system:snapchain
 #                                  snap-short to its own row's gates
 # The CoCo bitstream's synth/depth/lint: board:synth-coco depth-coco lint-coco.
+# installer, Next packages        tools/next:test_install (host); install.txt
+#   (tools/next: install.txt,      changes: tools/next:emu too (ZEsarUX runs,
+#   package.sh, release.sh)        ~30 min); no smoke unless a sim gate reads it
 export D32_REF=${D32_REF:-/home/claude/ref}
 R=$(cd "$(dirname "$0")/.." && pwd)
 G=$R/sim/gates
