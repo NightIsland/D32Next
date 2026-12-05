@@ -102,10 +102,10 @@
 # CPU turbo (M10.2), ROM cache     system:turbo-short turbo-d1-short cputest cmp
 #                                  m2 dbgbp (fast disk M10.3: os9fast fastdisk), board:turbo all-short ce-mutant depth
 #                                  (turbo-d1 too if DEAD1 timing changed)
-# M10.4 fast FP (tools/fastfp,    system:fastfp turbo-short snapchain snap-short,
+# M10.4 fast FP (tools/fastfp,    system:fastfp-short turbo-short snapchain snap-short,
 #   FASTFP, page mux, fastfp.pat,  board:fastfp turbo all-short ce-mutant synth,
 #   the overlay's patcher)         tools/fastfp:harness-short (XRoar + lwasm);
-#                                  the long harness: tools/fastfp:harness
+#                                  full tier: system:fastfp, tools/fastfp:harness
 # MMU (M9.2 i-MMU-nity), xm_* writes system:mmu mmuoff-short os9l2-short cmp m2
 #                                  d64-short turbo-short turbo-d1-short cputest,
 #                                  board:mmu-short all-short ce-mutant synth depth
@@ -136,8 +136,8 @@ U="sim/vdg:test sim/hdmi:all sim/pia:test sim/sam:test"
 case $T in
 smoke) A="sim/system:cmp sim/system:m2 sim/system:dbgbp sim/system:fmt-short sim/system:os9-short sim/system:media-short sim/system:turbo-short $U"
        B="sim/board:lint sim/board:lint-coco sim/board:synth sim/board:depth sim/board:fmt-short sim/system:coco-short" ;;
-full)  A=$(for t in cmp m2 cart warm ghost cputest dbgbp dbgstep dbgedit dbgbrk dbgmut dbgwp dbghist tape tapefast dos media rec cue rate d64 coco fmt os9 turbo turbo-d1 os9fast mmu mmuoff os9l2 tmgtest; do printf 'sim/system:%s ' $t; done)
-       B="$(for t in lint lint-coco all cocoall roms e2e rec tapefast ce-mutant xadc dbg dbgfb rstvid turbo turbo-d1 synth synth-coco depth depth-coco os9 fmt mmu; do printf 'sim/board:%s ' $t; done)$U tools/os9dw:all" ;;
+full)  A=$(for t in cmp m2 cart warm ghost cputest dbgbp dbgstep dbgedit dbgbrk dbgmut dbgwp dbghist tape tapefast dos media rec cue rate d64 coco fmt os9 turbo turbo-d1 os9fast mmu mmuoff os9l2 tmgtest fastfp; do printf 'sim/system:%s ' $t; done)
+       B="$(for t in lint lint-coco all cocoall roms e2e rec tapefast ce-mutant xadc dbg dbgfb rstvid turbo turbo-d1 synth synth-coco depth depth-coco os9 fmt mmu fastfp; do printf 'sim/board:%s ' $t; done)$U tools/os9dw:all tools/fastfp:harness" ;;
 gates|fw) [ -n "$GATES" ] || [ $T = fw ] || { sed -n '2,10p' "$0"; exit 2; }
        A=; B=; [ $T = fw ] && B=sim/board:helper
        for g in $GATES; do case $g in sim/system:*) A="$A $g" ;; *) B="$B $g" ;; esac; done ;;
