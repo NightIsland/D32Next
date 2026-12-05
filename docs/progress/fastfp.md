@@ -2,36 +2,37 @@
 
 ## Resume after interruption
 1. `cd /home/claude/fastfp && rm -rf sim/*/build`
-2. Check `sim/gates/*.txt` (PASS lines kept), `git log -3`, this note.
+2. Check `sim/gates/{fw,smoke,gates}.txt` (PASS lines kept), `git log -3`, this note.
 3. `roms` is an untracked symlink to /home/claude/d32next/roms (recreate if missing).
 4. Restart the remaining runs (see "Re-run"), keep a run_in_background waiter on them.
 
 ## Done
-- docs/investigations/patched-rom.md brought in from m104 (14 Nov study).
-- Phase 2 tools: tools/fastfp/{fastfp.s, mkpat.py, harness.s, harness.sh, safepc.sh, Makefile}.
-  safe_pc = BASIC's statement executor ($84DC D32/D64, $ADC6 CoCo): the loop head is
-  replaced by Extended BASIC's own copy on the CoCo (RVEC20 hook LEAS 2,S).
-  fp windows (1x): d32 3213758 -> 2003428, d64 3215112 -> 2004782, coco 3224303 -> 2019179.
-  H flag after the multiply differs (dead: no BASIC code runs DAA); harness masks it.
+- Phase 2 (tools/fastfp): fastfp.s (94 B in place, all ROMs), mkpat.py (fastfp.pat, no
+  ROM bytes), harness (XRoar cartridge): D32 2M, D64 1M, CoCo 1M pairs, 0 differ
+  (H flag masked: dead, no DAA in BASIC); safepc.sh: safe_pc = statement executor
+  ($84DC / $ADC6), 0 violations over 7 workloads x 3 ROMs x orig/patched.
+- Phase 3 RTL: dragon_core fp_on (chained) / fp_tc / fp_clr / FASTFP 0x021, xm_romp
+  (ks3_board FP_PAGE 19), cache sweep via rclr_a (fills first, t_hit off meanwhile);
+  ce_excl + DEAD1 xdc entries; tb --fastfp; snap layout 80b7.
+- Phase 4 fw: patcher in the d32mon.bin overlay (resident had 175 B; guard kept at
+  3 KiB, lowering it was refused by the permission system); resident trigger in
+  media_roms + main loop, menu "+FP". Stack area 3100 B.
+- package.sh fastfp.pat (dragon, coco); test_install.sh PASS; docs (patched-rom.md 8,
+  snapshots.md M10.4, GUIDE, installer-1.2.md).
+- Rebased onto main 4518043 (docs-only change under it).
 
-## In progress
-- Phase 2: tools/fastfp/ patch sources, builder, equivalence harness, safe_pc.
-
-## Next
-- Phase 3 RTL (dragon_core page mux + safe-point swap), phase 4 firmware.
+## Gates
+- fw tier + targeted (sim/gates/fw.txt): PASS helper turbo roms all-short cocoall
+  synth-coco depth-coco ce-mutant turbo-d1 harness-short; system turbo-d1-short cputest
+  d64-short snapchain snap-short.  FAIL board fastfp (script typed '*', the tb has no
+  '*': fixed) and system fastfp (ffp32/64/cc PASS, ffpsw 5 swaps < 6: loop lengthened).
+- smoke (sim/gates/smoke.txt): all PASS.
+- rerun (sim/gates/gates.txt): sim/system:fastfp-short sim/board:fastfp - in progress.
 
 ## Re-run
-- final gates: `setsid nohup sh -c "GATES='$G' sh tools/gates.sh fw; sh tools/gates.sh smoke" > sim/gates/final.log 2>&1 &`
-  G = sim/system:{fastfp,turbo-d1-short,cputest,d64-short,snapchain,snap-short}
-      sim/board:{fastfp,turbo,roms,all-short,cocoall,synth-coco,depth-coco,ce-mutant,turbo-d1}
-      tools/fastfp:harness-short
-- long harness: `make -C tools/fastfp harness` (KEEP=1 resumes; log tools/fastfp/harness_long.log)
-- safe_pc proof + windows: `sh tools/fastfp/safepc.sh` (out/safepc/RESULTS, restart-safe)
-- `cd sim/system && make fastfp` (out_fastfp/summary.txt, speed.txt); `cd sim/board && make fastfp`
-
-## Gates passed
-- (none yet)
+- `GATES='sim/system:fastfp-short sim/board:fastfp' sh tools/gates.sh` (log sim/gates/rerun.log)
+- long harness: `make -C tools/fastfp harness`; safe_pc: `sh tools/fastfp/safepc.sh`
 
 ## Pitfalls
-- Never commit ROMs or ROM-derived bytes; fastfp.pat holds only our bytes.
-- Don't rebuild /home/claude/ref/xroar-build (shared); private copy in scratch.
+- Never edit tools/gates.sh or a script a running gate executes (sh reads it as it goes).
+- Board tb `type` has no '*'.  tb runs are slow when other worktrees run sims.
