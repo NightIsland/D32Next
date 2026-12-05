@@ -29,18 +29,14 @@ d64fast (cas_fast.v, dragon_core tapefast, fw/media.c) merges soon: rebase.
 - First manual round trip (bas): bus/frames/events/RAM identical; mmu PASS.
 
 ## In progress
-- Rebased on main ddfc423 (d64fast: cas_fast stays SNAP-SKIP *, chain
-  unchanged: 1824 bits, id bb6c).  Final gates running (sim/gates/final.log):
-  targeted list below, then smoke.
-- Pre-rebase dev runs PASS: snap-short (bas d64 dos tape coco mut), mmu.
-- Synth (yosys): LUT 18591 -> 20109 (+1518), FF 8488 -> 8452.
+- Re-running sim/board helper + os9-short (PASSed, not cached: inputs
+  changed during the first run: fw/d32mon.bin rebuild, Makefile revert).
 
 ## Next
-- board depth FAILed: yosys-abc abc9 "Mapping of GIA has failed" (box
-  order), reproduced alone twice; main gives an abc9 assertion warning in
-  the same run but completes.  Coordinator: re-run depth alone after the
-  run; if it fails, report the log (gate unchanged; fallback reverted).
-- Report to the coordinator; do not merge.
+- Report (do not merge).  Open: sim/board depth FAILs (alone too):
+  yosys-abc abc9 "Mapping of GIA has failed" (box order; excerpt in
+  sim/gates/depth_abc9.txt); main's depth run gives an abc9 assertion
+  warning in the same mapping but completes.  depth-coco PASS.
 
 ## Commands
 - final: `setsid nohup sh -c 'GATES="$G" sh tools/gates.sh; sh tools/gates.sh smoke' > sim/gates/final.log 2>&1 &`
@@ -53,8 +49,10 @@ d64fast (cas_fast.v, dragon_core tapefast, fw/media.c) merges soon: rebase.
 - `python3 tools/snap/chain.py [--check|--mutant]`
 - `cd sim/system && make snap-short` (or SNAPS='bas mut' NT=2 make snap)
 
-## Gates passed
-(none yet)
+## Gates passed (rebased on ddfc423, head 1078cbb + d32mon.bin)
+Targeted (sim/gates/gates.txt, 6.9 h wall, 2 lanes): all PASS except
+sim/board depth.  Smoke (37 min): all PASS except sim/board depth.
+snap-short 2783 s, snapchain 43 s.
 
 ## Pitfalls
 - yosys: a variable part-select write and the chain's concatenation in one
