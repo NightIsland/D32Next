@@ -57,7 +57,7 @@
 384 IF u THEN PRINT ''("F  fresh install: d32next.cfg"'"   kept as d32next.bak, the"'"   package's one used" AND q$="F");("F  fresh install (off)" AND q$<>"F")
 386 GO SUB 7100:IF k$="f" OR k$="F" THEN LET q$=("F" AND q$<>"F"):GO TO 370
 388 IF k$<>CHR$ 13 THEN GO TO 386
-400 LET e$="installing":LET f$="":GO SUB 7600:LET x=0:PRINT "Checking the files";:LET g$=b$:LET k=6:GO SUB 8000:FOR j=1 TO m:LET g$=b$+j$(j, TO l(j)):LET k=5:GO SUB 8000:LET r$="":LET x$=j$(j, TO l(j)):IF NOT e AND l=z(j) THEN GO SUB 8200
+400 LET f$=a$+"FIXCAS.DOT":LET g$="C:/dot/FIXCAS":LET k=1:GO SUB 8000:LET fx=e:LET e$="installing":LET f$="":GO SUB 7600:LET x=0:PRINT "Checking the files";:LET g$=b$:LET k=6:GO SUB 8000:FOR j=1 TO m:LET g$=b$+j$(j, TO l(j)):LET k=5:GO SUB 8000:LET r$="":LET x$=j$(j, TO l(j)):IF NOT e AND l=z(j) THEN GO SUB 8200
 402 IF r$<>l$(j) THEN PRINT '" ";j$(j, TO l(j));": damaged";:LET x=x+1
 404 NEXT j:IF x THEN PRINT ''"The package is damaged: download"'"it again.":LET t$(7)="Not installed: the package "+z$+" is damaged.":GO SUB 7980:GO TO 490
 406 PRINT TAB 30;CHR$ 144'"Core files";:LET g$=c$+":/machines":LET k=3:GO SUB 8000:LET g$=cf$( TO LEN cf$-1):GO SUB 8000:LET x=0:FOR j=1 TO m:LET x$=j$(j, TO l(j)):LET p=LEN x$:GO SUB 408:IF p>1 THEN LET g$=cf$+x$( TO p-1):LET k=3:GO SUB 8000
@@ -70,7 +70,7 @@
 415 IF NOT e AND q$="F" THEN LET g$=cf$+"d32next.bak":LET k=2:GO SUB 8000:LET f$=cf$+"d32next.cfg":LET k=7:GO SUB 8000:LET x=x+(e>0):LET x$="fresh":LET f$=b$+"d32next.cfg":LET g$=cf$+"d32next.cfg"
 416 IF x$<>"kept" THEN LET k=7:GO SUB 8000:LET x=x+(e>0)
 418 PRINT x$;TAB 30;CHR$ 144'"New files: ";:LET p=0:FOR j=1 TO m:IF w(j)=3 THEN LET g$=cf$+j$(j, TO l(j)):LET f$=b$+j$(j, TO l(j)):LET k=7:GO SUB 8000:LET x=x+(e>0):LET p=p+1
-420 NEXT j:PRINT p;TAB 30;CHR$ 144'"Tape fixer .fixcas";:LET f$=a$+"FIXCAS.DOT":LET g$="C:/dot/FIXCAS":LET k=1:GO SUB 8000:PRINT TAB 30;(CHR$ 144 AND NOT e);("-" AND e)
+420 NEXT j:PRINT p;TAB 30;CHR$ 144'"Tape fixer .fixcas";TAB 30;(CHR$ 144 AND NOT fx);("-" AND fx)
 422 PRINT "Tidying up";:GO SUB 7980:PRINT TAB 30;CHR$ 144:IF x THEN PRINT x;" file(s) could not be moved."
 424 LET t$(7)="Installed "+y$+" "+w$+" on "+cf$+": core files replaced, settings "+x$+", "+STR$ p+" new file(s)"+(", "+STR$ x+" file(s) NOT moved" AND x)+"."
 430 PRINT '"Press a key for the ROMs.":GO SUB 7100:LET x=5:GO TO 7750
@@ -124,10 +124,10 @@
 670 LET h$=d$(2 TO ):GO SUB 7850:IF x$<>"" AND x$<>"none" AND x$<>f$ THEN LET g$=cf$+x$:LET k=5:GO SUB 8000:IF NOT e THEN PRINT "Your settings use ";x$;"; use ";f$;" instead? (Y/N) ";:GO SUB 7000:IF NOT a THEN GO TO 655
 672 LET g$=cf$+f$:LET x$=a$+r$:GO SUB 7200:LET h$=x$:LET x$=g$:GO SUB 7200:LET e=0:IF x$<>h$ THEN LET f$=a$+r$:LET k=1:GO SUB 8000:LET f$=g$(LEN cf$+1 TO )
 674 IF e THEN PRINT f$;": COPY FAILED (error ";e;")":GO TO 655
-676 LET nl$=nl$+d$(2 TO )+"="+f$+CHR$ 10:LET u=u+1:GO TO 655
+676 LET nl$=nl$+d$(2 TO )+"="+f$+CHR$ 10:LET p$=p$+(b$+"               ")( TO 16)+f$+CHR$ 13:LET u=u+1:GO TO 655
 690 IF n$="dragon" AND g(3)>0 AND g(4)>0 AND g(1)=0 THEN LET nl$=nl$+"machine=d64"+CHR$ 10
 692 IF nl$<>"" THEN LET g$=cf$+"d32next.cfg":LET r$=u$(2 TO )+nl$:LET k=8:GO SUB 8000:LET t$(8)=("ROMs: "+STR$ u+" set in "+cf$+"d32next.cfg." AND NOT e)+("d32next.cfg NOT written (error "+STR$ e+")." AND e)
-694 IF nl$="" THEN LET t$(8)="ROMs: none set this time."
+694 LET f$="":GO SUB 7600:PRINT "Set in d32next.cfg:"'p$;("nothing" AND nl$=""):IF nl$="" THEN LET t$(8)="ROMs: none set this time."
 695 IF a$=c$+":/tmp/d32roms/" THEN LET g$=a$:LET k=6:GO SUB 8000:LET k=17:GO SUB 8000:LET g$=c$+":/tmp":LET k=6:GO SUB 8000:LET g$=a$( TO LEN a$-1):LET k=4:GO SUB 8000
 696 LET u$=u$+nl$:LET h$="rom":GO SUB 7850:LET x=(x$="" OR x$="none"):IF n$="coco" THEN LET h$="ext":GO SUB 7850:LET x=x OR x$="" OR x$="none"
 697 IF x THEN PRINT '"A needed ROM was not found.":LET m$(1)="Try again (another folder)":LET m$(2)="Skip (choose them later)":LET i$(1)="":LET i$(2)="":LET m=2:LET q=1:LET r=18:GO SUB 7500:LET x=5+3*(q=2):GO TO 7750
@@ -233,7 +233,7 @@
 7995 NEXT i:RETURN
 8000 REM file operation k on g$ (f$, h$); e = error code, 0 = done; l = size (k=5, 9); r$ += the file (k=9)
 8010 POKE 23692,255:LET e=0:ON ERROR ERROR TO e:GO TO 8080
-8015 IF k=1 THEN OPEN #2,"o>C:/tmp/d32out.txt":COPY f$ TO g$:CLOSE #2
+8015 IF k=1 THEN COPY f$ TO g$
 8020 IF k=2 THEN ERASE g$
 8025 IF k=3 THEN MKDIR g$
 8030 IF k=4 THEN RMDIR g$
@@ -257,7 +257,7 @@
 8080 CLOSE #2:CLOSE #4
 8085 ON ERROR
 8090 RETURN
-8095 REM (DATA holds strings only; a FOR loop is never left by a jump; an error trapped here goes on at 8080, never a RETURN in the handler: all three upset later GO TOs under NextZXOS 2.10a in ZEsarUX; a handler set in a subroutine is local to it (NextBASIC manual) and is turned off before the RETURN. k=1 COPY, its messages to a file; k=14 .CRC32 of h$ in the current folder (no drive letters) into C:/tmp/d32crc.txt; k=15 .UNZIP h$ into the current folder; k=17 .rm *.* (ERASE "*.*" asks per file))
+8095 REM (COPY prints its messages on the screen whatever stream 2 is: a copy comes before a CLS, as do the ROM copies (screen 6); DATA holds strings only; a FOR loop is never left by a jump; an error trapped here goes on at 8080, never a RETURN in the handler: all three upset later GO TOs under NextZXOS 2.10a in ZEsarUX; a handler set in a subroutine is local to it (NextBASIC manual) and is turned off before the RETURN. k=14 .CRC32 of h$ in the current folder (no drive letters) into C:/tmp/d32crc.txt; k=15 .UNZIP h$ into the current folder; k=17 .rm *.* (ERASE "*.*" asks per file))
 8100 REM CAT h$ (into the file g$: lines name, CHR$ 23 25 0, size, CHR$ 13) -> j$(1 TO m), l() name lengths, z() sizes in K; fz=1: 8 and 16 K only
 8110 LET k=11:GO SUB 8000:LET r$="":LET k=9:GO SUB 8000:DIM j$(24,64):DIM l(24):DIM z(24):LET m=0:LET cp=1
 8120 LET ci=cp
