@@ -40,3 +40,5 @@
 - XRoar's 32K/64K BASIC choice is PIA1 PB2 (dragon64.c), not the SAM map type.
 - XRoar 1.13.1: a snapshot + tape CLOAD hangs (pristine too); test with -type instead.
 - m64x typing: hold 2 gap 1, 64K prompt ready ~frame 140.
+
+- 5 Dec: rebased on dcd62a4: targeted gates + smoke PASS (tapefast, cue, rec re-run after the shared XRoar was rebuilt with 0012 mid-run); then rebased on f19203e (docs only since: installer-1.2.md, snapshots.md), no re-run.
