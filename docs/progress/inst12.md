@@ -18,14 +18,17 @@
 - test_install.sh emu: 8 ZEsarUX scenarios all PASS (tools/next/emu_out/emu.txt,
   keyed by the INSTALL.BAS + script hash).
 
+- Rebased: origin/main still 4518043 (nothing to rebase). Final gates:
+  GATES='tools/next:test_install tools/next:emu' sh tools/gates.sh: 0 FAIL.
+
 ## In progress
-- rebase on origin/main, final gates, report.
+- none: report sent to the Architect, not merged.
 
 - tools/next/Makefile (test_install, emu), gates.sh area row, GUIDE s.1/3.
 
 ## Next
-- emu scenarios all PASS; rebase on origin/main; final gates
-  (GATES='tools/next:test_install tools/next:emu' sh tools/gates.sh); report.
+- Architect review/merge; hardware checks (report); fw ROM page wording
+  is a separate task.
 
 ## Re-run commands
 - host test: TXT2BAS=/home/claude/ref/tools/txt2bas/node_modules/.bin/txt2bas sh tools/next/test_install.sh
