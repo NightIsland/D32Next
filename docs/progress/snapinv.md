@@ -8,8 +8,14 @@
 ## Done
 - Worktree /home/claude/snapinv from origin/main (dcd62a4), roms symlink.
 
+- Read: debug-monitor.md, BOARD.md M11, dragon_core.v (map, MMU, turbo,
+  misc flops), reg lists of sam/pia/vdg/wd2797/cas_player/cas_fast/mc6809i,
+  XRoar 1.13.1 snapshot.c/serialise.c/part ser structs (= 1.12.1's).
+- Decision: state chain (shift) + snap-safe stop (vblank, FDC quiet, tape
+  motor off, 1x); own chunked format; XRoar via host converter.
+
 ## In progress
-- Reading debug-monitor.md, BOARD.md M11, dragon_core.v map, XRoar snapshot.c.
+- Writing docs/investigations/snapshots.md.
 
 ## Next
 - Write snapshots.md: inventory, fidelity, format, UI, cost, testing, phases.
