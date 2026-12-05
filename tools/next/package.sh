@@ -35,18 +35,22 @@
 # The core's media menu (F11) reads media from either card; these are on the
 # card with machines/DIR/ (the core's boot card C:; the menu starts on the other, D:).
 #
+# OUTDIR/machines/DIR/VERSION.TXT (one line: VERSION, environment, default
+# "dev") and MANIFEST.TXT ("file size CRC-32" per file of the folder, itself
+# excepted): the 1.2 installer checks the files against it and reads the
+# installed version from VERSION.TXT (docs/investigations/installer-1.2.md).
 # OUTDIR/INSTALL.TXT + INSTALL.BAS: the NextBASIC installer (tools/next/install.txt
-# + a DATA line per folder and file of every OUTDIR/machines/*/, so it is rewritten
-# by each call), tokenised by txt2bas (MIT, npm txt2bas@1.22.3; TXT2BAS=path, default
-# txt2bas on PATH; without it only INSTALL.TXT, with a warning).
+# with the version in line 20; the same for every package), tokenised by txt2bas
+# (MIT, npm txt2bas@1.22.3; TXT2BAS=path, default txt2bas on PATH; without it
+# only INSTALL.TXT, with a warning).
 # OUTDIR/FIXCAS.DOT: the tape fixer, a dot command (tools/next/fixcas/, built by its
 # build.sh with z88dk and committed): a copy of a .CAS with short leaders lengthened
-# and an end byte added (GUIDE.md section 8); INSTALL.BAS offers it as C:/dot/FIXCAS.
+# and an end byte added (GUIDE.md section 8); INSTALL.BAS installs it as C:/dot/FIXCAS.
 #
 # Copy OUTDIR/machines onto the root of the Next SD card, or run INSTALL.BAS
 # on the Next (GUIDE.md section 3).
 set -e
-[ $# -ge 3 ] && [ $# -le 5 ] || { sed -n '2,30p' "$0"; exit 2; }
+[ $# -ge 3 ] && [ $# -le 5 ] || { sed -n '2,51p' "$0"; exit 2; }
 bit=$1; roms=$2; out=$3
 pub=; [ "$roms" = none ] && pub=1
 here=$(cd "$(dirname "$0")" && pwd)
@@ -96,14 +100,10 @@ cfgs() {
     grep -q "^name=$name\$" "$d/core.cfg" || { echo "core.cfg: name line missing" >&2; exit 1; }
 }
 installer() {
-    { cat "$here/install.txt"
-      for m in "$out"/machines/*/; do
-          basename "$m"
-          (cd "$m" && { find . -mindepth 1 -type d | sed 's|$|/|'; find . -type f; } | sed 's|^\./||' | LC_ALL=C sort)
-          echo
-      done | awk '{ printf "%d DATA \"%s\"\n", 9000 + NR, $0 }'
-      echo '9989 DATA "*"'; } > "$out/INSTALL.TXT"
-    [ "$(grep -c '^9[0-9]* DATA' "$out/INSTALL.TXT")" -le 989 ] || { echo "INSTALL.TXT: too many files" >&2; exit 1; }
+    v=${VERSION:-dev}; echo "$v" > "$d/VERSION.TXT"
+    (cd "$d" && find . -type f ! -name MANIFEST.TXT | sed 's|^\./||' | LC_ALL=C sort | while read -r f; do
+        echo "$f $(size "$f") $(crc "$f")"; done) > "$d/MANIFEST.TXT"
+    sed "s/@VER@/$v/" "$here/install.txt" > "$out/INSTALL.TXT"
     t=${TXT2BAS:-txt2bas}
     install -m 644 "$here/fixcas/FIXCAS.DOT" "$out/"
     if command -v "$t" > /dev/null; then "$t" -i "$out/INSTALL.TXT" -o "$out/INSTALL.BAS"

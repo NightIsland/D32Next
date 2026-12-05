@@ -3,23 +3,26 @@
 #
 #   tools/next/release.sh VERSION BUILDDIR OUTDIR
 #
-#   VERSION   e.g. 1.0-RC1
+#   VERSION   e.g. 1.2 (VERSION.TXT in each core folder; the installer's title)
 #   BUILDDIR  the Vivado outputs of tools/vivado/build.tcl (README.md, "Building the bitstreams"):
 #             ks3/ks3_top.bit (Dragon) and coco/ks3_top.bit (CoCo, D32_MACHINE=coco);
 #             the frame buffer builds (D32_FB=1) are not shipped (user, 1 Dec:
 #             known faults, docs/ISSUES.md)
 #             "none" = the source zip only
-#   OUTDIR    gets D32Next-VERSION-KS3.zip (machines/ for the SD card's root,
-#             INSTALL.BAS + INSTALL.TXT (the installer, run on the Next; needs txt2bas,
-#             see package.sh), README.txt, GUIDE.md, RELEASE-NOTES.md, COPYING; tools/next/package.sh
-#             with ROMDIR "none": no ROMs, d32next.cfg with none chosen) and
+#   OUTDIR    gets (installer spec, docs/investigations/installer-1.2.md)
+#             D32Next-VERSION-Dragon.zip and D32Next-VERSION-CoCo.zip, each:
+#             machines/<core>/ with MANIFEST.TXT and VERSION.TXT (tools/next/package.sh
+#             with ROMDIR "none": no ROMs, d32next.cfg with none chosen), INSTALL.BAS
+#             (the installer, the same in both; needs txt2bas, see package.sh),
+#             FIXCAS.DOT, README.txt, GUIDE.md, RELEASE-NOTES.md, COPYING;
+#             INSTALL.BAS beside the zips (it lists the zips in its own folder);
 #             D32Next-VERSION-src.zip (git archive of HEAD as core-<hash>/; the
 #             repo holds no ROM-derived data: the sim Makefiles make XRoar's golden
 #             traces from roms/ on first use)
 #
 # A private tester package with ROMs is still tools/next/package.sh with a ROMDIR.
 set -e
-[ $# = 3 ] || { sed -n '2,17p' "$0"; exit 2; }
+[ $# = 3 ] || { sed -n '2,23p' "$0"; exit 2; }
 ver=$1; bld=$2; out=$(mkdir -p "$3" && cd "$3" && pwd)
 root=$(cd "$(dirname "$0")/../.." && pwd)
 h=$(git -C "$root" rev-parse --short HEAD)
@@ -30,30 +33,37 @@ git -C "$root" archive --format=zip --prefix="core-$h/" -o "$out/D32Next-$ver-sr
 echo "source: $out/D32Next-$ver-src.zip (core-$h/)"
 [ "$bld" = none ] && exit 0
 
-s=$out/D32Next-$ver-KS3; rm -rf "$s" "$s.zip"; mkdir -p "$s"
-sh "$root/tools/next/package.sh" "$bld/ks3/ks3_top.bit" none "$s" > /dev/null
-MACHINE=coco sh "$root/tools/next/package.sh" "$bld/coco/ks3_top.bit" none "$s" > /dev/null
-cp "$root/docs/GUIDE.md" "$root/docs/RELEASE-NOTES.md" "$root/COPYING" "$s/"
-[ -f "$s/INSTALL.BAS" ] || { echo "no INSTALL.BAS: install txt2bas (npm install txt2bas@1.22.3) and set TXT2BAS" >&2; exit 1; }
-cat > "$s/README.txt" <<EOF
-D32Next $ver - Dragon 32/64 and Tandy CoCo 1/2 cores for the ZX Spectrum Next KS3
-By Claude Opus and Ian Wellock.  GPLv3 (COPYING).  Built $(date -u +%Y-%m-%d) from $h.
+export VERSION=$ver
+for m in dragon:Dragon:ks3 coco:CoCo:coco; do
+    c=${m%%:*}; n=${m#*:}; n=${n%:*}; s=$out/D32Next-$ver-$n; rm -rf "$s" "$s.zip"; mkdir -p "$s"
+    MACHINE=$c sh "$root/tools/next/package.sh" "$bld/${m##*:}/ks3_top.bit" none "$s" > /dev/null
+    rm -f "$s/INSTALL.TXT"
+    cp "$root/docs/GUIDE.md" "$root/docs/RELEASE-NOTES.md" "$root/COPYING" "$s/"
+    [ -f "$s/INSTALL.BAS" ] || { echo "no INSTALL.BAS: install txt2bas (npm install txt2bas@1.22.3) and set TXT2BAS" >&2; exit 1; }
+    cat > "$s/README.txt" <<EOF
+D32Next $ver - the $n core for the ZX Spectrum Next KS3 (two zips: Dragon 32/64,
+Tandy CoCo 1/2).  By Claude Opus and Ian Wellock.  GPLv3 (COPYING).
+Built $(date -u +%Y-%m-%d) from $h.
 
-Installing: unzip this onto either SD card, then on the Next open INSTALL.BAS
-in the Browser and press ENTER: step by step it copies the cores to the boot
-card (C:), then your own ROM files from the folder you name (no ROMs are
-included), and ends with a check of what the cores will use.  Or copy the machines folder onto the root of the boot card by
-hand, then your ROM files into machines/dragon/ and machines/coco/.
-GUIDE.md section 2 lists the ROMs, section 3 the installation.
-A tape image that gives ?IO ERROR or never finishes loading: open FIXCAS.DOT
-in the Browser (or type .fixcas NAME.CAS once INSTALL.BAS has put it in C:/dot)
-to make a copy that loads (GUIDE.md section 8).
+Installing: put INSTALL.BAS and the D32Next zips in one folder on either SD
+card (INSTALL.BAS is in each zip too), open INSTALL.BAS in the Browser and
+press ENTER.  It lists the zips, asks which card, shows what it replaces (the
+core files) and keeps (your settings, disks, tapes, ROMs), installs, then
+finds your ROM files (choose any ROM in your ROM folder, or a zip of ROMs; no
+ROMs are included) and sets them.  Running it again updates safely.
+By hand: copy the machines folder onto the root of the boot card, then your
+ROM files into machines/$c/ (GUIDE.md sections 2 and 3).
+A tape image that gives ?IO ERROR or never finishes loading: type
+.fixcas NAME.CAS (the installer puts it in C:/dot) to make a copy that loads
+(GUIDE.md section 8).
 What is new and what is known: RELEASE-NOTES.md.
 Source code: D32Next-$ver-src.zip (core-$h/).
 EOF
-bad=$(find "$s" -name '*.rom'; grep -l '^resource=' "$s"/machines/*/core.cfg | while read -r c; do
-    grep '^resource=' "$c" | grep -qv '^resource=d32next.cfg,15$' && echo "$c" || :; done
-    grep -lE '^(rom|dos|ext|d64rom1|d64rom2)=.' "$s"/machines/*/d32next.cfg || true)
-[ -z "$bad" ] || { echo "ROMs, ROM resource= lines or ROM names in the package: $bad" >&2; exit 1; }
-(cd "$s" && zip -qr "$s.zip" .)
-echo "SD package: $s.zip"; (cd "$s" && find . -type f | sort)
+    bad=$(find "$s" -name '*.rom'; grep '^resource=' "$s/machines/$c/core.cfg" | grep -v '^resource=d32next.cfg,15$' || :
+        grep -lE '^(rom|dos|ext|d64rom1|d64rom2)=.' "$s/machines/$c/d32next.cfg" || :)
+    [ -z "$bad" ] || { echo "ROMs, ROM resource= lines or ROM names in the package: $bad" >&2; exit 1; }
+    (cd "$s" && zip -qr "$s.zip" .)
+    cp "$s/INSTALL.BAS" "$out/INSTALL.BAS"
+    echo "SD package: $s.zip"; (cd "$s" && find . -type f | sort)
+done
+echo "installer: $out/INSTALL.BAS"

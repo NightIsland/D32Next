@@ -2,6 +2,7 @@
 #
 #   python3 tools/next/emu.py start [DIR [CDIR]]  fresh cards (DIR's files
 #                                              copied onto D:, CDIR's onto C:), boot to NextBASIC
+#   python3 tools/next/emu.py restart [DIR [CDIR]]  the same, on the cards as they are
 #   python3 tools/next/emu.py STEP...          one session of steps
 #   python3 tools/next/emu.py stop
 #
@@ -58,6 +59,7 @@ def run(steps, c):
             while arg not in ocr():
                 if time.time() - t0 > lim: print('TIMEOUT waiting for', arg); print(ocr()); sys.exit(1)
                 ei(); time.sleep(1)
+            time.sleep(1)               # the rest of the screen, and the key loop
         elif op == '!':
             if arg in ocr(): print('UNEXPECTED', arg); print(ocr()); sys.exit(1)
         elif op == 'k': c('send-keys-string 120 ' + arg); time.sleep(0.3); ei()
@@ -73,10 +75,11 @@ def run(steps, c):
 
 a = sys.argv[1:]
 if a == ['stop']: stop()
-elif a[:1] == ['start']:
+elif a[:1] in (['start'], ['restart']):
     stop(); os.makedirs(W, exist_ok=True)
     for n, d in zip(('card1', 'card0'), a[1:] + ['', '']):
-        m = os.path.join(W, n + '.mmc'); subprocess.check_call(['cp', os.path.join(REF, n + '.orig'), m])
+        m = os.path.join(W, n + '.mmc')
+        if a[0] == 'start': subprocess.check_call(['cp', os.path.join(REF, n + '.orig'), m])
         if d and os.listdir(d): subprocess.check_call(['mcopy', '-o', '-s', '-i', m + '@@1M'] + [os.path.join(d, f) for f in sorted(os.listdir(d))] + ['::/'], env=dict(os.environ, MTOOLS_SKIP_CHECK='1'))
     p = subprocess.Popen([ZX, '--noconfigfile', '--machine', 'TBBlue', '--mmc-file', os.path.join(W, 'card0.mmc'),
         '--mmc-file-2', os.path.join(W, 'card1.mmc'), '--enable-mmc', '--enable-mmc-2', '--enable-divmmc-ports',
@@ -88,5 +91,8 @@ elif a[:1] == ['start']:
     while 'Logical drives' not in c('get-ocr'):
         if time.time() - t0 > 120: sys.exit('emu: no NextZXOS menu')
         time.sleep(2)
-    c('send-keys-ascii 300 108'); time.sleep(4)
+    for _ in range(5):                  # L = Command Line (NextBASIC), once the menu takes keys
+        time.sleep(3); c('send-keys-ascii 300 108'); time.sleep(3)
+        if 'Logical drives' not in c('get-ocr'): break
+    else: sys.exit('emu: the menu took no key')
 else: run(a, conn())
