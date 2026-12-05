@@ -47,7 +47,7 @@
 350 LET g$=cf$+"core.cfg":LET k=5:GO SUB 8000:LET u=NOT e:LET j=0:LET x=0
 355 LET j=j+1:IF j>m THEN GO TO 370
 360 LET x$=j$(j, TO l(j)):LET w(j)=1:IF x$="d32next.cfg" THEN LET w(j)=4:GO TO 355
-362 IF x$<>"core3.bit" AND x$<>"core.cfg" AND x$<>"d32mon.bin" AND x$<>"core.nxi" AND x$<>"README.txt" AND x$<>"VERSION.TXT" THEN LET g$=cf$+x$:LET k=5:GO SUB 8000:LET w(j)=2+(e>0):LET x=x+(e>0)
+362 IF x$<>"core3.bit" AND x$<>"core.cfg" AND x$<>"d32mon.bin" AND x$<>"fastfp.pat" AND x$<>"core.nxi" AND x$<>"README.txt" AND x$<>"VERSION.TXT" THEN LET g$=cf$+x$:LET k=5:GO SUB 8000:LET w(j)=2+(e>0):LET x=x+(e>0)
 364 GO TO 355
 370 LET f$="ENTER install "+("F fresh " AND u)+"BREAK back":GO SUB 7600:PRINT y$;" ";w$;" on"'cf$'"Replaced (core files):":LET cc=0:FOR j=1 TO m:IF w(j)=1 THEN LET x$=j$(j, TO l(j)):GO SUB 7900
 372 NEXT j:LET x$="MANIFEST.TXT":GO SUB 7900:PRINT

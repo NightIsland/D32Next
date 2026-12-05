@@ -47,7 +47,7 @@ o, src, media, romc = sys.argv[1:]
 assert sorted(f for f in os.listdir(o) if not os.path.isdir(os.path.join(o, f))) == \
     ['D32Next-1.2-CoCo.zip', 'D32Next-1.2-Dragon.zip', 'D32Next-1.2-src.zip', 'INSTALL.BAS'], os.listdir(o)
 bas = open(os.path.join(o, 'INSTALL.BAS'), 'rb').read()
-core = ('core3.bit', 'core.cfg', 'd32mon.bin', 'core.nxi', 'README.txt', 'VERSION.TXT')
+core = ('core3.bit', 'core.cfg', 'd32mon.bin', 'fastfp.pat', 'core.nxi', 'README.txt', 'VERSION.TXT')
 for n, c in (('Dragon', 'dragon'), ('CoCo', 'coco')):
     z = zipfile.ZipFile(os.path.join(o, 'D32Next-1.2-%s.zip' % n))
     names = [i for i in z.namelist() if not i.endswith('/')]
@@ -89,7 +89,7 @@ note = 'The Cores menu only lists cores on the card the Next starts from. To use
 m = re.search(r'^230 PRINT (.*)$', s, re.M).group(1)
 assert note in ' '.join(re.findall(r'"([^"]*)"', m)), 'the other-card note (b7c70e0, word for word)'
 assert 'Install on the card you started' in s and 'Install on the other card' in s
-assert re.search(r'IF x\$<>"core3.bit" AND x\$<>"core.cfg" AND x\$<>"d32mon.bin" AND x\$<>"core.nxi" AND x\$<>"README.txt" AND x\$<>"VERSION.TXT"', s), 'the replaced core files'
+assert re.search(r'IF x\$<>"core3.bit" AND x\$<>"core.cfg" AND x\$<>"d32mon.bin" AND x\$<>"fastfp.pat" AND x\$<>"core.nxi" AND x\$<>"README.txt" AND x\$<>"VERSION.TXT"', s), 'the replaced core files'
 for w in ('.browse -t rom -t bin -t zip -m', '.$ crc32 h$', '.$ unzip h$', 'MANIFEST.TXT', 'VERSION.TXT', 'install.log', 'd32next.bak', '"ROMs only"', '"Tidy"', '"Look elsewhere (Browser)"', 'Try again'):
     assert w in s, w
 # the ROM table (8510-8690) and the roles (8800, 8810)
