@@ -689,6 +689,13 @@ it changes at once, without a reset.
 * Anything that counts time with a CPU loop runs faster: `SOUND`, `PLAY`,
   some games and timed loaders. Use 1x for those.
 * At 1x the machine is exactly as accurate as without turbo.
+* Fast FP: above 1x, BASIC's floating-point multiply uses a faster routine
+  of ours (BASIC with `SIN`, `SQR`, `*` runs about 1.6 times faster on top of
+  the turbo). The results are exactly the same. The Turbo row then shows
+  "+FP". It needs `fastfp.pat` and `d32mon.bin` from the package in the
+  machine folder and a standard ROM (Dragon 32 BASIC, Dragon 64 32K mode,
+  CoCo Colour BASIC 1.3); with another ROM it is simply not used. It takes
+  effect at the next BASIC statement.
 
 ### Fast disk
 

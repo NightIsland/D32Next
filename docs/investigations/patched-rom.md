@@ -7,6 +7,11 @@ instead of patching at package time? No RTL or firmware was changed; the
 patch was prototyped in XRoar with patched ROM copies kept in the session
 scratchpad (no ROM bytes are in this repo or this note).
 
+**Status (5 Dec): built on branch `fastfp` (phases 2-4), see section 8 and
+"Decisions".** Sections 1-7 are the 14 Nov study (base de113d8); where the
+build differs from them (the safe point, the cache sweep, the patch file,
+where the patcher lives), section 8 is right.
+
 ## Summary / recommendation
 
 * **Yes: patch at load time, keep both copies, switch in hardware.** The
@@ -291,3 +296,133 @@ Phase 1 (this note): the user decides. **Phase 2-4 only after approval.**
    the helper?
 5. Later, the same mechanism could carry an FP divide or scroll patch
    (arith 25 % divide, print 39 % scroll): in scope for M10.4, or later?
+
+## Decisions (user 14 Nov, confirmed 5 Dec; Architect defaults 5 Dec)
+
+1. Applied automatically at load time to the stock ROMs: the helper patches
+   an SRAM copy; `fastfp.pat` holds only our bytes and ships in the package
+   (GPLv3); nothing ROM-derived is committed or shipped. An unknown ROM CRC
+   (e.g. the user's Enhanced ROMs) = no patch, quietly.
+2. Used only while the turbo setting is above 1x; at 1x the core reads the
+   original ROM and stays bit-identical to XRoar.
+3. No menu row: the Turbo row shows "16x (14.2 MHz) +FP" while the patch is
+   set up and turbo is above 1x.
+4. The routine is CC0/public domain in intent, in our GPLv3 tree; credit
+   "Claude Opus and Ian Wellock" (tools/fastfp/fastfp.s header).
+5. (Architect, open question 1) The swap at the next BASIC statement is fine.
+6. (Architect, open question 2) The in-place variant on every ROM (one
+   technique, x1.60). The D32 unrolled variant (x1.74, its free area $BE80)
+   is an option, not built: a second source, and its D32 section would carry
+   two records (3 bytes at the caller, 66 at $BE80) where the format has one
+   per section today (mkpat.py, the overlay and the tb read a record list
+   then), plus its harness and safepc runs. No RTL change.
+7. (Architect, open question 5) FP divide / scroll patches: later.
+8. (open question 4) The guard stays 3 KiB and MEM_KB 40: see 8.4.
+
+## 8. As built (branch fastfp, 5 Dec)
+
+### 8.1 The patch (phase 2, tools/fastfp/)
+
+* `fastfp.s`: the section 3 routine, one source for every ROM (lwasm -D
+  FP_ORG FP_END SHIFT COPY NORM): 94 bytes at D32 / D64 IC17 $9279-$92D6
+  (of $9279-$92D8; $92D9's RTS is a branch target of $9275) and CoCo Colour
+  BASIC 1.3 $BAD0-$BB2D (exactly its 94 bytes; LBEQ to the shift as on the
+  Dragon). Entries into the range from outside, all ROMs scanned (D32, D64
+  IC17, DragonDOS 1.0/1.2a, Extended/Colour BASIC, RS-DOS): only the
+  caller's start, `JSR $9279` at $97A2 (D32/D64, RND) and `JSR $BAD0` at
+  $BF4F (CoCo); the routine keeps that entry.
+* `mkpat.py` builds `fastfp.pat` (needs lwasm only, no ROMs): little-endian
+  words, "D32P", version 1, nsect; per section {rom_crc, safe_pc |
+  cpu_addr << 16, len, bytes padded to 4}; a CRC-32 of the file at the end
+  (this replaces the study's out_crc, which would be ROM-derived and needs
+  the ROMs at package time; the public package has none). Sections: D32
+  e3879310, D64 IC17 84f68bf9 (safe_pc $84DC), CoCo bas13 d8f4d15e
+  ($ADC6). Other versions of these ROMs (D32 ff7bf41e/9c7eed69, D64 IC17
+  60a4634c/ee33ae92) are not patched: no copy here to check them. `mkpat.py
+  apply` makes a patched ROM for tests (scratch only).
+* **Equivalence harness** (`harness.s` cartridge + `harness.sh`, XRoar):
+  random operands in classes (random, zero bytes, edge values, squares; the
+  top bytes' bit 7 forced in 3 of 4), random $5B, exponent, signs, $13-$16,
+  $63, $AB-$AE; the ROM's multiply (its JSR entry) then ours on the same
+  direct page; compared: A, B, X, CC and the direct page bytes $10-$17,
+  $48-$67, $A8-$AF (every 256th pair the whole page, restored before each
+  run). Result: **D32 2,000,000, D64 1,000,000, CoCo 1,000,000 pairs: 0
+  differ** (sim gate `tools/fastfp:harness-short`: 100,000 per ROM; `harness`
+  the long form). Mutation checks: a wrong offset, the zero-byte path
+  removed, one carry dropped: 996, 294, 800 of 1,000 pairs differ. One flag
+  differs and is masked: **H** (half carry) after the multiply is the ROM's
+  last add's; ours leaves another. No BASIC code runs DAA (the only reader of
+  H; the DAA bytes in the ROMs are in tables), so H is dead.
+* **safe_pc** (`safepc.sh`): the study's statement loop head ($84A2) is not
+  reached on the CoCo, where Extended BASIC's RVEC20 hook drops the return
+  address (LEAS 2,S) and runs its own copy of the loop (RS-DOS too). The
+  **statement executor** ($84DC D32/D64, $ADC6 CoCo) is reached by every
+  copy of the loop (and for THEN statements): it is safe_pc. Proof, every
+  instruction logged in XRoar for the 7 M12 workloads (for arith fp print str
+  gfx sort) on the 3 ROMs, original and patched: the multiply is active from
+  its entry (S = s0) until an instruction runs with S > s0; **0 fetches of
+  safe_pc while it is active, 0 entries into the range elsewhere** (42 runs;
+  fp: 856 multiplies, 62 executor fetches each). With DragonDOS 1.0/1.2a and
+  RS-DOS the executor is reached per statement too (DragonDOS does not
+  replace the loop; checked by count).
+* 1x windows (XRoar, cycles; the patched ROM run at 1x for the measurement
+  only): fp D32 3,213,758 -> 2,003,428 (x1.604), D64 3,215,112 -> 2,004,782
+  (x1.604), CoCo 3,224,303 -> 2,019,179 (x1.597); arith x1.022 / x1.022 /
+  x1.020; sort (RND) x1.015; for, print, str, gfx: no multiply, equal.
+
+### 8.2 RTL (phase 3)
+
+* dragon_core: input `xm_romp` (ks3_board `FP_PAGE` = 19); register FASTFP
+  (media 0x021) = {valid, safe_pc}, read [17] fp_on. `fp_on` selects xm_romp
+  for ROM 0 reads (not D64 ROM 1: 64K mode runs a RAM copy of IC18 and stays
+  original; the d64fast "64K BASIC known" logic reads IC18/RAM, untouched).
+  fp_on <= valid && turbo != 0 at a cold reset and at the CPU strobe of the
+  opcode fetch of safe_pc (BOUNDARY && a == safe_pc), nowhere else; the menu
+  setting, not the auto-1x (tw), decides.
+* Cache: instead of holding the CPU for a sweep, `fp_tc` records the copy
+  the M10.2 cache holds; while fp_on != fp_tc or a sweep runs (`fp_clr`) the
+  cache is not used (t_hit = 0: the CPU reads through SAM cycles, ~1x speed
+  for ~1.2 ms) and rclr_a clears all 32,768 entries, a fill (always of the
+  new copy) taking the write port first. No hold, 0 BRAM, the same single
+  write port. A swap in a sweep restarts it.
+* Snapshots: `fp_on` is chained (layout id 80b7, still 1,824 bits); fp_tc,
+  fp_clr are SNAP-SKIP (cache state; a load that changes fp_on sweeps),
+  fp_cfg with the helper registers. See snapshots.md "M10.4".
+* Cost: see 8.5.
+
+### 8.3 Tests
+
+* sim/system `make fastfp` (tools/turbo/run.sh ffp32 ffp64 ffpcc ffpsw; tb
+  `--fastfp PAT` applies a section as the helper does): fp and arith at 16x
+  with and without the patch on the three ROMs (results equal, a swap seen,
+  the speed-up), D32 fp at 1x with the patch = XRoar's window (no swap), and
+  the turbo switched 16x/1x/4x/1x/8x/1x/16x during a SQR loop with the patch
+  (results = 1x's, >= 6 swaps).
+* sim/board `make fastfp`: fastfp.pat + d32mon.bin on the card; page 19
+  bytes, FASTFP, "+FP" on the Turbo row, an FP program at 16x and 1x prints
+  XRoar's value, the swap and the swap back; run 2 with a file whose CRCs
+  match no ROM: no patch.
+
+### 8.4 Firmware (phase 4)
+
+The resident had 175 bytes of stack area over the 3 KiB guard; the patcher
+in media_roms came to +340 bytes (RISC-V, byte-wise SRAM access). The guard
+is a project rule (not ours to lower) and MEM_KB stays 40, so the patcher
+lives in the **d32mon.bin overlay** (the M11 monitor, already loaded at
+start-up into SRAM and run in place): `mon_hdr.fastfp(api, crc, dir)`
+reads fastfp.pat, checks magic, version, the file CRC and every section's
+bounds, copies page 12 to 19 and writes the section's bytes, and returns
+FASTFP. The resident (+136 B text, stack area 3,100 B of the 3,072 guard):
+media_roms remembers the BASIC CRC as loaded (Dragon: the BASIC / IC17 file;
+CoCo: Colour BASIC) and, when it changes, clears FASTFP before the cold
+reset; the main loop then calls the overlay and sets FASTFP (the core
+swaps at the next statement); the menu shows "+FP". Without d32mon.bin (or
+with another build's) there is no patch. The monitor shows FP_PAGE as ROM 0
+while the core runs it.
+Package: tools/next/package.sh writes fastfp.pat into machines/dragon/ and
+machines/coco/ (ROM_DIR, where the helper looks); test_install.sh passes;
+installer-1.2.md lists it among the replaced core files.
+
+### 8.5 Cost
+
+TODO

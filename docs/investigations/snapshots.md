@@ -135,6 +135,18 @@ fw/menu.c (rows), fw/board_cfg.h (SD clock). XRoar 1.13.1 `src/snapshot.c`,
   timer), d64 (64K mode, ACIA), dos (LOAD and RUN after the load: seek, rotation and index exact), tape (gapped file,
   motor stops between blocks), coco (NTSC CoCo), mmu (2 MB walk), mut.
 
+## M10.4 fast FP multiply (fastfp, 5 Dec): what phase 2 must do
+
+dragon_core's `fp_on` (ROM 0 reads from the patched copy, FP_PAGE 19) is
+chained, so a snapshot keeps which copy the CPU runs (a save in the middle of
+a patched multiply resumes in it). The copy itself and FASTFP (media 0x021)
+are helper state, not in the chain: before a load resumes the machine,
+phase 2 must make page 19 for the snapshot's BASIC ROM and set FASTFP as at a
+ROM load (main.c's `fp_new` path: the d32mon.bin overlay's patcher), or, if
+it cannot (no fastfp.pat, another ROM), refuse a snapshot whose fp_on is 1.
+A load that changes fp_on sweeps the ROM cache by itself (fp_tc). The ROM
+cache, fp_tc and fp_clr are SNAP-SKIP.
+
 ## 1. State inventory
 
 "R" = readable today (M11 debug map, helper registers), "W" = writable today.
