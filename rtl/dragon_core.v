@@ -235,14 +235,14 @@
 //                            (stop at the first boundary with S > FINS), [6]
 //                            TICK (stop at the first boundary at tick >=
 //                            TSTOP), [7] clear CYC, [8] cancel [0], [2]-[6]
-//                            (one-shots; any stop also cancels them)
+//                            and SNAP (one-shots; any stop also cancels them)
 //                 DCTL  R    [0] stopped, [1] at a boundary (registers
 //                            writable), [2] `pause` input, [7:4] reason (1
 //                            BRK, 2 BP, 3 STEP, 4 TBP, 5 FINISH, 7 TICK, 8
-//                            mid-instruction, 6 WP), [10:8] breakpoint or
+//                            mid-instruction, 6 WP, 9 SNAP), [10:8] breakpoint or
 //                            watchpoint, [15:12] CPU
-//                            id (0 = 6809), [16] 1 (DEBUG built in), [28:24]
-//                            armed {TICK, FINISH, TBP, STEP, BRK}
+//                            id (0 = 6809), [16] 1 (DEBUG built in), [29:24]
+//                            armed {SNAP, TICK, FINISH, TBP, STEP, BRK}
 //     0x081       DCOUNT rw  [15:0] step count
 //     0x082       TBP   rw   [15:0] address, [31:16] S value
 //     0x083       FINS  rw   [15:0] S0
@@ -292,6 +292,31 @@
 //                            6 NMI, 7 RESET; 0 none), [31:19] CPU cycles since
 //                            the previous entry (8191 = more).  Cleared by a
 //                            cold reset.
+//     0x0C4       SCTL  W    snapshots (snap1; docs/investigations/snapshots.md):
+//                            [2] SNAP: stop at the next snap-safe boundary
+//                            (reason 9; a one-shot, cancelled by DCTL [8];
+//                            turbo is off while armed), [0] shift 32 (only
+//                            while stopped by SNAP; it starts once the media
+//                            port is idle and ends with [0] of the read), [1]
+//                            with [0]: rotate (the bits leaving the chain
+//                            re-enter it: a read that leaves the machine
+//                            unchanged; else SDATA's bits go in)
+//                       R    [0] shifting, [1] rotate, [2] SNAP armed, [3]
+//                            stopped by SNAP (the chain may shift), [15:4]
+//                            chain length in bits (SNAP_LEN, a multiple of
+//                            32), [31:16] layout id (SNAP_ID)
+//     0x0C5       SDATA rw   the 32 chain bits shifted out last (bit i = the
+//                            i-th out; the first word out holds the chain's
+//                            last 32 bits); written: the 32 bits shifted in
+//                            next (bit 0 first).  The field layout:
+//                            tools/snap/snap_layout.h (tools/snap/chain.py).
+//                            Snap-safe: 1x with no posted write, the VDG in
+//                            vertical blank (the line being built and the
+//                            one being shown not active), the FDC quiet, the
+//                            tape motor off and fast tape idle, no warm
+//                            reset pending, the recorder disarmed and idle,
+//                            the Becker queues empty.  DCTL R [29]: SNAP
+//                            armed; DCTL reason 9: SNAP.
 //   dbg_stop      the debug unit holds the machine (combinational: high in the
 //                 first held ce clk already; ks3_board times its video
 //                 replacement stream on it)
@@ -1618,7 +1643,10 @@ wire h_mid   = dbg_bwin && !dbg_skip && dbg_brk && dbg_age == DBG_MID;
 // section 2): 1x with no posted write, vertical blank (vdg_vb), FDC quiet,
 // tape motor off and fast tape idle, no warm reset, and (sn_ok) the recorder
 // disarmed and idle, the Becker queues empty
-wire snap_ok = !tm && pw_n == 3'd0 && !tq && vdg_vb && fdc_quiet && !cas_motor && !tf_hold && !warm_d && started && sn_ok;
+// D32Next TEST ONLY (as tst_lines): sim/system tb --snap-vbmut sets it, the
+// mutant that drops the vertical-blank rule; constant 0 in synthesis
+reg  tb_vbmut /*verilator public_flat_rw*/ = 1'b0;
+wire snap_ok = !tm && pw_n == 3'd0 && !tq && (vdg_vb | tb_vbmut) && fdc_quiet && !cas_motor && !tf_hold && !warm_d && started && sn_ok;
 wire h_snap  = dbg_b && dbg_snap && snap_ok;
 wire dbg_hit = DEBUG != 0 && (h_bp | h_tbp | h_fin | h_step | h_tick | h_brk | h_wp | h_mid | h_snap);
 wire sn_stop = dbg_stopped && dbg_why == 4'd9;   // stopped by SNAP: the chain may shift

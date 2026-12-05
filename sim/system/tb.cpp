@@ -13,6 +13,28 @@
 //      [--dbg SCRIPT [--dbg-log FILE] [--dbg-seed N] [--dbg-hold N]]
 //      [--turbo N[@T][,N@T...] [--iocheck]] [--mark ADDR] [--dump FILE]
 //      [--becker X0[,X1..] [--becker-out FILE] [--becker-log FILE] [--becker-init N] [--becker-lat N]]
+//      [--snap-save TICK FILE [--snap-save ...] [--snap-vbmut] | --snap-load FILE [--snap-drop FIELD] [--snap-flip FIELD]]
+//
+// --snap-save (D32Next snap1, docs/investigations/snapshots.md section 6): at
+// tick TICK SNAP is armed (SCTL [2], in that tick's clk); at the stop (the
+// next snap-safe boundary, reason 9) the tb waits 300 clks, reads the chain
+// twice with rotate (the second read must equal the first: the chain is back
+// in place) and the RAM through RADDR/RDATA, writes FILE (.D32S chunks, the
+// format code tools/snap/snapfile.h: HEAD, CORE as named fields, RAM_, MMUR
+// with --mmu, and TBST, the tb's own frame/line/key counters), and resumes:
+// every output must equal the run without the save (several --snap-save:
+// in tick order, each armed at its tick or after the previous stop, whichever
+// is later; a save never reached fails the run).  --snap-load: SNAP armed
+// during the reset, so the machine stops at the first boundary (tick 64);
+// the tb reads the fresh chain, applies FILE's CORE fields to it, shifts it
+// in (and reads it back with rotate: it must be what was written), writes
+// the RAM, takes the tick and its counters from the file and resumes; the
+// outputs written before the stop are discarded, so bus.txt, frames.bin and
+// events.txt continue the saving run's (the media, ROMs and options must be
+// the saving run's; the images must not have been written before the save).
+// Mutants: --snap-drop FIELD keeps the fresh machine's value of that field
+// (as a field missing from the chain), --snap-flip FIELD inverts its bit 0,
+// --snap-vbmut forces the VDG's vertical-blank rule of snap_ok to 1.
 //
 // --becker (D32Next P1): dragon_core becker = 1 (needs --dos) and the
 // tools/dw/dwserver.h DriveWire server on the bk_* port, serving the images
@@ -152,6 +174,8 @@
 #include "verilated.h"
 #include "../../fw/caswr.h"
 #include "../../tools/dw/dwserver.h"
+#include "../../tools/snap/snapfile.h"
+#include <unistd.h>
 #include <functional>
 #include <chrono>
 #include <cstdint>
@@ -319,6 +343,12 @@ int main(int argc, char **argv) {
 	unsigned tape_fill = 0, tape_seed = 1;
 	std::vector<uint64_t> warm;
 	const char *becker = nullptr, *becker_out = nullptr;
+	std::vector<std::pair<uint64_t, std::string>> snaps;   // --snap-save (tick, file) / --snap-load (snap1)
+	size_t snap_i = 0;
+	bool snap_armed = false;
+	const char *snap_load = nullptr;
+	std::vector<std::string> snap_drop, snap_flip;
+	bool snap_vbmut = false;
 	DwServer dw;
 	unsigned bk_lat = 100;
 	uint64_t bk_due = 0;
@@ -396,9 +426,16 @@ int main(int argc, char **argv) {
 		else if (a == "--becker-log") { if (!(dw.log = fopen(next(), "w"))) die("can't write ", argv[i]); }
 		else if (a == "--becker-init") dw.init = strtoul(next(), nullptr, 0);
 		else if (a == "--becker-lat") bk_lat = atoi(next());
+		else if (a == "--snap-save") { uint64_t at = strtoull(next(), nullptr, 0); snaps.push_back({ at, next() }); }
+		else if (a == "--snap-load") snap_load = next();
+		else if (a == "--snap-drop") snap_drop.push_back(next());
+		else if (a == "--snap-flip") snap_flip.push_back(next());
+		else if (a == "--snap-vbmut") snap_vbmut = true;
 		else if (a[0] == '+') ;   // verilator plusargs
 		else die("unknown option ", argv[i]);
 	}
+	std::stable_sort(snaps.begin(), snaps.end(), [](auto &x, auto &y) { return x.first < y.first; });
+	if (!snaps.empty() && snap_load) die("--snap-save and --snap-load are exclusive");
 	std::vector<KeyEv> kev = parse_keys(keys, hold, gap);
 	parse_keydown(kev, keydown);
 	Stim stim[4];
@@ -804,6 +841,11 @@ int main(int argc, char **argv) {
 		if (!dbg_hw.present()) die("--dbg: no debug unit (DEBUG = 0)");
 		dtag = drun(0);
 	}
+	if (snap_load) {                          // stop at the first snap-safe boundary
+		mreg(true, 0xc4, 4);
+		if (!(mreg(false, 0x80, 0) >> 29 & 1)) die("--snap-load: SNAP not armed (no debug unit?)");
+	}
+	top->rootp->dragon_core__DOT__tb_vbmut = snap_vbmut;
 	top->reset = 0;
 
 	// random pauses (--pause): sorted (tick, clks)
@@ -828,6 +870,101 @@ int main(int argc, char **argv) {
 	std::vector<uint8_t> line(912);
 	int lpos = -1;
 	auto t0 = std::chrono::steady_clock::now();
+	// --snap-save / --snap-load: at the SNAP stop (see the header)
+	struct TbSt { uint64_t t, nlines; long fs_count, frames_seen; int lpos, keys_pre, stop_bus, stopping, prev_fs, prev_hs,
+	              prev_irq, prev_firq, prev_vmode, prev_motor, prev_tlevel; uint8_t kcol[8], line[912]; };
+	auto snap_stop = [&](uint64_t &tt) {
+		top->mr_req = 0;
+		for (int k = 0; k < 300; k++) clock();
+		uint32_t dc = mreg(false, 0x80, 0), sc = mreg(false, 0xc4, 0);
+		uint64_t tick = mreg(false, 0xa5, 0) | (uint64_t)mreg(false, 0xa6, 0) << 32;
+		if (!(dc & 1) || (dc >> 4 & 15) != 9 || !(sc >> 3 & 1)) die("--snap: not stopped by SNAP");
+		if (tick != tt - 1) die("--snap: TICK is not the tick before the stop");
+		if (sc >> 16 != SNAP_ID || (sc >> 4 & 0xfff) != SNAP_LEN) die("--snap: SCTL layout differs from tools/snap/snap_layout.h");
+		auto shift = [&](uint32_t ctl) {
+			mreg(true, 0xc4, ctl);
+			for (int n = 0; mreg(false, 0xc4, 0) & 1; n++) if (n > 1000) die("--snap: shift never ends");
+		};
+		std::vector<uint32_t> cs(SNAP_WORDS), c2(SNAP_WORDS);
+		for (auto *v : { &cs, &c2 })
+			for (unsigned w = 0; w < SNAP_WORDS; w++) { shift(3); (*v)[w] = mreg(false, 0xc5, 0); }
+		if (cs != c2) die("--snap: the rotated chain is not back in place");
+		const uint32_t mb = mmu == 1 ? 0x380000 : 0x200000, ml = mmu ? 0x400000 - mb : 0;
+		std::vector<uint8_t> f;
+		if (snap_i < snaps.size()) {
+			const char *snap_save = snaps[snap_i].second.c_str();
+			std::vector<uint8_t> ram(65536), core(16384);
+			for (unsigned i = 0; i < 65536; i++) { mreg(true, 0xa8, i); ram[i] = mreg(false, 0xa9, 0); }
+			TbSt b = { tt - 1, nlines, fs_count, frames_seen, lpos, keys_pre, stop_bus, stopping, prev_fs, prev_hs, prev_irq,
+			           prev_firq, prev_vmode, prev_motor, prev_tlevel, {}, {} };
+			memcpy(b.kcol, kcol, 8); memcpy(b.line, line.data(), 912);
+			uint32_t head[3] = { 1, SNAP_ID, (uint32_t)tick }, nc = snap_core_put(core.data(), cs.data());
+			f.resize(8 + 65536 + ml + nc + sizeof b + 256);
+			memcpy(f.data(), SNAP_MAGIC, 8);
+			uint32_t n = 8;
+			n += snap_chunk(&f[n], "HEAD", head, sizeof head);
+			n += snap_chunk(&f[n], "CORE", core.data(), nc);
+			n += snap_chunk(&f[n], "RAM_", ram.data(), ram.size());
+			if (ml) n += snap_chunk(&f[n], "MMUR", &xs[mb], ml);
+			n += snap_chunk(&f[n], "TBST", &b, sizeof b);
+			FILE *o = fopen(snap_save, "wb");
+			if (!o || fwrite(f.data(), 1, n, o) != n) die("can't write ", snap_save);
+			fclose(o);
+			printf("tb: snapshot at tick %llu: %u-bit chain, %u bytes\n", (unsigned long long)tick, SNAP_LEN, n);
+		} else {
+			FILE *i = fopen(snap_load, "rb");
+			if (!i) die("can't open ", snap_load);
+			for (int ch; (ch = fgetc(i)) != EOF; ) f.push_back(ch);
+			fclose(i);
+			uint32_t n;
+			const uint8_t *hd = snap_find(f.data(), f.size(), "HEAD", &n), *co, *ra, *tb, *mm;
+			if (!hd || n != 12) die("--snap-load: no HEAD in ", snap_load);
+			if (!(co = snap_find(f.data(), f.size(), "CORE", &n))) die("--snap-load: no CORE");
+			unsigned got = snap_core_get(co, n, cs.data());
+			if (got != SNAP_NFIELD) printf("tb: --snap-load: %u of %u fields in the file\n", got, SNAP_NFIELD);
+			for (auto &nm : snap_drop) {              // mutant: the field keeps the fresh machine's value
+				const struct snap_field *e = nullptr;
+				for (auto &x : snap_fields) if (nm == x.name) e = &x;
+				if (!e) die("--snap-drop: no field ", nm.c_str());
+				for (unsigned b = e->off; b < e->off + e->w; b++) cs[b >> 5] = (cs[b >> 5] & ~(1u << (b & 31))) | (c2[b >> 5] & 1u << (b & 31));
+			}
+			for (auto &nm : snap_flip) {
+				const struct snap_field *e = nullptr;
+				for (auto &x : snap_fields) if (nm == x.name) e = &x;
+				if (!e) die("--snap-flip: no field ", nm.c_str());
+				cs[e->off >> 5] ^= 1u << (e->off & 31);
+			}
+			for (unsigned w = 0; w < SNAP_WORDS; w++) { mreg(true, 0xc5, cs[w]); shift(1); }
+			for (unsigned w = 0; w < SNAP_WORDS; w++) { shift(3); c2[w] = mreg(false, 0xc5, 0); }
+			if (cs != c2) die("--snap-load: the chain read back differs from what was shifted in");
+			if (!(ra = snap_find(f.data(), f.size(), "RAM_", &n)) || n != 65536) die("--snap-load: no RAM_");
+			mreg(true, 0xa8, 0);
+			for (unsigned k = 0; k < 65536; k++) mreg(true, 0xa9, ra[k]);
+			if (ml) {
+				if (!(mm = snap_find(f.data(), f.size(), "MMUR", &n)) || n != ml) die("--snap-load: no MMUR for this --mmu");
+				memcpy(&xs[mb], mm, ml);
+			}
+			if (!(tb = snap_find(f.data(), f.size(), "TBST", &n)) || n != sizeof(TbSt)) die("--snap-load: no TBST");
+			TbSt b;
+			memcpy(&b, tb, sizeof b);
+			tt = b.t + 1; nlines = b.nlines; fs_count = b.fs_count; frames_seen = b.frames_seen; lpos = b.lpos;
+			keys_pre = b.keys_pre; stop_bus = b.stop_bus; stopping = b.stopping; prev_fs = b.prev_fs; prev_hs = b.prev_hs;
+			prev_irq = b.prev_irq; prev_firq = b.prev_firq; prev_vmode = b.prev_vmode; prev_motor = b.prev_motor;
+			prev_tlevel = b.prev_tlevel;
+			memcpy(kcol, b.kcol, 8); memcpy(line.data(), b.line, 912);
+			top->keys = kmatrix();
+			uint64_t lt = mreg(false, 0xa5, 0) | (uint64_t)mreg(false, 0xa6, 0) << 32;
+			if (lt != b.t) die("--snap-load: TICK after the load is not the file's");
+			for (FILE *o : { fbus, ffr, fev })      // the outputs continue the saving run's
+				if (o) { fflush(o); if (ftruncate(fileno(o), 0)) die("--snap-load: truncate"); rewind(o); }
+			for (int k = 0; k < 8; k++) clock();   // (the keyboard matrix settles)
+			printf("tb: snapshot loaded at tick %llu\n", (unsigned long long)b.t);
+		}
+		mreg(true, 0x80, 2);                      // GO
+		if (top->dbg_stop) die("--snap: still stopped after go");
+		if (snap_load) snap_load = nullptr; else snap_i++;
+		snap_armed = false;
+	};
 	auto bk = [&]() {                         // --becker: the DriveWire server on bk_* (before the posedge)
 		if (!top->becker) return;
 		top->bk_tx_ready = top->bk_tx_valid;
@@ -843,6 +980,7 @@ int main(int argc, char **argv) {
 	for (;;) {
 		// --dbg: a stop before tick t (the machine holds; t does not advance)
 		if (dbg_fn && top->dbg_stop) dstop(t);
+		if ((snap_armed || snap_load) && top->dbg_stop) snap_stop(t);
 		// Pauses before tick t: nothing may happen to the machine.
 		for (; pause_i < pauses.size() && pauses[pause_i].first <= t; pause_i++) {
 			top->pause = 1;
@@ -987,6 +1125,11 @@ int main(int argc, char **argv) {
 				else die("--dbg: not a timed command: ", c.op.c_str());
 			}
 		}
+		if (snap_i < snaps.size() && !dbg_fn) {   // --snap-save: arm SNAP in the clk of its tick
+			top->mr_req = !snap_armed && t >= snaps[snap_i].first;
+			top->mr_we = 1; top->mr_addr = 0xc4; top->mr_wdata = 4;
+			snap_armed |= top->mr_req;
+		}
 		// Combinational outputs for tick t.
 		top->reset_warm = warm_i < warm.size() && warm[warm_i] == t;
 		for (; tsi < tsched.size() && tsched[tsi].first <= t; tsi++) top->turbo = tsched[tsi].second;
@@ -1068,6 +1211,8 @@ int main(int argc, char **argv) {
 		}
 		if (t > (frames + 20) * 284544ull + 100000000ull) die("runaway");
 	}
+	if (snap_i < snaps.size()) die("--snap-save: the run ended before a snap-safe point after tick ", std::to_string(snaps[snap_i].first).c_str());
+	if (snap_load) die("--snap-load: no snap-safe point", "");
 	double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
 	if (fev) fprintf(fev, "%llu END frames=%ld\n", (unsigned long long)t, frames_seen - 1);
 	if (fbus) fclose(fbus);

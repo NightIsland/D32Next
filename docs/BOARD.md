@@ -996,6 +996,25 @@ and the `e` editor screen; the Pi server is phase 3).
   32) takes {PC, cycles since the last entry, vector fetched} at every
   boundary (sim/system `dbgwp`, `dbghist`: = XRoar's watchpoint check and
   hooks). The flops loaded at the CPU strobe are in ks3_dead1.xdc's set.
+* **Snapshots, phase 1** (snap1; docs/investigations/snapshots.md): the
+  core's device state (CPU, SAM, both PIAs, VDG, FDC, tape player, MMU
+  registers, cartridge timer, sound, ACIA, TICK: 1,824 bits) is one **state
+  chain** that moves only while the machine is stopped by **SNAP** (DCTL
+  reason 9, armed by SCTL 0x0C4 [2]) at a snap-safe boundary (1x, vertical
+  blank, FDC quiet, tape motor off, no warm reset, recorder disarmed, Becker
+  queues empty). SCTL [0] shifts it 32 bits through SDATA 0x0C5, [1] with
+  rotate (a read: the bits re-enter, the machine is unchanged). It shifts in
+  ce clks only and after the media port is idle, so its flops stay in the
+  multicycle set and no answer arrives mid-shift. With SNAP not armed
+  nothing differs. The RAM goes through RADDR/RDATA as for the monitor, the
+  MMU RAM through the helper's SRAM window. `tools/snap/chain.py` checks
+  that every flop is chained or listed as `SNAP-SKIP` with a reason, and
+  writes the layout (`tools/snap/snap_layout.h`: field name, id, offset,
+  width; dragon_core's SNAP_LEN/SNAP_ID); `tools/snap/snapfile.h` is the
+  `.D32S` chunk code (named CORE fields) the tb uses and phase 2's firmware
+  will. sim/system `snap` / `snap-short`: save at random ticks, load into a
+  fresh run, continue = the uninterrupted run (bus, frames, events, RAM),
+  plus mutants. Phase 2 (F5/F6, the Snapshots page, files) is firmware only.
 * **Board**: `dbg_stop` is high in the first held ce clk already; `c_stop =
   c_pause | dbg_stop` takes over the write-side stream there, `c_pause` is
   set with the core's last written position and released by the usual

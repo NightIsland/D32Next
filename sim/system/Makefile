@@ -50,6 +50,10 @@
 #   make mmu        M9.2 i-MMU-nity vs XRoar iMMUnity; mmuoff, os9l2 (below)
 #   make becker     P1 Becker port (DriveWire) vs XRoar -cart-becker (below);
 #                   BKS='...' selects
+#   make snap       snapshot round trip (snap1, below): save at random ticks,
+#                   load into a fresh run, continue = the uninterrupted run;
+#                   snap-short (2 ticks, 6 scenarios + mutants); snapchain:
+#                   tools/snap/chain.py --check (completeness, layout)
 #   make coco       M7 Tandy CoCo (dragon_core COCO = 1) vs XRoar -machine
 #                   cocous / coco / coco2bus (below); COS='...' selects
 #   make fmt-short / os9-short / media-short / coco-short: the smoke-tier
@@ -115,7 +119,7 @@ m2:
 	rm -f out_m2/*/bus.txt out_m2/*/events.txt out_m2/*/frames.bin
 
 clean:
-	rm -rf $(B) out out_m2 out_cpu out_cart out_warm out_ghost out_dos out_tape out_media out_fmt out_rec out_cue out_rate out_d64 out_coco out_os9 out_tmgtest out_becker
+	rm -rf $(B) out out_m2 out_cpu out_cart out_warm out_ghost out_dos out_tape out_media out_fmt out_rec out_cue out_rate out_d64 out_coco out_os9 out_tmgtest out_becker out_snap
 
 # Cartridges: name, frames, keys, cart args (run.sh and tb take the same ones)
 CA := out_cart
@@ -1008,3 +1012,22 @@ tapefast: $(B)/Vdragon_core $(if $(filter coco,$(TFS)),$(B)/cocous/Vdragon_core 
 	  esac || fail=1; done; \
 	exit $$fail
 .PHONY: tapefast
+
+# snap1: snapshot round trip (tools/snap/snaprt.sh; docs/investigations/
+# snapshots.md section 6).  Per scenario a run without snapshots, a run with
+# NT saves at random ticks (it must equal the first), and per save a fresh
+# run that loads it (it must continue as the first: bus, frames, events,
+# RAM); "mut": five mutants that must be caught.  SNAPS='...' selects.
+# snapchain: the chain's completeness check and generated layout are current,
+# and a new flop that is neither chained nor skipped fails the check (mutant).
+SNAPS ?= bas raster cart d64 dos tape coco mmu mut
+NT    ?= 8
+.PHONY: snap snap-short snapchain
+snap: $(B)/Vdragon_core $(B)/cocous/Vdragon_core $(COROM)
+	python3 $(ROOT)/tools/snap/chain.py --check
+	ROOT=$(ROOT) B=$(B) NT=$(NT) sh $(ROOT)/tools/snap/snaprt.sh out_snap $(SNAPS)
+snap-short:
+	$(MAKE) snap NT=2 SNAPS='bas d64 dos tape coco mut'
+snapchain:
+	python3 $(ROOT)/tools/snap/chain.py --check
+	python3 $(ROOT)/tools/snap/chain.py --mutant
