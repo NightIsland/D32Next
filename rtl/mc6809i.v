@@ -118,8 +118,14 @@ module mc6809i
     output  BOUNDARY,         // D32Next M11 (see the header)
     input   dbg_we,
     input   [2:0] dbg_sel,
-    input   [15:0] dbg_wd
+    input   [15:0] dbg_wd,
+    // D32Next snapshot state chain (docs/investigations/snapshots.md): every
+    // flop below shifts while sn_sh (the machine is stopped: no e_fall/q_fall)
+    input   sn_sh,
+    input   sn_i,
+    output  sn_o
 );
+reg     sn_q = 1'b0;
 
 reg     [7:0]  DOutput;
 
@@ -680,10 +686,12 @@ always @(posedge clk) if (q_fall)  // D32Next: was @(negedge Q)
 begin
     DMABREQSample <= nDMABREQ;
 end
+// SNAP-SKIP: DMABREQSample (nDMABREQ is tied high: 1 after the first q_fall)
 
 
 reg rnRESET=0; // The latched version of /RESET, useful 1 clock after it's latched
-always @(posedge clk) if (e_fall)  // D32Next: was @(negedge E)
+always @(posedge clk) begin   // D32Next: begin (snapshot chain at the end)
+if (e_fall)  // D32Next: was @(negedge E)
 begin
     rnRESET <= nRESET;
     
@@ -774,6 +782,17 @@ else if (dbg_we)   // D32Next M11: debug register write (machine stopped at a bo
     3'd5:    pc <= dbg_wd;
     default: begin dp <= dbg_wd[15:8]; cc <= dbg_wd[7:0]; SwiNoInt <= 1'b0; end   // re-decide with the new masks
     endcase
+if (sn_sh)
+    {CpuState, NextState, a, b, x, y, s, u, cc, dp, pc, tmp, addr, ea, InstPage2, InstPage3, Inst1, Inst2, Inst3,
+     IllNvma, IntType, SwiNoInt, UseHeld, SkipHalt, HeldNMI, HeldFIRQ, HeldIRQ, IdxArm, NmiPin, NmiVar, NmiArmed,
+     NmiLatchD, NmiLatch, rnRESET, IRQSample2, IRQLatched, FIRQSample2, FIRQLatched, HALTLatched, DMABREQSample2,
+     DMABREQLatched, sn_q}
+ <= {sn_i, CpuState, NextState, a, b, x, y, s, u, cc, dp, pc, tmp, addr, ea, InstPage2, InstPage3, Inst1, Inst2, Inst3,
+     IllNvma, IntType, SwiNoInt, UseHeld, SkipHalt, HeldNMI, HeldFIRQ, HeldIRQ, IdxArm, NmiPin, NmiVar, NmiArmed,
+     NmiLatchD, NmiLatch, rnRESET, IRQSample2, IRQLatched, FIRQSample2, FIRQLatched, HALTLatched, DMABREQSample2,
+     DMABREQLatched};
+end
+assign sn_o = sn_q;
 
 // D32Next: XRoar's *_active at a decision point (active high)
 wire nmi_eff  = UseHeld ? HeldNMI  : NmiLatchD;

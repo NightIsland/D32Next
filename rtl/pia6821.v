@@ -86,9 +86,14 @@ module pia6821 (
     output wire       cb_postwrite,  // reg: CRB written or CB2 output changed
     // register state (debug / snapshot); crx includes flag bits 7,6
     output wire [7:0] ddra, ora, cra,
-    output wire [7:0] ddrb, orb, crb
+    output wire [7:0] ddrb, orb, crb,
+    // snapshot state chain (docs/investigations/snapshots.md): shift while sn_sh
+    input  wire       sn_sh,
+    input  wire       sn_i,
+    output wire       sn_o
 );
     wire [7:0] dout_a, dout_b;
+    wire       sn_a;
     assign dout = rs[1] ? dout_b : dout_a;
 
     /* verilator lint_off UNUSEDSIGNAL */
@@ -105,7 +110,8 @@ module pia6821 (
         .cx2_out_source(a_cx2_osrc_unused), .cx2_out_sink(ca2_out_sink),
         .irq(irqa), .data_preread(pa_preread),
         .data_postwrite(pa_postwrite), .control_postwrite(ca_postwrite),
-        .ddr_o(ddra), .or_o(ora), .cr_o(cra));
+        .ddr_o(ddra), .or_o(ora), .cr_o(cra),
+        .sn_sh(sn_sh), .sn_i(sn_i), .sn_o(sn_a));
 
     pia6821_side #(.IS_B(1)) side_b (
         .clk(clk), .ce(ce), .reset(reset),
@@ -116,7 +122,8 @@ module pia6821 (
         .cx2_out_source(cb2_out_source), .cx2_out_sink(cb2_out_sink),
         .irq(irqb), .data_preread(pb_preread),
         .data_postwrite(pb_postwrite), .control_postwrite(cb_postwrite),
-        .ddr_o(ddrb), .or_o(orb), .cr_o(crb));
+        .ddr_o(ddrb), .or_o(orb), .cr_o(crb),
+        .sn_sh(sn_sh), .sn_i(sn_a), .sn_o(sn_o));
 endmodule
 
 // One side of the PIA (struct MC6821_side).  IS_B selects the B-side
@@ -136,7 +143,9 @@ module pia6821_side #(parameter IS_B = 0) (
     output wire       data_preread,
     output reg        data_postwrite = 1'b0,
     output reg        control_postwrite = 1'b0,
-    output wire [7:0] ddr_o, or_o, cr_o
+    output wire [7:0] ddr_o, or_o, cr_o,
+    input  wire       sn_sh, sn_i,
+    output wire       sn_o
 );
     // XRoar state; power-on values = mc6821_allocate followed by the
     // mc6821_reset that XRoar's machine start performs
@@ -153,6 +162,7 @@ module pia6821_side #(parameter IS_B = 0) (
     reg [5:0] rst_cnt = 6'd0;
     // previous pin levels, for detecting XRoar's set_cx1 / update calls
     reg       cx1_prev = 1'b0, cx2_isrc_prev = IS_B ? 1'b0 : 1'b1, cx2_isnk_prev = 1'b1;
+    reg       sn_q = 1'b0;                // snapshot chain: this side's output bit
 
     assign out_source     = orr & ddr;
     assign out_sink       = orr | ~ddr;
@@ -309,7 +319,14 @@ module pia6821_side #(parameter IS_B = 0) (
             irq_cnt <= n_irq_cnt; stb_cnt <= n_stb_cnt; rst_cnt <= n_rst_cnt;
             cx1_prev <= cx1_pin; cx2_isrc_prev <= cx2_in_source; cx2_isnk_prev <= cx2_in_sink;
         end
+        // snapshot chain (the machine is stopped: ce = 0)
+        // SNAP-SKIP: data_postwrite control_postwrite (one-clk strobes: 0 while stopped)
+        if (sn_sh) {cr, ddr, orr, cx1, cx2, irq1, irq2, irq_r, osrc, osnk, irq_q, stb_q, rst_q,
+                    irq_cnt, stb_cnt, rst_cnt, cx1_prev, cx2_isrc_prev, cx2_isnk_prev, sn_q}
+                <= {sn_i, cr, ddr, orr, cx1, cx2, irq1, irq2, irq_r, osrc, osnk, irq_q, stb_q, rst_q,
+                    irq_cnt, stb_cnt, rst_cnt, cx1_prev, cx2_isrc_prev, cx2_isnk_prev};
     end
+    assign sn_o = sn_q;
 endmodule
 /* verilator lint_on DECLFILENAME */
 
