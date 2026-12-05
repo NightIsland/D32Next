@@ -256,7 +256,7 @@ static void main_draw(void)
         else if (r == R_MACH)
             v = coco ? (HW_ROM & ROM_COCOPAL ? "Tandy CoCo 2, 64K (PAL)" : "Tandy CoCo 2, 64K (NTSC)") :
                 HW_ROM & ROM_SA ? "Dragon 32 (standalone)" : HW_ROM & ROM_D64 ? "Dragon 64" : "Dragon 32";
-        else if (r == R_TURBO) v = turbo_txt[turbo];
+        else if (r == R_TURBO) v = fastfp && turbo ? strcat(strcpy(b, turbo_txt[turbo]), " +FP") : turbo_txt[turbo];   // M10.4: the patched BASIC page
         else if (r == R_MMU) v = mmu_txt[mmu];
         else if (r == R_FAST) v = fastdisk ? "on" : "off";
         else if (r == R_FTAP) v = fasttape ? "on" : "off";

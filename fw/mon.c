@@ -16,8 +16,9 @@
 static const struct mon_api *A;
 static const struct dbg_ops *D = &dbg_hw;
 static void entry(const struct mon_api *api);
+static uint32_t fastfp(const struct mon_api *api, uint32_t crc, const char *dir);
 extern char __bss_start[], __bss_end[], __ovl_end[];
-__attribute__((section(".header"), used)) const struct mon_hdr mon_hdr = { MON_MAGIC, BUILD_ID, (uint32_t)__ovl_end, entry };
+__attribute__((section(".header"), used)) const struct mon_hdr mon_hdr = { MON_MAGIC, BUILD_ID, (uint32_t)__ovl_end, entry, fastfp };
 
 enum { A_N = ATTR(C_WHITE, C_BLUE), A_H = ATTR(C_YELLOW, C_BLUE), A_C = ATTR(C_BLUE, C_WHITE),
        A_S = ATTR(C_BLACK, C_CYAN), A_E = ATTR(C_WHITE, C_RED) };
@@ -1050,6 +1051,38 @@ static void media_menu(void)                   // F11 inside the monitor: the me
     HW_MENU = 1 | 4;
 }
 
+// ---- M10.4 fast FP multiply: the patcher (mon.h; docs/investigations/patched-rom.md) --
+// fastfp.pat (tools/fastfp/mkpat.py: only our bytes, words, little-endian):
+// "D32P", version 1, nsect, 0, 0; per section {rom_crc, safe_pc | cpu_addr <<
+// 16, len, len bytes 0-padded to 4}; the CRC-32 of all before.  The section
+// whose rom_crc is crc (the resident's BASIC CRC: Dragon the BASIC / IC17
+// file, CoCo Colour BASIC) is written over a copy of page 12 at page 19
+// (ks3_board FP_PAGE).  The resident has set FASTFP = 0 before (the core does
+// not run page 19 now) and sets it to the result.
+static uint32_t fastfp(const struct mon_api *api, uint32_t crc, const char *dir)
+{
+    static uint32_t b[512];                   // (in SRAM, the overlay's .bss)
+    char path[48];
+    uint32_t n = 0, c = ~0u, v = 0, *q = b + 2;
+    int h = api->bd_open(strcat(strcpy(path, dir), "fastfp.pat"), BD_READ);
+    if (h >= 0) {
+        n = api->bd_size(h);
+        if (n > sizeof b || api->bd_read(h, 0, b, n) != (int)n) n = 0;
+        api->bd_close(h);
+    }
+    for (uint32_t i = 0; i + 4 < n; i++) { c ^= ((uint8_t *)b)[i]; for (int k = 0; k < 8; k++) c = c >> 1 ^ (0xedb88320u & -(c & 1)); }
+    if (n < 12 || n % 4 || b[0] != 0x50323344u || (b[1] & 0xffff00ffu) != 1 || ~c != b[n / 4 - 1]) return 0;
+    for (uint32_t s = b[1] >> 8 & 255; s--; q += 3 + (q[2] + 3) / 4) {
+        uint32_t a = (q[1] >> 16) - 0x8000;
+        if (q + 3 + (q[2] + 3) / 4 > b + n / 4 - 1) return 0;
+        if (*q != crc || a + q[2] > 16384) continue;
+        for (uint32_t i = 0; i < 4096; i++) ((volatile uint32_t *)SRAM)[0x04c000 / 4 + i] = ((volatile uint32_t *)SRAM)[0x030000 / 4 + i];
+        for (uint32_t i = 0; i < q[2]; i++) SRAM[0x04c000 + a + i] = ((uint8_t *)(q + 3))[i];
+        v = 1u << 16 | (q[1] & 0xffff);
+    }
+    return v;
+}
+
 static void entry(const struct mon_api *api)
 {
     if (!(MR(0x80) & 1)) MR(0x80) = 1;        // F9: stop at once (BRK), whatever the overlay's size
@@ -1059,7 +1092,8 @@ static void entry(const struct mon_api *api)
     HW_MENU = 1 | 4;                           // OSD and keys, no pause: the debug unit holds the core
     while (HW_KBD & KEV_VALID) ;
     mach = D->io(IO_MACH);
-    dbg_map.rom0 = 0x030000; dbg_map.rom1 = 0x03c000;           // ROM_PAGE, ROM2_PAGE (ks3_board)
+    dbg_map.rom0 = MR(0x021) >> 17 & 1 ? 0x04c000 : 0x030000;  // ROM_PAGE (M10.4: FP_PAGE while the core runs it)
+    dbg_map.rom1 = 0x03c000;                                     // ROM2_PAGE (ks3_board)
     dbg_map.cart = mach & MACH_DOS ? 0x034000 : HW_CARTBASE;     // DOS_PAGE (8 KiB) or the ROM cartridge
     dbg_map.cart8k = (mach & MACH_DOS) != 0;
     for (int i = 0; i < 8; i++) { uint32_t w = MR(0x90 + i); bp_a[i] = w; bp_on |= (w >> 16 & 1) << i; }

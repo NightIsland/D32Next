@@ -249,6 +249,7 @@ int main(void)
     int was = 0;
     for (;;) {
         media_poll();
+        if (fp_new && mon_ok) { fp_new = 0; fastfp = (MR(0x021) = MON_HDR->fastfp(&mon_api, fp_crc, rom_dir)) != 0; }   // M10.4 (media.c)
         uint32_t mn = HW_MENU;
         int open = mn & 1;
         // M11: F9 / NMI+9, or a stop at a breakpoint (DCTL [0]) with the menu closed

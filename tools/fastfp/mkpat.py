@@ -2,18 +2,21 @@
 # mkpat.py - D32Next M10.4: build fastfp.pat from fastfp.s (lwasm), or apply it.
 # Copyright (C) 2026 Claude Opus and Ian Wellock.  GPLv3 (D32Next).
 #
-#   mkpat.py OUT.pat              build (lwasm: $LWASM or $D32_REF/tools/bin/lwasm)
+#   mkpat.py OUT.pat [--wrong-crc]   build (lwasm: $LWASM or $D32_REF/tools/bin/lwasm);
+#                                 --wrong-crc: every rom_crc inverted, so no ROM
+#                                 matches (sim/board fastfp: the refusal)
 #   mkpat.py apply PAT ROM OUT    patch a ROM file (16 KiB: $8000; 8 KiB: $A000)
 #                                 for tests (the output is ROM-derived: never
 #                                 commit or ship it)
-# The file holds only our bytes (GPLv3), no ROM bytes.  Little-endian:
-#   "D32P", u8 version = 1, u8 nsect
+# The file holds only our bytes (GPLv3), no ROM bytes.  Little-endian, in
+# 32-bit words (the helper reads it as words):
+#   "D32P", u8 version = 1, u8 nsect, u16 0
 #   per section: u32 rom_crc   CRC-32 (zlib) of the ROM as the helper sees it:
-#                              Dragon: the 16 KiB BASIC page (D32, D64 IC17);
+#                              Dragon: the 16 KiB BASIC file (D32, D64 IC17);
 #                              CoCo: Colour BASIC (the page's second 8 KiB)
 #                u16 safe_pc   the opcode fetch at which the core may swap
 #                              (BASIC's statement executor; patched-rom.md 2.)
-#                u8  nrec, nrec x {u16 cpu_addr, u8 len, len bytes}
+#                u16 cpu_addr, u32 len, len bytes (0-padded to 4)
 #   u32 CRC-32 of everything before it
 # Only ROMs whose code was checked (tools/fastfp/harness.sh, safepc.sh) have
 # a section; any other CRC (other ROM versions, Enhanced ROMs) is not patched.
@@ -38,22 +41,22 @@ def build():
             code = open(b, 'rb').read()
             assert len(code) <= min(255, sym['FP_END'] + 1 - sym['FP_ORG'])
             for c in crcs:
-                out += struct.pack('<IHBHB', c, safe, 1, sym['FP_ORG'], len(code)) + code
+                c ^= 0xffffffff if '--wrong-crc' in sys.argv else 0
+                out += struct.pack('<IHHI', c, safe, sym['FP_ORG'], len(code)) + code + bytes(-len(code) % 4)
                 n += 1
-    out = b'D32P' + bytes([1, n]) + out
+    out = b'D32P' + bytes([1, n, 0, 0]) + out
     return out + struct.pack('<I', zlib.crc32(out))
 
 def apply(pat, rom):
     assert pat[:5] == b'D32P\x01' and struct.unpack('<I', pat[-4:])[0] == zlib.crc32(pat[:-4])
     base = 0x8000 if len(rom) == 16384 else 0xa000
-    crc, p, r = zlib.crc32(rom), 6, bytearray(rom)
+    crc, p, r = zlib.crc32(rom), 8, bytearray(rom)
     for _ in range(pat[5]):
-        c, safe, nrec = struct.unpack_from('<IHB', pat, p); p += 7
-        for _ in range(nrec):
-            a, n = struct.unpack_from('<HB', pat, p); p += 3
-            if c == crc: r[a - base:a - base + n] = pat[p:p + n]
-            p += n
-        if c == crc: return bytes(r), safe
+        c, safe, a, n = struct.unpack_from('<IHHI', pat, p); p += 12
+        if c == crc:
+            r[a - base:a - base + n] = pat[p:p + n]
+            return bytes(r), safe
+        p += n + -n % 4
     sys.exit('mkpat.py: ROM CRC %08x has no section' % crc)
 
 if sys.argv[1:2] == ['apply']:

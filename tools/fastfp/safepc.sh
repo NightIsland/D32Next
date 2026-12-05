@@ -48,7 +48,7 @@ for m in d32 d64 coco; do
 			keys=$(python3 -c '
 import sys; f, out = 66, []
 for l in [x for x in sys.argv[1].split("|") if x] + ["RUN"]:
-    out.append("%d:%s\\n" % (f, l)); f += 4 * (len(l.replace("\;", ";")) + 1) + 40
+    out.append("%d:%s\\n" % (f, l)); f += 4 * (len(l.replace("\\;", ";")) + 1) + 40
 print(";".join(out))' "$(prog $w)")
 			d=$O/run_$m
 			rm -rf $d

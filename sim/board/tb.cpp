@@ -1120,6 +1120,9 @@ int main(int argc, char **argv) {
 					sscanf(arg.c_str(), "%d %d %x", &r, &cl, &a);
 					unsigned got = R->ks3_board__DOT__hlp__DOT__osd[r * 40 + cl] >> 8;
 					if (got != a) FAIL("script line %zu: OSD attr (%d,%d) %02x want %02x", sp + 1, r, cl, got, a);
+				} else if (c == "fastfp") {           // fastfp <hex>: the core's M10.4 state {fp_on, FASTFP valid, safe_pc}
+					unsigned got = R->ks3_board__DOT__core__DOT__fp_on << 17 | R->ks3_board__DOT__core__DOT__fp_cfg;
+					if (got != strtoul(arg.c_str(), nullptr, 16)) FAIL("script line %zu: fastfp %05x", sp + 1, got);
 				} else if (c == "menu") {
 					if ((int)R->ks3_board__DOT__hlp__DOT__menu != atoi(arg.c_str())) FAIL("script line %zu: menu %d", sp + 1, R->ks3_board__DOT__hlp__DOT__menu);
 				} else if (c == "dump") {

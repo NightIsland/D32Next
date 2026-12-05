@@ -1,0 +1,68 @@
+# sim/board make fastfp (M10.4): fastfp.pat and d32mon.bin on the internal
+# card.  After start-up the monitor overlay's patcher has made page 19 (page
+# 12 with our multiply at $9279: CLRA where the ROM has LDA #0) and set
+# FASTFP {1, safe_pc $84DC}; the core runs page 12 at 1x.  The Turbo row
+# shows "+FP" at 16x; an FP program at 16x prints XRoar's result and the core
+# runs page 19 (swapped at a statement); the row back at 1x: the same result,
+# and the core is back on page 12.
+wait ready
+sleep 2500
+screen OK
+sram 31279 86
+sram 4d279 4f
+sram 4d2a5 10
+fastfp 184dc
+ps2 78 f0 78
+wait osd ready
+osd 15  Turbo      1x (0.9 MHz)
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 5a f0 5a
+wait osd ready
+ps2 5a f0 5a
+wait osd ready
+ps2 5a f0 5a
+wait osd ready
+ps2 5a f0 5a
+wait osd ready
+osd 15  Turbo      16x (14.2 MHz) +FP
+ps2 76 f0 76
+wait menu closed
+type 10 A=0:FORI=1TO30:A=A+SIN(I)*SQR(I):NEXT:PRINT"R"A|RUN|
+timeout 1000
+screen R-2.97694942
+fastfp 384dc
+ps2 78 f0 78
+wait osd ready
+ps2 5a f0 5a
+wait osd ready
+osd 15  Turbo      1x (0.9 MHz)
+ps2 76 f0 76
+wait menu closed
+type CLS:RUN|
+timeout 8000
+screen R-2.97694942
+fastfp 184dc
+end

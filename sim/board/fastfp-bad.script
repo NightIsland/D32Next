@@ -1,0 +1,61 @@
+# sim/board make fastfp, run 2: a fastfp.pat whose CRCs match no ROM (mkpat.py
+# --wrong-crc): no patch, quietly (FASTFP 0, no "+FP", the core stays on page 12).
+wait ready
+sleep 2500
+screen OK
+sram 31279 86
+fastfp 0
+ps2 78 f0 78
+wait osd ready
+osd 15  Turbo      1x (0.9 MHz)
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 5a f0 5a
+wait osd ready
+ps2 5a f0 5a
+wait osd ready
+ps2 5a f0 5a
+wait osd ready
+ps2 5a f0 5a
+wait osd ready
+osd 15  Turbo      16x (14.2 MHz)
+ps2 76 f0 76
+wait menu closed
+type 10 A=0:FORI=1TO30:A=A+SIN(I)*SQR(I):NEXT:PRINT"R"A|RUN|
+timeout 1000
+screen R-2.97694942
+fastfp 0
+ps2 78 f0 78
+wait osd ready
+ps2 5a f0 5a
+wait osd ready
+osd 15  Turbo      1x (0.9 MHz)
+ps2 76 f0 76
+wait menu closed
+type CLS:RUN|
+timeout 8000
+screen R-2.97694942
+fastfp 0
+end

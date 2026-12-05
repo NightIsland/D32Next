@@ -23,6 +23,7 @@
 ## Re-run
 - long harness: `make -C tools/fastfp harness` (KEEP=1 resumes; log tools/fastfp/harness_long.log)
 - safe_pc proof + windows: `sh tools/fastfp/safepc.sh` (out/safepc/RESULTS, restart-safe)
+- `cd sim/system && make fastfp` (out_fastfp/summary.txt, speed.txt); `cd sim/board && make fastfp`
 
 ## Gates passed
 - (none yet)

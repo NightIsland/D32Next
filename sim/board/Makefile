@@ -791,6 +791,23 @@ turbo: $(B)/Vks3_board
 	  --script turbo.script --out out/turbo
 	MTOOLS_SKIP_CHECK=1 mtype -i out/turbo/internal.img ::/machines/dragon/d32next.cfg | grep -q '^turbo=0$$'
 	rm -f out/turbo/frames.bin
+# M10.4 fast FP multiply (fastfp.script): fastfp.pat (tools/fastfp/mkpat.py)
+# and d32mon.bin (its patcher) on the internal card: page 19, FASTFP, the
+# Turbo row's "+FP", an FP program at 16x and at 1x = XRoar's result, the
+# swaps; run 2 (fastfp-bad.script): a fastfp.pat matching no ROM CRC is refused
+fastfp: $(B)/Vks3_board
+	rm -rf out/fastfp && mkdir -p out/fastfp/bad
+	python3 $(ROOT)/tools/helper/mkcards.py out/fastfp --roms $(ROOT)/roms --mon $(ROOT)/fw/d32mon.bin
+	cp out/fastfp/internal.img out/fastfp/external.img out/fastfp/bad/
+	python3 $(ROOT)/tools/fastfp/mkpat.py out/fastfp/fastfp.pat
+	python3 $(ROOT)/tools/fastfp/mkpat.py out/fastfp/bad/fastfp.pat --wrong-crc
+	for d in out/fastfp out/fastfp/bad; do MTOOLS_SKIP_CHECK=1 mcopy -i $$d/internal.img $$d/fastfp.pat ::/machines/dragon/fastfp.pat || exit 1; done
+	$(B)/Vks3_board --rom $(ROM) --frames 100000 --sd1 out/fastfp/internal.img:sdsc --fwcfg --sd0 out/fastfp/external.img \
+	  --script fastfp.script --out out/fastfp
+	$(B)/Vks3_board --rom $(ROM) --frames 100000 --sd1 out/fastfp/bad/internal.img:sdsc --fwcfg --sd0 out/fastfp/bad/external.img \
+	  --script fastfp-bad.script --out out/fastfp/bad
+	rm -f out/fastfp/frames.bin out/fastfp/bad/frames.bin
+.PHONY: fastfp
 # M9.2 MMU: mmu.script (menu row MMU -> 512K -> 2 MB, BASIC POKE/PEEK through
 # segment 7), settings mmu=2
 mmu: $(B)/Vks3_board
