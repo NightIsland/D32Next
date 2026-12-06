@@ -31,11 +31,15 @@ stack guard (3072) and MEM_KB stay as they are (user).
 - sim/board snap: run 1 snap.script, run 2 snap-b.script (crafted slots).
 
 ## In progress
-- sim/board snap run 1 (setsid nohup; log sim/board/out/snap.log).
+- Run 1 (snap.script) passed all 102 lines (F5/F6, counter 36%/0%/36%,
+  RUN after load, page save/load, undo) except the page title (fixed, 40
+  cols) and the tb's final lock count (fixed: snapshot loads counted).
+- Run 2 (snap-b.script) by hand: log sim/board/out/snapb.log.
 
 ## Next
-- run 2; rebase on origin/main; gates: `sh tools/gates.sh fw` with
-  FWSCOPE='helper snap' GATES='sim/board:snap'; push; report.
+- If run 2 passes: rebase, then the gate run
+  `FWSCOPE='helper snap' GATES='sim/board:snap' setsid nohup sh tools/gates.sh fw`
+  (~2 h: run 1 ~75 min + run 2); push; report.
 
 ## Commands
 - `cd sim/board && setsid nohup sh -c 'make snap > out/snap.log 2>&1; echo EXIT $? >> out/snap.log' &`
@@ -43,7 +47,7 @@ stack guard (3072) and MEM_KB stay as they are (user).
 - final: `FWSCOPE='helper snap' GATES='sim/board:snap' setsid nohup sh tools/gates.sh fw > sim/gates/fw.log 2>&1 &`
 
 ## Gates passed
-- sim/board helper (manual, 6 Dec)
+- sim/board helper (gates.sh fw tier, 213 s, 6 Dec)
 
 ## Pitfalls
 - A make run inside a run_in_background task dies at the 30 min limit:
