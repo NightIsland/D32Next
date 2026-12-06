@@ -25,8 +25,9 @@
 // in ROM_DIR, "/SFN/SFN" elsewhere on C:, "1:/SFN/SFN" on D:; the page shows
 // "D:" before a ROM on the other card).  No ROM entries are set at first:
 // without a BASIC ROM the menu opens on this page ("Choose your ROM files"
-// in its title bar; an empty row shows "-" while a BASIC ROM is still wanted
-// (a hint on row 7 then), else "optional"; the footer
+// in its title bar; an empty row shows "optional" (DOS, CoCo Ext. BASIC), "-"
+// (CoCo Color BASIC, a hint on row 7 then) or nothing (Dragon 32/64: row 7
+// always says "Add ROM files for each machine you use"); the footer
 // "ENTER: choose  BREAK: go back"; menu_show; it mounts D: too, the first
 // time the menu opens).  Enter on one saves it, reloads the ROMs with a cold reset (as a DOS choice did) and
 // returns to the page.  Dragon:
@@ -189,7 +190,7 @@ static void head(void)                       // the title bar on a cleared scree
 {
     osd_clear(A_BG);
     osd_text(0, 0, OSD_W, " D32Next media", A_BAR);
-    osd_rtext(30, 0, 10, "F11 close ", A_BAR);
+    osd_rtext(24, 0, 16, "NMI+M/F11 close ", A_BAR);
 }
 
 // the ROM choice changed (saved): reload with a cold reset; ok: the status
@@ -241,20 +242,19 @@ static void main_draw(void)
 {
     head();
     if (slot == S_ROMS) {                    // the ROM page: its lines with the chosen files
-        osd_text(0, 0, 30, " Choose your ROM files", A_BAR);   // (over head()'s title; F11 close stays)
+        osd_text(0, 0, 24, " Choose your ROM files", A_BAR);   // (over head()'s title; the close label stays)
         osd_text(1, 1, 1, board_vols[0].label, A_BG);   // "C:/machines/dragon/" (C: = volume 0)
         osd_text(2, 1, 37, ROM_DIR + 1, A_BG);
-        int nob = !*rom_name && (coco || !*d64_name[0]);   // no BASIC ROM set
         for (int r = 0; r < 3; r++) {
             char b[2 * ROMN + 4];
             strcpy(b, !strncmp(RNAME(r), "1:", 2) ? "D:" : "");   // a ROM on the other card ("1:/..")
             strcat(b, basename_(RNAME(r)));
             if (r == 1 && !coco && *d64_name[0]) strcat(strcat(b, " + "), basename_(d64_name[1]));
-            int e = !*RNAME(r);              // empty: "-" (a BASIC ROM still wanted) or "optional"
+            int e = !*RNAME(r);              // empty: CoCo Color BASIC "-", DOS etc. "optional", Dragon 32/64 blank
             osd_text(1, 3 + r, 12, rlab[r + 3 * coco], r == rl ? A_CUR : A_BG);
-            osd_text(13, 3 + r, 26, e && !(nob && r < 2 - coco) ? "optional" : b, r == rl ? A_CUR : e ? A_INFO : A_DIR);
+            osd_text(13, 3 + r, 26, e ? r == 2 || coco && r ? "optional" : coco ? "-" : "" : b, r == rl ? A_CUR : e ? A_INFO : A_DIR);
         }
-        if (nob) osd_text(1, 7, 38, coco ? "Pick Color BASIC to start" : "Pick Dragon 32 or 64: your machine", A_INFO);
+        osd_text(1, 7, 38, !coco ? "Add ROM files for each machine you use" : *rom_name ? "" : "Pick Color BASIC to start", A_INFO);
     } else {
         char b[40];
         if (xadc_text(b)) osd_text(1, 1, 38, b, A_INFO);   // hwfix: FPGA temperature and supplies
@@ -275,7 +275,7 @@ static void main_draw(void)
         else if (r == R_FTAP) v = fasttape ? "on" : "off";
         else if (r == R_BECK) v = becker ? "Pi" : "off";
         else if (r == R_ART) v = art_txt[art_mode];
-        else if (r == R_SNAP) v = "F5 save  F6 load";
+        else if (r == R_SNAP) v = "NMI+5 save  NMI+6 load";
         else if (r == R_ROMS)
             v = HW_ROM & ROM_SA ? "built in (standalone)" : strcat(strcat(strcpy(b, basename_(HW_ROM & ROM_D64 ? d64_name[0] : rom_name)), " + "), basename_(dos_name));
         osd_text(12, y, 27, v, *v || ROW_SLOT(r) >= 0 ? (r == msel ? A_CUR : A_DIR) : a);

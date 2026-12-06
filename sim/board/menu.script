@@ -21,7 +21,7 @@ menu 0
 ps2 78 f0 78
 wait osd ready
 menu 1
-osd 0  D32Next media                F11 close
+osd 0  D32Next media          NMI+M/F11 close
 osd 3  Drive 1    -
 osd 6  Drive 4    -
 osd 7  Tape       -
@@ -34,7 +34,7 @@ frame
 # Enter on Drive 1: the browser opens on the external card's root (dirs first, sorted)
 ps2 5a f0 5a
 wait osd ready
-osd 0  D32Next media                F11 close
+osd 0  D32Next media          NMI+M/F11 close
 osd 1  D:/
 osd 3  <C: boot card>
 osd 4  A long-named directory with sp~/

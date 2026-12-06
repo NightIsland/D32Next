@@ -511,7 +511,7 @@ static void page_help(void)
         "sym [\"f\"]     symbols (NAME EQU $1234)",
         "e a           full-screen memory editor",
         "cols 40|80    OSD columns",
-        "Enter repeats s n d m.  F9 go, F11 media",
+        "Enter repeats.  NMI+9 go, NMI+M media",
     };
     cls(A_N);
     for (int i = 0; i < 21; i++) prow(1 + i, h[i], i ? A_N : A_S);

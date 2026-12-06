@@ -44,7 +44,7 @@ osd 3  Color BASIC bas13.rom
 osd 4  Ext. BASIC  extbas11.rom
 osd 5  DOS ROM     disk11.rom
 osd 6
-osd 0  Choose your ROM files
+osd 0  Choose your ROM files  NMI+M/F11 close
 osd 23  ENTER: choose  BREAK: go back
 attr 3 1 58
 # Enter: the Color BASIC chooser (the 8 KiB files, sorted)

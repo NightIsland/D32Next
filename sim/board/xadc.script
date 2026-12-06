@@ -8,7 +8,7 @@ wait ready
 ps2 78 f0 78
 wait osd ready
 menu 1
-osd 0  D32Next media                F11 close
+osd 0  D32Next media          NMI+M/F11 close
 osd 1  FPGA 43.2 C, VCCINT 1.00 V, AUX 1.80 V
 dump main
 ps2 76 f0 76

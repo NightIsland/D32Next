@@ -332,7 +332,7 @@ void snap(const struct mon_api *api, int op)
     while (!(op & 0x18)) {                     // the page (from the media menu, which is open)
         HW_MENU = 3;
         cls(A_BG);
-        text(0, 0, 40, " D32Next snapshots            F11 close ", A_BAR);
+        text(0, 0, 40, " D32Next snapshots      NMI+M/F11 close ", A_BAR);
         text(1, 1, 38, nfl ? "Load: C: (ROM folder) and D: root" : dir, A_BG);
         for (int i = 0; nfl && i < 19 && top + i < nfl; i++) {
             strcat(strcpy(t, fl[top + i].v == '1' ? "D:" : "C:"), fl[top + i].n);

@@ -383,7 +383,7 @@ the PS/2 name and the Next key name where they differ (`Bksp/DELETE`,
 
 | row                        | shows                                                 | Enter                                             | Backspace               |
 |----------------------------|-------------------------------------------------------|---------------------------------------------------|-------------------------|
-| **Snapshots** (top row)    | F5 save  F6 load                                      | open the Snapshots page (below)                   |                         |
+| **Snapshots** (top row)    | NMI+5 save  NMI+6 load                                | open the Snapshots page (below)                   |                         |
 | **Drive 1** to **Drive 4** | the disk in each drive, or `-`; `RO` = read-only      | choose a disk image                               | eject it                |
 | **Tape**                   | the tape to play; at the right, how far it has played (e.g. `37%`) | choose a `.CAS` file                 | eject it                |
 | **Cart**                   | the cartridge                                         | choose a ROM cartridge file                       | remove it               |
@@ -645,10 +645,12 @@ three lines, each with the file in use:
 | **DOS ROM**: 8 KiB                      | **DOS ROM**: 8 KiB     |
 
 The page is titled **Choose your ROM files**; the footer reads
-`ENTER: choose  BREAK: go back`. While no BASIC ROM is chosen, the BASIC
-lines show `-` and a hint says to pick one (on the Dragon, Dragon 32 or
-Dragon 64: the line you choose sets the machine). Other empty lines show
-`optional`.
+`ENTER: choose  BREAK: go back`, and the title bar shows `NMI+M/F11 close`
+(the screens show the NMI key first: the Next's membrane keyboard has no
+function keys). A line with no file shows `optional` (the DOS ROM, on the
+CoCo also Ext. BASIC), `-` (CoCo Color BASIC, with a hint to pick it) or
+nothing (the Dragon 32 and Dragon 64 lines; a note says to add ROM files for
+each machine you use). The line you choose sets the machine.
 
 Enter on a line lists:
 
