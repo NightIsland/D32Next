@@ -31,15 +31,10 @@ stack guard (3072) and MEM_KB stay as they are (user).
 - sim/board snap: run 1 snap.script, run 2 snap-b.script (crafted slots).
 
 ## In progress
-- Gate run (rebased on 9c18df8, head 06977f3): `FWSCOPE='helper snap'
-  GATES='sim/board:snap' sh tools/gates.sh fw`, log sim/gates/fw.log,
-  results sim/gates/fw.txt (~2 h).  Manual runs passed: run 1 all 102
-  lines, run 2 all 66 lines (fixes since: title width, tb lock/frame counts
-  for load relocks, no empty "snap:" lines).
+- none.  Done: reported to the coordinator (not merged).
 
 ## Next
-- When the gate run passes: push, report.  If it is lost: restart the same
-  command (restart-safe; helper is cached).
+- (merge is the coordinator's)
 
 ## Commands
 - `cd sim/board && setsid nohup sh -c 'make snap > out/snap.log 2>&1; echo EXIT $? >> out/snap.log' &`
@@ -47,7 +42,8 @@ stack guard (3072) and MEM_KB stay as they are (user).
 - final: `FWSCOPE='helper snap' GATES='sim/board:snap' setsid nohup sh tools/gates.sh fw > sim/gates/fw.log 2>&1 &`
 
 ## Gates passed
-- sim/board helper (gates.sh fw tier, 213 s, 6 Dec)
+- gates.sh fw (rebased on 9c18df8, head 06977f3), FWSCOPE='helper snap':
+  PASS sim/board helper 262 s, PASS sim/board snap 4209 s (70 min)
 
 ## Pitfalls
 - A make run inside a run_in_background task dies at the 30 min limit:
