@@ -644,6 +644,12 @@ three lines, each with the file in use:
 | **Dragon 64**: IC17 + IC18, 16 KiB each | **Ext. BASIC**: 8 KiB  |
 | **DOS ROM**: 8 KiB                      | **DOS ROM**: 8 KiB     |
 
+The page is titled **Choose your ROM files**. Two lines under the rows say
+which are needed: on the Dragon, one BASIC ROM (Dragon 32 or Dragon 64; the
+line you choose sets the machine) and the DOS ROM optional; on the CoCo,
+Color BASIC needed, Ext. BASIC and the DOS ROM optional. The footer reads
+`ENTER: choose a file   BREAK: done` (Backspace also goes back).
+
 A line with no ROM chosen shows `-`. Enter on a line lists:
 
 * `none` (DOS ROM line only): no DOS at all;

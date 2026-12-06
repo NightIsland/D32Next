@@ -24,9 +24,10 @@
 // ROM can come from any folder of either card (romsimp: saved as its name
 // in ROM_DIR, "/SFN/SFN" elsewhere on C:, "1:/SFN/SFN" on D:; the page shows
 // "D:" before a ROM on the other card).  No ROM entries are set at first:
-// without a BASIC ROM the menu opens on this page ("Choose your ROM files",
-// menu_show; it mounts D: too, the first time the menu opens).  Enter on
-// one saves it, reloads the ROMs with a cold reset (as a DOS choice did) and
+// without a BASIC ROM the menu opens on this page ("Choose your ROM files"
+// in its title bar; rows 7-8 say which ROMs are needed or optional, the footer
+// "ENTER: choose a file   BREAK: done"; menu_show; it mounts D: too, the first
+// time the menu opens).  Enter on one saves it, reloads the ROMs with a cold reset (as a DOS choice did) and
 // returns to the page.  Dragon:
 // the Dragon 32 line makes the machine a Dragon 32, the Dragon 64 line a D64;
 // the IC18 file is the chosen IC17 name with its last '1' made '2' (d64_1.rom
@@ -239,6 +240,7 @@ static void main_draw(void)
 {
     head();
     if (slot == S_ROMS) {                    // the ROM page: its lines with the chosen files
+        osd_text(0, 0, 30, " Choose your ROM files", A_BAR);   // (over head()'s title; F11 close stays)
         osd_text(1, 1, 1, board_vols[0].label, A_BG);   // "C:/machines/dragon/" (C: = volume 0)
         osd_text(2, 1, 37, ROM_DIR + 1, A_BG);
         for (int r = 0; r < 3; r++) {
@@ -249,6 +251,8 @@ static void main_draw(void)
             osd_text(1, 3 + r, 12, rlab[r + 3 * coco], r == rl ? A_CUR : A_BG);
             osd_text(13, 3 + r, 26, b, r == rl ? A_CUR : A_DIR);
         }
+        osd_text(1, 7, 38, coco ? "Color BASIC: needed" : "Dragon 32 or 64: one is needed", A_INFO);
+        osd_text(1, 8, 38, coco ? "Ext. BASIC, DOS ROM: optional" : "DOS ROM: optional", A_INFO);
     } else {
         char b[40];
         if (xadc_text(b)) osd_text(1, 1, 38, b, A_INFO);   // hwfix: FPGA temperature and supplies
@@ -278,7 +282,7 @@ static void main_draw(void)
     }
     osd_text(1, 21 + coco, 38, rom_msg, A_INFO);   // (the CoCo's rows reach row 21: in the status row)
     if (status[0] || *cfg_err) osd_text(1, 22, 38, *cfg_err ? cfg_err : status, A_INFO);
-    osd_text(1, 23, 38, slot == S_ROMS ? "Enter ok  Bksp/DELETE back  Esc/BREAK" : "Enter ok  Bksp/DELETE eject  Esc/BREAK", A_INFO);
+    osd_text(1, 23, 38, slot == S_ROMS ? "ENTER: choose a file   BREAK: done" : "Enter ok  Bksp/DELETE eject  Esc/BREAK", A_INFO);
     con_puts("osd ready\n");
 }
 
@@ -534,6 +538,6 @@ void menu_show(void)                         // the menu opens: D: is mounted no
     other = mounted[1];
     slot = rom_err ? S_ROMS : -1;            // no BASIC ROM (first start): the ROM page
     nf = 0;
-    status = rom_err ? "Choose your ROM files" : "";
+    status = "";
     main_draw();
 }

@@ -44,7 +44,10 @@ osd 3  Color BASIC bas13.rom
 osd 4  Ext. BASIC  extbas11.rom
 osd 5  DOS ROM     disk11.rom
 osd 6
-osd 23  Enter ok  Bksp/DELETE back  Esc/BREAK
+osd 0  Choose your ROM files
+osd 7  Color BASIC: needed
+osd 8  Ext. BASIC, DOS ROM: optional
+osd 23  ENTER: choose a file   BREAK: done
 attr 3 1 58
 # Enter: the Color BASIC chooser (the 8 KiB files, sorted)
 ps2 5a f0 5a
