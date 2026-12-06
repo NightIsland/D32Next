@@ -10,7 +10,7 @@ wait rom: 0:/machines/dragon/ not chosen
 wait ready
 wait osd ready
 menu 1
-osd 0  Choose your ROM files
+osd 0  Choose your ROM files        F11 close
 # Backspace: the main screen; twelve times Down: Turbo; Enter: not saved
 ps2 66 f0 66
 wait osd ready

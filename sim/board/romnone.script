@@ -12,7 +12,7 @@ osd 3  Dragon 32   -
 osd 4  Dragon 64   -
 osd 5  DOS ROM     optional
 osd 21  BASIC: not chosen
-osd 0  Choose your ROM files
+osd 0  Choose your ROM files        F11 close
 osd 7  Pick Dragon 32 or 64: your machine
 frame
 ps2 76 f0 76
@@ -22,7 +22,7 @@ ps2 78 f0 78
 wait osd ready
 menu 1
 osd 3  Dragon 32   -
-osd 0  Choose your ROM files
+osd 0  Choose your ROM files        F11 close
 osd 7  Pick Dragon 32 or 64: your machine
 # Backspace: the main screen
 ps2 66 f0 66

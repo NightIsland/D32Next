@@ -18,6 +18,6 @@ Gate log dir sim/gates did not exist at first try: mkdir -p sim/gates.
 ## Re-run
 `FWSCOPE='helper roms' GATES='sim/board:roms' sh tools/gates.sh fw`
 ## Gates passed
-none yet
+helper PASS (stack 1360 of 3696 earlier run); roms: see below
 ## Pitfalls
 - never git add the `roms` symlink; push branch romtxt only.

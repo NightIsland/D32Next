@@ -10,7 +10,7 @@ wait rom: 0:/machines/dragon/ not chosen
 wait ready
 wait osd ready
 menu 1
-osd 0  Choose your ROM files
+osd 0  Choose your ROM files        F11 close
 attr 3 1 58
 ps2 5a f0 5a
 wait osd ready
