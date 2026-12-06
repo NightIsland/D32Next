@@ -68,10 +68,10 @@ static int key_ev(uint32_t ev)                 // one HW_KBD event -> menu key
 static int next_key(void) { return key_ev(HW_KBD); }
 
 // ---- M11: the CPU debug monitor overlay ---------------------------------------
-static struct mon_api mon_api = { bd_open, bd_read, bd_write, bd_size, bd_close, media_poll,
-                                  menu_show, menu_key, key_ev, con_puts, 0, 0 };
-static int mon_ok;
-#define MON_HDR ((const struct mon_hdr *)(SRAM + MON_BASE))
+struct mon_api mon_api = { bd_open, bd_read, bd_write, bd_size, bd_close, media_poll, menu_show, menu_key, key_ev, con_puts,
+                           bd_list, media_init, media_mount, media_eject, media_rewind, media_save, media_roms, crc32,
+                           &media_msg, &fastfp, &fp_new, &fp_crc, 0, 0 };
+int mon_ok;
 static void mon_load(void)
 {
     char path[48];
@@ -89,69 +89,8 @@ static void mon_load(void)
     mon_api.ntsc = coco && !(HW_ROM & ROM_COCOPAL);
 }
 
-// ---- testbench requests ----------------------------------------------------
-
-#define WT_PATH "1:/A long-named directory with spaces/Written by D32Next.txt"
-#define WT_SIZE  3200                          // 100 lines of 32 bytes
-static char wt_byte(uint32_t i)
-{
-    static const char l[] = "D32Next FatFs write test, #000\r\n";
-    uint32_t n = i / 32, c = i % 32;
-    return c == 27 ? '0' + n / 100 : c == 28 ? '0' + n / 10 % 10 : c == 29 ? '0' + n % 10 : l[c];
-}
-
-static void write_test(void)
-{
-    char buf[700];                             // uneven chunks across sectors
-    const char *r = "ok";
-    int h = bd_open(WT_PATH, BD_CREATE | BD_WRITE);
-    if (h < 0) r = "create failed";
-    else {
-        for (uint32_t o = 0; o < WT_SIZE; o += sizeof buf) {
-            uint32_t n = WT_SIZE - o < sizeof buf ? WT_SIZE - o : sizeof buf;
-            for (uint32_t i = 0; i < n; i++) buf[i] = wt_byte(o + i);
-            if (bd_write(h, o, buf, n) != (int)n) r = "write failed";
-        }
-        if (bd_close(h)) r = "close failed";
-        h = bd_open(WT_PATH, BD_READ);
-        if (h < 0) r = "reopen failed";
-        else {
-            if (bd_size(h) != WT_SIZE) r = "size differs";
-            for (uint32_t o = 0; o < WT_SIZE; o += sizeof buf) {
-                uint32_t n = WT_SIZE - o < sizeof buf ? WT_SIZE - o : sizeof buf;
-                if (bd_read(h, o, buf, n) != (int)n) r = "read failed";
-                for (uint32_t i = 0; i < n; i++) if (buf[i] != wt_byte(o + i)) r = "read back differs";
-            }
-            bd_close(h);
-        }
-    }
-    con_puts("wrtest: ");
-    con_puts(r);
-    con_putc(' ');
-    con_dec(WT_SIZE);
-    con_putc('\n');
-}
-
-// SRAM window: byte, halfword and word stores and loads at 2 MiB (page 128,
-// drive 2's slot: run before any mount) -> the testbench checks the SRAM model too
-static void sram_test(void)
-{
-    volatile uint8_t *b = SRAM + 0x200000;
-    volatile uint16_t *h = (volatile uint16_t *)(SRAM + 0x200100);
-    volatile uint32_t *w = (volatile uint32_t *)(SRAM + 0x200200);
-    int bad = 0;
-    for (int i = 0; i < 256; i++) b[i] = (uint8_t)(i * 7 + 3);
-    for (int i = 0; i < 128; i++) h[i] = (uint16_t)(i * 0x1357 + 0x2468);
-    for (int i = 0; i < 64; i++) w[i] = 0x01020304u * i ^ 0xa5c3e1f0u;
-    for (int i = 0; i < 256; i++) bad += b[i] != (uint8_t)(i * 7 + 3);
-    for (int i = 0; i < 128; i++) bad += h[i] != (uint16_t)(i * 0x1357 + 0x2468);
-    for (int i = 0; i < 64; i++) bad += w[i] != (0x01020304u * i ^ 0xa5c3e1f0u);
-    for (int i = 0; i < 256; i++) bad += ((volatile uint8_t *)w)[i] != (uint8_t)((0x01020304u * (i / 4) ^ 0xa5c3e1f0u) >> (8 * (i & 3)));
-    con_puts("sramtest: ");
-    con_puts(bad ? "FAIL " : "ok ");
-    con_dec(bad);
-    con_putc('\n');
-}
+// ---- testbench requests (snap2: the write test and the SRAM test are in the
+// overlay, mon.h test) ---------------------------------------------------------
 
 // raw block write/read on the other card (D:), LBA 80000 (free space of
 // the test image): the SD driver's CMD24/CMD17 path without FatFs
@@ -176,7 +115,7 @@ int main(void)
     // in its page (kept in SRAM) sd.c starts the core anyway HOLD_CAP from
     // here (card slow: media_roms reloads later, docs/MEDIA.md M5d)
     while (HW_ROM & ROM_BUSY) ;
-    memset(mslot, 0, M_SLOTS * sizeof mslot[0]);   // (in SRAM, kept over a core reboot)
+    memset(mslot, 0, 0x700);                   // the slots and the tape counter (in SRAM, kept over a core reboot)
     if ((coco = HW_ROM >> 6 & 1)) art_mode = HW_VIDEO & 3;   // M7: CoCo bitstream; the board's default artefacts (NTSC: on)
     if (rom_known(HW_ROMCRC, coco ? 7 : 0)) hold_t0 = HW_TIMER | 1;
     con_puts("D32Next helper firmware\n");
@@ -239,29 +178,31 @@ int main(void)
     con_dec(n);
     con_putc('\n');
     media_init(0); hold_t0 = 0;                // the ROM choice first (the core waits)
+    mon_load();
     uint32_t t = HW_TEST;
-    if (t & 1) write_test();
-    if (t & 2) sram_test();
+    if (mon_ok && (t & 3)) MON_HDR->test(&mon_api, t);
     if (t & 4) raw_test();
     media_init(1);
-    mon_load();
     con_puts("ready\n");
     int was = 0;
     for (;;) {
         media_poll();
-        if (fp_new && mon_ok) { fp_new = 0; fastfp = (MR(0x021) = MON_HDR->fastfp(&mon_api, fp_crc, rom_dir)) != 0; }   // M10.4 (media.c)
+        if (fp_new && mon_ok) { fp_new = 0; fastfp = (MR(0x021) = MON_HDR->fastfp(&mon_api, fp_crc, rom_dir, 1)) != 0; }   // M10.4 (media.c)
         uint32_t mn = HW_MENU;
         int open = mn & 1;
-        // M11: F9 / NMI+9, or a stop at a breakpoint (DCTL [0]) with the menu closed
-        if (!open && ((mn & 2) || (MR(0x080) & 1))) {
-            if (mon_ok) MON_HDR->entry(&mon_api);
-            else HW_MENU = mn & ~2u;
+        // M11: F9 / NMI+9, or a stop at a breakpoint (DCTL [0]) with the menu closed;
+        // snap2: F5 / F6 (MENU [3], [4]), menu open or not
+        if ((mn & 0x18) || (!open && ((mn & 2) || (MR(0x080) & 1)))) {
+            if (!mon_ok) HW_MENU = mn & ~2u;       // (writes 1 to [4:3]: cleared)
+            else if (mn & 0x18) MON_HDR->snap(&mon_api, mn & 0x18);
+            else MON_HDR->entry(&mon_api);
             continue;
         }
         if (open != was) {
             was = open;
             if (!open) { con_puts("menu closed\n"); continue; }
             while (HW_KBD & KEV_VALID) ;           // drop stale events
+            if (mon_ok) MON_HDR->snap(&mon_api, 0);   // snap2: the tape counter
             menu_show();
         }
         if (!open) continue;

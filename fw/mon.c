@@ -16,9 +16,7 @@
 static const struct mon_api *A;
 static const struct dbg_ops *D = &dbg_hw;
 static void entry(const struct mon_api *api);
-static uint32_t fastfp(const struct mon_api *api, uint32_t crc, const char *dir);
-extern char __bss_start[], __bss_end[], __ovl_end[];
-__attribute__((section(".header"), used)) const struct mon_hdr mon_hdr = { MON_MAGIC, BUILD_ID, (uint32_t)__ovl_end, entry, fastfp };
+__attribute__((section(".header"), used)) const struct mon_hdr mon_hdr = { MON_MAGIC, BUILD_ID, (uint32_t)__ovl_end, entry, fp_patch, snap, test };
 
 enum { A_N = ATTR(C_WHITE, C_BLUE), A_H = ATTR(C_YELLOW, C_BLUE), A_C = ATTR(C_BLUE, C_WHITE),
        A_S = ATTR(C_BLACK, C_CYAN), A_E = ATTR(C_WHITE, C_RED) };
@@ -43,7 +41,9 @@ static uint16_t aaddr;
 // ---- symbols (sym "f": NAME EQU $1234 lines, asm6809 -s / lwasm --symbol-dump) --------
 #define N_SYM 512
 #define SYM_MAGIC 0x53594d31u                   // "SYM1": sym[] holds nsym symbols
-__attribute__((section(".noinit"))) static struct { char n[16]; uint16_t v; } sym[N_SYM];
+// snap2: in SRAM outside the overlay, the frame buffer's unused lines (buffer 0, lines
+// 288-511: 0x0D2000-0x0DFFFF, media.c map), kept from one entry to the next like .noinit
+#define sym ((struct { char n[16]; uint16_t v; } *)(0x40000000u + 0x0D2000u))
 __attribute__((section(".noinit"))) static uint32_t sym_magic;
 __attribute__((section(".noinit"))) static int nsym;   // kept from one entry to the next
 __attribute__((section(".noinit"))) static int w80set; // cols 80 (kept too)
@@ -76,7 +76,6 @@ static void say(const char *s) { strncpy(msg, s, 79); msg[79] = 0; }
 static int byte(uint16_t a) { return D->peek(a); }
 
 // ---- keyboard: HW_KBD events -> ASCII (or K_* specials) -------------------------
-enum { KY_RET = 13, KY_BS = 8, KY_TAB = 9, KY_ESC = 27, KY_UP = 0x80, KY_DN, KY_LF, KY_RT, KY_PGUP, KY_PGDN };
 static uint8_t ps2_sh, ps2_e0, ps2_f0, m_caps, m_sym;
 static uint8_t held[64 + 7];              // keys down: PS/2 (E0 << 8 | code) & 511, then membrane 512 + index
 static const uint8_t ps2_c[] = { 0x0e, 0x15, 0x16, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26,
@@ -89,10 +88,10 @@ static const char mem_ch[40] = { 0, 'z', 'x', 'c', 'v', 'a', 's', 'd', 'f', 'g',
     '1', '2', '3', '4', '5', '0', '9', '8', '7', '6', 'p', 'o', 'i', 'u', 'y', 0, 'l', 'k', 'j', 'h', ' ', 0, 'm', 'n', 'b' };
 static const char sym_ch[40] = { 0, ':', 0, '?', '/', '~', '|', '\\', '{', '}', 0, 0, 0, '<', '>',
     '!', '@', '#', '$', '%', '_', ')', '(', '\'', '&', '"', ';', 0, ']', '[', 0, '=', '+', '-', '^', 0, 0, '.', ',', '*' };
-static int any_held(void) { for (unsigned i = 0; i < sizeof held; i++) if (held[i]) return 1; return 0; }
+int any_held(void) { for (unsigned i = 0; i < sizeof held; i++) if (held[i]) return 1; return 0; }
 static void hold(int i, int dn) { if (dn) held[i >> 3] |= 1 << (i & 7); else held[i >> 3] &= ~(1 << (i & 7)); }
 
-static int key(void)
+int key(void)
 {
     uint32_t ev = HW_KBD;
     if (!(ev & KEV_VALID)) return 0;
@@ -246,7 +245,7 @@ static int bytes(uint8_t *b, int max)
 // attribute's background is not gat's ----------------------------------------------
 static int w80;                               // the OSD is in 80 columns
 static uint8_t gat;
-static void text(int x, int y, int w, const char *s, uint8_t a)
+void text(int x, int y, int w, const char *s, uint8_t a)
 {
     for (int i = 0; i < w; i++, x++) {
         int c = *s ? *s++ : ' ';
@@ -254,7 +253,7 @@ static void text(int x, int y, int w, const char *s, uint8_t a)
         else OSD_CELL[y * 40 + x] = (uint32_t)a << 8 | c;
     }
 }
-static void cls(uint8_t a)
+void cls(uint8_t a)
 {
     uint32_t v = w80 ? 0x2020u | ((a >> 4) != (gat >> 4)) * 0x8080u : (uint32_t)a << 8 | ' ';
     for (int i = 0; i < 40 * OSD_H; i++) OSD_CELL[i] = v;
@@ -1058,8 +1057,9 @@ static void media_menu(void)                   // F11 inside the monitor: the me
 // whose rom_crc is crc (the resident's BASIC CRC: Dragon the BASIC / IC17
 // file, CoCo Colour BASIC) is written over a copy of page 12 at page 19
 // (ks3_board FP_PAGE).  The resident has set FASTFP = 0 before (the core does
-// not run page 19 now) and sets it to the result.
-static uint32_t fastfp(const struct mon_api *api, uint32_t crc, const char *dir)
+// not run page 19 now) and sets it to the result.  wr = 0 (snap2, a snapshot's
+// check): only whether the file has a section for crc; nothing is written.
+uint32_t fp_patch(const struct mon_api *api, uint32_t crc, const char *dir, int wr)
 {
     static uint32_t b[512];                   // (in SRAM, the overlay's .bss)
     char path[48];
@@ -1076,8 +1076,8 @@ static uint32_t fastfp(const struct mon_api *api, uint32_t crc, const char *dir)
         uint32_t a = (q[1] >> 16) - 0x8000;
         if (q + 3 + (q[2] + 3) / 4 > b + n / 4 - 1) return 0;
         if (*q != crc || a + q[2] > 16384) continue;
-        for (uint32_t i = 0; i < 4096; i++) ((volatile uint32_t *)SRAM)[0x04c000 / 4 + i] = ((volatile uint32_t *)SRAM)[0x030000 / 4 + i];
-        for (uint32_t i = 0; i < q[2]; i++) SRAM[0x04c000 + a + i] = ((uint8_t *)(q + 3))[i];
+        for (uint32_t i = 0; i < 4096u * wr; i++) ((volatile uint32_t *)SRAM)[0x04c000 / 4 + i] = ((volatile uint32_t *)SRAM)[0x030000 / 4 + i];
+        for (uint32_t i = 0; i < q[2] * wr; i++) SRAM[0x04c000 + a + i] = ((uint8_t *)(q + 3))[i];
         v = 1u << 16 | (q[1] & 0xffff);
     }
     return v;
@@ -1086,7 +1086,7 @@ static uint32_t fastfp(const struct mon_api *api, uint32_t crc, const char *dir)
 static void entry(const struct mon_api *api)
 {
     if (!(MR(0x80) & 1)) MR(0x80) = 1;        // F9: stop at once (BRK), whatever the overlay's size
-    for (char *p = __bss_start; p < __bss_end; p++) *p = 0;   // (bss persists in SRAM otherwise)
+    for (char *p = __bss_start; p < __bss_end; p++) *p = 0;   // (bss persists in SRAM otherwise; snap.c too)
     if (sym_magic != SYM_MAGIC) { sym_magic = SYM_MAGIC; nsym = 0; w80set = 0; }
     A = api;
     HW_MENU = 1 | 4;                           // OSD and keys, no pause: the debug unit holds the core

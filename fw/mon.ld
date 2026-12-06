@@ -2,7 +2,7 @@
    SRAM at MON_BASE through the helper's SRAM window (0x4000_0000 + byte
    address); the header first, .bss after the image (cleared by the entry),
    then .noinit (kept). */
-MEMORY { ovl (rwx) : ORIGIN = 0x40114000, LENGTH = 0xC000 }
+MEMORY { ovl (rwx) : ORIGIN = 0x40112000, LENGTH = 0xE000 }
 ENTRY(mon_hdr)
 SECTIONS {
     .header : { KEEP(*(.header)) } > ovl

@@ -20,7 +20,11 @@
 //   page   47      cartridge image, 16 KiB             0x0BC000-0x0BFFFF
 //   pages  48-71   frame buffer (VIDEO_FB builds)      0x0C0000-0x11FFFF; its
 //                  third buffer uses only 0x100000-0x111FFF (288 lines), so
-//   pages  69-71   from 0x114000: the debug monitor overlay (M11, mon.h)
+//   pages  68-71   from 0x112000: the debug monitor overlay (M11, mon.h; 56 KiB
+//                  from 0x112000 since snap2, was 48 KiB from 0x114000).  snap2:
+//                  buffers 0 and 1 leave lines 288-511 unused too: 0x0D2000
+//                  the monitor's symbol table (9 KiB, mon.c), 0x0F2000 the
+//                  snapshot work areas (6 KiB, snap.c)
 //   pages  72-255  drives 1-4, 46 pages (736 KiB) each 0x120000 + d * 0xB8000
 //   M9.2: MMU RAM 2 MB = pages 128-255 (drive 1 only), 512K = pages 224-255
 //   (drives 1-3); M_DRIVES
@@ -55,7 +59,7 @@ static char path[ROMN + 24];                  // ROM_DIR d32next.cfg (the settin
 
 #define SLOT_DRV(d)  (0x120000u + (uint32_t)(d) * 0xB8000u)
 // M11: the monitor overlay sits between the frame buffer's used lines and drive 1
-_Static_assert(MON_BASE >= 0x112000u && MON_BASE + MON_MAX <= SLOT_DRV(0), "monitor overlay overlaps the SRAM map");
+_Static_assert(MON_BASE >= 0x112000u /* ks3_board ff_push: fy < VIS_L */ && MON_BASE + MON_MAX <= SLOT_DRV(0), "monitor overlay overlaps the SRAM map");
 #define DRV_MAX      0xB8000u
 #define SLOT_TAPE    0x058000u
 #define TAPE_MAX     0x064000u
@@ -69,7 +73,7 @@ _Static_assert(MON_BASE >= 0x112000u && MON_BASE + MON_MAX <= SLOT_DRV(0), "moni
 #define WB_IDLE      (2 * TIMER_HZ)        // write-back after 2 s without new writes
 #define POLL         (TIMER_HZ / 20)
 
-_Static_assert(M_SLOTS * sizeof mslot[0] <= 0x700, "media slots exceed their SRAM area");
+_Static_assert(M_SLOTS * sizeof mslot[0] <= SLOT_TCTR - SLOT_MSLOT, "media slots exceed their SRAM area");
 const char *media_msg = "", *cfg_err = "";
 static uint32_t ctrl;                      // CTRL shadow
 static uint8_t tape_unseen;                // tape ejected, the core hasn't run since
@@ -541,6 +545,11 @@ int rom_known(uint32_t crc, int kind)
 static const uint32_t nt[16] = { 0x00000000, 0x1db71064, 0x3b6e20c8, 0x26d930ac, 0x76dc4190, 0x6b6b51f4,
     0x4db26158, 0x5005713c, 0xedb88320, 0xf00f9344, 0xd6d6a3e8, 0xcb61b38c, 0x9b64c2b0, 0x86d3d2d4,
     0xa00ae278, 0xbdbdf21c };                 // CRC-32 (zlib), a nibble at a time
+uint32_t crc32(uint32_t c, const volatile uint8_t *p, uint32_t n)   // (also the snapshots': mon.h)
+{
+    while (n--) { c ^= *p++; c = c >> 4 ^ nt[c & 15]; c = c >> 4 ^ nt[c & 15]; }
+    return c;
+}
 
 // tapefast (1 Dec): fast tape loading, XRoar 1.12.1's tape "fast" ROM
 // intercepts (rtl/cas_fast.v; docs/investigations/tape-fast.md).  As XRoar,
@@ -558,9 +567,10 @@ void tape_fast(void)
                                   0x00b50aaa, 0x6270955a, 0x54368805, 0xd8f4d15e, 0xd918156e, 0xd11b1c96 };
     const volatile uint8_t *r = SRAM + PG_ROM + coco * 8192, *t = SRAM + SLOT_TAPE, *e = t + MR(0x01e);
     uint32_t c = ~0u, c2 = ~0u, ok = 0, n = mslot[M_TAPE].size, p = 0;
-    for (uint32_t i = 0; fasttape && i < 16384u >> coco; i++) { c ^= r[i];   // (~35 ms over SRAM: only when on)
-        c = c >> 4 ^ nt[c & 15]; c = c >> 4 ^ nt[c & 15];
-        if (machine64) { c2 ^= SRAM[PG_ROM2 + i]; c2 = c2 >> 4 ^ nt[c2 & 15]; c2 = c2 >> 4 ^ nt[c2 & 15]; } }
+    if (fasttape) {                            // (~35 ms over SRAM: only when on)
+        c = crc32(c, r, 16384u >> coco);
+        if (machine64) c2 = crc32(c2, SRAM + PG_ROM2, 16384);
+    }
     for (int i = coco * 7; i < 7 + coco * 6; i++) ok |= ~c == k[i];
     ok |= (~c2 == 0x17893a42u) << 2;
     if (e != t) {                              // the first entry after the bit timings (cas_player.v)
@@ -617,10 +627,8 @@ int media_roms(int force)                      // force: the menu changed the ch
                 if (bd_read(h, o, buf, HBUF_SIZE) != HBUF_SIZE) { why = "read error"; break; }
                 for (uint32_t i = 0; i < HBUF_SIZE / 4; i++)   // (a running core reads the pages: stop it first)
                     if (SRAMW[(base + o) / 4 + i] != buf[i]) { if (pz > 1) pz = core_stop(); SRAMW[(base + o) / 4 + i] = buf[i]; }
-                for (uint32_t i = 0; i < HBUF_SIZE; i++) {
-                    c ^= ((uint8_t *)buf)[i]; c = c >> 4 ^ nt[c & 15]; c = c >> 4 ^ nt[c & 15];
-                    if (k == 1) { cc ^= ((uint8_t *)buf)[i]; cc = cc >> 4 ^ nt[cc & 15]; cc = cc >> 4 ^ nt[cc & 15]; }
-                }
+                c = crc32(c, (uint8_t *)buf, HBUF_SIZE);
+                if (k == 1) cc = crc32(cc, (uint8_t *)buf, HBUF_SIZE);
                 if (!ps) fc = ~c;
             }
         if (h >= 0) bd_close(h);

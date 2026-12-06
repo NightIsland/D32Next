@@ -20,6 +20,7 @@ struct mslot {
 // helper buffers in SRAM page 14 (M5h; the config block is its first 256 B)
 #define SLOT_MSLOT  0x038100u          // the media slots (tapefast, 1 Dec: out of the helper's BRAM), < 1792 B
 #define mslot ((struct mslot *)(SRAM + SLOT_MSLOT))   // (cleared by main() at start-up)
+#define SLOT_TCTR   0x0387F0u          // snap2: the tape counter text (the overlay writes it, menu.c shows it), 16 B
 #define SLOT_HBUF   0x038800u          // media transfer buffer, 2 KiB
 #define HBUF_SIZE   2048u
 #define SLOT_ENTS   0x039000u          // menu entry list (menu.c), < 7 KiB
@@ -68,3 +69,4 @@ extern uint8_t rom_err;                // no usable BASIC ROM (rom_msg says whic
 int  rom_known(uint32_t crc, int kind); // a known-good image: CRC-32; 0 D32 BASIC, 1 D64 IC17, 2 D64 IC18, 3 DOS
 void media_save(void);                 // write the settings file (M7: exported for the menu)
 int  media_roms(int force);            // load the chosen ROMs; restart the Dragon if they changed (or force)
+uint32_t crc32(uint32_t c, const volatile uint8_t *p, uint32_t n);   // zlib CRC-32: state c (~0 at the start) over n bytes
