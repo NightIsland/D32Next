@@ -49,7 +49,7 @@ wait rom: 1:/ROMS/D32.ROM e3879310
 wait rom: loaded, reset
 wait osd ready
 osd 3  Dragon 32   D:D32.ROM
-osd 5  DOS ROM     -
+osd 5  DOS ROM     optional
 osd 21  DOS: not chosen, no DOS
 ps2 76 f0 76
 wait menu closed

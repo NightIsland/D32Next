@@ -46,9 +46,7 @@ osd 4  Dragon 64   d64_1.rom + d64_2.rom
 osd 5  DOS ROM     ddos10.rom
 osd 6
 osd 0  Choose your ROM files
-osd 7  Dragon 32 or 64: one is needed
-osd 8  DOS ROM: optional
-osd 23  ENTER: choose a file   BREAK: done
+osd 23  ENTER: choose  BREAK: go back
 attr 3 1 58
 # Enter: the Dragon 32 chooser (the 16 KiB files, sorted)
 ps2 5a f0 5a
