@@ -24,15 +24,30 @@ stack guard (3072) and MEM_KB stay as they are (user).
   the API entries.  sim/board helper's card gets d32mon.bin (--mon).
 
 ## Done
-- (step 0 analysis)
+- Space (above); fw/snap.c (save/load/page/F5/F6/tape counter/undo/fast FP
+  rule); resident hooks; helper gate PASS (menu.script: row 6 = d32mon.bin).
+- Docs: GUIDE (keys, menu, Snapshots), BOARD/MEDIA SRAM map, snapshots.md
+  "Phase 2 as built"; tools/snap/d32s.py (check / craft .D32S).
+- sim/board snap: run 1 snap.script, run 2 snap-b.script (crafted slots).
 
 ## In progress
+- sim/board snap run 1 (setsid nohup; log sim/board/out/snap.log).
 
 ## Next
-- resident hooks, fw/snap.c, sim/board snap test, docs.
+- run 2; rebase on origin/main; gates: `sh tools/gates.sh fw` with
+  FWSCOPE='helper snap' GATES='sim/board:snap'; push; report.
 
 ## Commands
+- `cd sim/board && setsid nohup sh -c 'make snap > out/snap.log 2>&1; echo EXIT $? >> out/snap.log' &`
+  (a run takes ~1 h: the board sim is ~1/140 real time; keep a waiter)
+- final: `FWSCOPE='helper snap' GATES='sim/board:snap' setsid nohup sh tools/gates.sh fw > sim/gates/fw.log 2>&1 &`
 
 ## Gates passed
+- sim/board helper (manual, 6 Dec)
 
 ## Pitfalls
+- A make run inside a run_in_background task dies at the 30 min limit:
+  use setsid nohup + a waiter.  The tb's stdout is buffered: stdbuf -oL.
+- Don't press F11 during the 1 s toast after F5 (the hotkey toggles the
+  menu bit the overlay set): the scripts sleep 1500 after "Saved".
+- Kill only by PID (no pkill -f).

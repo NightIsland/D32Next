@@ -1,0 +1,73 @@
+# sim/board make snap, run 2 (snap.script's files on cards without TEST.DSK,
+# with fastfp.pat: page 19 made at start-up, FASTFP valid).  Slot 4 (fp_on =
+# 1, a BASIC CRC fastfp.pat has no section for) is refused; slot 3 (fp_on =
+# 1, this ROM) asks "Drive 1: TEST.DSK missing", Enter loads it with drive 1
+# empty: fp_on and FASTFP as needed, the tape at its position, the program
+# there; "Undo last load" brings back the state before (fp_on 0, no program).
+wait ready
+sleep 2500
+screen OK
+fastfp 184dc
+ps2 78 f0 78
+wait osd ready
+ps2 e0 75 e0 f0 75
+wait osd ready
+ps2 5a f0 5a
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 5a f0 5a
+wait osd ready
+ps2 4b f0 4b
+wait snap: Fast FP: no patch for its ROM
+wait osd ready
+osd 22  Fast FP: no patch for its ROM
+ps2 e0 75 e0 f0 75
+wait osd ready
+ps2 5a f0 5a
+wait osd ready
+ps2 4b f0 4b
+wait osd ready
+osd 10 Drive 1: TEST.DSK missing
+osd 11 Enter continue  Esc cancel
+ps2 5a f0 5a
+wait snap: Loaded
+wait menu closed
+fastfp 384dc
+sleep 300
+ps2 78 f0 78
+wait osd ready
+osd 3  Drive 1    -
+osd 7  Tape       TEST.CAS                36%
+ps2 76 f0 76
+wait menu closed
+type RUN|
+screen TAPE OK 42
+# Undo last load: Up, Enter on the page, Down x6, Enter
+ps2 78 f0 78
+wait osd ready
+ps2 e0 75 e0 f0 75
+wait osd ready
+ps2 5a f0 5a
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 5a f0 5a
+wait snap: Undo: loaded
+wait menu closed
+fastfp 184dc
+end

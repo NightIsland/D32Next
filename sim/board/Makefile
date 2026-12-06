@@ -819,11 +819,25 @@ SNAP_MT := MTOOLS_SKIP_CHECK=1
 snap: $(B)/Vks3_board
 	rm -rf out/snap && mkdir -p out/snap/b
 	python3 $(ROOT)/tools/helper/mkcards.py out/snap --roms $(ROOT)/roms --mon $(ROOT)/fw/d32mon.bin
-	printf 'drive1=1:/DISKS/TEST.DSK|TEST.DSK\ntape=1:/TAPES/TEST.CAS|TEST.CAS\n' >> out/snap/d32next.cfg
+	printf 'fasttape=1\ndrive1=1:/DISKS/TEST.DSK|TEST.DSK\ntape=1:/TAPES/TEST.CAS|TEST.CAS\n' >> out/snap/d32next.cfg
 	$(SNAP_MT) mcopy -o -i out/snap/internal.img out/snap/d32next.cfg ::/machines/dragon/d32next.cfg
 	cp out/snap/internal.img out/snap/external.img out/snap/d32next.cfg out/snap/b/
-	$(B)/Vks3_board --rom $(ROM) --frames 100000 --sd1 out/snap/internal.img:sdsc --fwcfg --sd0 out/snap/external.img \
-	  --script snap.script --out out/snap
+	stdbuf -oL $(B)/Vks3_board --rom $(ROM) --frames 100000 --sd1 out/snap/internal.img:sdsc --fwcfg --sd0 out/snap/external.img \
+	  --script snap.script --no-ce --out out/snap
+	cd out/snap && $(SNAP_MT) mcopy -o -i internal.img ::/machines/dragon/slot1.d32s ::/machines/dragon/slot2.d32s \
+	  ::/machines/dragon/undo.d32s ::/machines/dragon/d32next.cfg . && cat d32next.cfg
+	python3 $(ROOT)/tools/snap/d32s.py out/snap/slot1.d32s --want fp_on=0 --want tape.pos=317 \
+	  --conf 'drive1=1:/DISKS/TEST.DSK|TEST.DSK' --conf 'tape=1:/TAPES/TEST.CAS|TEST.CAS' --conf fasttape=1
+	python3 $(ROOT)/tools/snap/d32s.py out/snap/slot2.d32s
+	python3 $(ROOT)/tools/snap/d32s.py out/snap/undo.d32s
+	python3 $(ROOT)/tools/snap/d32s.py out/snap/slot1.d32s --set fp_on=1 -o out/snap/b/slot3.d32s
+	python3 $(ROOT)/tools/snap/d32s.py out/snap/slot1.d32s --set fp_on=1 --meda 14=0x12345678 -o out/snap/b/slot4.d32s
+	python3 $(ROOT)/tools/fastfp/mkpat.py out/snap/b/fastfp.pat
+	cd out/snap/b && $(SNAP_MT) mcopy -i internal.img slot3.d32s slot4.d32s fastfp.pat ::/machines/dragon/ && \
+	  $(SNAP_MT) mdel -i external.img@@1M ::/disks/TEST.DSK
+	stdbuf -oL $(B)/Vks3_board --rom $(ROM) --frames 100000 --sd1 out/snap/b/internal.img:sdsc --fwcfg --sd0 out/snap/b/external.img \
+	  --script snap-b.script --no-ce --out out/snap/b
+	rm -f out/snap/frames.bin out/snap/b/frames.bin
 .PHONY: snap
 # M9.2 MMU: mmu.script (menu row MMU -> 512K -> 2 MB, BASIC POKE/PEEK through
 # segment 7), settings mmu=2

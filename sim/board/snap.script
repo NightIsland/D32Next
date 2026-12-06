@@ -11,9 +11,96 @@ screen OK
 type CLOAD"HELLO"|
 ram TAPE OK
 sleep 1500
+# F5: slot 1 (the toast stays 1 s)
 ps2 03 f0 03
 wait snap: Saved slot 1
+sleep 1500
 ps2 78 f0 78
 wait osd ready
-text
+osd 2  Snapshots  F5 save  F6 load
+osd 7  Tape       TEST.CAS                36%
+# Down x6: Rewind tape, Enter; Esc; F11: the counter at 0%
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 5a f0 5a
+wait osd ready
+osd 22  Tape rewound
+ps2 76 f0 76
+wait menu closed
+sleep 200
+ps2 78 f0 78
+wait osd ready
+osd 7  Tape       TEST.CAS                 0%
+ps2 76 f0 76
+wait menu closed
+type NEW|
+sleep 300
+# F6, Enter: slot 1 back (program, tape position)
+ps2 0b f0 0b
+wait osd ready
+osd 10 Load slot 1?
+ps2 5a f0 5a
+wait snap: Loaded slot 1
+sleep 1500
+ps2 78 f0 78
+wait osd ready
+osd 7  Tape       TEST.CAS                36%
+ps2 76 f0 76
+wait menu closed
+type RUN|
+screen TAPE OK 42
+type CLOADM"BYTES"|
+sleep 1500
+type ?PEEK(12288),PEEK(12543)|
+screen  0  255
+# the Snapshots page: Up from Drive 1, Enter; Slot 2: Enter, S
+type 30 PRINT"PAGE"|
+ps2 78 f0 78
+wait osd ready
+ps2 e0 75 e0 f0 75
+wait osd ready
+attr 2 1 58
+ps2 5a f0 5a
+wait osd ready
+osd 0  D32Next snapshots              F11 close
+osd 3  Slot 1     Dragon 32  TEST.DSK
+osd 4  Slot 2     (empty)
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 5a f0 5a
+wait osd ready
+osd 11 S save  L load  Esc cancel
+ps2 1b f0 1b
+wait snap: Saved
+wait osd ready
+osd 4  Slot 2     Dragon 32  TEST.DSK
+ps2 76 f0 76
+wait menu closed
+# a change, then slot 2 from the page; RUN: PAGE
+type 30 PRINT"UNDO"|
+ps2 78 f0 78
+wait osd ready
+ps2 e0 75 e0 f0 75
+wait osd ready
+ps2 5a f0 5a
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 5a f0 5a
+wait osd ready
+ps2 4b f0 4b
+wait snap: Loaded
+wait menu closed
+type RUN|
+screen PAGE
 end

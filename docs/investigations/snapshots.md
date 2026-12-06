@@ -135,6 +135,52 @@ fw/menu.c (rows), fw/board_cfg.h (SD clock). XRoar 1.13.1 `src/snapshot.c`,
   timer), d64 (64K mode, ACIA), dos (LOAD and RUN after the load: seek, rotation and index exact), tape (gapped file,
   motor stops between blocks), coco (NTSC CoCo), mmu (2 MB walk), mut.
 
+## Phase 2 as built (snap2, 6 Dec)
+
+* **Space** (the resident had 28 bytes over its 3 KiB stack guard; the
+  guard and MEM_KB are unchanged): the overlay region grows to **56 KiB from
+  0x112000** (ks3_board's frame buffers use lines 0-287 of each 512-line
+  buffer, so 0x112000-0x113FFF was free too; media.c already asserted
+  MON_BASE >= 0x112000). The same holes in buffers 0 and 1 take the
+  monitor's symbol table (9 KiB, 0x0D2000, was overlay .noinit) and the
+  snapshot work areas (6 KiB, 0x0F2000). The testbench-only write and SRAM
+  tests (HW_TEST [1:0]) moved from main.c into the overlay (-1.1 KiB of
+  BRAM text); one `crc32()` replaces media.c's inline CRC loops and serves
+  the overlay. Result: resident 37,008 of 40,960 B (stack 3,952 B, was
+  3,100), overlay ~47.9 of 57.3 KiB.
+* **Resident hooks only**: F5 / F6 (MENU [3]/[4], menu open or not) call
+  `hdr->snap(api, op)`; the menu's **Snapshots** row (drawn at row 2 above
+  Drive 1, reached with Up from Drive 1; its index is the last, so no other
+  row moved) calls the page; when the menu opens, `snap(api, 0)` refreshes
+  the tape counter (SLOT_TCTR, SRAM page 14) that menu.c draws at the right
+  of the tape row. The API gained bd_list, media_init/mount/eject/rewind/
+  save/roms, crc32 and pointers to media_msg, fastfp, fp_new, fp_crc.
+* **fw/snap.c** (overlay): the .D32S writer and reader as in section 3:
+  HEAD {1, SNAP_ID, TICK}, CONF = the settings file text (d32next.cfg as
+  media_save writes it: machine, ROMs, options and the media paths), MEDA =
+  17 words (size and CRC-32 of the SRAM image of drives 1-4, tape, cart; 0 0
+  for the recorder; the BASIC CRC FASTFP is for, FASTFP, ROMCRC), CORE (the
+  chain as named fields, from a table fw/Makefile generates from
+  tools/snap/snap_layout.h), RAM_ (64 KiB), MMUR. Files in ROM_DIR (not a
+  snaps/ folder: the blockdev has no mkdir and adding one to the resident
+  costs ~0.5 KiB): slot1-4.d32s, undo.d32s, NAME.D32S.
+* **Load order**: checks first (family, media, fast FP rule), prompts, then
+  SNAP stop + undo.d32s (the machine's tape fields kept for "keep the
+  current tape"), a cold reset (HW_ROM [1]: the old program cannot touch the
+  new media), CONF via media_init(0) (an MMU change: drives off,
+  media_roms(1)), media, page 19 + FASTFP if the BASIC changed, SNAP stop,
+  the chain (the machine's own, the file's fields over it by id/width;
+  "older core" warning if fields are missing), RAM, MMU RAM, go. A load
+  that cannot reach a snap point within 2 s still continues after the cold
+  reset (no undo then).
+* **Tape counter**: the position (tape.pos) as a percentage of the file,
+  read through the chain at a SNAP stop when the menu opens (<= 62 ms of
+  machine time). While the motor runs (no snap point) it is blank: a live
+  counter needs a readable position register in the core (RTL, not done).
+* **Video**: one relock after a load (section 2.2; phase 3 makes it seamless).
+* Not done: the monitor's `snap` / `snapl` commands; a "truncate the
+  recording to the snapshot's position" choice (the recorder always appends).
+
 ## M10.4 fast FP multiply (fastfp, 5 Dec): what phase 2 must do
 
 dragon_core's `fp_on` (ROM 0 reads from the patched copy, FP_PAGE 19) is
