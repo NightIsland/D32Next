@@ -1491,7 +1491,8 @@ done:
 		       frames_seen, frames_checked, lock_events, relocks);
 		if (resets_seen && !fb) printf("video: %d core warm reset clks (Dragon resets), every write-side frame %d x 912 ticks\n", resets_seen, FLINES);
 		if (lock_events < 1 || lock_events > 1 + cold_resets + dbg_early + snap_loads) FAIL("lock acquired %d times (%d later cold resets)", lock_events, cold_resets);
-		if (frames_checked + frames_skipped < (fb ? frames / 2 : frames - 2)) FAIL("only %ld frames checked", frames_checked);
+		if (frames_checked + frames_skipped < (fb ? frames / 2 : frames - 2 - 12 * snap_loads))   // (snap2: ~8 frames a load relock)
+			FAIL("only %ld frames checked", frames_checked);
 		if (frames_skipped) printf("video: %ld output frames after core cold resets not compared\n", frames_skipped);
 	}
 	if (fb) printf("frame buffer: %ld output frames, each one whole input frame in order; %ld repeated, %ld input frames dropped\n",

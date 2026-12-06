@@ -395,7 +395,7 @@ void snap(const struct mon_api *api, int op)
             sel = top = 0;
             if (!nfl) r = "No .D32S files";
         } else if (k == KY_RET && sel == 6) { HW_MENU = 7; if (!(r = load(path("undo.d32s"), 1))) { r = "Undo: loaded"; done = 1; } }
-        if (r > (const char *)1) { A->con_puts("snap: "); A->con_puts(r); A->con_puts("\n"); }
+        if (r > (const char *)1 && *r) { A->con_puts("snap: "); A->con_puts(r); A->con_puts("\n"); }
         if (sel < top) top = sel;
         if (sel >= top + 19) top = sel - 18;
         if (done) break;
