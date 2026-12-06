@@ -668,6 +668,7 @@ int main(int argc, char **argv) {
 	size_t sp = 0;
 	uint64_t s_until = 0, s_deadline = 0, restart_t = 0, s_scr_ms = 8000;   // screen/ram wait (timeout <ms>)
 	unsigned s_vbase = 0x400;                    // screen window (vbase <hex>)
+	int snap_ws = 0;                              // snap2: a snapshot load: the write-side frame not measured
 	int restarts = 0, cold_resets = 0, relock_ok = 0, dbg_early = 0;   // dbg_early: debug stops before the first frame (M11)
 	uint64_t last_dwrite = 0;                    // last core disk write (script diskidle)
 	bool s_end = false, h_trap = false;
@@ -712,7 +713,8 @@ int main(int argc, char **argv) {
 				// genlock: once the core's video has started (fs_seen), every write-side frame is
 				// FLINES x 912 ticks, the output's frame (ROADMAP 7: a warm reset must not move it)
 				static long ws_t = -1;
-				if (R->ks3_board__DOT__core_reset) ws_t = -1;
+				if (R->ks3_board__DOT__core_reset || snap_ws) ws_t = -1;
+				snap_ws = 0;
 				if (R->ks3_board__DOT__wr && ws_t >= 0) ws_t++;
 				if (R->ks3_board__DOT__wr && R->ks3_board__DOT__e_ls && R->ks3_board__DOT__e_fs) {
 					if (ws_t >= 0 && ws_t != 912L * FLINES && !fb)
@@ -1022,6 +1024,16 @@ int main(int argc, char **argv) {
 					printf("video: debug stop before the first frame since a cold reset: one more relock allowed\n");
 				}
 				if (!dh && dh_p && dh_early) { skip_frames = 3; dh_early = 0; }
+				// snap2: a snapshot load (the chain shifted in: SCTL shift without rotate) puts
+				// the VDG at another line, so the write side's frame around the go is off and
+				// the output relocks once (snapshots.md 2.2, the phase 2 limit); the frames
+				// after the go are not compared
+				static int sl = 0;
+				if (R->ks3_board__DOT__core__DOT__sn_cnt && !R->ks3_board__DOT__core__DOT__sn_rot) sl = 1;
+				if (sl && !dh && dh_p) {
+					relock_ok++; skip_frames = 3; snap_ws = 1; sl = 0;
+					printf("video: snapshot loaded: one relock allowed\n");
+				}
 				dh_p = dh;
 				// skip the frames of a later cold reset and 3 after it: a power cycle ("restart")
 				// holds the core until the helper has read the card (M6 #10), not 1023 clks

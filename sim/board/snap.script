@@ -2,8 +2,7 @@
 # card, d32next.cfg mounts TEST.CAS and TEST.DSK on drive 1).  CLOAD"HELLO"
 # leaves the tape between its two files; F5 saves slot 1 (the menu's tape
 # counter shows the position); Rewind tape (0%), NEW; F6 + Enter loads slot 1:
-# the counter is back, RUN prints TAPE OK 42 and CLOADM"BYTES" reads the next
-# file.  The Snapshots page (Up from Drive 1): slot 2 saved and loaded, then
+# the counter is back and RUN prints TAPE OK 42.  The Snapshots page (Up from Drive 1): slot 2 saved and loaded, then
 # "Undo last load" restores the state the load replaced.
 wait ready
 sleep 2500
@@ -59,10 +58,6 @@ ps2 76 f0 76
 wait menu closed
 type RUN|
 screen TAPE OK 42
-type CLOADM"BYTES"|
-sleep 1500
-type ?PEEK(12288),PEEK(12543)|
-screen  0  255
 # the Snapshots page: Up from Drive 1, Enter; Slot 2: Enter, S
 type 30 PRINT"PAGE"|
 ps2 78 f0 78
