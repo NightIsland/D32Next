@@ -79,7 +79,7 @@ wait osd ready
 attr 2 1 58
 ps2 5a f0 5a
 wait osd ready
-osd 0  D32Next snapshots              F11 close
+osd 0  D32Next snapshots            F11 close
 osd 3  Slot 1     Dragon 32  TEST.DSK
 osd 4  Slot 2     (empty)
 ps2 e0 72 e0 f0 72

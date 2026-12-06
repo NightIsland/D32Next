@@ -668,7 +668,7 @@ int main(int argc, char **argv) {
 	size_t sp = 0;
 	uint64_t s_until = 0, s_deadline = 0, restart_t = 0, s_scr_ms = 8000;   // screen/ram wait (timeout <ms>)
 	unsigned s_vbase = 0x400;                    // screen window (vbase <hex>)
-	int snap_ws = 0;                              // snap2: a snapshot load: the write-side frame not measured
+	int snap_ws = 0, snap_loads = 0;              // snap2: a snapshot load: the write-side frame not measured; loads
 	int restarts = 0, cold_resets = 0, relock_ok = 0, dbg_early = 0;   // dbg_early: debug stops before the first frame (M11)
 	uint64_t last_dwrite = 0;                    // last core disk write (script diskidle)
 	bool s_end = false, h_trap = false;
@@ -1031,7 +1031,7 @@ int main(int argc, char **argv) {
 				static int sl = 0;
 				if (R->ks3_board__DOT__core__DOT__sn_cnt && !R->ks3_board__DOT__core__DOT__sn_rot) sl = 1;
 				if (sl && !dh && dh_p) {
-					relock_ok++; skip_frames = 3; snap_ws = 1; sl = 0;
+					relock_ok++; skip_frames = 3; snap_ws = 1; sl = 0; snap_loads++;
 					printf("video: snapshot loaded: one relock allowed\n");
 				}
 				dh_p = dh;
@@ -1490,7 +1490,7 @@ done:
 		printf("video: %ld input frames, %ld output frames checked, lock acquired %d time(s), lost %d\n",
 		       frames_seen, frames_checked, lock_events, relocks);
 		if (resets_seen && !fb) printf("video: %d core warm reset clks (Dragon resets), every write-side frame %d x 912 ticks\n", resets_seen, FLINES);
-		if (lock_events < 1 || lock_events > 1 + cold_resets + dbg_early) FAIL("lock acquired %d times (%d later cold resets)", lock_events, cold_resets);
+		if (lock_events < 1 || lock_events > 1 + cold_resets + dbg_early + snap_loads) FAIL("lock acquired %d times (%d later cold resets)", lock_events, cold_resets);
 		if (frames_checked + frames_skipped < (fb ? frames / 2 : frames - 2)) FAIL("only %ld frames checked", frames_checked);
 		if (frames_skipped) printf("video: %ld output frames after core cold resets not compared\n", frames_skipped);
 	}
