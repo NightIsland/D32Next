@@ -16,11 +16,11 @@ Machine text/toggle now use machine64 (the setting), not HW_ROM (D64 fallback to
 - menu.c page + comment, GUIDE, scripts romsel (bus.0-6 now; Makefile same_bus), romcoco, romnone,
   romhome, romhome2, rom12a (Down x1 to DOS).
 ## In progress
-- fw build check, gates.
+- the official gate run (detached); hex rebuilt (+65 words).
 ## Re-run
 `sh tools/gates.sh fw` (cheap), then the long run:
 setsid nohup sh -c "FWSCOPE='helper roms bootcard snap xadc' GATES='sim/board:roms sim/board:bootcard sim/board:snap sim/board:xadc' sh tools/gates.sh fw > sim/gates/romtxt_fw.log 2>&1; echo DONE >> sim/gates/romtxt_fw.log" &
 ## Gates passed
-(none yet this round)
+helper PASS; cheap direct make: romnone romhome rom12a romcoco romsel PASS (not gate-recorded). Official run below in progress (log sim/gates/romtxt_fw.log).
 ## Pitfalls
 - never git add the `roms` symlink; push branch romtxt only; snap gate had a timing-only FAIL in round 1.
