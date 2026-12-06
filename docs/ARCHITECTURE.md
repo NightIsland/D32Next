@@ -360,9 +360,10 @@ write-back, 4 drives, run-time OSD menu with core pause, Pi back end later.
   the Mac when the agent starts and at each milestone.
 * Chat archive: a separate, private git repository in
   `/home/claude/d32next-archive` (procedure in its `HOWTO.md`, position in
-  `STATE`), never pushed to GitHub; `tools/backup.sh` bundles it for the Mac. Append new turns at each milestone and at least daily,
+  `STATE`), never pushed to GitHub; `tools/backup.sh` bundles it for the Mac. Append new turns weekly (user, 6 Dec; was daily),
   via a short-lived agent; copy the archive to the Mac with the backup.
-* Concurrency capped at 2 agents; agents keep tool output small.
+* Concurrency: one agent at a time (user, 6 Dec: weekly usage limit; was 2);
+  agents keep tool output small. See CLAUDE.md "Usage economy".
 * Tape branch merged into master (f29d911); integration complete at ff62f01:
   all sim/system, sim/vdg, sim/hdmi and sim/board gates green; own GPLv3 DAC
   (sd_dac.v) replaces the unlicensed dac.vhd. Media arbitration: tape_present

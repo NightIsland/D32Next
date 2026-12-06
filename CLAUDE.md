@@ -48,3 +48,15 @@
   each ~2 h after an expired waiter was left down): the watchdog runs every
   105 min and replaces the waiter before it expires. Keeping each test under
   2 h is the user's other accepted option.
+* Usage economy (user, 6 Dec: 78% of a weekly limit went in 38 h):
+  - One agent at a time. Building agents run on Sonnet (Agent model
+    "sonnet"); the chat archive agent on Haiku; Opus (the Architect) plans
+    and reviews.
+  - Keep each test run under 2 h where possible, so agents and the watchdog
+    are not kept alive overnight; long waiters sleep in long steps.
+  - The watchdog runs only while an agent or long run is going, and stops
+    otherwise. The chat archive is weekly.
+  - Start a fresh Architect conversation at each milestone, from
+    docs/progress/ARCHITECT.md (the handoff), rather than carrying one long
+    chat.
+  Put this in every agent brief.
