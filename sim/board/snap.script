@@ -58,9 +58,21 @@ ps2 76 f0 76
 wait menu closed
 type RUN|
 screen TAPE OK 42
-# the Snapshots page: Up from Drive 1, Enter; Slot 2: Enter, S
+# the Snapshots page: Up x7 from Rewind tape (Up from Drive 1), Enter; Slot 2: Enter, S
 type 30 PRINT"PAGE"|
 ps2 78 f0 78
+wait osd ready
+ps2 e0 75 e0 f0 75
+wait osd ready
+ps2 e0 75 e0 f0 75
+wait osd ready
+ps2 e0 75 e0 f0 75
+wait osd ready
+ps2 e0 75 e0 f0 75
+wait osd ready
+ps2 e0 75 e0 f0 75
+wait osd ready
+ps2 e0 75 e0 f0 75
 wait osd ready
 ps2 e0 75 e0 f0 75
 wait osd ready
