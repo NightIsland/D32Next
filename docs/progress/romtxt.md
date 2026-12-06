@@ -25,6 +25,6 @@ Gate: FWSCOPE='helper roms bootcard snap xadc' GATES='sim/board:roms sim/board:b
 ## Re-run
 `FWSCOPE='helper roms' GATES='sim/board:roms' sh tools/gates.sh fw`
 ## Gates passed
-helper PASS (stack 1360 of 3696 earlier run); roms: see below
+helper PASS, roms PASS, bootcard PASS, xadc PASS; snap FAIL only "write-side frame 420: 284576 ticks (want 284544)" (timing check, OSD text all matched)
 ## Pitfalls
 - never git add the `roms` symlink; push branch romtxt only.
