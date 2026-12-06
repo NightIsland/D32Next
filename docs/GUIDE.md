@@ -645,7 +645,7 @@ three lines, each with the file in use:
 | **DOS ROM**: 8 KiB                      | **DOS ROM**: 8 KiB     |
 
 The page is titled **Choose your ROM files**; the footer reads
-`ENTER: choose  BREAK: go back`, and the title bar shows `NMI+M/F11 close`
+`ENTER: choose  DELETE: go back`, and the title bar shows `NMI+M/F11 close`
 (the screens show the NMI key first: the Next's membrane keyboard has no
 function keys). A line with no file shows `optional` (the DOS ROM, on the
 CoCo also Ext. BASIC), `-` (CoCo Color BASIC, with a hint to pick it) or

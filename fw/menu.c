@@ -28,7 +28,7 @@
 // in its title bar; an empty row shows "optional" (DOS, CoCo Ext. BASIC), "-"
 // (CoCo Color BASIC, a hint on row 7 then) or nothing (Dragon 32/64: row 7
 // always says "Add ROM files for each machine you use"); the footer
-// "ENTER: choose  BREAK: go back"; menu_show; it mounts D: too, the first
+// "ENTER: choose  DELETE: go back"; menu_show; it mounts D: too, the first
 // time the menu opens).  Enter on one saves it, reloads the ROMs with a cold reset (as a DOS choice did) and
 // returns to the page.  Dragon:
 // the Dragon 32 line makes the machine a Dragon 32, the Dragon 64 line a D64;
@@ -284,7 +284,7 @@ static void main_draw(void)
     }
     osd_text(1, 21 + coco, 38, rom_msg, A_INFO);   // (the CoCo's rows reach row 21: in the status row)
     if (status[0] || *cfg_err) osd_text(1, 22, 38, *cfg_err ? cfg_err : status, A_INFO);
-    osd_text(1, 23, 38, slot == S_ROMS ? "ENTER: choose  BREAK: go back" : "Enter ok  Bksp/DELETE eject  Esc/BREAK", A_INFO);
+    osd_text(1, 23, 38, slot == S_ROMS ? "ENTER: choose  DELETE: go back" : "Enter ok  Bksp/DELETE eject  Esc/BREAK", A_INFO);
     con_puts("osd ready\n");
 }
 
