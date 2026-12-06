@@ -19,15 +19,17 @@
   media_roms + main loop, menu "+FP". Stack area 3100 B.
 - package.sh fastfp.pat (dragon, coco); test_install.sh PASS; docs (patched-rom.md 8,
   snapshots.md M10.4, GUIDE, installer-1.2.md).
-- Rebased onto main 4518043 (docs-only change under it).
+- Rebased onto main a03b203 (installer 1.2: fastfp.pat added to its core files).
 
-## Gates
-- fw tier + targeted (sim/gates/fw.txt): PASS helper turbo roms all-short cocoall
-  synth-coco depth-coco ce-mutant turbo-d1 harness-short; system turbo-d1-short cputest
-  d64-short snapchain snap-short.  FAIL board fastfp (script typed '*', the tb has no
-  '*': fixed) and system fastfp (ffp32/64/cc PASS, ffpsw 5 swaps < 6: loop lengthened).
+## Gates (final, on main a03b203 + branch; all PASS)
+- fw tier + targeted (sim/gates/fw.txt): fw build/helper, board fastfp turbo roms
+  all-short cocoall synth-coco depth-coco ce-mutant turbo-d1, tools/fastfp harness-short,
+  system cputest d64-short snapchain snap-short.
 - smoke (sim/gates/smoke.txt): all PASS.
-- rerun (sim/gates/gates.txt): sim/system:fastfp-short sim/board:fastfp - in progress.
+- sim/gates/gates.txt: system fastfp-short (ffp32 + ffpsw: 7 swaps), turbo-d1-short.
+- Earlier run (before the ffpsw fix): system fastfp full: ffp32/ffp64/ffpcc PASS.
+- tools/next/test_install.sh host test PASS (fastfp.pat a core file).
+- Done; reported to the Architect. Not merged.
 
 ## Re-run
 - `GATES='sim/system:fastfp-short sim/board:fastfp' sh tools/gates.sh` (log sim/gates/rerun.log)

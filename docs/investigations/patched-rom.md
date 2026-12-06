@@ -397,7 +397,11 @@ Phase 1 (this note): the user decides. **Phase 2-4 only after approval.**
   with and without the patch on the three ROMs (results equal, a swap seen,
   the speed-up), D32 fp at 1x with the patch = XRoar's window (no swap), and
   the turbo switched 16x/1x/4x/1x/8x/1x/16x during a SQR loop with the patch
-  (results = 1x's, >= 6 swaps).
+  (results = 1x's, >= 6 swaps; measured 7). A 1x phase shorter than one
+  statement (a SQR statement is ~33k cycles at 1x) gives no swap: the core
+  swaps only at the executor, so a setting that is undone within a statement
+  is never acted on. `fastfp-short` (ffp32 ffpsw) is the per-branch gate,
+  `fastfp` (all four) the full tier's.
 * Measured (sim/system fastfp, tb at 16x, POKE1535 windows; speed-up vs
   XRoar's 1x window):
 
