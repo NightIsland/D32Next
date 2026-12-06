@@ -286,10 +286,10 @@ ffp32|ffp64|ffpcc) m=${1#ffp}; m=${m%%cc}; m=${m:-coco}; [ $m = 32 ] && m=d32; [
        ok ffp $m "results = without the patch; $c" ;;
 ffpsw) grep -q "^PASS ffpsw " $S && return 0
        [ -s $O/fastfp.pat ] || python3 $ROOT/tools/fastfp/mkpat.py $O/fastfp.pat || return 1
-       # 1x phases of >= 1M ticks (62k cycles, 2 statements; a SQR statement is ~33k cycles at 1x: a
+       # RUN's Enter is at ~78M ticks (typing from frame 258); 1x phases of >= 1M ticks (62k cycles, 2 statements; a SQR statement is ~33k cycles at 1x: a
        # shorter one can end before a statement does, so no swap, as designed); 1x run ~900 frames
        k=$(keys '10 FORI=1TO200:A=A+SQR(I):NEXT:PRINTA|')
-       r=$(pair ffpsw 4@0,0@77000000,2@79000000,0@80000000,3@81000000,0@82000000,4@84000000 "" --keys "$k" $K2 --frames 1100 --no-bus --no-frames \
+       r=$(pair ffpsw 4@0,0@80000000,2@82000000,0@83000000,3@84000000,0@85000000,4@87000000 "" --keys "$k" $K2 --frames 1100 --no-bus --no-frames \
          --fastfp $O/fastfp.pat) || { echo "ffpsw: $r"; return 1; }
        n=$(sed -n 's/^tb: fastfp: \([0-9]*\) swaps/\1/p' $O/ffpsw.t.log)
        [ "${n:-0}" -ge 6 ] || { echo "ffpsw: $n swaps"; return 1; }
