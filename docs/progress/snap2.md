@@ -31,15 +31,15 @@ stack guard (3072) and MEM_KB stay as they are (user).
 - sim/board snap: run 1 snap.script, run 2 snap-b.script (crafted slots).
 
 ## In progress
-- Run 1 (snap.script) passed all 102 lines (F5/F6, counter 36%/0%/36%,
-  RUN after load, page save/load, undo) except the page title (fixed, 40
-  cols) and the tb's final lock count (fixed: snapshot loads counted).
-- Run 2 (snap-b.script) by hand: log sim/board/out/snapb.log.
+- Gate run (rebased on 9c18df8, head 06977f3): `FWSCOPE='helper snap'
+  GATES='sim/board:snap' sh tools/gates.sh fw`, log sim/gates/fw.log,
+  results sim/gates/fw.txt (~2 h).  Manual runs passed: run 1 all 102
+  lines, run 2 all 66 lines (fixes since: title width, tb lock/frame counts
+  for load relocks, no empty "snap:" lines).
 
 ## Next
-- If run 2 passes: rebase, then the gate run
-  `FWSCOPE='helper snap' GATES='sim/board:snap' setsid nohup sh tools/gates.sh fw`
-  (~2 h: run 1 ~75 min + run 2); push; report.
+- When the gate run passes: push, report.  If it is lost: restart the same
+  command (restart-safe; helper is cached).
 
 ## Commands
 - `cd sim/board && setsid nohup sh -c 'make snap > out/snap.log 2>&1; echo EXIT $? >> out/snap.log' &`
