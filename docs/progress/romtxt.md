@@ -1,30 +1,26 @@
-# romtxt progress (D32Next ROM page text; fw/menu.c)
+# romtxt progress (D32Next ROM page text; fw/menu.c) - round 2
 
 ## Resume after interruption
 1. `rm -rf sim/*/build`
-2. Check sim/gates/summary files and `git log -1`.
+2. Check sim/gates/ summary files (fw.txt) and `git log -1`.
 3. Restart remaining runs (commands below). Gates skip what already PASSed.
 
-## Brief change (user, via coordinator)
-Footer "ENTER: choose  DELETE: go back"; no "needed" tags: empty BASIC rows "-" + hint
-row 7 while no BASIC ROM; else empty rows "optional" (dim). Hint shortened to 34
-chars: "Pick Dragon 32 or 64: your machine" (the asked text is 48 > 38 cols).
-Gate log dir sim/gates did not exist at first try: mkdir -p sim/gates.
-## Round 3 (user, via coordinator)
-Dragon row 7 always "Add ROM files for each machine you use"; empty Dragon 32/64 rows
-blank, DOS "optional"; CoCo as before. Key labels NMI-first: head bar "NMI+M/F11 close",
-Snapshots row "NMI+5 save  NMI+6 load", snap.c bar, mon.c help "NMI+9 go, NMI+M media".
-Scripts: snap xadc menu roms romnone romhome2 romcoco romsel bootcard4. GUIDE updated.
-Gate: FWSCOPE='helper roms bootcard snap xadc' GATES='sim/board:roms sim/board:bootcard sim/board:snap sim/board:xadc' sh tools/gates.sh fw
-(detached, log sim/gates/romtxt_fw.log; results sim/gates/fw.txt)
+## Round 2 (user, 6 Dec): new ROM page, one machine's sockets
+Rows 2.. : Machine (Enter: D32<->64 via machine64; CoCo fixed, cursor skips), BASIC (D32 rom=,
+D64 d64rom1/2), DOS (CoCo: Color, Ext., DOS). Empty: "not set: needed to start / two files needed /
+optional"; CoCo DOS "optional, needs Ext. BASIC" (26 cols; the 35-char text does not fit col 13..38).
+Explanation rows 6 (7 CoCo) "You only need ROMs for this machine.", row 7 (Dragon) "ENTER on Machine: ...".
+Kept from round 1: NMI-first labels, footer "ENTER: choose  DELETE: go back", tb.cpp 386c937, roms.script row 2.
+Machine text/toggle now use machine64 (the setting), not HW_ROM (D64 fallback to D32 kept the page on D32).
 ## Done
-- menu.c: title in row-0 bar, hint/optional, footer; menu_show status dropped; GUIDE updated.
-- Scripts: romsel, romcoco, romnone, romhome2, bootcard4 updated.
+- menu.c page + comment, GUIDE, scripts romsel (bus.0-6 now; Makefile same_bus), romcoco, romnone,
+  romhome, romhome2, rom12a (Down x1 to DOS).
 ## In progress
-- docs (GUIDE, installer-1.2), rebase, gate run.
+- fw build check, gates.
 ## Re-run
-`FWSCOPE='helper roms' GATES='sim/board:roms' sh tools/gates.sh fw`
+`sh tools/gates.sh fw` (cheap), then the long run:
+setsid nohup sh -c "FWSCOPE='helper roms bootcard snap xadc' GATES='sim/board:roms sim/board:bootcard sim/board:snap sim/board:xadc' sh tools/gates.sh fw > sim/gates/romtxt_fw.log 2>&1; echo DONE >> sim/gates/romtxt_fw.log" &
 ## Gates passed
-helper PASS, roms PASS, bootcard PASS, xadc PASS; snap FAIL only "write-side frame 420: 284576 ticks (want 284544)" (timing check, OSD text all matched)
+(none yet this round)
 ## Pitfalls
-- never git add the `roms` symlink; push branch romtxt only.
+- never git add the `roms` symlink; push branch romtxt only; snap gate had a timing-only FAIL in round 1.

@@ -17,7 +17,7 @@ ps2 78 f0 78
 wait osd ready
 osd 13  ROMs       d32.rom + ddos12a.rom
 osd 21
-# ten times Down: the ROMs row; Enter: the ROM page; Down x2: DOS ROM; Enter: the chooser
+# ten times Down: the ROMs row; Enter: the ROM page; Down: DOS ROM; Enter: the chooser
 ps2 e0 72 e0 f0 72
 wait osd ready
 ps2 e0 72 e0 f0 72
@@ -43,10 +43,8 @@ ps2 5a f0 5a
 wait osd ready
 ps2 e0 72 e0 f0 72
 wait osd ready
-ps2 e0 72 e0 f0 72
-wait osd ready
-osd 5  DOS ROM     ddos12a.rom
-attr 5 1 58
+osd 4  DOS ROM     ddos12a.rom
+attr 4 1 58
 ps2 5a f0 5a
 wait osd ready
 dump chooser
@@ -68,7 +66,7 @@ ps2 5a f0 5a
 wait rom: 0:/machines/dragon/RANDOM.ROM aa0b10c2
 wait rom: loaded, reset
 wait osd ready
-osd 5  DOS ROM     RANDOM.ROM
+osd 4  DOS ROM     RANDOM.ROM
 osd 21  RANDOM.ROM: unknown CRC AA0B10C2
 osd 22  RANDOM.ROM: unknown CRC AA0B10C2
 crc e3879310 9c8359a0
@@ -79,7 +77,7 @@ osd 4  none
 ps2 5a f0 5a
 wait rom: loaded, reset
 wait osd ready
-osd 5  DOS ROM     none
+osd 4  DOS ROM     none
 osd 21
 osd 22  ROMs changed, reset
 crc e3879310 00000000

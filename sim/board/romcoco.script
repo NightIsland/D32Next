@@ -39,11 +39,12 @@ wait osd ready
 attr 13 1 58
 ps2 5a f0 5a
 wait osd ready
-osd 1  C:/machines/coco/
+osd 2  Machine     Tandy CoCo 2, 64K (NTSC)
 osd 3  Color BASIC bas13.rom
 osd 4  Ext. BASIC  extbas11.rom
 osd 5  DOS ROM     disk11.rom
 osd 6
+osd 7  You only need ROMs for this machine.
 osd 0  Choose your ROM files  NMI+M/F11 close
 osd 23  ENTER: choose  DELETE: go back
 attr 3 1 58

@@ -49,9 +49,9 @@ wait osd ready
 attr 13 1 58
 ps2 5a f0 5a
 wait osd ready
-osd 1  C:/machines/dragon/
-osd 3  Dragon 32   D:D32.ROM
-osd 5  DOS ROM     ddos10.rom
+osd 2  Machine     Dragon 32
+osd 3  BASIC ROM   D:D32.ROM
+osd 4  DOS ROM     ddos10.rom
 ps2 76 f0 76
 wait menu closed
 end

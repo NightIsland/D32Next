@@ -635,22 +635,29 @@ Only plain ROM cartridges are supported.
 
 ### The ROM page
 
-Select **ROMs** on the main screen and press Enter. The ROM page shows
-three lines, each with the file in use:
+Select **ROMs** on the main screen and press Enter. The ROM page shows one
+machine and only that machine's ROM sockets, each with the file in use:
 
-| Dragon core                             | CoCo core              |
-|-----------------------------------------|------------------------|
-| **Dragon 32**: BASIC, 16 KiB            | **Color BASIC**: 8 KiB |
-| **Dragon 64**: IC17 + IC18, 16 KiB each | **Ext. BASIC**: 8 KiB  |
-| **DOS ROM**: 8 KiB                      | **DOS ROM**: 8 KiB     |
+| Dragon core                                   | CoCo core                  |
+|-----------------------------------------------|----------------------------|
+| **Machine**: Dragon 32 or Dragon 64           | **Machine**: the CoCo (fixed) |
+| **BASIC ROM**: 16 KiB (Dragon 64: **BASIC ROMs**, IC17 + IC18, 16 KiB each) | **Color BASIC**: 8 KiB |
+| **DOS ROM**: 8 KiB                            | **Ext. BASIC**: 8 KiB      |
+|                                               | **DOS ROM**: 8 KiB         |
 
 The page is titled **Choose your ROM files**; the footer reads
 `ENTER: choose  DELETE: go back`, and the title bar shows `NMI+M/F11 close`
 (the screens show the NMI key first: the Next's membrane keyboard has no
-function keys). A line with no file shows `optional` (the DOS ROM, on the
-CoCo also Ext. BASIC), `-` (CoCo Color BASIC, with a hint to pick it) or
-nothing (the Dragon 32 and Dragon 64 lines; a note says to add ROM files for
-each machine you use). The line you choose sets the machine.
+function keys). A line with no file says `not set` and what it means:
+`needed to start` (the BASIC ROM; a Dragon 64 says `two files needed`) or
+`optional` (the DOS ROM, and on the CoCo Ext. BASIC; the CoCo's DOS ROM says
+it needs Ext. BASIC). A note says you only need ROMs for this machine.
+
+On the Dragon, Enter on the **Machine** line switches between Dragon 32 and
+Dragon 64, as the **Machine** row of the main screen does (saved, ROMs
+loaded, cold reset), and the page then shows the other machine's ROM lines.
+If that machine has no BASIC ROM yet, the page stays open and says `not set`.
+Each Dragon keeps its own BASIC ROM setting.
 
 Enter on a line lists:
 
@@ -671,10 +678,6 @@ D:; up to 39 characters); the page shows its file name, with `D:` in front
 for a ROM on the other card (for example `D:D32.ROM`). A ROM on D: is
 used only because you chose it there, and only while that card is in:
 copying it to the core's folder on C: is better (section 3).
-
-On the Dragon, the line you choose from also sets the machine: choosing a
-file on the **Dragon 32** line makes the machine a Dragon 32, and choosing
-one on the **Dragon 64** line makes it a Dragon 64.
 
 **Dragon 64 pairs.** A Dragon 64 needs two ROMs. You choose the IC17 file;
 the core finds the IC18 file by name: the IC17 name with its last `1`

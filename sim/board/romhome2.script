@@ -11,6 +11,11 @@ wait ready
 wait osd ready
 menu 1
 osd 0  Choose your ROM files  NMI+M/F11 close
+osd 2  Machine     Dragon 32
+osd 3  BASIC ROM   not set: needed to start
+osd 4  DOS ROM     not set: optional
+osd 6  You only need ROMs for this machine.
+osd 7  ENTER on Machine: Dragon 32 or 64
 attr 3 1 58
 ps2 5a f0 5a
 wait osd ready
@@ -48,8 +53,8 @@ ps2 5a f0 5a
 wait rom: 1:/ROMS/D32.ROM e3879310
 wait rom: loaded, reset
 wait osd ready
-osd 3  Dragon 32   D:D32.ROM
-osd 5  DOS ROM     optional
+osd 3  BASIC ROM   D:D32.ROM
+osd 4  DOS ROM     not set: optional
 osd 21  DOS: not chosen, no DOS
 ps2 76 f0 76
 wait menu closed

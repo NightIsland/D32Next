@@ -7,13 +7,13 @@ wait rom: 0:/machines/dragon/ not chosen
 wait ready
 wait osd ready
 menu 1
-osd 1  C:/machines/dragon/
-osd 3  Dragon 32
-osd 4  Dragon 64
-osd 5  DOS ROM     optional
+osd 2  Machine     Dragon 32
+osd 3  BASIC ROM   not set: needed to start
+osd 4  DOS ROM     not set: optional
 osd 21  BASIC: not chosen
 osd 0  Choose your ROM files  NMI+M/F11 close
-osd 7  Add ROM files for each machine you use
+osd 6  You only need ROMs for this machine.
+osd 7  ENTER on Machine: Dragon 32 or 64
 frame
 ps2 76 f0 76
 wait menu closed
@@ -21,9 +21,9 @@ menu 0
 ps2 78 f0 78
 wait osd ready
 menu 1
-osd 3  Dragon 32
+osd 3  BASIC ROM   not set: needed to start
 osd 0  Choose your ROM files  NMI+M/F11 close
-osd 7  Add ROM files for each machine you use
+osd 7  ENTER on Machine: Dragon 32 or 64
 # Backspace: the main screen
 ps2 66 f0 66
 wait osd ready

@@ -15,26 +15,24 @@
 // back) and "New tape" (the same form with the name only: <name>.CAS on the
 // other card, recorded to).  M5d: "ROMs" shows the BASIC and DOS ROMs
 // (media.c "Machine ROMs"); the ROM status: warnings on row 21, a missing
-// BASIC ROM opens the ROM page (below).  romsel (14 Nov): Enter opens the ROM page, three lines
-// with the chosen files: Dragon "Dragon 32" (16 KiB, rom=), "Dragon 64" (IC17
-// + IC18, 16 KiB each, d64rom1= d64rom2=), "DOS ROM" (8 KiB, dos=); CoCo
-// "Color BASIC" (rom=), "Ext. BASIC" (ext=), "DOS ROM" (dos=), 8 KiB each.
-// Enter on a line lists (DOS: "none" and) the folders and the files of that
+// BASIC ROM opens the ROM page (below).  romsel (14 Nov; 6 Dec): Enter opens the ROM page, one machine's
+// sockets (the file list shows its folder): "Machine" (Enter: Dragon 32 <-> 64, as the main
+// screen's row; fixed on the CoCo), then Dragon: "BASIC ROM" (16 KiB, rom=; a Dragon 64:
+// "BASIC ROMs", IC17 + IC18, 16 KiB each, d64rom1= d64rom2=), "DOS ROM" (8 KiB, dos=); CoCo
+// "Color BASIC" (rom=), "Ext. BASIC" (ext=), "DOS ROM" (dos=), 8 KiB each.  The other Dragon's
+// ROM settings are kept.  An empty line says "not set: needed to start" / "optional" etc.
+// Enter on a ROM line lists (DOS: "none" and) the folders and the files of that
 // size in ROM_DIR; Backspace goes on to the card list (then the page), so a
 // ROM can come from any folder of either card (romsimp: saved as its name
 // in ROM_DIR, "/SFN/SFN" elsewhere on C:, "1:/SFN/SFN" on D:; the page shows
 // "D:" before a ROM on the other card).  No ROM entries are set at first:
 // without a BASIC ROM the menu opens on this page ("Choose your ROM files"
-// in its title bar; an empty row shows "optional" (DOS, CoCo Ext. BASIC), "-"
-// (CoCo Color BASIC, a hint on row 7 then) or nothing (Dragon 32/64: row 7
-// always says "Add ROM files for each machine you use"); the footer
-// "ENTER: choose  DELETE: go back"; menu_show; it mounts D: too, the first
+// in its title bar; the footer "ENTER: choose  DELETE: go back"; menu_show; it mounts D: too, the first
 // time the menu opens).  Enter on one saves it, reloads the ROMs with a cold reset (as a DOS choice did) and
 // returns to the page.  Dragon:
-// the Dragon 32 line makes the machine a Dragon 32, the Dragon 64 line a D64;
 // the IC18 file is the chosen IC17 name with its last '1' made '2' (d64_1.rom
 // -> d64_2.rom).  Back: the page -> the main screen.  M6: "Machine"
-// shows Dragon 32 / 64 (what the core runs); Enter switches to the other
+// shows Dragon 32 / 64 (the setting); Enter switches to the other
 // (saved as machine=, ROMs loaded, cold reset).  Main screen rows: the six
 // media slots, Rewind tape, New disk, Record, New tape, ROMs, Machine.
 // M7 (CoCo bitstream): "Machine" shows the CoCo (no choice), an extra row
@@ -103,9 +101,12 @@ static int msel;                             // main screen row
 #define R_ART  (M_SLOTS + 5)                 // CoCo only
 #define S_ROM  M_SLOTS                       // browsing for ROM page line rl (from ROM_DIR)
 #define S_ROMS (M_SLOTS + 1)                 // the ROM page
-static int rl, nfix;                         // ROM page line 0-2; list entries kept first
-static const char *rlab[6] = { "Dragon 32", "Dragon 64", "DOS ROM", "Color BASIC", "Ext. BASIC", "DOS ROM" };
-#define RNAME(l) ((l) == 2 ? dos_name : !(l) ? rom_name : coco ? ext_name : d64_name[0])   // the setting of line l
+static int rl = 1, nfix;                     // ROM page line (0 Machine, 1 BASIC, 2 DOS; CoCo 1 Color BASIC, 2 Ext., 3 DOS); list entries kept first
+#define D64 (machine64 && !coco)
+static const char *rlab[8] = { "Machine", "BASIC ROM", "DOS ROM", "", "Machine", "Color BASIC", "Ext. BASIC", "DOS ROM" };
+static const char *rnone[8] = { "", "not set: needed to start", "not set: optional", "", "", "not set: needed to start",
+                                "not set: optional", "optional, needs Ext. BASIC" };   // (the last: 26 columns)
+#define RNAME(l) ((l) == 2 + coco ? dos_name : (l) == 2 ? ext_name : (l) == 1 && D64 ? d64_name[0] : rom_name)   // the setting of line l
 static const char *mlabel[M_SLOTS + 13] = { "Drive 1", "Drive 2", "Drive 3", "Drive 4", "Tape", "Cart", "Rewind tape",
                                             "New disk", "Record", "New tape", "ROMs", "Machine", "Artefacts",
                                             "Turbo", "MMU", "Fast disk", "Fast tape", "Becker", "Power cycle", "Snapshots" };
@@ -133,7 +134,7 @@ static int before(const struct ent *a, const struct ent *b)   // dirs first, the
 static int add(void *ctx, const char *name, const char *sfn, uint32_t size, int isdir)
 {
     (void)ctx;
-    if (slot == S_ROM && !isdir && size != (!coco && rl < 2 ? 16384u : 8192u)) return 0;   // ROMs: folders and files of the size
+    if (slot == S_ROM && !isdir && size != (!coco && rl == 1 ? 16384u : 8192u)) return 0;   // ROMs: folders and files of the size
     if (n_ent == MAX_ENT) { more = 1; return 1; }
     int i = n_ent++, k = i;
     struct ent *e = &ents[k];
@@ -172,7 +173,7 @@ static void load(void)
         ord[0] = 0;
         n_ent++;
     }
-    if (depth || (slot == S_ROM && rl == 2)) {   // parent entry / DOS "none": kept first
+    if (depth || (slot == S_ROM && rl == 2 + coco)) {   // parent entry / DOS "none": kept first
         struct ent *e = &ents[n_ent];
         strcpy(e->name, depth ? ".." : "none");
         e->dir = depth != 0;
@@ -241,20 +242,22 @@ static void new_draw(void)
 static void main_draw(void)
 {
     head();
+    const char *mt = coco ? (HW_ROM & ROM_COCOPAL ? "Tandy CoCo 2, 64K (PAL)" : "Tandy CoCo 2, 64K (NTSC)") :
+                     HW_ROM & ROM_SA ? "Dragon 32 (standalone)" : D64 ? "Dragon 64" : "Dragon 32";
     if (slot == S_ROMS) {                    // the ROM page: its lines with the chosen files
         osd_text(0, 0, 24, " Choose your ROM files", A_BAR);   // (over head()'s title; the close label stays)
-        osd_text(1, 1, 1, board_vols[0].label, A_BG);   // "C:/machines/dragon/" (C: = volume 0)
-        osd_text(2, 1, 37, ROM_DIR + 1, A_BG);
-        for (int r = 0; r < 3; r++) {
+        for (int r = 0; r < 3 + coco; r++) {   // this machine's sockets: Machine, then the ROM files
             char b[2 * ROMN + 4];
-            strcpy(b, !strncmp(RNAME(r), "1:", 2) ? "D:" : "");   // a ROM on the other card ("1:/..")
+            strcpy(b, r && !strncmp(RNAME(r), "1:", 2) ? "D:" : "");   // a ROM on the other card ("1:/..")
             strcat(b, basename_(RNAME(r)));
-            if (r == 1 && !coco && *d64_name[0]) strcat(strcat(b, " + "), basename_(d64_name[1]));
-            int e = !*RNAME(r);              // empty: CoCo Color BASIC "-", DOS etc. "optional", Dragon 32/64 blank
-            osd_text(1, 3 + r, 12, rlab[r + 3 * coco], r == rl ? A_CUR : A_BG);
-            osd_text(13, 3 + r, 26, e ? r == 2 || coco && r ? "optional" : coco ? "-" : "" : b, r == rl ? A_CUR : e ? A_INFO : A_DIR);
+            if (r == 1 && D64) strcat(strcat(b, " + "), basename_(d64_name[1]));
+            int e = r && !*RNAME(r);
+            osd_text(1, 2 + r, 12, r == 1 && D64 ? "BASIC ROMs" : rlab[r + 4 * coco], r == rl ? A_CUR : A_BG);
+            osd_text(13, 2 + r, 26, !r ? mt : e ? r == 1 && D64 ? "not set: two files needed" : rnone[r + 4 * coco] : b,
+                     r == rl ? A_CUR : e ? A_INFO : A_DIR);
         }
-        osd_text(1, 7, 38, !coco ? "Add ROM files for each machine you use" : *rom_name ? "" : "Pick Color BASIC to start", A_INFO);
+        osd_text(1, 6 + coco, 38, "You only need ROMs for this machine.", A_INFO);
+        if (!coco) osd_text(1, 7, 38, "ENTER on Machine: Dragon 32 or 64", A_INFO);
     } else {
         char b[40];
         if (xadc_text(b)) osd_text(1, 1, 38, b, A_INFO);   // hwfix: FPGA temperature and supplies
@@ -266,9 +269,7 @@ static void main_draw(void)
         int y = r == R_SNAP ? 2 : 3 + r;
         osd_text(1, y, 11, mlabel[r + (!coco && r >= R_ART)], a);   // (the Dragon has no Artefacts row)
         if (ROW_SLOT(r) >= 0) v = mslot[ROW_SLOT(r)].path[0] ? mslot[ROW_SLOT(r)].name : "-";
-        else if (r == R_MACH)
-            v = coco ? (HW_ROM & ROM_COCOPAL ? "Tandy CoCo 2, 64K (PAL)" : "Tandy CoCo 2, 64K (NTSC)") :
-                HW_ROM & ROM_SA ? "Dragon 32 (standalone)" : HW_ROM & ROM_D64 ? "Dragon 64" : "Dragon 32";
+        else if (r == R_MACH) v = mt;
         else if (r == R_TURBO) v = fastfp && turbo ? strcat(strcpy(b, turbo_txt[turbo]), " +FP") : turbo_txt[turbo];   // M10.4: the patched BASIC page
         else if (r == R_MMU) v = mmu_txt[mmu];
         else if (r == R_FAST) v = fastdisk ? "on" : "off";
@@ -357,7 +358,6 @@ static void enter(void)
         char *d = RNAME(rl), *o;
         if (strlen(n) >= ROMN) { status = "Path too long"; menu_draw(); return; }
         strcpy(d, n);
-        if (!coco && rl < 2) machine64 = rl;
         if (d == d64_name[0]) {              // IC18: the IC17 file name with its last '1' made '2' (none: missing)
             if ((o = strrchr(basename_(strcpy(d64_name[1], d)), '1'))) *o = '2';
             else d64_name[1][0] = 0;
@@ -387,8 +387,8 @@ static void main_key(int k)
 {
     int rp = slot == S_ROMS;                 // the ROM page
     switch (k) {
-    case K_UP:    if (rp) { if (rl) rl--; } else if (msel != R_SNAP) msel = msel ? msel - 1 : R_SNAP; break;
-    case K_DOWN:  if (rp) { if (rl < 2) rl++; } else if (msel == R_SNAP) msel = 0; else if (msel + 2 < MROWS) msel++; break;
+    case K_UP:    if (rp) { if (rl > coco) rl--; } else if (msel != R_SNAP) msel = msel ? msel - 1 : R_SNAP; break;
+    case K_DOWN:  if (rp) { if (rl < 2 + coco) rl++; } else if (msel == R_SNAP) msel = 0; else if (msel + 2 < MROWS) msel++; break;
     case K_BACK:
         status = "";
         if (rp) slot = -1;
@@ -426,8 +426,8 @@ static void main_key(int k)
         }
         if (msel == R_PWR) { reload("Power cycled"); break; }   // a cold reset, nothing changed
         if (msel == R_MACH && coco) break;   // one CoCo
-        if (msel == R_MACH) {                // the other machine: saved, ROMs loaded, cold reset
-            machine64 = !(HW_ROM & ROM_D64);
+        if (msel == R_MACH || rp && !rl) {   // the other machine (also the ROM page's Machine line): saved, ROMs loaded, cold reset
+            machine64 = !machine64;
             reload(0);
             break;
         }
