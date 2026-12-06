@@ -81,7 +81,7 @@ shared SCLK/MOSI/MISO (issue 5 xdc).
 
 M11: the CPU debug monitor's overlay `d32mon.bin` is on the home card
 too (`/machines/dragon/`, CoCo `/machines/coco/`; in the SD package), loaded
-at start-up into SRAM 0x114000-0x11FFFF (pages 69-71, free in every build;
+at start-up into SRAM 0x112000-0x11FFFF (pages 68-71, snap2; free in every build;
 fw/media.c's map). The monitor's `save` / `load` use the same blockdev
 calls: volume 1 (D:, the other card) unless the name starts `0:/`; the media menu (F11)
 opens from inside the monitor to mount a disk first. Writing into a

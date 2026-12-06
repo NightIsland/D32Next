@@ -1,0 +1,19 @@
+# sim/board make snap, run 1 (snapshots phase 2, fw/snap.c; d32mon.bin on the
+# card, d32next.cfg mounts TEST.CAS and TEST.DSK on drive 1).  CLOAD"HELLO"
+# leaves the tape between its two files; F5 saves slot 1 (the menu's tape
+# counter shows the position); Rewind tape (0%), NEW; F6 + Enter loads slot 1:
+# the counter is back, RUN prints TAPE OK 42 and CLOADM"BYTES" reads the next
+# file.  The Snapshots page (Up from Drive 1): slot 2 saved and loaded, then
+# "Undo last load" restores the state the load replaced.
+wait ready
+sleep 2500
+screen OK
+type CLOAD"HELLO"|
+ram TAPE OK
+sleep 1500
+ps2 03 f0 03
+wait snap: Saved slot 1
+ps2 78 f0 78
+wait osd ready
+text
+end

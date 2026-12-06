@@ -302,6 +302,8 @@ They are on the boot card (C:) under the core's folder.
 |-------------------|-------------------------------------|--------------------------------------------------------------------|
 | **F11**           | NMI + M                             | open or close the media menu (the machine pauses)                  |
 | **F9**            | NMI + 9                             | stop the machine and open the CPU debug monitor; again to carry on |
+| **F5**            | NMI + 5                             | quick save: a snapshot of the machine to slot 1 (section 6)        |
+| **F6**            | NMI + 6                             | quick load: slot 1, after Enter (section 6)                        |
 | **F4** or **F12** | NMI + 4, or RESET pressed briefly   | press the machine's RESET button (see below)                       |
 | **F1**            | NMI + 1, or RESET held for 1 second | leave the core and go back to the Next                             |
 | **F2**            | NMI + 2                             | VGA: switch between 31 kHz and 15 kHz RGB                          |
@@ -381,8 +383,9 @@ the PS/2 name and the Next key name where they differ (`Bksp/DELETE`,
 
 | row                        | shows                                                 | Enter                                             | Backspace               |
 |----------------------------|-------------------------------------------------------|---------------------------------------------------|-------------------------|
+| **Snapshots** (top row)    | F5 save  F6 load                                      | open the Snapshots page (below)                   |                         |
 | **Drive 1** to **Drive 4** | the disk in each drive, or `-`; `RO` = read-only      | choose a disk image                               | eject it                |
-| **Tape**                   | the tape to play                                      | choose a `.CAS` file                              | eject it                |
+| **Tape**                   | the tape to play; at the right, how far it has played (e.g. `37%`) | choose a `.CAS` file                 | eject it                |
 | **Cart**                   | the cartridge                                         | choose a ROM cartridge file                       | remove it               |
 | **Rewind tape**            |                                                       | rewind the tape to the start                      |                         |
 | **New disk**               |                                                       | make a blank disk (section 7)                     |                         |
@@ -399,6 +402,41 @@ the PS/2 name and the Next key name where they differ (`Bksp/DELETE`,
 | **Power cycle**            |                                                       | switch off and on (a cold reset, memory cleared)  |                         |
 
 Section 11 explains Machine, Artefacts, Turbo, MMU and Fast disk.
+
+### Snapshots
+
+A snapshot saves the whole running machine (memory, CPU and chips, the
+settings, which disks and tape are in and where the tape is) to a file, so
+you can come back to exactly that moment later. Loading one continues the
+program from that point, cycle for cycle.
+
+* **F5** (NMI + 5) saves to slot 1 at once; the screen says "Saved slot 1".
+* **F6** (NMI + 6) loads slot 1 after asking: press Enter to load, Esc to
+  keep playing.
+* The **Snapshots** row (the top row of the menu: press Up on Drive 1)
+  opens a page with **Slot 1** to **Slot 4** (Enter, then S to save or L to
+  load; each slot shows its machine and first disk or tape), **Save as...**
+  (type a name, Enter: `NAME.D32S`), **Load...** (the `.D32S` files in the
+  core's folder and in the root of the other card) and **Undo last load**.
+
+The files are in the core's folder on the boot card
+(`/machines/dragon/` or `/machines/coco/`): `slot1.d32s` to `slot4.d32s`,
+`undo.d32s` and your named ones. Every load first saves the machine as it
+was to `undo.d32s`, so **Undo last load** takes you back.
+
+Disks, tapes and cartridges are not copied into the snapshot: it names the
+files, with their size and checksum. When you load, they are put back in.
+If a file is missing or has changed since the snapshot, you are asked:
+Enter continues anyway (a missing disk leaves that drive empty), Esc
+cancels. For the tape you choose: **1** no tape, **2** keep the tape that is
+in now, where it is, **3** keep it, rewound. A tape being recorded goes on
+recording at the end of its file.
+
+A snapshot is taken at a quiet moment (no disk or tape motor running). If
+the disk or tape is busy for 2 seconds you see "Busy: disk or tape active,
+try again". The picture rolls once after a load while the video locks to
+the restored machine. A Dragon snapshot needs the Dragon core and a CoCo
+one the CoCo core. Snapshots need `d32mon.bin` in the core's folder.
 
 The line above the rows shows the FPGA's own sensor readings, for example
 `FPGA 43.2 C, VCCINT 1.00 V, AUX 1.80 V`: the chip's temperature and its

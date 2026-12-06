@@ -1,6 +1,7 @@
 # sim/board helper test (make helper): the firmware boots, mounts both cards
 # (internal: SDSC, no partition table; external: SDHC, MBR), runs the FatFs
-# write test, the SRAM window test and a raw block write (test bits 1, 2, 4), then the menu is
+# write test, the SRAM window test and a raw block write (test bits 1, 2, 4; the first two
+# run in d32mon.bin, which row 6 of the folder listing below shows), then the menu is
 # driven with PS/2 and membrane keys and the OSD is checked.
 # Commands: wait <console text> | ps2 <hex bytes> | mem <key index> |
 # nmi 0/1 | sleep <ms> | tick <machine ticks> | test <bits> | osd <row> <text> | attr <row> <col>
@@ -123,8 +124,8 @@ osd 1  C:/machines/dragon
 osd 3  ..
 osd 4  core3.bit                        3000B
 osd 5  d32.rom                            16K
-osd 6  d32next.cfg                        39B
-osd 7  ddos10.rom                       8192B
+osd 7  d32next.cfg                        39B
+osd 8  ddos10.rom                       8192B
 dump int_dragon
 frame
 # Esc closes the menu

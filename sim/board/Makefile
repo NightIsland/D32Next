@@ -756,10 +756,11 @@ lint-coco:
 	verilator --lint-only -Wall $(CORE_DEFS) $(ROOT)/rtl/lint.vlt $(RTL) --top-module ks3_board -GCOCO=1 -GCOCO_PAL=1 -GVDG_T1=1
 
 # helper SoC, SD cards, FatFs, OSD menu (menu.script); then the host checks the
-# file the firmware wrote (mtools) and both file systems (fsck.fat -n)
+# file the firmware wrote (mtools) and both file systems (fsck.fat -n).  snap2:
+# d32mon.bin on the card (the write and SRAM tests are in the overlay)
 helper: $(B)/Vks3_board
 	mkdir -p out/helper && rm -f out/helper/*.ppm
-	python3 $(ROOT)/tools/helper/mkcards.py out/helper --roms $(ROOT)/roms
+	python3 $(ROOT)/tools/helper/mkcards.py out/helper --roms $(ROOT)/roms --mon $(ROOT)/fw/d32mon.bin
 	$(B)/Vks3_board --rom $(ROM) --frames 100000 --sd1 out/helper/internal.img:sdsc --fwcfg --sd0 out/helper/external.img \
 	  --script menu.script --out out/helper
 	python3 -c 'import sys; sys.stdout.buffer.write(b"".join(b"D32Next FatFs write test, #%03d\r\n" % i for i in range(100)))' > out/helper/wrtest.want
@@ -808,6 +809,22 @@ fastfp: $(B)/Vks3_board
 	  --script fastfp-bad.script --out out/fastfp/bad
 	rm -f out/fastfp/frames.bin out/fastfp/bad/frames.bin
 .PHONY: fastfp
+# snapshots phase 2 (snap2, fw/snap.c): run 1 (snap.script): F5 / F6 and the
+# Snapshots page, tape position and counter, undo; the files are checked
+# (tools/snap/d32s.py); run 2 (snap-b.script) on cards without TEST.DSK and
+# with fastfp.pat: slot 3 = slot 1 with fp_on = 1 (loads after the "missing"
+# prompt, FASTFP and fp_on as saved), slot 4 = the same with a BASIC CRC
+# fastfp.pat has no section for (refused)
+SNAP_MT := MTOOLS_SKIP_CHECK=1
+snap: $(B)/Vks3_board
+	rm -rf out/snap && mkdir -p out/snap/b
+	python3 $(ROOT)/tools/helper/mkcards.py out/snap --roms $(ROOT)/roms --mon $(ROOT)/fw/d32mon.bin
+	printf 'drive1=1:/DISKS/TEST.DSK|TEST.DSK\ntape=1:/TAPES/TEST.CAS|TEST.CAS\n' >> out/snap/d32next.cfg
+	$(SNAP_MT) mcopy -o -i out/snap/internal.img out/snap/d32next.cfg ::/machines/dragon/d32next.cfg
+	cp out/snap/internal.img out/snap/external.img out/snap/d32next.cfg out/snap/b/
+	$(B)/Vks3_board --rom $(ROM) --frames 100000 --sd1 out/snap/internal.img:sdsc --fwcfg --sd0 out/snap/external.img \
+	  --script snap.script --out out/snap
+.PHONY: snap
 # M9.2 MMU: mmu.script (menu row MMU -> 512K -> 2 MB, BASIC POKE/PEEK through
 # segment 7), settings mmu=2
 mmu: $(B)/Vks3_board
