@@ -7,35 +7,34 @@ agent.
 
 ## State
 - Repo /home/claude/d32next, origin https://github.com/NightIsland/D32Next.git.
-  Main 5488c67 + docs: snapshots phase 1, installer 1.2, fast FP (M10.4).
+  Main 73c42aa: snapshots phases 1+2, installer 1.2, fast FP (M10.4).
 - v1.0 released. v1.1 packaged, awaits tester confirmation; the user
   publishes it (tag on 40b8af3). The user creates releases and tags.
 - v1.2 in progress. User, 5 Dec: no full tests and no packaging yet (more
   features coming).
 
 ## Running
-- Agent "snap2" (snapshots phase 2, firmware): worktree /home/claude/snap2,
-  branch snap2 (pushed), progress docs/progress/snap2.md. Started on Opus
-  before the usage rules. Step 0 was finding firmware space without touching
-  the stack guard. On its report: review, merge per CLAUDE.md.
-  A new chat cannot SendMessage the old agent: if it has stopped, start a new
-  Sonnet agent with "resume from docs/progress/snap2.md".
+- Nothing. snap2 (snapshots phase 2) merged 6 Dec (main 73c42aa): Snapshots
+  page, slots 1-4, Save as/Load, undo.d32s, F5/F6, media prompts, tape
+  counter, recorder append, fast FP rule. Overlay now 56 KiB from 0x112000;
+  resident stack area 3,952 bytes (guard untouched). Details:
+  docs/investigations/snapshots.md "Phase 2 as built".
 
 ## Waiting on the user
-- Vivado build + hardware test of snapshots + fast FP + installer (asked
-  6 Dec): +FP on the Turbo row, 1x<->16x mid-program, Enhanced ROMs (no +FP),
+- Vivado build + hardware test of snapshots (phases 1+2) + fast FP +
+  installer (asked 6 Dec; snap2's list is in its section of snapshots.md): +FP on the Turbo row, 1x<->16x mid-program, Enhanced ROMs (no +FP),
   CoCo, timing (device ~82% full), installer items in docs/investigations/
   installer-1.2.md "For the user to try".
-- Resident firmware stack guard: 28 bytes spare over 3,072 (high-water
-  1,328). An agent's attempt to lower it was refused by permissions; asked
-  the user whether a smaller guard is acceptable.
+- snap2 open questions (asked 6 Dec): snaps/ folder (resident mkdir ~0.5 KiB,
+  or the installer makes it) vs the ROM folder; live tape counter needs an RTL
+  tape position register; monitor snap/snapl and "truncate recording" not done.
+- The stack guard question is moot: snap2 freed space (3,952-byte stack area).
 - Whether the 9 s reboot fallback is still slow.
 
 ## Next, in order (one agent at a time, Sonnet)
-1. Merge snap2.
-2. The core's ROM page wording (fw/; installer spec "The core's ROM page").
-3. RELEASE-NOTES 1.2 section.
-4. Then ask the user what else goes into 1.2. Parked: testsplit; D32 unrolled
+1. The core's ROM page wording (fw/; installer spec "The core's ROM page").
+2. RELEASE-NOTES 1.2 section.
+3. Then ask the user what else goes into 1.2. Parked: testsplit; D32 unrolled
    FP variant (x1.74, patched-rom.md); XRoar snapshot conversion (phase 4).
 
 ## Scheduled tasks
