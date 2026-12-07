@@ -192,7 +192,7 @@ The user's UI decisions of 6 Dec, firmware and its test only (no rtl/).
   the path it is given (`bd_mkdir` for `snaps`, then `snaps/quick`; "exists"
   counts as made), so the card needs no preparation. The names are long names
   (`.D32S` has four letters): each file costs the card a short name
-  (`SNAP0001~1.D32`-style) too.
+  (`SNAP00~1.D32`-style) too.
 * **`bd_mkdir(path)`** (blockdev.h, blockdev_fatfs.c over `f_mkdir`: FR_EXIST
   gives 0; blockdev_stub.c) is the last member of `struct mon_api`; no other
   member moved. Resident 37,528 -> 37,884 B (+356: `f_mkdir`, `dir_clear`,
