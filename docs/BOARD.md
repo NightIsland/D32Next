@@ -614,7 +614,7 @@ regions below while the Dragon runs ("Helper SoC and OSD menu").
 | 22–46 | tape image (.CAS) + its CUE table (M5g), ≤ 400 KiB | helper (`fw/media.c`) | the core's tape player (`med_*`) |
 | 47 | cartridge image (16 KiB; 8 KiB images written twice) | helper | the core's ROM port (CART register); loader CRC |
 | 48–71 | frame buffer (VIDEO_FB builds; the third buffer uses only 0x100000-0x111FFF) | ks3_board | video |
-| 68–71 from 0x112000 | CPU debug monitor overlay `d32mon.bin` (56 KiB: code, data, bss; M11; snap2: from 0x112000, was 48 KiB from 0x114000) | helper | the helper CPU (runs in place) |
+| 68–71 from 0x112000 | CPU debug monitor overlay `d32mon.bin` (56 KiB: code, data, bss; M11; snap2: from 0x112000, was 48 KiB from 0x114000; room: also the New disk / New tape form, `fw/newmedia.c`) | helper | the helper CPU (runs in place) |
 | 52–55 from 0x0D2000, 60–63 from 0x0F2000 | snap2: frame buffers 0 and 1 use only lines 0–287 too: the monitor's symbol table (9 KiB at 0x0D2000), the snapshot work areas (`fw/snap.c`; snap3: all of 0x0F2000-0x0FFFFF, 56 KiB: file buffers, quick-save bitmap, the Load list) | helper | the overlay |
 | 72–255 | drives 1–4: 46 pages (736 KiB) each from page 72 + 46 d | helper | the core's WD2797 (`med_*`), written back by the helper |
 

@@ -343,7 +343,7 @@ e2e: $(B)/dos/Vks3_board
 
 fmt: $(B)/dos/Vks3_board
 	rm -rf out/fmt && mkdir -p out/fmt
-	python3 $(ROOT)/tools/helper/mkcards.py out/fmt --roms $(ROOT)/roms
+	python3 $(ROOT)/tools/helper/mkcards.py out/fmt --roms $(ROOT)/roms --mon $(ROOT)/fw/d32mon.bin
 	$(B)/dos/Vks3_board --rom $(ROM) --dos $(DOS) --frames 100000 --sd1 out/fmt/internal.img:sdsc --fwcfg \
 	  --sd0 out/fmt/external.img --script fmt.script --fdc out/fmt/fdc.txt --no-ce --out out/fmt
 	rm -f out/fmt/frames.bin
@@ -366,7 +366,7 @@ fmt: $(B)/dos/Vks3_board
 .PHONY: fmt-short
 fmt-short: $(B)/dos/Vks3_board
 	rm -rf out/fmts && mkdir -p out/fmts
-	python3 $(ROOT)/tools/helper/mkcards.py out/fmts --roms $(ROOT)/roms
+	python3 $(ROOT)/tools/helper/mkcards.py out/fmts --roms $(ROOT)/roms --mon $(ROOT)/fw/d32mon.bin
 	python3 $(ROOT)/tools/cart/mkcart.py wtrack out/fmts/wt.rom
 	$(E2E_MT) mcopy -o -i out/fmts/internal.img out/fmts/wt.rom ::/machines/dragon/ddos10.rom
 	$(B)/dos/Vks3_board --rom $(ROM) --dos out/fmts/wt.rom --frames 100000 --sd1 out/fmts/internal.img:sdsc --fwcfg \
@@ -460,7 +460,7 @@ export REL_MOTOR := import sys; L = [l.split() for l in open(sys.argv[1])]; \
   print(''.join(f'{int(l[0]) - int(L[b][0])} {l[1]} {l[2]}\n' for l in L[b:]), end='')
 rec: $(B)/nce/Vks3_board
 	rm -rf out/rec && mkdir -p out/rec
-	python3 $(ROOT)/tools/helper/mkcards.py out/rec --roms $(ROOT)/roms
+	python3 $(ROOT)/tools/helper/mkcards.py out/rec --roms $(ROOT)/roms --mon $(ROOT)/fw/d32mon.bin
 	$(B)/nce/Vks3_board --rom $(ROM) --frames 100000 --sd1 out/rec/internal.img:sdsc --fwcfg \
 	  --sd0 out/rec/external.img --script rec.script --tapelog out/rec/tape.txt --no-ce --out out/rec
 	rm -f out/rec/frames.bin
