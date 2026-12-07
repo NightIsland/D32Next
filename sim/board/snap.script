@@ -15,7 +15,10 @@ screen OK
 type CLOAD"HELLO"|
 ram TAPE OK
 sleep 1500
-# F5: SNAP0001 (the toast stays 1 s); the poke is only in SNAP0002
+# F5: SNAP0001 (the toast stays 1 s) with 1 at 5000; SNAP0002 has 77 there
+type POKE 5000,1|
+sleep 300
+peek 1388 01
 ps2 03 f0 03
 wait snap: Saved SNAP0001
 sleep 1500
@@ -55,7 +58,10 @@ ps2 76 f0 76
 wait menu closed
 type NEW|
 sleep 300
-# F6, Enter: the newest quick save, SNAP0002 (program, poke, tape position)
+type POKE 5000,2|
+sleep 300
+peek 1388 02
+# F6, Enter: the newest quick save, SNAP0002 (program, poke 77 (SNAP0001: 1, now: 2), tape position)
 ps2 0b f0 0b
 wait osd ready
 osd 10 Load SNAP0002?
