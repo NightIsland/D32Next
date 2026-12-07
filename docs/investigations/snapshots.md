@@ -223,12 +223,12 @@ The user's UI decisions of 6 Dec, firmware and its test only (no rtl/).
 * **Lists and caps** (SRAM 0x0F2000-0x0FFFFF, 56 KiB: ks3_board uses lines
   0-287 of each 512-line buffer, snap2): file data 2 KiB, a snapshot's CONF
   2 KiB, the quick bitmap 2 KiB (9,999 bits = 1,250 B), then the named list at
-  +6 KiB, 40 B an entry. The quick list has no cap: the bitmap holds every
+  +6 KiB, 39 B an entry. The quick list has no cap: the bitmap holds every
   number, so "(n)" is the real total and the list scrolls over all of them
   (Up/Down, PgUp/PgDn). The named list keeps 1,000 entries (the region would
-  take 1,280); a sorted insert, so when more exist the alphabetically last
+  take 1,312); a sorted insert, so when more exist the alphabetically last
   ones drop out and the status row says "More snapshots not shown". 1,000
-  rather than 1,280: the insert moves entries in SRAM and its worst case grows
+  rather than 1,312: the insert moves entries in SRAM and its worst case grows
   with the square of the count.
 * **Removed**: the four slots, `slot_txt`, "Save as...", "Load...", the D: root
   listing, the S/L prompt. `snap.c`'s header comment is the design record.

@@ -272,8 +272,9 @@ static const char *load(const char *p, int undo)
 }
 
 struct fle { char s[13], n[26]; };              // "Load snapshot": a named .D32S (8.3 name, long name)
-#define NFL 1000                                 // < (0x100000 - SNAP_RAM - 3 * BN) / 40 = 1280
+#define NFL 1000                                 // the region would take 1312 (39 B an entry)
 #define fl ((struct fle *)(SRAM + SNAP_RAM + 3 * BN))
+_Static_assert(NFL * sizeof(struct fle) <= 0x100000u - SNAP_RAM - 3 * BN, "the Load list overflows the snapshot work area");
 static int nfl, more, qn, qmax;                 // fl entries, some not kept; quick saves: count, highest number
 static int add(void *ctx, const char *name, const char *sfn, uint32_t size, int isdir)   // snaps/: sorted insert
 {
@@ -363,7 +364,7 @@ void snap(const struct mon_api *api, int op)
         text(1, 1, 38, strcat(strcpy(t, dir), md == 2 ? "snaps/quick/" : "snaps/"), A_BG);
         for (int i = 0, n = qmax + 1; i < top + 19 && i < rows; i++) {   // the rows (n: the quick save of row i)
             const char *x = md ? "Undo last load" : "Save snapshot";
-            if (md == 2) { while (!qbit(--n)) ; x = qpath(t, n); }
+            if (md == 2) { for (n--; !qbit(n); n--) ; x = qpath(t, n); }
             else if (md == 1 && i > 1) x = fl[i - 2].n;
             else if (md == 1 && i == 1) {
                 int d = 1;
