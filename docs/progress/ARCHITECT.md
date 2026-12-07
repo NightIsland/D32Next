@@ -70,16 +70,18 @@ docs/progress/<agent>.md of any running agent.
 
 ## Next, in order (one agent at a time, Sonnet; the Architect reviews every
 ## diff line by line: user, 7 Dec, after bad Sonnet output elsewhere)
-1. NMI tap (RTL, board key logic): NMI pressed and released with no key in
-   between opens the menu with the cursor on Snapshots (Next habit); NMI+key
-   unchanged; NMI held in the first 2 s = diagnostics, unchanged. Needs board
-   gates + Vivado + user's hardware test.
-2. Installer: create snaps/ and snaps/quick/ (the core does it anyway).
-3. RELEASE-NOTES 1.2 section (ROM page, labels, snapshots).
-4. Then ask the user what else goes into 1.2. Later maybe: "Delete all quick
+1. Installer: create snaps/ and snaps/quick/ (the core does it anyway).
+2. RELEASE-NOTES 1.2 section (ROM page, labels, snapshots).
+3. Then ask the user what else goes into 1.2. Later maybe: "Delete all quick
    saves". Parked: testsplit; D32 unrolled
    FP variant (x1.74, patched-rom.md); XRoar snapshot conversion (phase 4);
    live tape counter (needs an RTL tape position register).
+
+## Dropped
+- NMI tap opening the menu (user, 7 Dec): the Next team is discussing a
+  standard, consistent set of key gestures for cores (e.g. reset held more or
+  less than 1.5 s is seen as confusing); wait for that rather than add our
+  own now. The Snapshots page stays on the menu's top row (NMI+M / F11).
 
 ## Waiting on the user
 - Vivado build + hardware test of snapshots (phases 1+2) + fast FP +
