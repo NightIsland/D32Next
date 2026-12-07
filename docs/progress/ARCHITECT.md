@@ -1,13 +1,13 @@
 # Architect handoff (start a fresh Architect chat from here)
 
-Updated 7 Dec 2026 (session_01FcmpvqK4Gn7jEy98pBYzn7). The Architect plans,
+Updated 7 Dec 2026, afternoon (session_01FcmpvqK4Gn7jEy98pBYzn7). The Architect plans,
 delegates (one agent at a time), reviews, merges and reports. Read CLAUDE.md
 first (working rules, testing, usage economy), then this note, then
 docs/progress/<agent>.md of any running agent.
 
 ## State
 - Repo /home/claude/d32next, origin https://github.com/NightIsland/D32Next.git.
-  Main 278a6ef: snapshots phases 1+2, installer 1.2, fast FP (M10.4), the
+  Main d4b3d04: snapshots (phases 1+2, snap3 rework), installer 1.2, fast FP (M10.4), the
   core's ROM page redesign (romtxt).
 - v1.0 released. v1.1 packaged, awaits tester confirmation; the user
   publishes it (tag on 40b8af3). The user creates releases and tags.
@@ -41,33 +41,37 @@ docs/progress/<agent>.md of any running agent.
 - This container is slow and restarts often: long gate runs died 3 times;
   wait in the foreground (sleep loops) or restart (gates skip PASSes).
 
+## Merged 7 Dec: snap3 (snapshots Save/Load rework), main d4b3d04
+- Slots gone. Snapshots page: "Save snapshot" (name form, pre-filled from
+  Cart / Drive 1 / Tape stem, "Replace NAME?") and "Load snapshot" (Undo last
+  load, "Quick saves (n)" -> newest-first list from a bitmap of all 9999,
+  then named ones alphabetically, cap 1000, PgUp/PgDn). F5: next
+  snaps/quick/SNAPnnnn, no questions; F6: the newest, after Enter. All under
+  0:/machines/<core>/snaps/ (boot card); save() makes the folders (new
+  resident bd_mkdir, appended to mon_api).
+- Gates PASS: helper, snap (5360 s; the Architect strengthened snap.script:
+  5000 = 1 in SNAP0001, 77 in SNAP0002, 2 before F6, 77 after).
+- RESIDENT FULL: stack area 3,076 B vs the link.ld guard 3,072 (menu.c's
+  "New blank disk" strings were merged to fit). Measured stack high-water
+  in the snap run: 1,440 B (old worst 936): margin now ~2.1x, below the
+  3x rule link.ld states. Any further resident change needs room first.
+
 ## Running
 - Nothing.
 
 ## Next, in order (one agent at a time, Sonnet; the Architect reviews every
 ## diff line by line: user, 7 Dec, after bad Sonnet output elsewhere)
-1. Snapshots rework (user agreed 6 Dec), firmware:
-   - Drop slots 1-4. Snapshots row (top of the menu) -> ENTER -> "Save
-     snapshot" / "Load snapshot".
-   - Save: the New-disk name form (8 chars), pre-filled from the loaded
-     tape/disk/cart name or blank; "Replace NAME? ENTER / DELETE" if it
-     exists. Into 0:/machines/<core>/snaps/NAME.D32S.
-   - Quick save NMI+5/F5: next free snaps/quick/SNAPnnnn.D32S, no questions,
-     toast "Saved SNAP0007"; "Snapshot folder full" after 9999.
-   - Quick load NMI+6/F6: the highest SNAPnnnn, after "Load SNAP0007?
-     ENTER / DELETE". Every load writes snaps/UNDO.D32S first.
-   - Load list (snaps/ only, no drive/folder navigation): "Undo last load",
-     "Quick saves (n)" (opens quick/, newest first), then named snapshots
-     alphabetically.
-   - The core creates snaps/ and snaps/quick/ if missing (mkdir, ~0.5 KiB);
-     the installer creates them too.
-   - Later maybe: "Delete all quick saves" (not now).
+1. Resident headroom (ask the user first): move rarely used resident code
+   into the d32mon.bin overlay (8.5 KiB free there) to restore room and the
+   3x stack margin. Needed before 2 (its menu cursor change is resident).
 2. NMI tap (RTL, board key logic): NMI pressed and released with no key in
    between opens the menu with the cursor on Snapshots (Next habit); NMI+key
    unchanged; NMI held in the first 2 s = diagnostics, unchanged. Needs board
    gates + Vivado + user's hardware test.
-3. RELEASE-NOTES 1.2 section (ROM page, labels, snapshots).
-4. Then ask the user what else goes into 1.2. Parked: testsplit; D32 unrolled
+3. Installer: create snaps/ and snaps/quick/ (the core does it anyway).
+4. RELEASE-NOTES 1.2 section (ROM page, labels, snapshots).
+5. Then ask the user what else goes into 1.2. Later maybe: "Delete all quick
+   saves". Parked: testsplit; D32 unrolled
    FP variant (x1.74, patched-rom.md); XRoar snapshot conversion (phase 4);
    live tape counter (needs an RTL tape position register).
 
