@@ -20,6 +20,8 @@ use it: [GUIDE.md](GUIDE.md).
   * ROM cartridges (up to 16 KiB; 4 KiB and 8 KiB images repeat, as on a
     real cartridge);
   * new blank disks and tapes;
+  * snapshots: save the whole machine and carry on later (quick save and
+    load on NMI + 5 / NMI + 6);
   * Power cycle (a cold reset, memory cleared).
   Files come from either SD card, and the last disks, tape and cartridge
   are loaded again at start-up.
@@ -99,6 +101,51 @@ there is hardware evidence otherwise.
   mode. 64K BASIC runs from RAM, so the core first checks it is really
   there; if a program has changed it, the tape loads at real speed
   (GUIDE.md section 8).
+* **Snapshots:** save the whole machine (CPU, memory, video and sound
+  chips, settings, and which disks, tape and cartridge are in) and carry
+  on later from exactly that point (GUIDE.md section 6).
+  * **Snapshots** is the top row of the menu (NMI + M / F11): **Save
+    snapshot** asks for a name (up to 8 letters and digits; it starts as
+    the name of the cartridge, disk or tape you are using) and asks before
+    replacing one; **Load snapshot** lists **Undo last load**, your quick
+    saves, then your named snapshots in alphabetical order.
+  * **Quick save** (NMI + 5 / F5) saves at once, with no questions, as
+    `SNAP0001`, `SNAP0002` and so on. **Quick load** (NMI + 6 / F6) loads
+    the newest quick save after you press Enter.
+  * Every load first saves the machine as it was, so **Undo last load**
+    takes you back.
+  * The files are on the boot card, in `snaps/` in the core's folder
+    (quick saves in `snaps/quick/`); the core makes the folders the first
+    time you save. Disks, tapes and cartridges are stored by file name
+    and loaded again with the snapshot.
+* **Fast FP** (above 1x turbo): BASIC's floating-point multiply uses a
+  faster routine, so BASIC using `SIN`, `SQR` and `*` runs about 1.6 times
+  faster on top of the turbo, with exactly the same results. The Turbo row
+  shows "+FP" when it is in use. It needs a standard ROM (Dragon 32 BASIC,
+  Dragon 64 in 32K mode, CoCo Colour BASIC 1.3); with another ROM it is
+  simply not used (GUIDE.md section 11).
+* **A clearer ROM page.** It shows one machine and only the ROM files that
+  machine needs: **Machine** (Enter switches between the Dragon 32 and 64),
+  then its BASIC ROM ("not set: needed to start" until you choose one) and
+  the DOS ROM ("not set: optional"). You only need ROM files for the
+  machine you use. The CoCo page shows Color BASIC, Extended BASIC and the
+  DOS ROM (which needs Extended BASIC).
+* **The menus name the Next's own keys first** (the membrane keyboard has
+  no function keys): `NMI+M/F11 close`, `NMI+5 save  NMI+6 load`, and so
+  on.
+* **Separate Dragon and CoCo packages and a guided installer.** Each
+  release is two zips, `D32Next-<version>-Dragon.zip` and
+  `D32Next-<version>-CoCo.zip`, with `INSTALL.BAS` beside them. The
+  installer unzips the package you choose, asks only Y/N questions and
+  menus (no typed paths), finds your ROM files through the Next's Browser
+  (a folder or a zip of ROMs) and identifies them, offers a ROMs-only
+  update for an installed core, and is safe to run again: it never loses
+  your settings, media, snapshots or ROM files (GUIDE.md section 3).
+* **More room in the core's helper firmware:** the New disk and New tape
+  forms now run from `d32mon.bin`, like Snapshots and the debug monitor,
+  which keeps a safe margin for future features. Copy the whole core
+  folder when you update: without the matching `d32mon.bin`, these rows
+  say "Needs d32mon.bin".
 
 ## Changes in 1.1
 
