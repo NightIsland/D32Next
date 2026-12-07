@@ -15,13 +15,13 @@
 
 ## In progress / Next
 - sim/board Makefile: fmt, fmt-short, rec cards now get `--mon fw/d32mon.bin` (the form needs the overlay); first run FAILed without it (target is fmt-short, not fmts).
-- run in progress (started 14:03, fmt is long: >1 h); origin/main unchanged (a773898), no rebase needed.
+- done; origin/main unchanged (a773898).
 
 ## Commands
 - `setsid nohup sh -c "FWSCOPE='helper fmt fmt-short rec' GATES='sim/board:fmt sim/board:fmt-short sim/board:rec' sh tools/gates.sh fw > sim/gates/room_fw.log 2>&1; echo DONE >> sim/gates/room_fw.log" &`
 
 ## Gates passed
-- sim/board helper (247 s)
+- sim/board helper (247 s), fmt-short (1464 s), rec (2210 s); long fmt NOT run (killed after 2 h CPU, no result)
 
 ## Pitfalls
 - A make run in a run_in_background task dies at 30 min: setsid nohup + waiter.
