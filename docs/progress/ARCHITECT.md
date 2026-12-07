@@ -1,14 +1,14 @@
 # Architect handoff (start a fresh Architect chat from here)
 
-Updated 7 Dec 2026, afternoon (session_01FcmpvqK4Gn7jEy98pBYzn7). The Architect plans,
+Updated 7 Dec 2026, evening (session_01FcmpvqK4Gn7jEy98pBYzn7). The Architect plans,
 delegates (one agent at a time), reviews, merges and reports. Read CLAUDE.md
 first (working rules, testing, usage economy), then this note, then
 docs/progress/<agent>.md of any running agent.
 
 ## State
 - Repo /home/claude/d32next, origin https://github.com/NightIsland/D32Next.git.
-  Main d4b3d04: snapshots (phases 1+2, snap3 rework), installer 1.2, fast FP (M10.4), the
-  core's ROM page redesign (romtxt).
+  Main 6605d69: snapshots (phases 1+2, snap3 rework), installer 1.2, fast FP
+  (M10.4), the core's ROM page redesign (romtxt), resident headroom (room).
 - v1.0 released. v1.1 packaged, awaits tester confirmation; the user
   publishes it (tag on 40b8af3). The user creates releases and tags.
 - v1.2 in progress. User, 5 Dec: no full tests and no packaging yet.
@@ -51,26 +51,32 @@ docs/progress/<agent>.md of any running agent.
   resident bd_mkdir, appended to mon_api).
 - Gates PASS: helper, snap (5360 s; the Architect strengthened snap.script:
   5000 = 1 in SNAP0001, 77 in SNAP0002, 2 before F6, 77 after).
-- RESIDENT FULL: stack area 3,076 B vs the link.ld guard 3,072 (menu.c's
-  "New blank disk" strings were merged to fit). Measured stack high-water
-  in the snap run: 1,440 B (old worst 936): margin now ~2.1x, below the
-  3x rule link.ld states. Any further resident change needs room first.
+- Resident headroom fixed by room (below).
+
+## Merged 7 Dec: room (resident headroom), main 6605d69
+- The New disk / New tape form and image creation moved to the overlay
+  (fw/newmedia.c, mon_hdr.newmedia appended; mon_api gains other, cfg_err;
+  form values kept in overlay .noinit behind F_MAGIC). Without d32mon.bin
+  the rows say "Needs d32mon.bin". Test cards for fmt/fmt-short/rec carry
+  d32mon.bin (mkcards --mon).
+- Resident 37,884 -> 36,232 B; __stack_size 3,076 -> 4,728 B (3.3x the
+  1,440 B worst measured; link.ld guard 3,072 unchanged). Overlay 50,512 of
+  57,344 B.
+- Gates PASS: helper, fmt-short, rec (the long board fmt is a full-suite
+  gate, not run).
 
 ## Running
 - Nothing.
 
 ## Next, in order (one agent at a time, Sonnet; the Architect reviews every
 ## diff line by line: user, 7 Dec, after bad Sonnet output elsewhere)
-1. Resident headroom (ask the user first): move rarely used resident code
-   into the d32mon.bin overlay (8.5 KiB free there) to restore room and the
-   3x stack margin. Needed before 2 (its menu cursor change is resident).
-2. NMI tap (RTL, board key logic): NMI pressed and released with no key in
+1. NMI tap (RTL, board key logic): NMI pressed and released with no key in
    between opens the menu with the cursor on Snapshots (Next habit); NMI+key
    unchanged; NMI held in the first 2 s = diagnostics, unchanged. Needs board
    gates + Vivado + user's hardware test.
-3. Installer: create snaps/ and snaps/quick/ (the core does it anyway).
-4. RELEASE-NOTES 1.2 section (ROM page, labels, snapshots).
-5. Then ask the user what else goes into 1.2. Later maybe: "Delete all quick
+2. Installer: create snaps/ and snaps/quick/ (the core does it anyway).
+3. RELEASE-NOTES 1.2 section (ROM page, labels, snapshots).
+4. Then ask the user what else goes into 1.2. Later maybe: "Delete all quick
    saves". Parked: testsplit; D32 unrolled
    FP variant (x1.74, patched-rom.md); XRoar snapshot conversion (phase 4);
    live tape counter (needs an RTL tape position register).
