@@ -50,7 +50,7 @@ helper_fw.hex: $(B)/fw.elf
 ID := $(shell cat $(sort $(wildcard *.c *.h *.ld)) | cksum | cut -d' ' -f1)
 $(shell mkdir -p $(B)/fatfs $(B)/mon; echo '#define BUILD_ID $(ID)u' | cmp -s - $(B)/build_id.h || echo '#define BUILD_ID $(ID)u' > $(B)/build_id.h)
 $(B)/main.o: $(B)/build_id.h
-MON_SRC := mon.c dbg_hw.c dis6809.c snap.c
+MON_SRC := mon.c dbg_hw.c dis6809.c snap.c newmedia.c
 MON_OBJ := $(patsubst %.c,$(B)/mon/%.o,$(MON_SRC))
 $(B)/mon/%.o: %.c $(wildcard *.h) $(B)/build_id.h $(B)/snap_fw.h Makefile
 	$(CC) $(filter-out -flto,$(CFLAGS)) -DMON_OVERLAY -c $< -o $@

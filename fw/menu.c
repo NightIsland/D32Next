@@ -13,7 +13,9 @@
 // other card (D:; C: without one) and mounts it.  M5f: "Record" (a .CAS that tape output is
 // recorded to: Enter picks a file to append to, Back stops and writes it
 // back) and "New tape" (the same form with the name only: <name>.CAS on the
-// other card, recorded to).  M5d: "ROMs" shows the BASIC and DOS ROMs
+// other card, recorded to).  room (7 Dec): the form and the image creation are in
+// the overlay (mon.h newmedia; fw/newmedia.c): Enter on either row runs it, "Needs
+// d32mon.bin" without the overlay.  M5d: "ROMs" shows the BASIC and DOS ROMs
 // (media.c "Machine ROMs"); the ROM status: warnings on row 21, a missing
 // BASIC ROM opens the ROM page (below).  romsel (14 Nov; 6 Dec): Enter opens the ROM page, one machine's
 // sockets (the file list shows its folder): "Machine" (Enter: Dragon 32 <-> 64, as the main
@@ -114,9 +116,6 @@ static const char *art_txt[3] = { "off", "on, blue/red (KBRW)", "on, red/blue (K
 static const char *mmu_txt[3] = { "off", "i-MMU-nity, 512K", "i-MMU-nity, 2 MB" };
 static const char *turbo_txt[5] = { "1x (0.9 MHz)", "2x (1.8 MHz)", "4x (3.6 MHz)", "8x (7.1 MHz)", "16x (14.2 MHz)" };
 #define ROW_SLOT(r) ((r) < M_REC ? (r) : (r) == M_REC + 2 ? M_REC : -1)   // main row -> media slot
-// new blank disk / tape form: open (1 disk, 2 tape), row, name, tracks 40/80, sides 1/2, drive 0-3
-static int nf, nrow, ntr = 40, nsd = 1, ndrv;
-static char nname[9];
 
 static const uint8_t A_BG = ATTR(C_WHITE, C_BLUE), A_DIR = ATTR(C_YELLOW, C_BLUE),
                      A_CUR = ATTR(C_BLACK, C_CYAN), A_BAR = ATTR(C_BLACK, C_YELLOW),
@@ -215,31 +214,6 @@ static void size_str(char *b, uint32_t s)
     strcpy(b, p);
 }
 
-static void new_draw(void)
-{
-    static const char *lab[5] = { "Name", "Tracks", "Sides", "Drive", "Create" };
-    char v[4][13];
-    strcpy(v[0], nname); strcat(v[0], nrow == 0 ? "_" : "");
-    v[1][0] = '0' + ntr / 10; v[1][1] = '0' + ntr % 10; v[1][2] = 0;
-    v[2][0] = '0' + nsd; v[2][1] = 0;
-    v[3][0] = '1' + ndrv; v[3][1] = 0;
-    head();
-    char t[32];                              // on the other card (D:), or C: if there is no other
-    strcpy(t, nf == 2 ? "New tape to record (D:, .CAS)" : "New blank disk (D:, .VDK)");
-    if (coco && nf != 2) t[21] = 'D', t[22] = 'S';   // .DSK
-    strchr(t, '(')[1] = board_vols[other].label[0];
-    osd_text(1, 1, 38, t, A_BG);
-    for (int r = 0; r < 5; r++) {
-        if (nf == 2 && r && r < 4) continue;
-        uint8_t a = r == nrow ? A_CUR : A_BG;
-        osd_text(1, 3 + r, 11, lab[r], a);
-        osd_text(12, 3 + r, 27, r < 4 ? v[r] : "", r == nrow ? A_CUR : A_DIR);
-    }
-    if (status[0] || *cfg_err) osd_text(1, 22, 38, *cfg_err ? cfg_err : status, A_INFO);
-    osd_text(1, 23, 38, "A-Z 0-9  Enter ok  Bksp/DELETE back", A_INFO);
-    con_puts("osd ready\n");
-}
-
 static void main_draw(void)
 {
     head();
@@ -292,7 +266,6 @@ static void main_draw(void)
 
 void menu_draw(void)
 {
-    if (nf) { new_draw(); return; }
     if (slot < 0 || slot == S_ROMS) { main_draw(); return; }
     head();
     if (vol < 0) osd_text(1, 1, 38, "Cards", A_BG);
@@ -398,7 +371,12 @@ static void main_key(int k)
     case K_ENTER:
         status = "";
         if (msel == M_REC) { media_rewind(); status = media_msg; break; }
-        if (msel == M_REC + 1 || msel == M_REC + 3) { nf = msel == M_REC + 1 ? 1 : 2; nrow = 0; new_draw(); return; }
+        if (msel == M_REC + 1 || msel == M_REC + 3) {   // New disk / New tape: the overlay's form (newmedia.c)
+            int r;
+            if (!mon_ok) status = "Needs d32mon.bin";
+            else if ((r = MON_HDR->newmedia(&mon_api, msel == M_REC + 1 ? 1 : 2)) >= 0) msel = r, status = media_msg;
+            break;
+        }
         if (msel == R_TURBO) {               // CPU turbo 1x .. 16x (saved; auto 1x for tape/disk in the core)
             HW_TURBO = (turbo = (turbo + 1) % 5) | fastdisk << 3;
             media_save();
@@ -443,31 +421,6 @@ static void main_key(int k)
 
 void menu_key(int k)
 {
-    if (nf) {                                // new blank disk form
-        int l = strlen(nname);
-        status = "";
-        if (k & K_CHR) { if (l < 8) { nname[l] = k & 0xff; nname[l + 1] = 0; } }
-        else if (k == K_UP) { if (nrow > 0) nrow--; if (nf == 2 && nrow < 4) nrow = 0; }
-        else if (k == K_DOWN) { if (nrow < 4) nrow++; if (nf == 2) nrow = 4; }
-        else if (k == K_BACK) {
-            if (nrow == 0 && l) nname[l - 1] = 0;
-            else { nf = 0; main_draw(); return; }
-        } else if (k == K_ENTER) {
-            if (nrow == 0) nrow = nf == 2 ? 4 : 1;
-            else if (nrow == 1) ntr = ntr == 40 ? 80 : ntr == 80 && coco ? 35 : 40;
-            else if (nrow == 2) nsd = 3 - nsd;
-            else if (nrow == 3) ndrv = (ndrv + 1) & 3;
-            else if (!l) status = "Type a name";
-            else {
-                osd_text(1, 22, 38, "Creating...", A_INFO);
-                int r = media_new(nf == 2 ? M_REC : ndrv, nname, ntr, nsd);
-                status = media_msg;
-                if (!r) { msel = nf == 2 ? M_REC + 2 : ndrv; nf = 0; main_draw(); return; }
-            }
-        } else return;
-        new_draw();
-        return;
-    }
     if (slot < 0 || slot == S_ROMS) { main_key(k); return; }
     switch (k) {
     case K_UP:    if (sel > 0) sel--; break;
@@ -540,7 +493,6 @@ void menu_show(void)                         // the menu opens: D: is mounted no
         if (!mounted[v]) mounted[v] = bd_mount(v, 1) == 0;
     other = mounted[1];
     slot = rom_err ? S_ROMS : -1;            // no BASIC ROM (first start): the ROM page
-    nf = 0;
     status = "";
     main_draw();
 }

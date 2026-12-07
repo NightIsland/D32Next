@@ -676,35 +676,3 @@ int media_roms(int force)                      // force: the menu changed the ch
     tape_fast();
     return 0;
 }
-
-// ---- new blank disk / tape ------------------------------------------------------
-
-int media_new(int d, const char *name, int tracks, int sides)
-{
-    static char path[16];
-    char *p = path;
-    *p++ = '0' + other; *p++ = ':'; *p++ = '/';
-    p = cpy(p, name);
-    cpy(p, d == M_REC ? ".CAS" : coco ? ".DSK" : ".VDK");
-    int h = bd_open(path, BD_READ);
-    if (h >= 0) { bd_close(h); media_msg = "File exists"; return -1; }
-    if ((h = bd_open(path, BD_WRITE | BD_CREATE)) < 0) { media_msg = "Cannot create file"; return -1; }
-    uint8_t *b = (uint8_t *)buf;                // XRoar's VDK header, data all 0
-    static const uint8_t hd[12] = { 'd', 'k', 12, 0, 0x10, 0x10, 'X', 0 };
-    memset(buf, 0, HBUF_SIZE);
-    memcpy(b, hd, 12);
-    b[8] = tracks; b[9] = sides;
-    // M7 CoCo: a JVC .DSK, headerless single-sided, else the 2-byte header (18 sectors, 2 sides)
-    uint32_t hl = !coco ? 12 : sides == 2 ? 2 : 0, n = hl + (uint32_t)tracks * sides * 4608, bad = 0;
-    if (coco) { memset(b, 0, 12); b[0] = hl ? 18 : 0; b[1] = hl ? 2 : 0; }
-    for (uint32_t o = 0; o < n && !bad && d != M_REC; o += HBUF_SIZE) {   // (a tape: empty)
-        uint32_t k = n - o < HBUF_SIZE ? n - o : HBUF_SIZE;
-        bad = bd_write(h, o, b, k) != (int)k;
-        if (!o) memset(b, 0, 12);
-    }
-    if (bd_close(h) || bad) { media_msg = d == M_REC ? "Cannot create file" : "Write error"; return -1; }
-    con_puts(d == M_REC ? "new tape " : "new disk ");
-    con_puts(path);
-    con_putc('\n');
-    return media_mount(d, path, path + 3, 1);
-}

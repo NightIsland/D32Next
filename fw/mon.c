@@ -16,7 +16,7 @@
 static const struct mon_api *A;
 static const struct dbg_ops *D = &dbg_hw;
 static void entry(const struct mon_api *api);
-__attribute__((section(".header"), used)) const struct mon_hdr mon_hdr = { MON_MAGIC, BUILD_ID, (uint32_t)__ovl_end, entry, fp_patch, snap, test };
+__attribute__((section(".header"), used)) const struct mon_hdr mon_hdr = { MON_MAGIC, BUILD_ID, (uint32_t)__ovl_end, entry, fp_patch, snap, test, newmedia };
 
 enum { A_N = ATTR(C_WHITE, C_BLUE), A_H = ATTR(C_YELLOW, C_BLUE), A_C = ATTR(C_BLUE, C_WHITE),
        A_S = ATTR(C_BLACK, C_CYAN), A_E = ATTR(C_WHITE, C_RED) };

@@ -36,6 +36,8 @@ struct mon_api {
     uint32_t *fp_crc;
     uint8_t  coco, ntsc;                    // CoCo bitstream; NTSC frames (262 lines)
     int      (*bd_mkdir)(const char *path); // snap3: 0 = created or already there, else an error
+    uint8_t  *other;                        // room (newmedia.c): media.h other, the card new images go to
+    const char **cfg_err;                   // room: media.h cfg_err, the failed settings save
 };
 
 struct mon_hdr {
@@ -50,12 +52,16 @@ struct mon_hdr {
     // 1 the Snapshots page (from the media menu), 0 the tape counter (SLOT_TCTR)
     void (*snap)(const struct mon_api *api, int op);
     void (*test)(const struct mon_api *api, uint32_t bits);   // testbench requests (HW_TEST [1:0])
+    // room (newmedia.c): the media menu's New disk (kind 1) / New tape (2) form and the image it makes;
+    // returns the main screen row to select (media_msg: the status) or -1 (nothing made; menu closed or not)
+    int (*newmedia)(const struct mon_api *api, int kind);
 };
 #ifdef MON_OVERLAY
-// overlay-internal (mon.c, snap.c): the header's functions, the 40/80-column OSD text,
+// overlay-internal (mon.c, snap.c, newmedia.c): the header's functions, the 40/80-column OSD text,
 // keys (ASCII or KY_*), keys held
 void snap(const struct mon_api *api, int op);
 void test(const struct mon_api *api, uint32_t bits);
+int newmedia(const struct mon_api *api, int kind);
 uint32_t fp_patch(const struct mon_api *api, uint32_t crc, const char *dir, int wr);
 enum { KY_RET = 13, KY_BS = 8, KY_TAB = 9, KY_ESC = 27, KY_UP = 0x80, KY_DN, KY_LF, KY_RT, KY_PGUP, KY_PGDN };
 void text(int x, int y, int w, const char *s, uint8_t a);
