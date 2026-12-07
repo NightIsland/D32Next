@@ -181,6 +181,65 @@ fw/menu.c (rows), fw/board_cfg.h (SD clock). XRoar 1.13.1 `src/snapshot.c`,
 * Not done: the monitor's `snap` / `snapl` commands; a "truncate the
   recording to the snapshot's position" choice (the recorder always appends).
 
+## Phase 3 (snap3) as built (6-7 Dec)
+
+The user's UI decisions of 6 Dec, firmware and its test only (no rtl/).
+
+* **Folders**: everything is on the boot card in ROM_DIR
+  (`0:/machines/<dragon|coco>/`): `snaps/<NAME>.D32S` (named), `snaps/UNDO.D32S`
+  (written before every load but its own) and `snaps/quick/SNAP<nnnn>.D32S`
+  (quick saves). No D: listing, no navigation. `save()` makes the folders of
+  the path it is given (`bd_mkdir` for `snaps`, then `snaps/quick`; "exists"
+  counts as made), so the card needs no preparation. The names are long names
+  (`.D32S` has four letters): each file costs the card a short name
+  (`SNAP0001~1.D32`-style) too.
+* **`bd_mkdir(path)`** (blockdev.h, blockdev_fatfs.c over `f_mkdir`: FR_EXIST
+  gives 0; blockdev_stub.c) is the last member of `struct mon_api`; no other
+  member moved. Resident 37,528 -> 37,884 B (+356: `f_mkdir`, `dir_clear`,
+  `remove_chain`, `sync_fs` came in), stack 3,432 -> 3,076 B of the 3,072 B
+  guard (unchanged). To keep the guard, menu.c's two "New blank disk" strings
+  became one with the extension patched for the CoCo (same text, -26 B of
+  strings). Overlay 47,908 -> 48,788 B of 57,344.
+* **The page** (menu row Snapshots): two lines, "Save snapshot" and "Load
+  snapshot". Save: the name form (A-Z 0-9, 8 characters), pre-filled with the
+  stem of the first mounted of Cart, Drive 1, Tape (uppercase, only A-Z 0-9,
+  cut to 8; blank when none is mounted or the stem has no such character);
+  Enter on a blank name: "Type a name". An existing `NAME.D32S` asks
+  "Replace NAME?" (Enter replaces; DELETE or any other key goes back to the
+  form). Load: a list: "Undo last load" (`snaps/UNDO.D32S`, "Nothing to undo"
+  when missing), "Quick saves (n)" (Enter: the second list, newest first;
+  "No quick saves" when n = 0), then the named `.D32S` files in `snaps/`
+  except UNDO.D32S, alphabetical without case (the long name is shown). Bksp
+  or DELETE goes back one level (list -> quick list -> page -> the media menu);
+  a failed load leaves the list open with the reason on the status row.
+* **Quick save / load** (F5 / F6, NMI+5 / NMI+6; the key-release and menu
+  handling of the F5/F6 path as in phase 2): F5 scans `snaps/quick/` for
+  `SNAPnnnn.D32S` (exactly four digits, 0001-9999, any case; other names are
+  ignored) and saves N+1 (SNAP0001 when none), toast "Saved SNAP0007";
+  N = 9999: "Snapshot folder full". F6: "Load SNAP0007?" (ENTER load, DELETE
+  cancel) for the highest N, or "No quick saves". One scan (`qscan`: a
+  bitmap of the numbers in SRAM, the count and the highest) serves F5, F6 and
+  the list.
+* **Lists and caps** (SRAM 0x0F2000-0x0FFFFF, 56 KiB: ks3_board uses lines
+  0-287 of each 512-line buffer, snap2): file data 2 KiB, a snapshot's CONF
+  2 KiB, the quick bitmap 2 KiB (9,999 bits = 1,250 B), then the named list at
+  +6 KiB, 40 B an entry. The quick list has no cap: the bitmap holds every
+  number, so "(n)" is the real total and the list scrolls over all of them
+  (Up/Down, PgUp/PgDn). The named list keeps 1,000 entries (the region would
+  take 1,280); a sorted insert, so when more exist the alphabetically last
+  ones drop out and the status row says "More snapshots not shown". 1,000
+  rather than 1,280: the insert moves entries in SRAM and its worst case grows
+  with the square of the count.
+* **Removed**: the four slots, `slot_txt`, "Save as...", "Load...", the D: root
+  listing, the S/L prompt. `snap.c`'s header comment is the design record.
+* **Test**: sim/board `snap` (run 1: the card has no `snaps/`; F5 x2 with a
+  POKE between them -> `quick/SNAP0001.D32S` and `SNAP0002.D32S` (checked with
+  mtools and d32s.py); F6 + Enter loads SNAP0002 (the poke is back); Save
+  snapshot TEST, Replace (DELETE back, then Enter), the Load lists as OSD rows,
+  loading TEST, Undo last load; run 2: crafted `snaps/FPON.D32S` and
+  `BADCRC.D32S`: "Nothing to undo", "No quick saves", the Fast FP refusal, the
+  missing-media prompt, Undo). Gate results: docs/progress/snap3.md.
+
 ## M10.4 fast FP multiply (fastfp, 5 Dec): what phase 2 must do
 
 dragon_core's `fp_on` (ROM 0 reads from the patched copy, FP_PAGE 19) is

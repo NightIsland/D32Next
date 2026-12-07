@@ -302,8 +302,8 @@ They are on the boot card (C:) under the core's folder.
 |-------------------|-------------------------------------|--------------------------------------------------------------------|
 | **F11**           | NMI + M                             | open or close the media menu (the machine pauses)                  |
 | **F9**            | NMI + 9                             | stop the machine and open the CPU debug monitor; again to carry on |
-| **F5**            | NMI + 5                             | quick save: a snapshot of the machine to slot 1 (section 6)        |
-| **F6**            | NMI + 6                             | quick load: slot 1, after Enter (section 6)                        |
+| **F5**            | NMI + 5                             | quick save: a new snapshot in snaps/quick (section 6)             |
+| **F6**            | NMI + 6                             | quick load: the newest quick save, after Enter (section 6)       |
 | **F4** or **F12** | NMI + 4, or RESET pressed briefly   | press the machine's RESET button (see below)                       |
 | **F1**            | NMI + 1, or RESET held for 1 second | leave the core and go back to the Next                             |
 | **F2**            | NMI + 2                             | VGA: switch between 31 kHz and 15 kHz RGB                          |
@@ -410,19 +410,25 @@ settings, which disks and tape are in and where the tape is) to a file, so
 you can come back to exactly that moment later. Loading one continues the
 program from that point, cycle for cycle.
 
-* **F5** (NMI + 5) saves to slot 1 at once; the screen says "Saved slot 1".
-* **F6** (NMI + 6) loads slot 1 after asking: press Enter to load, Esc to
-  keep playing.
+* **F5** (NMI + 5) saves a new snapshot at once, with no questions, as
+  `SNAP0001`, `SNAP0002` and so on; the screen says "Saved SNAP0007". After
+  `SNAP9999` it says "Snapshot folder full".
+* **F6** (NMI + 6) loads the newest quick save after asking: Enter loads,
+  Delete cancels. With none it says "No quick saves".
 * The **Snapshots** row (the top row of the menu: press Up on Drive 1)
-  opens a page with **Slot 1** to **Slot 4** (Enter, then S to save or L to
-  load; each slot shows its machine and first disk or tape), **Save as...**
-  (type a name, Enter: `NAME.D32S`), **Load...** (the `.D32S` files in the
-  core's folder and in the root of the other card) and **Undo last load**.
+  opens a page with two lines. **Save snapshot**: type a name (A-Z and 0-9,
+  up to 8 characters; it starts as the name of the cartridge, else Drive 1's
+  disk, else the tape) and press Enter. If `NAME.D32S` exists you are asked
+  "Replace NAME?": Enter replaces, Delete goes back to the name.
+  **Load snapshot** opens a list: **Undo last load**, **Quick saves (n)**
+  (Enter opens the list of them, newest first; Delete goes back), then your
+  named snapshots in alphabetical order.
 
-The files are in the core's folder on the boot card
-(`/machines/dragon/` or `/machines/coco/`): `slot1.d32s` to `slot4.d32s`,
-`undo.d32s` and your named ones. Every load first saves the machine as it
-was to `undo.d32s`, so **Undo last load** takes you back.
+The files are on the boot card, in the core's folder
+(`/machines/dragon/` or `/machines/coco/`) under `snaps/`: your named ones
+and `UNDO.D32S`, and the quick saves in `snaps/quick/`. The core makes the
+folders when a save needs them. Every load first saves the machine as it
+was to `snaps/UNDO.D32S`, so **Undo last load** takes you back.
 
 Disks, tapes and cartridges are not copied into the snapshot: it names the
 files, with their size and checksum. When you load, they are put back in.

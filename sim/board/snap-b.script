@@ -1,9 +1,11 @@
 # sim/board make snap, run 2 (snap.script's files on cards without TEST.DSK,
-# with fastfp.pat: page 19 made at start-up, FASTFP valid).  Slot 4 (fp_on =
-# 1, a BASIC CRC fastfp.pat has no section for) is refused; slot 3 (fp_on =
-# 1, this ROM) asks "Drive 1: TEST.DSK missing", Enter loads it with drive 1
-# empty: fp_on and FASTFP as needed, the tape at its position, the program
-# there; "Undo last load" brings back the state before (fp_on 0, no program).
+# with fastfp.pat: page 19 made at start-up, FASTFP valid; snaps/ holds only the
+# crafted BADCRC.D32S and FPON.D32S: no UNDO.D32S, no snaps/quick).  Nothing to
+# undo; no quick saves; BADCRC (fp_on = 1, a BASIC CRC fastfp.pat has no section
+# for) is refused; FPON (fp_on = 1, this ROM) asks "Drive 1: TEST.DSK missing",
+# Enter loads it with drive 1 empty: fp_on and FASTFP as needed, the tape at its
+# position, the program there; "Undo last load" brings back the state before
+# (fp_on 0, no program).
 wait ready
 sleep 2500
 screen OK
@@ -16,21 +18,31 @@ ps2 5a f0 5a
 wait osd ready
 ps2 e0 72 e0 f0 72
 wait osd ready
-ps2 e0 72 e0 f0 72
+ps2 5a f0 5a
 wait osd ready
+osd 3  Undo last load
+osd 4  Quick saves (0)
+osd 5  BADCRC.D32S
+osd 6  FPON.D32S
+ps2 5a f0 5a
+wait snap: Nothing to undo
+wait osd ready
+osd 22  Nothing to undo
 ps2 e0 72 e0 f0 72
 wait osd ready
 ps2 5a f0 5a
+wait snap: No quick saves
 wait osd ready
-ps2 4b f0 4b
+osd 22  No quick saves
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 5a f0 5a
 wait snap: Fast FP: no patch for its ROM
 wait osd ready
 osd 22  Fast FP: no patch for its ROM
-ps2 e0 75 e0 f0 75
+ps2 e0 72 e0 f0 72
 wait osd ready
 ps2 5a f0 5a
-wait osd ready
-ps2 4b f0 4b
 wait osd ready
 osd 10 Drive 1: TEST.DSK missing
 osd 11 Enter continue  Esc cancel
@@ -47,7 +59,7 @@ ps2 76 f0 76
 wait menu closed
 type RUN|
 screen TAPE OK 42
-# Undo last load: Up, Enter on the page, Down x6, Enter
+# Undo last load: Up, Enter on the page, Down, Enter, Enter on Undo last load
 ps2 78 f0 78
 wait osd ready
 ps2 e0 75 e0 f0 75
@@ -56,15 +68,7 @@ ps2 5a f0 5a
 wait osd ready
 ps2 e0 72 e0 f0 72
 wait osd ready
-ps2 e0 72 e0 f0 72
-wait osd ready
-ps2 e0 72 e0 f0 72
-wait osd ready
-ps2 e0 72 e0 f0 72
-wait osd ready
-ps2 e0 72 e0 f0 72
-wait osd ready
-ps2 e0 72 e0 f0 72
+ps2 5a f0 5a
 wait osd ready
 ps2 5a f0 5a
 wait snap: Undo: loaded

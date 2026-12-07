@@ -812,31 +812,38 @@ fastfp: $(B)/Vks3_board
 	  --script fastfp-bad.script --out out/fastfp/bad
 	rm -f out/fastfp/frames.bin out/fastfp/bad/frames.bin
 .PHONY: fastfp
-# snapshots phase 2 (snap2, fw/snap.c): run 1 (snap.script): F5 / F6 and the
-# Snapshots page, tape position and counter, undo; the files are checked
-# (tools/snap/d32s.py); run 2 (snap-b.script) on cards without TEST.DSK and
-# with fastfp.pat: slot 3 = slot 1 with fp_on = 1 (loads after the "missing"
-# prompt, FASTFP and fp_on as saved), slot 4 = the same with a BASIC CRC
-# fastfp.pat has no section for (refused)
+# snapshots (snap2, snap3; fw/snap.c): run 1 (snap.script): the card has no
+# snaps/; F5 twice (snaps/quick/SNAP0001-2.D32S), F6, the Snapshots page (a named
+# save, Replace, the Load lists), tape position and counter, undo; the files are
+# checked (tools/snap/d32s.py); run 2 (snap-b.script) on cards without TEST.DSK
+# and with fastfp.pat: snaps/FPON.D32S = SNAP0001 with fp_on = 1 (loads after the
+# "missing" prompt, FASTFP and fp_on as saved), snaps/BADCRC.D32S = the same with
+# a BASIC CRC fastfp.pat has no section for (refused)
 SNAP_MT := MTOOLS_SKIP_CHECK=1
+SNAP_D := ::/machines/dragon
 snap: $(B)/Vks3_board
 	rm -rf out/snap && mkdir -p out/snap/b
 	python3 $(ROOT)/tools/helper/mkcards.py out/snap --roms $(ROOT)/roms --mon $(ROOT)/fw/d32mon.bin
 	printf 'fasttape=1\ndrive1=1:/DISKS/TEST.DSK|TEST.DSK\ntape=1:/TAPES/TEST.CAS|TEST.CAS\n' >> out/snap/d32next.cfg
-	$(SNAP_MT) mcopy -o -i out/snap/internal.img out/snap/d32next.cfg ::/machines/dragon/d32next.cfg
+	$(SNAP_MT) mcopy -o -i out/snap/internal.img out/snap/d32next.cfg $(SNAP_D)/d32next.cfg
+	if $(SNAP_MT) mdir -i out/snap/internal.img $(SNAP_D)/snaps >/dev/null 2>&1; then echo "snaps/ exists before the first save"; exit 1; fi
 	cp out/snap/internal.img out/snap/external.img out/snap/d32next.cfg out/snap/b/
 	stdbuf -oL $(B)/Vks3_board --rom $(ROM) --frames 100000 --sd1 out/snap/internal.img:sdsc --fwcfg --sd0 out/snap/external.img \
 	  --script snap.script --no-ce --out out/snap
-	cd out/snap && $(SNAP_MT) mcopy -o -i internal.img ::/machines/dragon/slot1.d32s ::/machines/dragon/slot2.d32s \
-	  ::/machines/dragon/undo.d32s ::/machines/dragon/d32next.cfg . && cat d32next.cfg
-	python3 $(ROOT)/tools/snap/d32s.py out/snap/slot1.d32s --want fp_on=0 --want tape.pos=317 \
+	cd out/snap && for f in quick/SNAP0001 quick/SNAP0002 TEST UNDO; do \
+	  $(SNAP_MT) mcopy -o -i internal.img $(SNAP_D)/snaps/$$f.D32S $$(basename $$f).D32S || exit 1; done && \
+	  $(SNAP_MT) mcopy -o -i internal.img $(SNAP_D)/d32next.cfg . && cat d32next.cfg
+	python3 $(ROOT)/tools/snap/d32s.py out/snap/SNAP0001.D32S --want fp_on=0 --want tape.pos=317 \
 	  --conf 'drive1=1:/DISKS/TEST.DSK|TEST.DSK' --conf 'tape=1:/TAPES/TEST.CAS|TEST.CAS' --conf fasttape=1
-	python3 $(ROOT)/tools/snap/d32s.py out/snap/slot2.d32s
-	python3 $(ROOT)/tools/snap/d32s.py out/snap/undo.d32s
-	python3 $(ROOT)/tools/snap/d32s.py out/snap/slot1.d32s --set fp_on=1 -o out/snap/b/slot3.d32s
-	python3 $(ROOT)/tools/snap/d32s.py out/snap/slot1.d32s --set fp_on=1 --meda 14=0x12345678 -o out/snap/b/slot4.d32s
+	python3 $(ROOT)/tools/snap/d32s.py out/snap/SNAP0002.D32S
+	python3 $(ROOT)/tools/snap/d32s.py out/snap/TEST.D32S
+	python3 $(ROOT)/tools/snap/d32s.py out/snap/UNDO.D32S
+	python3 $(ROOT)/tools/snap/d32s.py out/snap/SNAP0001.D32S --set fp_on=1 -o out/snap/b/FPON.D32S
+	python3 $(ROOT)/tools/snap/d32s.py out/snap/SNAP0001.D32S --set fp_on=1 --meda 14=0x12345678 -o out/snap/b/BADCRC.D32S
 	python3 $(ROOT)/tools/fastfp/mkpat.py out/snap/b/fastfp.pat
-	cd out/snap/b && $(SNAP_MT) mcopy -i internal.img slot3.d32s slot4.d32s fastfp.pat ::/machines/dragon/ && \
+	cd out/snap/b && $(SNAP_MT) mmd -i internal.img $(SNAP_D)/snaps && \
+	  $(SNAP_MT) mcopy -i internal.img FPON.D32S BADCRC.D32S $(SNAP_D)/snaps/ && \
+	  $(SNAP_MT) mcopy -i internal.img fastfp.pat $(SNAP_D)/ && \
 	  $(SNAP_MT) mdel -i external.img@@1M ::/disks/TEST.DSK
 	stdbuf -oL $(B)/Vks3_board --rom $(ROM) --frames 100000 --sd1 out/snap/b/internal.img:sdsc --fwcfg --sd0 out/snap/b/external.img \
 	  --script snap-b.script --no-ce --out out/snap/b

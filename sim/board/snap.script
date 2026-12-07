@@ -1,18 +1,29 @@
-# sim/board make snap, run 1 (snapshots phase 2, fw/snap.c; d32mon.bin on the
-# card, d32next.cfg mounts TEST.CAS and TEST.DSK on drive 1).  CLOAD"HELLO"
-# leaves the tape between its two files; F5 saves slot 1 (the menu's tape
-# counter shows the position); Rewind tape (0%), NEW; F6 + Enter loads slot 1:
-# the counter is back and RUN prints TAPE OK 42.  The Snapshots page (Up from Drive 1): slot 2 saved and loaded, then
-# "Undo last load" restores the state the load replaced.
+# sim/board make snap, run 1 (snapshots, fw/snap.c, snap3: snaps/ and snaps/quick/
+# are made by the first save; d32mon.bin on the card, d32next.cfg mounts TEST.CAS
+# and TEST.DSK on drive 1).  CLOAD"HELLO" leaves the tape between its two files;
+# F5 saves SNAP0001; POKE 5000,77; F5 saves SNAP0002 (the menu's tape counter
+# shows the position); Rewind tape (0%), NEW; F6 + Enter loads the newest quick
+# save: SNAP0002 (the poke is back, the counter, RUN prints TAPE OK 42).  The
+# Snapshots page (Up from Drive 1): Save snapshot (the name starts as TEST,
+# Drive 1's disk; the second save of TEST asks "Replace TEST?", DELETE goes
+# back to the form, Enter replaces), Load snapshot: Undo last load, Quick saves
+# (2) (a second list, newest first), TEST.D32S; loading TEST.D32S, then "Undo
+# last load" restores the state the load replaced.  The Makefile checks the files.
 wait ready
 sleep 2500
 screen OK
 type CLOAD"HELLO"|
 ram TAPE OK
 sleep 1500
-# F5: slot 1 (the toast stays 1 s)
+# F5: SNAP0001 (the toast stays 1 s); the poke is only in SNAP0002
 ps2 03 f0 03
-wait snap: Saved slot 1
+wait snap: Saved SNAP0001
+sleep 1500
+type POKE 5000,77|
+sleep 300
+peek 1388 4d
+ps2 03 f0 03
+wait snap: Saved SNAP0002
 sleep 1500
 ps2 78 f0 78
 wait osd ready
@@ -44,13 +55,15 @@ ps2 76 f0 76
 wait menu closed
 type NEW|
 sleep 300
-# F6, Enter: slot 1 back (program, tape position)
+# F6, Enter: the newest quick save, SNAP0002 (program, poke, tape position)
 ps2 0b f0 0b
 wait osd ready
-osd 10 Load slot 1?
+osd 10 Load SNAP0002?
+osd 11 ENTER load  DELETE cancel
 ps2 5a f0 5a
-wait snap: Loaded slot 1
+wait snap: Loaded SNAP0002
 sleep 1500
+peek 1388 4d
 ps2 78 f0 78
 wait osd ready
 osd 7  Tape       TEST.CAS                36%
@@ -58,8 +71,8 @@ ps2 76 f0 76
 wait menu closed
 type RUN|
 screen TAPE OK 42
-# the Snapshots page: Up x7 from Rewind tape (Up from Drive 1), Enter; Slot 2: Enter, S
-type 30 PRINT"PAGE"|
+# the Snapshots page: Up x7 from Rewind tape (Up from Drive 1), Enter
+type 30 PRINT"P"+"AGE"|
 ps2 78 f0 78
 wait osd ready
 ps2 e0 75 e0 f0 75
@@ -80,21 +93,39 @@ attr 2 1 58
 ps2 5a f0 5a
 wait osd ready
 osd 0  D32Next snapshots      NMI+M/F11 close
-osd 3  Slot 1     Dragon 32  TEST.DSK
-osd 4  Slot 2     (empty)
-ps2 e0 72 e0 f0 72
-wait osd ready
+osd 1  0:/machines/dragon/snaps/
+osd 3  Save snapshot
+osd 4  Load snapshot
+# Enter: the name form (TEST: Drive 1's disk); Enter saves TEST.D32S
 ps2 5a f0 5a
 wait osd ready
-osd 11 S save  L load  Esc cancel
-ps2 1b f0 1b
-wait snap: Saved
+osd 3  Save snapshot TEST_
+ps2 5a f0 5a
+wait snap: Saved TEST
 wait osd ready
-osd 4  Slot 2     Dragon 32  TEST.DSK
+osd 22  Saved TEST
+# again: TEST.D32S exists: Replace?; DELETE: back to the form; Enter, Enter: replaced
+ps2 5a f0 5a
+wait osd ready
+osd 3  Save snapshot TEST_
+ps2 5a f0 5a
+wait osd ready
+osd 10 Replace TEST?
+osd 11 ENTER replace  DELETE back
+ps2 e0 71 e0 f0 71
+wait osd ready
+osd 3  Save snapshot TEST_
+ps2 5a f0 5a
+wait osd ready
+osd 10 Replace TEST?
+ps2 5a f0 5a
+wait snap: Saved TEST
+wait osd ready
+osd 22  Saved TEST
 ps2 76 f0 76
 wait menu closed
-# a change, then slot 2 from the page; RUN: PAGE
-type 30 PRINT"UNDO"|
+# a change, then TEST from the Load list; RUN: PAGE
+type 30 PRINT"U"+"NDO"|
 ps2 78 f0 78
 wait osd ready
 ps2 e0 75 e0 f0 75
@@ -105,9 +136,41 @@ ps2 e0 72 e0 f0 72
 wait osd ready
 ps2 5a f0 5a
 wait osd ready
-ps2 4b f0 4b
+osd 1  0:/machines/dragon/snaps/
+osd 3  Undo last load
+osd 4  Quick saves (2)
+osd 5  TEST.D32S
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 5a f0 5a
+wait osd ready
+osd 1  0:/machines/dragon/snaps/quick/
+osd 3  SNAP0002.D32S
+osd 4  SNAP0001.D32S
+ps2 66 f0 66
+wait osd ready
+osd 4  Quick saves (2)
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 5a f0 5a
 wait snap: Loaded
 wait menu closed
 type RUN|
 screen PAGE
+# Undo last load: the state before (line 30 prints UNDO)
+ps2 78 f0 78
+wait osd ready
+ps2 e0 75 e0 f0 75
+wait osd ready
+ps2 5a f0 5a
+wait osd ready
+ps2 e0 72 e0 f0 72
+wait osd ready
+ps2 5a f0 5a
+wait osd ready
+ps2 5a f0 5a
+wait snap: Undo: loaded
+wait menu closed
+type RUN|
+screen UNDO
 end

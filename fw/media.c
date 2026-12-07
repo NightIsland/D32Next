@@ -24,7 +24,8 @@
 //                  from 0x112000 since snap2, was 48 KiB from 0x114000).  snap2:
 //                  buffers 0 and 1 leave lines 288-511 unused too: 0x0D2000
 //                  the monitor's symbol table (9 KiB, mon.c), 0x0F2000 the
-//                  snapshot work areas (6 KiB, snap.c)
+//                  snapshot work areas (snap.c: 0x0F2000-0x0FFFFF, 56 KiB: file
+//                  buffers, the quick saves' bitmap, the Load list; snap3)
 //   pages  72-255  drives 1-4, 46 pages (736 KiB) each 0x120000 + d * 0xB8000
 //   M9.2: MMU RAM 2 MB = pages 128-255 (drive 1 only), 512K = pages 224-255
 //   (drives 1-3); M_DRIVES
