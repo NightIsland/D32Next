@@ -70,22 +70,26 @@ docs/progress/<agent>.md of any running agent.
 
 ## Next, in order (one agent at a time, Sonnet; the Architect reviews every
 ## diff line by line: user, 7 Dec, after bad Sonnet output elsewhere)
-1. Installer: create snaps/ and snaps/quick/ (the core does it anyway).
-2. RELEASE-NOTES 1.2 section (ROM page, labels, snapshots).
-3. Then ask the user what else goes into 1.2. Later maybe: "Delete all quick
+1. Then ask the user what else goes into 1.2. Later maybe: "Delete all quick
    saves". Parked: testsplit; D32 unrolled
    FP variant (x1.74, patched-rom.md); XRoar snapshot conversion (phase 4);
    live tape counter (needs an RTL tape position register).
 
+## Done 7 Dec
+- RELEASE-NOTES "Changes since 1.1": the 1.2 items (main 2257c55).
+- User started Vivado builds of main 2257c55 (7 Dec evening).
+
 ## Dropped
+- Installer creating snaps/ (user, 7 Dec): the core makes the folders on
+  the first save; the installer already keeps snaps/ as the user's.
 - NMI tap opening the menu (user, 7 Dec): the Next team is discussing a
   standard, consistent set of key gestures for cores (e.g. reset held more or
   less than 1.5 s is seen as confusing); wait for that rather than add our
   own now. The Snapshots page stays on the menu's top row (NMI+M / F11).
 
 ## Waiting on the user
-- Vivado build + hardware test of snapshots (phases 1+2) + fast FP +
-  installer + now the ROM page (asked 6 Dec); timing (device ~82% full);
+- Hardware test of main 2257c55 (Vivado builds started 7 Dec): snapshots
+  (snap3 flows), fast FP, installer 1.2, ROM page, New disk/tape (overlay); timing (device ~82% full);
   installer items in docs/investigations/installer-1.2.md "For the user to
   try".
 - Whether the 9 s reboot fallback is still slow.
