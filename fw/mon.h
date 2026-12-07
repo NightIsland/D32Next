@@ -35,6 +35,7 @@ struct mon_api {
     uint8_t  *fastfp, *fp_new;
     uint32_t *fp_crc;
     uint8_t  coco, ntsc;                    // CoCo bitstream; NTSC frames (262 lines)
+    int      (*bd_mkdir)(const char *path); // snap3: 0 = created or already there, else an error
 };
 
 struct mon_hdr {
@@ -45,7 +46,7 @@ struct mon_hdr {
     // returns the value for FASTFP (media register 0x021), 0 = no patch
     // snap2: wr 0 only checks that the patch has a section for crc (nothing written)
     uint32_t (*fastfp)(const struct mon_api *api, uint32_t crc, const char *dir, int wr);
-    // snapshots (snap2, snap.c): op = MENU [4:3] (F6 / F5: quick load / save, slot 1),
+    // snapshots (snap2, snap.c): op = MENU [4:3] (F6 / F5: quick load / save, snaps/quick; snap3),
     // 1 the Snapshots page (from the media menu), 0 the tape counter (SLOT_TCTR)
     void (*snap)(const struct mon_api *api, int op);
     void (*test)(const struct mon_api *api, uint32_t bits);   // testbench requests (HW_TEST [1:0])

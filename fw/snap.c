@@ -1,11 +1,22 @@
-// snap.c - machine snapshots, phase 2 (snap2; docs/investigations/snapshots.md):
-// part of the d32mon.bin overlay (mon.h).  The resident calls snap() for F5 /
-// NMI+5 (quick save to slot 1), F6 / NMI+6 (quick load of slot 1, after Enter),
-// the media menu's "Snapshots" row (the page below) and, when the menu opens,
-// the tape counter (op 0).  Files: ROM_DIR (0:/machines/<dragon|coco>/)
-// slot1.d32s-slot4.d32s, undo.d32s (written before every load but its own),
-// <NAME>.D32S ("Save as"); "Load..." lists the .D32S files there and in D:'s
-// root.
+// snap.c - machine snapshots (snap2, reworked by snap3; docs/investigations/
+// snapshots.md): part of the d32mon.bin overlay (mon.h).  The resident calls
+// snap() for F5 / NMI+5 (quick save), F6 / NMI+6 (quick load, after Enter), the
+// media menu's "Snapshots" row (the page below) and, when the menu opens, the
+// tape counter (op 0).  Files, all on the boot card in ROM_DIR
+// (0:/machines/<dragon|coco>/): snaps/<NAME>.D32S (named saves), snaps/UNDO.D32S
+// (written before every load but its own) and snaps/quick/SNAP<nnnn>.D32S
+// (quick saves).  The core makes snaps/ and snaps/quick/ when a save needs
+// them (save(): bd_mkdir for each folder of the path).
+//
+// Quick save (F5): the next number after the highest SNAPnnnn in snaps/quick
+// (SNAP0001 when none; 9999 reached: "Snapshot folder full"), no questions.
+// Quick load (F6): the highest one, after Enter ("No quick saves" when none).
+// The page (the menu's Snapshots row): "Save snapshot" (a name of A-Z 0-9, up
+// to 8 characters, pre-filled with the stem of the first mounted of Cart,
+// Drive 1, Tape; an existing NAME asks Replace) and "Load snapshot", a list:
+// Undo last load, "Quick saves (n)" (a second list, newest first: every one,
+// from a bitmap of the numbers), then the named snapshots, alphabetical
+// (NFL entries at most, else "More snapshots not shown").
 //
 // Save: run to a snap-safe boundary (SNAP; the recorder is disarmed meanwhile
 // and armed again, appending: XRoar's tape_close_writing / open), then the
@@ -22,7 +33,7 @@
 // cancels; the tape: 1 continue without tape, 2 keep the current tape at its
 // position, 3 keep it rewound), the fast FP rule (fp_on = 1 needs page 19
 // for the snapshot's BASIC: refused when fastfp.pat has no section for it).
-// Then: SNAP stop, undo.d32s, a cold reset (the old program can't touch the
+// Then: SNAP stop, snaps/UNDO.D32S, a cold reset (the old program can't touch the
 // new media), CONF (media_init 0; an MMU change ejects the drives it covers
 // and reloads with a cold reset), the media, page 19 + FASTFP (the patcher) if
 // the BASIC ROM changed, SNAP stop, the chain (the machine's own, the file's
@@ -41,11 +52,14 @@ enum { A_BG = ATTR(C_WHITE, C_BLUE), A_DIR = ATTR(C_YELLOW, C_BLUE), A_CUR = ATT
 static const struct mon_api *A;
 static uint32_t cs[SNAP_WORDS], ct[SNAP_WORDS];   // the chain stream; the machine's tape fields (load)
 // work areas in SRAM: the frame buffer's unused lines (buffer 1, lines 288-511:
-// 0x0F2000-0x0FFFFF; media.c map): file data, a snapshot's CONF, "Load..." list
+// 0x0F2000-0x0FFFFF, 56 KiB; media.c map): file data, a snapshot's CONF, the
+// quick saves' bitmap, the "Load snapshot" list
 #define SNAP_RAM 0x0F2000u
 #define BN       2048u
 #define b        ((uint8_t *)(SRAM + SNAP_RAM))
 #define cf       ((char *)(SRAM + SNAP_RAM + BN))
+#define qb       ((uint8_t *)(SRAM + SNAP_RAM + 2 * BN))   // bit n: SNAPnnnn exists (n 1-9999: 1250 B)
+#define qbit(n)  (qb[(n) >> 3] >> ((n) & 7) & 1)
 static char dir[24], fn[64];                  // ROM_DIR; a file's path
 static char rp[128], rn[32];                  // the recording, while the recorder is disarmed
 static uint32_t fo;                           // write offset
@@ -65,7 +79,7 @@ static int ask(const char *l1, const char *l2)   // a prompt on rows 10-12: the 
     A->con_puts("osd ready\n");
     for (int k;;) { A->media_poll(); if ((k = key())) return k; }
 }
-static char *path(const char *name) { return strcat(strcpy(fn, strchr(name, ':') ? "" : dir), name); }
+static char *path(const char *name) { return strcat(strcpy(fn, dir), name); }
 
 // run to the next snap-safe boundary within t timer ticks (rec: the recorder
 // disarmed meanwhile); 0, or -1: SNAP cancelled (disk or tape busy)
@@ -93,7 +107,7 @@ static void chunk(int h, const char *id, const void *d, uint32_t n)   // header,
 }
 
 // save the machine stopped by SNAP to file p; 0 = written (the chain is in cs)
-static int save(const char *p)
+static int save(char *p)
 {
     uint32_t m[17], mmu = HW_MMU & 3, mb = mmu == 1 ? 0x380000 : 0x200000, n = 0, hd[3] = { 1, SNAP_ID, MR(0xa5) };
     rd_chain(cs);
@@ -105,6 +119,7 @@ static int save(const char *p)
         m[2 * s + 1] = m[2 * s] ? ~A->crc32(~0u, SRAM + sbase[s], m[2 * s]) : 0;
     }
     m[14] = *A->fp_crc; m[15] = MR(0x021); m[16] = HW_ROMCRC;
+    for (char *s = p + strlen(dir); (s = strchr(s, '/')); s++) { *s = 0; A->bd_mkdir(p); *s = '/'; }   // snaps/, snaps/quick/
     if ((h = A->bd_open(p, BD_WRITE | BD_CREATE)) < 0) return -1;
     fo = ferr = 0;
     put(h, "D32SNAP", 8);
@@ -132,7 +147,7 @@ static int save(const char *p)
     return ferr;
 }
 
-// load file p (undo: it is undo.d32s, not written first); 0 = the machine
+// load file p (undo: it is snaps/UNDO.D32S, not written first); 0 = the machine
 // runs the snapshot, 1 = cancelled, else the reason as text
 static const char *load(const char *p, int undo)
 {
@@ -193,10 +208,10 @@ static const char *load(const char *p, int undo)
     }
     if (r) { A->bd_close(h); return r; }
     say("Loading...", 11);
-    // the machine now: undo.d32s and its tape position, then a cold reset
+    // the machine now: snaps/UNDO.D32S and its tape position, then a cold reset
     if (!halt(2 * TIMER_HZ, 1)) {
         if (undo) rd_chain(cs);
-        else if (save(path("undo.d32s"))) say("Undo NOT saved", 12);
+        else if (save(path("snaps/UNDO.D32S"))) say("Undo NOT saved", 12);
         for (unsigned w = 0; w < SNAP_WORDS; w++) ct[w] = cs[w];
     } else if (tk == 2) tk = 3;                 // (busy: the position is not known)
     HW_ROM = 2 | (HW_ROM >> 2 & 12);           // pages -> core, cold reset (the DOS and D64 choice as now)
@@ -256,35 +271,38 @@ static const char *load(const char *p, int undo)
     return r;
 }
 
-// the slot rows' text: machine and the first medium of slot file s
-static void slot_txt(int s, char *t)
+struct fle { char s[13], n[26]; };              // "Load snapshot": a named .D32S (8.3 name, long name)
+#define NFL 1000                                 // < (0x100000 - SNAP_RAM - 3 * BN) / 40 = 1280
+#define fl ((struct fle *)(SRAM + SNAP_RAM + 3 * BN))
+static int nfl, more, qn, qmax;                 // fl entries, some not kept; quick saves: count, highest number
+static int add(void *ctx, const char *name, const char *sfn, uint32_t size, int isdir)   // snaps/: sorted insert
 {
-    char nm[12] = "slot1.d32s";
-    nm[4] = '1' + s;
-    int h = A->bd_open(path(nm), BD_READ), k;
-    strcpy(t, "(empty)");
-    if (h < 0) return;
-    uint32_t hd[2];
-    if (A->bd_read(h, 28, hd, 8) == 8 && !memcmp(hd, "CONF", 4) && (k = A->bd_read(h, 36, b, hd[1] < BN - 1 ? hd[1] : BN - 1)) > 0) {
-        b[k] = 0;
-        char *v = strstr((char *)b, "machine="), *q = strchr((char *)b, '|');
-        strcpy(t, !v ? "?" : v[8] == 'c' ? "CoCo" : v[10] == '4' ? "Dragon 64" : "Dragon 32");
-        if (q) { q[strcspn(q, "\n")] = 0; strcat(t, "  "); strncat(t, q + 1, 16); }
-    }
-    A->bd_close(h);
-}
-
-struct fle { char s[13], n[26], v; };           // "Load...": the .D32S files (8.3 name, long name, volume)
-#define fl ((struct fle *)(SRAM + SNAP_RAM + 2 * BN))
-static int nfl;
-static int add(void *ctx, const char *name, const char *sfn, uint32_t size, int isdir)
-{
-    int l = strlen(name);
-    (void)size;
-    if (!isdir && nfl < 40 && l > 5 && !strcasecmp(name + l - 5, ".d32s")) {
-        strcpy(fl[nfl].s, sfn); strncpy(fl[nfl].n, name, 25); fl[nfl].n[25] = 0; fl[nfl++].v = *(char *)ctx;
-    }
+    struct fle e;
+    int l = strlen(name), i = nfl;
+    (void)ctx; (void)size;
+    if (isdir || l <= 5 || strcasecmp(name + l - 5, ".d32s") || !strcasecmp(name, "undo.d32s")) return 0;
+    strcpy(e.s, sfn); strncpy(e.n, name, 25); e.n[25] = 0;
+    while (i && strcasecmp(e.n, fl[i - 1].n) < 0) i--;
+    if (nfl == NFL) { more = 1; if (i == NFL) return 0; nfl--; }   // full: the last one drops out
+    memmove(fl + i + 1, fl + i, (nfl - i) * sizeof *fl);
+    fl[i] = e; nfl++;
     return 0;
+}
+static int qadd(void *ctx, const char *name, const char *sfn, uint32_t size, int isdir)   // snaps/quick/: SNAPnnnn.D32S
+{
+    int n = 0, i = 4;
+    (void)ctx; (void)sfn; (void)size;
+    if (!isdir && strlen(name) == 13 && !strncasecmp(name, "SNAP", 4) && !strcasecmp(name + 8, ".D32S"))
+        for (; i < 8 && name[i] >= '0' && name[i] <= '9'; i++) n = n * 10 + name[i] - '0';
+    if (i == 8 && n && !qbit(n)) { qb[n >> 3] |= 1 << (n & 7); qn++; if (n > qmax) qmax = n; }
+    return 0;
+}
+static void qscan(void) { memset(qb, 0, BN); qn = qmax = 0; A->bd_list(path("snaps/quick/"), qadd, 0); }
+static char *qpath(char *o, int n)             // o = the path of quick save n (1-9999); its name part "SNAPnnnn.D32S"
+{
+    char *q = strcat(strcpy(o, dir), "snaps/quick/SNAP0000.D32S") + strlen(dir) + 12;
+    for (int i = 7; i > 3; i--, n /= 10) q[i] = '0' + n % 10;
+    return q;
 }
 
 void snap(const struct mon_api *api, int op)
@@ -313,40 +331,54 @@ void snap(const struct mon_api *api, int op)
         return;
     }
     const char *r = "";
-    int done = 0, sel = 0, top = 0, nf = 0;     // nf: the "Save as" name form; "Load..." list when nfl
-    char nm[9] = "", t[48];
+    int done = 0, sel = 0, top = 0, nf = 0, md = 0;   // md: 0 the page, 1 the "Load snapshot" list, 2 its quick saves; nf: the name form
+    char nm[9] = "", t[48], u[24];
     HW_MENU = 7;
-    if (op & 0x18) {                           // F5 / F6: slot 1
+    if (op & 0x18) {                           // F5 / F6: quick save / load (snaps/quick)
         cls(A_CLR);
-        path("slot1.d32s");
-        strcpy(t, fn);
+        qscan();
         if (op & 8) {
-            say("Saving slot 1...", 11);
-            if (halt(2 * TIMER_HZ, 1)) r = "Busy: disk or tape active, try again";
-            else { r = save(t) ? "Save failed" : "Saved slot 1"; MR(0x80) = 2; }
-        } else if (ask("Load slot 1?", "Enter load  Esc cancel") != KY_RET) r = 0;
-        else if (!(r = load(t, 0))) { r = "Loaded slot 1"; done = 1; }
+            if (qmax >= 9999) r = "Snapshot folder full";
+            else {
+                char *q = qpath(t, qmax + 1);
+                say(strncat(strcpy(u, "Saving "), q, 8), 11);
+                if (halt(2 * TIMER_HZ, 1)) r = "Busy: disk or tape active, try again";
+                else { r = save(t) ? "Save failed" : strncat(strcpy(u, "Saved "), q, 8); MR(0x80) = 2; }
+            }
+        } else if (!qn) r = "No quick saves";
+        else {
+            char *q = qpath(t, qmax);
+            strcat(strncat(strcpy(u, "Load "), q, 8), "?");
+            if (ask(u, "ENTER load  DELETE cancel") != KY_RET) r = 0;
+            else if (!(r = load(t, 0))) { r = strncat(strcpy(u, "Loaded "), q, 8); done = 1; }
+        }
         if (r > (const char *)1) { say(r, 11); for (uint32_t t0 = HW_TIMER; HW_TIMER - t0 < TIMER_HZ; ) A->media_poll(); }
         if (!(m0 & 1)) done = 1;
     }
     while (!(op & 0x18)) {                     // the page (from the media menu, which is open)
+        int rows = md == 1 ? 2 + nfl : md == 2 ? qn : 2, qsel = 0;
         HW_MENU = 3;
         cls(A_BG);
         text(0, 0, 40, " D32Next snapshots      NMI+M/F11 close ", A_BAR);
-        text(1, 1, 38, nfl ? "Load: C: (ROM folder) and D: root" : dir, A_BG);
-        for (int i = 0; nfl && i < 19 && top + i < nfl; i++) {
-            strcat(strcpy(t, fl[top + i].v == '1' ? "D:" : "C:"), fl[top + i].n);
-            text(1, 3 + i, 38, t, top + i == sel ? A_CUR : A_BG);
+        text(1, 1, 38, strcat(strcpy(t, dir), md == 2 ? "snaps/quick/" : "snaps/"), A_BG);
+        for (int i = 0, n = qmax + 1; i < top + 19 && i < rows; i++) {   // the rows (n: the quick save of row i)
+            const char *x = md ? "Undo last load" : "Save snapshot";
+            if (md == 2) { while (!qbit(--n)) ; x = qpath(t, n); }
+            else if (md == 1 && i > 1) x = fl[i - 2].n;
+            else if (md == 1 && i == 1) {
+                int d = 1;
+                for (int v = qn; v > 9; v /= 10) d++;
+                strcpy(t, "Quick saves (");
+                t[13 + d] = ')'; t[14 + d] = 0;
+                for (int v = qn, j = d; j; j--, v /= 10) t[12 + j] = '0' + v % 10;
+                x = t;
+            } else if (!md && i) x = "Load snapshot";
+            if (i < top) continue;
+            if (i == sel) qsel = n;
+            text(1, 3 + i - top, md ? 38 : 14, x, i == sel ? A_CUR : A_BG);
+            if (!md && !i && nf) text(15, 3, 24, strcat(strcpy(u, nm), "_"), A_CUR);
         }
-        for (int i = 0; !nfl && i < 7; i++) {
-            static const char *const lb[7] = { "Slot 1", "Slot 2", "Slot 3", "Slot 4", "Save as...", "Load...", "Undo last load" };
-            text(1, 3 + i, 11, lb[i], i == sel ? A_CUR : A_BG);
-            t[0] = 0;
-            if (i < 4) slot_txt(i, t);
-            else if (i == 4 && nf) strcat(strcpy(t, nm), "_");
-            text(12, 3 + i, 27, t, i == sel ? A_CUR : A_DIR);
-        }
-        text(1, 22, 38, r > (const char *)1 ? r : "", A_INFO);
+        text(1, 22, 38, r > (const char *)1 ? r : md == 1 && more ? "More snapshots not shown" : "", A_INFO);
         text(1, 23, 38, nf ? "A-Z 0-9  Enter save  Bksp/DELETE back" : "Enter ok  Bksp/DELETE back  Esc/BREAK", A_INFO);
         A->con_puts("osd ready\n");
         int k = 0;
@@ -354,47 +386,61 @@ void snap(const struct mon_api *api, int op)
         if (!(HW_MENU & 1)) return;            // F11: the menu closed
         r = "";
         if (k == KY_ESC) { done = 1; break; }
-        int n = nfl ? nfl : 7, c = 0;
-        if (nf) {                               // "Save as": <name>.D32S in ROM_DIR
+        int c = 0;
+        if (nf) {                               // "Save snapshot": snaps/<name>.D32S
             int l = strlen(nm);
             if (k >= 'a' && k <= 'z') k -= 32;
             if (((k >= 'A' && k <= 'Z') || (k >= '0' && k <= '9')) && l < 8) nm[l] = k, nm[l + 1] = 0;
             else if (k == KY_BS) { if (l) nm[l - 1] = 0; else nf = 0; }
             else if (k == KY_RET && !l) r = "Type a name";
-            else if (k == KY_RET) { nf = 0; strcpy(t, path(strcat(strcpy(t, nm), ".D32S"))); c = 's'; }
+            else if (k == KY_RET) {
+                strcpy(t, path(strcat(strcat(strcpy(u, "snaps/"), nm), ".D32S")));
+                int e = A->bd_open(t, BD_READ);
+                if (e >= 0) A->bd_close(e);
+                if (e < 0 || ask(strcat(strcat(strcpy(u, "Replace "), nm), "?"), "ENTER replace  DELETE back") == KY_RET) nf = 0, c = 's';
+            }
             if (c != 's') continue;
-        }
-        if (k == KY_RET && !nfl && sel < 4) {   // a slot: save or load
-            char sn[12] = "slot1.d32s";
-            sn[4] = '1' + sel;
-            strcpy(t, path(sn));
-            strcpy(fn, "Slot 1");
-            fn[5] = '1' + sel;
-            c = ask(fn, "S save  L load  Esc cancel") | 32;
         }
         if (c == 's') {
             HW_MENU = 7;
             if (halt(2 * TIMER_HZ, 1)) r = "Busy: disk or tape active, try again";
-            else { r = save(t) ? "Save failed" : "Saved"; MR(0x80) = 2; }
-        } else if (c == 'l') { HW_MENU = 7; if (!(r = load(t, 0))) { r = "Loaded"; done = 1; } }
+            else { r = save(t) ? "Save failed" : strcat(strcpy(u, "Saved "), nm); MR(0x80) = 2; }
+        }
         else if (k == KY_UP && sel) sel--;
-        else if (k == KY_DN && sel + 1 < n) sel++;
-        else if (k == KY_BS) { if (!nfl) break; nfl = 0; sel = 5; }
-        else if (k == KY_RET && nfl) {
-            strcat(strcpy(t, fl[sel].v == '1' ? "1:/" : dir), fl[sel].s);
-            nfl = 0; sel = 5;
+        else if (k == KY_DN && sel + 1 < rows) sel++;
+        else if (k == KY_PGUP) sel = sel > 19 ? sel - 19 : 0;
+        else if (k == KY_PGDN) sel = sel + 19 < rows ? sel + 19 : rows - 1;
+        else if (k == KY_BS) { if (!md) break; md--; sel = 1; top = 0; }
+        else if (k == KY_RET && !md && !sel) {   // the name form, pre-filled: the first mounted of Cart, Drive 1, Tape
+            static const uint8_t pm[3] = { M_CART, M_DRV1, M_TAPE };
+            int i = 0, l = 0;
+            while (i < 3 && !mslot[pm[i]].path[0]) i++;
+            nf = 1; nm[0] = 0;
+            if (i < 3) {
+                const char *x = mslot[pm[i]].name, *e = strrchr(x, '.');   // the stem, A-Z 0-9 of it
+                for (e = e ? e : x + strlen(x); x < e && l < 8; x++) {
+                    int ch = *x >= 'a' && *x <= 'z' ? *x - 32 : *x;
+                    if ((ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9')) nm[l++] = ch;
+                }
+                nm[l] = 0;
+            }
+        } else if (k == KY_RET && !md) {         // Load snapshot: the list
+            md = 1; sel = top = nfl = more = 0;
+            A->bd_list(path("snaps/"), add, 0);
+            qscan();
+        } else if (k == KY_RET && md == 1 && !sel) {
+            int e = A->bd_open(strcpy(t, path("snaps/UNDO.D32S")), BD_READ);
+            if (e < 0) r = "Nothing to undo";
+            else { A->bd_close(e); HW_MENU = 7; if (!(r = load(t, 1))) { r = "Undo: loaded"; done = 1; } }
+        } else if (k == KY_RET && md == 1 && sel == 1) {
+            if (!qn) r = "No quick saves";
+            else { md = 2; sel = top = 0; }
+        } else if (k == KY_RET) {                // a snapshot: named (md 1) or quick (md 2)
+            if (md == 2) qpath(t, qsel);
+            else strcpy(t, path(strcat(strcpy(u, "snaps/"), fl[sel - 2].s)));
             HW_MENU = 7;
             if (!(r = load(t, 0))) { r = "Loaded"; done = 1; }
-        } else if (k == KY_RET && sel == 4) { nf = 1; nm[0] = 0; }
-        else if (k == KY_RET && sel == 5) {
-            char v = '0';
-            nfl = 0;
-            A->bd_list(dir, add, &v);
-            v = '1';
-            A->bd_list("1:/", add, &v);
-            sel = top = 0;
-            if (!nfl) r = "No .D32S files";
-        } else if (k == KY_RET && sel == 6) { HW_MENU = 7; if (!(r = load(path("undo.d32s"), 1))) { r = "Undo: loaded"; done = 1; } }
+        }
         if (r > (const char *)1 && *r) { A->con_puts("snap: "); A->con_puts(r); A->con_puts("\n"); }
         if (sel < top) top = sel;
         if (sel >= top + 19) top = sel - 18;

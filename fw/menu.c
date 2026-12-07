@@ -225,7 +225,8 @@ static void new_draw(void)
     v[3][0] = '1' + ndrv; v[3][1] = 0;
     head();
     char t[32];                              // on the other card (D:), or C: if there is no other
-    strcpy(t, nf == 2 ? "New tape to record (D:, .CAS)" : coco ? "New blank disk (D:, .DSK)" : "New blank disk (D:, .VDK)");
+    strcpy(t, nf == 2 ? "New tape to record (D:, .CAS)" : "New blank disk (D:, .VDK)");
+    if (coco && nf != 2) t[21] = 'D', t[22] = 'S';   // .DSK
     strchr(t, '(')[1] = board_vols[other].label[0];
     osd_text(1, 1, 38, t, A_BG);
     for (int r = 0; r < 5; r++) {

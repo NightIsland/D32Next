@@ -18,6 +18,7 @@ int bd_read(int h, uint32_t ofs, void *buf, uint32_t n) { (void)h; (void)ofs; (v
 int bd_write(int h, uint32_t ofs, const void *buf, uint32_t n) { (void)h; (void)ofs; (void)buf; (void)n; return -1; }
 uint32_t bd_size(int h) { (void)h; return 0; }
 int bd_close(int h) { (void)h; return -1; }
+int bd_mkdir(const char *path) { (void)path; return -1; }
 int bd_list(const char *dir, bd_list_cb cb, void *ctx)
 {
     (void)dir;

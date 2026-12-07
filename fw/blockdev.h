@@ -21,3 +21,4 @@ int      bd_close(int h);                                       // flushes
 // opens the same entry); stops early if cb returns nonzero.  Entry count or -1.
 // cb 0: only tests that dir exists (>= 0).
 int      bd_list(const char *dir, bd_list_cb cb, void *ctx);
+int      bd_mkdir(const char *path);                            // 0 = created or already there, else an error (snap3)

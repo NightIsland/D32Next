@@ -14,6 +14,8 @@ int bd_mount(int vol, int now)
     return f_mount(&fs[vol], p, now) == FR_OK ? 0 : -1;
 }
 
+int bd_mkdir(const char *path) { return f_mkdir(path) & ~FR_EXIST; }   // FR_EXIST (8): there already = 0
+
 int bd_open(const char *path, int mode)
 {
     for (int h = 0; h < BD_FILES; h++)
@@ -49,7 +51,7 @@ int bd_close(int h)
     return f_close(&files[h]) == FR_OK ? 0 : -1;
 }
 
-int bd_list(const char *dir, bd_list_cb cb, void *ctx)
+__attribute__((noinline)) int bd_list(const char *dir, bd_list_cb cb, void *ctx)
 {
     static DIR d;
     static FILINFO fi;

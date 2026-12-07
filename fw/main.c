@@ -70,7 +70,7 @@ static int next_key(void) { return key_ev(HW_KBD); }
 // ---- M11: the CPU debug monitor overlay ---------------------------------------
 struct mon_api mon_api = { bd_open, bd_read, bd_write, bd_size, bd_close, media_poll, menu_show, menu_key, key_ev, con_puts,
                            bd_list, media_init, media_mount, media_eject, media_rewind, media_save, media_roms, crc32,
-                           &media_msg, &fastfp, &fp_new, &fp_crc, 0, 0 };
+                           &media_msg, &fastfp, &fp_new, &fp_crc, 0, 0, bd_mkdir };
 int mon_ok;
 static void mon_load(void)
 {
