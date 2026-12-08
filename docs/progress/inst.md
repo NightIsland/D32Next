@@ -69,3 +69,11 @@ Resume after interruption: check `git log -3` and this section; remaining: final
 - Done: flow.c uses in->ver (this installer's version, from pkg_name in main) and in->instver[c]; stop text prints real MB (inputs.space_core/space_need/space_free in KiB). main.c: C6 real; the zip central directory is read once for sizes (all members) and a second time only for the same-version file compare; free space via z88dk esx_f_getfree() (rst 8 F_GETFREE, 512-byte blocks; error = plenty). Scenario free=<KiB> overrides (TEST). test_flow updated (264 checks, 0 failed).
 - Pitfalls: sccz80 returns non-0/1 from a comparison used in arithmetic (`1 + (a == b)` broke the loop): use ?: . Memory is tight: TEST iobuf 1024, flow.c text via few strcat (each strcat ~12 B).
 - Walks: shots/15-c6-*.png (README).
+
+## inst8: SP_EITHER + C7
+Resume after interruption: check `git log -3` and this section; re-run the walks not yet listed under Done.
+- Done: Task A (flow.h SP_EITHER, flow.c: 3a without Both, "Free space: one core only"; test_flow 273 checks). Task B code in main.c (C7: cfg-named ROMs, cwd files, non-package zip members by directory CRC, core folders; table rt[] in code; rk/re/rm remember source). Build: -startup=31 (no console driver, saves ~2.3 KB code; INSTALL.NEX ui unchanged). Walk "none yet" OK.
+- BSS helper: sh /home/claude/inst-pkg/bss.sh [T] (run in tools/installer) -> map in build/bss/I.map (__BSS_END_tail). main's locals are now static (smaller sccz80 code).
+- ROM fixtures (outside repo): /home/claude/inst/roms (untracked symlink, read only); copy into /home/claude/inst-pkg/fx/.
+- Next: walks (files beside NEX, non-package zip, unknown-version file, core folder cfg), shots 16-c7-*, README, final report.
+- Pitfalls: crc tables page aligned: BSS end jumps with code size.

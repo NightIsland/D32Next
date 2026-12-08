@@ -21,13 +21,32 @@ static const char *tk[] = { "os", "machines", "journal", "dragon", "coco", "drag
     "space", "work", "undo", "browser", 0 };
 static const char *tv[] = { "old,ok", "no,yes", "none,finished,unfinished,undo_fails",
     "good,none,damaged,other", "good,none,damaged,other", "none,older,same,differs,newer",
-    "none,older,same,differs,newer", "both,dragon,coco,none", "ok,break_yes,break_no,failure,undo_fails",
+    "none,older,same,differs,newer", "both,dragon,coco,none,either", "ok,break_yes,break_no,failure,undo_fails",
     "ok,fails", "cancel,ok" };
 static int *tp[11];
 static const char *romname[R_COUNT] = { "d32", "d64a", "d64b", "ddos", "color", "ext", "disk" };
 #endif
 
 static unsigned dosver;
+
+/* C7: the ROM table (XRoar 1.13.1 src/rom.c checksums, DragonDOS 1.2a from the project's docs): CRC-32, size in
+   256-byte units, the R_ index (bit 7: a known bad dump: recognised, never used) */
+#define RBAD 0x80
+static const struct { uint32_t crc; unsigned char sz, r; } rt[] = {
+    { 0xe3879310UL, 0x40, R_D32 }, { 0xff7bf41eUL, 0x40, R_D32 }, { 0x9c7eed69UL, 0x40, R_D32 },
+    { 0x84f68bf9UL, 0x40, R_D64A }, { 0xee33ae92UL, 0x40, R_D64A }, { 0x95af0a0aUL, 0x40, R_D64A }, { 0x60a4634cUL, 0x40, R_D64A | RBAD },
+    { 0x17893a42UL, 0x40, R_D64B }, { 0x1660ae35UL, 0x40, R_D64B }, { 0x48b985dfUL, 0x40, R_D64B },
+    { 0xb44536f6UL, 0x20, R_DDOS }, { 0xd4041f0aUL, 0x20, R_DDOS }, { 0x67bd6e27UL, 0x20, R_DDOS }, { 0x0d1b492cUL, 0x20, R_DDOS },
+    { 0x14f4c54aUL, 0x20, R_DDOS }, { 0x16d25658UL, 0x20, R_DDOS }, { 0x6bb0b4bbUL, 0x20, R_DDOS }, { 0xd4d954a0UL, 0x20, R_DDOS },
+    { 0x7c6dfca8UL, 0x20, R_DDOS }, { 0x8023c1c8UL, 0x20, R_DDOS }, { 0x460b703aUL, 0x20, R_DDOS }, { 0x8c1d6c45UL, 0x20, R_DDOS },
+    { 0x00b50aaaUL, 0x20, R_COLOR }, { 0x6270955aUL, 0x20, R_COLOR }, { 0x54368805UL, 0x20, R_COLOR }, { 0xd8f4d15eUL, 0x20, R_COLOR },
+    { 0xd918156eUL, 0x20, R_COLOR }, { 0xd11b1c96UL, 0x20, R_COLOR },
+    { 0xe031d076UL, 0x20, R_EXT }, { 0xa82a6254UL, 0x20, R_EXT }, { 0x322a3d58UL, 0x20, R_EXT }, { 0x6111a086UL, 0x20, R_EXT | RBAD },
+    { 0xb4f9968eUL, 0x20, R_DISK }, { 0x0b9c5415UL, 0x20, R_DISK },
+};
+#ifdef TEST
+static int romov;                /* the scenario set the ROMs (roms=): C7 is skipped */
+#endif
 
 /* the one status line "<label>NN%" */
 static void pct(const char *label, uint32_t done, uint32_t total)
@@ -44,9 +63,9 @@ static void pct(const char *label, uint32_t done, uint32_t total)
 
 int main(void)
 {
-    unsigned ver;
-    unsigned char dh;
-    int k, bar, step = 0, auto_key = 0, broke = 0, fired = 0, i, j, n;
+    static unsigned ver;
+    static unsigned char dh;
+    static int k, bar, step, auto_key, broke, fired, i, j, n;
 #ifdef TEST
     static unsigned char iobuf[1024];     /* TEST: the scenario parse and its tables need the room */
 #else
@@ -54,20 +73,20 @@ int main(void)
 #endif
     static struct esx_stat st, sf;
     static char path[72];
-    const char *a, *b;
-    unsigned x, y;
-    int cmp, pass, ne, nl, pl;
-    uint32_t zcrc, zsz, zpos, cdpos, ptotal, pdone;
+    static const char *a, *b;
+    static unsigned x, y;
+    static int cmp, pass, ne, nl, pl;
+    static uint32_t zcrc, zsz, zpos, cdpos, ptotal, pdone;
     static struct esx_dirent de;
     static char line[40];
-    const char *q;
-    unsigned char fh;
-    uint32_t crc, done, ntot;
-    unsigned nd[2], fr;
+    static const char *q;
+    static unsigned char fh;
+    static uint32_t crc, done, ntot;
+    static unsigned nd[2], fr;
 #ifdef TEST
     char *buf = (char *)iobuf;   /* the scenario file is read before any other use of iobuf */
     static unsigned freeov;      /* free=<KiB>: the free space on C: for the C6 decision */
-    char *p, *e, *val;
+    static char *p, *e, *val;
 #endif
 
     in.machines = in.browser_ok = 1;
@@ -92,7 +111,6 @@ dosver_esx:
     in.space = -1;                                            /* -1: C6 decides (a scenario can set it) */
     for (n = 0; pkg_name[0][8 + n] == '.' || isdigit(pkg_name[0][8 + n]); n++) in.ver[n] = pkg_name[0][8 + n];   /* D32Next-<version>-Dragon.zip */
     in.pkg[0] = in.pkg[1] = in.inst[0] = in.inst[1] = -1;     /* -1: check (a scenario can set it) */
-    in.rom[R_D32] = in.rom[R_DDOS] = in.rom[R_COLOR] = 1;
 #ifdef TEST
     tp[0] = &in.os_ok; tp[1] = &in.machines; tp[2] = &in.journal; tp[3] = (int *)in.pkg; tp[4] = (int *)in.pkg + 1;
     tp[5] = (int *)in.inst; tp[6] = (int *)in.inst + 1; tp[7] = &in.space; tp[8] = &in.work; tp[9] = &in.undo_fails;
@@ -124,7 +142,7 @@ dosver_esx:
             }
             if (!strcmp(p, "free")) { freeov = 0; while (isdigit(*val)) freeov = freeov * 10 + *val++ - '0'; continue; }
             if (!strcmp(p, "roms")) {       /* roms=d32,ddos,color */
-                memset(in.rom, 0, sizeof in.rom);
+                memset(in.rom, 0, sizeof in.rom); romov = 1;
                 while (*val) {
                     for (i = 0; i < R_COUNT; i++) if (!strncmp(val, romname[i], strlen(romname[i])) &&
                         (val[strlen(romname[i])] == ',' || !val[strlen(romname[i])])) in.rom[i] = 1;
@@ -281,6 +299,117 @@ dosver_esx:
         else if (nd[0] && fr >= nd[0]) in.space = SP_DRAGON;
         else if (nd[1] && fr >= nd[1]) in.space = SP_COCO;
         else in.space = SP_NOTHING;
+    }
+    /* C7: the ROM files of each core with a good package.  Sources, in order: the core's d32next.cfg (a ROM named
+       there and present in the core folder), the folder INSTALL.NEX started from (files, then the members of any zip
+       there that is not a D32Next package: size + CRC-32 from the zip directory only), the core folders.  A file is
+       known by size + CRC-32 (rt); an unknown file of 8 or 16 KiB by its content (DK / EX at the start, the reset
+       vector at the end, "COLOR" in the first KiB, the ACIA's FF 06 for Dragon 64).  A ROM goes only to its own core.
+       rk/re/rm remember where each came from: kind (1 file here, 2 zip member here, 3 core folder file, 4 named in
+       d32next.cfg; bit 7: found by content, unknown version), the directory entry number, the zip member number. */
+#ifdef TEST
+    if (!romov)
+#endif
+    {
+        static const char *const cd[3] = { ".", "C:/machines/dragon", "C:/machines/coco" };
+        static const char *const ck[5] = { "rom=", "dos=", "d64rom1=", "d64rom2=", "ext=" };
+        static const signed char cm[2][5] = { { R_D32, R_DDOS, R_D64A, R_D64B, -1 }, { R_COLOR, R_DISK, -1, -1, R_EXT } };
+        static unsigned char rk[R_COUNT], re[R_COUNT];
+        static unsigned rm[R_COUNT];
+        static int src, r, m, nm, ei, unk, color, acia, zip;
+        static unsigned char c0, c1, rv, prev;
+
+        ui_status("ROMs: looking");
+        for (i = 0; i < 2; i++) {               /* named in d32next.cfg and present */
+            if (in.pkg[i] != P_GOOD) continue;
+            strcpy(path, cd[i + 1]); strcat(path, "/d32next.cfg");
+            errno = 0;
+            fh = esx_f_open(path, ESX_MODE_OPEN_EXIST | ESX_MODE_READ);
+            if (errno) continue;
+            n = esx_f_read(fh, iobuf, sizeof iobuf - 1);
+            esx_f_close(fh);
+            iobuf[n > 0 ? n : 0] = 0;
+            for (q = (const char *)iobuf; *q; ) {
+                for (j = 0; j < 5; j++) {
+                    r = cm[i][j];
+                    pl = strlen(ck[j]);
+                    if (r < 0 || strncmp(q, ck[j], pl)) continue;
+                    strcpy(path, cd[i + 1]); strcat(path, "/");
+                    for (n = strlen(path), x = 0; q[pl + x] > ' ' && x < 20; x++) path[n + x] = q[pl + x];
+                    path[n + x] = 0;
+                    errno = 0;
+                    fh = esx_f_open(path, ESX_MODE_OPEN_EXIST | ESX_MODE_READ);
+                    if (!errno && x) { esx_f_close(fh); in.rom[r] = 1; rk[r] = 4; }
+                }
+                while (*q && *q != '\n') q++;
+                if (*q) q++;
+            }
+        }
+        for (src = 0; src < 3; src++) {         /* here, then the core folders */
+            if (src && in.pkg[src - 1] != P_GOOD) continue;
+            errno = 0;
+            fh = esx_f_opendir(cd[src]);
+            if (errno) continue;
+            for (ei = 0; esx_f_readdir(fh, &de); ei++) {
+                if (de.attr & ESX_DIR_A_DIR) continue;
+                for (n = 0; de.name[n]; n++) line[n < 39 ? n : 39] = tolower(de.name[n]);
+                if (n > 39) continue;
+                line[n] = 0;
+                strcpy(path, src ? cd[src] : ""); if (src) strcat(path, "/"); strcat(path, de.name);
+                zip = n > 4 && !strcmp(line + n - 4, ".zip");
+                if (zip && (src || (!strncmp(line, "d32next-", 8) && n > 11 &&
+                    (!strcmp(line + n - 11, "-dragon.zip") || !strcmp(line + n - 9, "-coco.zip"))))) continue;   /* a package */
+                errno = 0;
+                dh = esx_f_open(path, ESX_MODE_OPEN_EXIST | ESX_MODE_READ);
+                if (errno) continue;
+                esx_f_fstat(dh, &st);
+                nm = 1;
+                if (zip) {
+                    esx_f_seek(dh, st.size - 22, ESX_SEEK_SET);
+                    esx_f_read(dh, iobuf, 22);
+                    nm = iobuf[10] | iobuf[11] << 8;
+                    memcpy(&zpos, iobuf + 16, 4);
+                    if (iobuf[0] != 'P' || iobuf[1] != 'K' || iobuf[2] != 5 || iobuf[3] != 6) nm = 0;
+                } else if (st.size != 0x2000 && st.size != 0x4000) nm = 0;
+                for (m = 0; m < nm; m++) {
+                    color = acia = 0; prev = 0; rv = 0; c0 = c1 = 0;
+                    if (zip) {
+                        esx_f_seek(dh, zpos, ESX_SEEK_SET);
+                        esx_f_read(dh, iobuf, 46);
+                        memcpy(&zcrc, iobuf + 16, 4);
+                        memcpy(&zsz, iobuf + 24, 4);
+                        zpos += 46 + iobuf[28] + (iobuf[30] | iobuf[31] << 8) + (iobuf[32] | iobuf[33] << 8);
+                    } else {
+                        zsz = st.size;
+                        for (zcrc = 0, done = 0; (n = esx_f_read(dh, iobuf, sizeof iobuf)) > 0; done += n) {
+                            zcrc = crc32_update(zcrc, iobuf, n);
+                            if (!done) {
+                                c0 = iobuf[0]; c1 = iobuf[1];
+                                for (x = 0; x < 1000; x++) if (!memcmp(iobuf + x, "COLOR", 5)) color = 1;
+                            }
+                            rv = iobuf[n - 2];
+                            if (zsz == 0x4000) for (x = 0; x < n; x++) { if (prev == 0xFF && iobuf[x] == 6) acia = 1; prev = iobuf[x]; }
+                        }
+                    }
+                    for (j = 0, r = -1, unk = 1; j < sizeof rt / sizeof rt[0]; j++)
+                        if (rt[j].crc == zcrc && zsz == (uint32_t)rt[j].sz << 8) {
+                            r = rt[j].r & RBAD ? -1 : rt[j].r; unk = 0;
+                            break;
+                        }
+                    if (unk && !zip) {          /* not in the table: what the machines themselves look for */
+                        if (c0 == 'D' && c1 == 'K') r = color ? R_DISK : R_DDOS;
+                        else if (zsz == 0x4000) r = rv < 0x80 ? -1 : rv >= 0xC0 ? R_D64B : acia ? R_D64A : R_D32;
+                        else if (c0 == 'E' && c1 == 'X') r = R_EXT;
+                        else if (color && rv >= 0xA0 && rv < 0xC0) r = R_COLOR;
+                    }
+                    if (r < 0 || in.rom[r] || in.pkg[r < R_COLOR ? 0 : 1] != P_GOOD) continue;
+                    in.rom[r] = 1;
+                    rk[r] = (src ? 3 : zip ? 2 : 1) | (unk ? 0x80 : 0); re[r] = ei; rm[r] = m;
+                }
+                esx_f_close(dh);
+            }
+            esx_f_close(fh);
+        }
     }
     flow_init(&f, &in);
     while (f.screen != S_QUIT) {
