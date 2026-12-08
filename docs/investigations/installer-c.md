@@ -46,7 +46,7 @@ with a short summary. Five stages, always in this order:
 7. **Nothing about the user's files changes without being shown first**,
    in one short line per change ("DragonDOS: ddos10.rom"), not more.
 8. **The installer only writes to C:**, the card the Next started from.
-   It may read packages and ROM files from anywhere (the Browser can reach
+   It may read packages and ROM files from anywhere (the file chooser can reach
    D:), but it never changes anything on another card.
 9. **Temporary files** live only in `C:/tmp/d32next/` and are removed when
    they are finished with (see the journal).
@@ -298,7 +298,7 @@ Both
   `needed` or `optional` and `not set` (32 columns).
 * `5 Done` is only offered (not dimmed) when at least one machine is
   complete (Dragon 32 BASIC, or both Dragon 64 ROMs).
-* Choosing 1-4 opens the Browser in the folder INSTALL.NEX was started
+* Choosing 1-4 opens the file chooser in the folder INSTALL.NEX was started
   from, showing .ROM, .BIN and .ZIP:
   * a ROM file: tested (below); if it passes: set on the row, back here;
   * a zip: its ROM-size files are tested; the one that passes for this row
@@ -308,7 +308,7 @@ Both
     (bar on No);
   * a file of the wrong size: "That file is 8 KiB; a Dragon 32 BASIC ROM
     is 16 KiB." `OK`;
-  * SPACE/BREAK in the Browser: back here, nothing changed.
+  * DELETE at the top folder of the chooser (or BREAK, confirmed): back here, nothing changed.
 * Choosing row 2 with a file that is IC18, or row 3 with IC17: set on the
   right row instead, with the note "That is BASIC ROM 2; set there."
 * Choosing a Dragon 64 ROM 1 also sets ROM 2 if the matching file is in
@@ -316,7 +316,7 @@ Both
 
 | answer | next |
 |---|---|
-| 1-4 | the Browser, then back here |
+| 1-4 | the file chooser, then back here |
 | 5 Done | the CoCo's ROM screens if they are needed, else screen 4 |
 | DELETE | the previous screen (3b, 3a or 2); the choices made here are kept |
 | BREAK | "Quit the installer?" |
@@ -335,7 +335,7 @@ Color BASIC is needed.
 
 1 Choose the Color BASIC ROM
 ```
-Same Browser and tests as 3c. Set: on to 3e. DELETE: previous screen.
+Same file chooser and tests as 3c. Set: on to 3e. DELETE: previous screen.
 
 **3e. Extended BASIC** (optional):
 ```
@@ -440,7 +440,7 @@ errors) is appended to `machines/<core>/install.log`.
 
 1. **CRC-32** against the ROM table (XRoar 1.13.1's src/rom.c checksums and
    names, plus DragonDOS 1.2a; known bad dumps flagged, not used unless
-   chosen in the Browser and confirmed).
+   chosen in the file chooser and confirmed).
 2. **Content tests**, for files the table does not know (another version,
    an enhanced BASIC), by what the machines themselves look for:
    * DOS ROMs (DragonDOS, Disk BASIC): 8 KiB (DragonDOS up to 16 KiB),
@@ -452,7 +452,7 @@ errors) is appended to `machines/<core>/install.log`.
      their texts. To be confirmed against the real ROMs when building.
    A file that passes is used with the note "(unknown version)".
 3. A file that passes neither is only used if the user chooses it in the
-   Browser and answers Yes to "Use it anyway?".
+   file chooser and answers Yes to "Use it anyway?".
 4. A ROM of the other core (ddos10.rom when setting up the CoCo) is never
    used for this core.
 
@@ -460,10 +460,23 @@ errors) is appended to `machines/<core>/install.log`.
 
 * C with z88dk for the zxn target, output `INSTALL.NEX`, beside the two
   zips and inside each. 28 MHz.
-* Files through the esxDOS API (f_open, f_read, f_write, f_opendir,
-  f_rename, f_unlink, f_mkdir, f_stat, free space, M_DOSVERSION); the
-  Browser through NextZXOS IDE_BROWSER ($01ba, via M_P3DOS); its own unzip
-  (inflate, ~3 KiB) and CRC-32; no dot commands.
+* Files through the esxDOS API only (f_open, f_read, f_write, f_opendir,
+  f_rename, f_unlink, f_mkdir, f_stat, free space, M_DOSVERSION): a .NEX
+  runs in NextZXOS's 48K mode, where only the esxDOS API may be used (the
+  API doc: no M_P3DOS, so no IDE_BROWSER). The version is read with our own
+  `rst 8 / $88` (DE = BCD version; z88dk's esx_m_dosversion() returns 0 in
+  48K mode). Its own unzip (inflate, ~3 KiB) and CRC-32; no dot commands.
+* **The file chooser** (user, 8 Dec, instead of the NextZXOS Browser): a
+  screen in the installer's own style listing one folder (folders first,
+  then only .ROM, .BIN and .ZIP files), highlight bar and numbers like
+  every menu, ENTER opens a folder or chooses a file, DELETE goes up a
+  folder (at the top folder: back to the screen that opened it), a first
+  item to switch between C: and D:, and (where the screen that opened it
+  accepts a folder: the ROM screens) an item "Use this folder": the
+  installer then tests every ROM-size file in it, and in any zip there,
+  and sets each one it recognises for its row (unlike the system Browser,
+  which can only pick a file; user, 8 Dec). It opens in the folder
+  INSTALL.NEX was started from. Reading only: it never changes anything.
 * Screen: the ULA, 32 columns, our own text routines (word wrap, inverse
   bar, dimmed items); keys read from the keyboard ports.
 * The decisions (the checks C1-C7 and what they lead to, the choices
@@ -515,5 +528,7 @@ errors) is appended to `machines/<core>/install.log`.
   offered; the installer only sets up the first run.
 * 32 columns; numbers on every menu item; DELETE back; BREAK quit (asks
   first, also during the work).
+* The installer stays a .NEX with its own file chooser (not the Browser,
+  which a .NEX cannot call), as with the built-in unzip.
 * After 1.2: look at the Next's own ROM configuration (Simon Goodwin: it
   should not ask for the ROM every time).

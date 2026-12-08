@@ -24,6 +24,8 @@ static int *tp[11];
 static const char *romname[R_COUNT] = { "d32", "d64a", "d64b", "ddos", "color", "ext", "disk" };
 #endif
 
+static unsigned dosver;
+
 int main(void)
 {
     unsigned ver;
@@ -36,8 +38,19 @@ int main(void)
 #endif
 
     in.machines = in.browser_ok = 1;
-    ver = esx_m_dosversion();
-    in.os_ok = ver >= 0x0207;     /* ESX_DOSVERSION_NEXTOS_MAJOR/MINOR: 2.07 or later */
+    /* M_DOSVERSION: DE = the NextZXOS version in BCD, also in 48K mode (a
+       .NEX runs in it), where z88dk's esx_m_dosversion() returns 0; carry
+       set = plain esxDOS (dosver stays 0) */
+    dosver = 0;
+#asm
+    rst  8
+    defb $88
+    jr   c, dosver_esx
+    ld   (_dosver), de
+dosver_esx:
+#endasm
+    ver = dosver;
+    in.os_ok = ver >= 0x0207;     /* 2.07 or later */
     in.osver[0] = '0' + (ver >> 8 & 15); in.osver[1] = '.';
     in.osver[2] = '0' + (ver >> 4 & 15); in.osver[3] = '0' + (ver & 15);
     errno = 0;
