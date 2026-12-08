@@ -15,14 +15,15 @@
 #             with ROMDIR "none": no ROMs, d32next.cfg with none chosen), INSTALL.BAS
 #             (the installer, the same in both; needs txt2bas, see package.sh),
 #             FIXCAS.DOT, README.txt, GUIDE.md, RELEASE-NOTES.md, COPYING;
-#             INSTALL.BAS beside the zips (it lists the zips in its own folder);
+#             INSTALL.BAS and INSTALL.NEX beside the zips, never inside (INSTALL.NEX
+#             carries the zips' size and CRC-32; pkgsums.h is regenerated);
 #             D32Next-VERSION-src.zip (git archive of HEAD as core-<hash>/; the
 #             repo holds no ROM-derived data: the sim Makefiles make XRoar's golden
 #             traces from roms/ on first use)
 #
 # A private tester package with ROMs is still tools/next/package.sh with a ROMDIR.
 set -e
-[ $# = 3 ] || { sed -n '2,23p' "$0"; exit 2; }
+[ $# = 3 ] || { sed -n "2,24p" "$0"; exit 2; }
 ver=$1; bld=$2; out=$(mkdir -p "$3" && cd "$3" && pwd)
 root=$(cd "$(dirname "$0")/../.." && pwd)
 h=$(git -C "$root" rev-parse --short HEAD)
@@ -67,3 +68,8 @@ EOF
     echo "SD package: $s.zip"; (cd "$s" && find . -type f | sort)
 done
 echo "installer: $out/INSTALL.BAS"
+# INSTALL.NEX carries the size and CRC-32 of these two zips, so it goes beside them, never inside
+sh "$root/tools/installer/mkpkgsums.sh" "$out/D32Next-$ver-Dragon.zip" "$out/D32Next-$ver-CoCo.zip" > "$root/tools/installer/pkgsums.h"
+make -s -C "$root/tools/installer" clean nex > /dev/null
+cp "$root/tools/installer/build/INSTALL.NEX" "$out/INSTALL.NEX"
+echo "installer: $out/INSTALL.NEX (pkgsums.h regenerated: commit it)"
