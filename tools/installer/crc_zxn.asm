@@ -81,6 +81,9 @@ go:
     ld a,h
     ld (page0+1),a
     exx
+    ld (alt_bc),bc      ; the alternate set is the caller's (the ROM keeps H'L':
+    ld (alt_de),de      ; a changed H'L' crashes a return to BASIC): saved here,
+    ld (alt_hl),hl      ; restored at done
     ld hl,2
     add hl,sp
     ld b,(hl)           ; B = n low, C = n high (+1 if low <> 0)
@@ -125,6 +128,9 @@ page0:
     dec c
     jr nz,loop
 done:
+    ld bc,(alt_bc)
+    ld de,(alt_de)
+    ld hl,(alt_hl)
     exx
     ld a,b
     cpl
@@ -139,3 +145,8 @@ done:
     cpl
     ld e,a
     ret
+
+SECTION bss_user
+alt_bc: defs 2
+alt_de: defs 2
+alt_hl: defs 2
