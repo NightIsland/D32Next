@@ -47,7 +47,11 @@ int main(void)
     unsigned ver;
     unsigned char dh;
     int k, bar, step = 0, auto_key = 0, broke = 0, fired = 0, i, j, n;
+#ifdef TEST
+    static unsigned char iobuf[1024];     /* TEST: the scenario parse and its tables need the room */
+#else
     static unsigned char iobuf[2048];
+#endif
     static struct esx_stat st, sf;
     static char path[72];
     const char *a, *b;
@@ -59,8 +63,10 @@ int main(void)
     const char *q;
     unsigned char fh;
     uint32_t crc, done;
+    unsigned nd[2], fr;
 #ifdef TEST
-    static char buf[512];
+    char *buf = (char *)iobuf;   /* the scenario file is read before any other use of iobuf */
+    static unsigned freeov;      /* free=<KiB>: the free space on C: for the C6 decision */
     char *p, *e, *val;
 #endif
 
@@ -83,7 +89,8 @@ dosver_esx:
     errno = 0;
     dh = esx_f_opendir("C:/machines");
     if (errno) in.machines = 0; else esx_f_close(dh);
-    in.space = SP_BOTH;
+    in.space = -1;                                            /* -1: C6 decides (a scenario can set it) */
+    for (n = 0; pkg_name[0][8 + n] == '.' || isdigit(pkg_name[0][8 + n]); n++) in.ver[n] = pkg_name[0][8 + n];   /* D32Next-<version>-Dragon.zip */
     in.pkg[0] = in.pkg[1] = in.inst[0] = in.inst[1] = -1;     /* -1: check (a scenario can set it) */
     in.rom[R_D32] = in.rom[R_DDOS] = in.rom[R_COLOR] = 1;
 #ifdef TEST
@@ -93,7 +100,7 @@ dosver_esx:
     errno = 0;
     fh = esx_f_open("INSTALL.TST", ESX_MODE_OPEN_EXIST | ESX_MODE_READ);
     if (!errno) {
-        n = esx_f_read(fh, buf, sizeof buf - 1);
+        n = esx_f_read(fh, buf, 511);
         esx_f_close(fh);
         buf[n] = 0;
         for (p = buf; *p; p = e) {
@@ -104,17 +111,18 @@ dosver_esx:
             *val++ = 0;
             if (*val && val[strlen(val) - 1] == '\r') val[strlen(val) - 1] = 0;
             if (!strcmp(p, "crctest")) {    /* crctest=1: CRC self-check on screen (values from python zlib) */
-                static const unsigned cn[] = { 1, 255, 256, 257, 2048 };
-                static const uint32_t cv[] = { 0x4B0BBE37UL, 0x8AF1EB92UL, 0x78825239UL, 0x8A1221CEUL, 0xA4427749UL };
-                for (i = 0; i < 2048; i++) iobuf[i] = i * 7 + (i >> 8) + 3;
+                static const unsigned cn[] = { 1, 255, 256, 257, 1024 };
+                static const uint32_t cv[] = { 0x4B0BBE37UL, 0x8AF1EB92UL, 0x78825239UL, 0x8A1221CEUL, 0x3560DD26UL };
+                for (i = 0; i < 1024; i++) iobuf[i] = i * 7 + (i >> 8) + 3;
                 for (j = 0, n = 0; j < 5; j++) if (crc32_update(0, iobuf, cn[j]) != cv[j]) n++;
-                if (crc32_update(crc32_update(0, iobuf, 1000), iobuf + 1000, 1048) != cv[4]) n++;
+                if (crc32_update(crc32_update(0, iobuf, 1000), iobuf + 1000, 24) != cv[4]) n++;
                 if (crc32_update(0, (const unsigned char *)"123456789", 9) != 0xCBF43926UL) n++;
                 strcpy(line, "CRC asm PASS");
                 if (n) { strcpy(line, "CRC asm FAIL "); line[13] = '0' + n; line[14] = 0; }
                 ui_status(line);
                 for (;;);
             }
+            if (!strcmp(p, "free")) { freeov = 0; while (isdigit(*val)) freeov = freeov * 10 + *val++ - '0'; continue; }
             if (!strcmp(p, "roms")) {       /* roms=d32,ddos,color */
                 memset(in.rom, 0, sizeof in.rom);
                 while (*val) {
@@ -139,6 +147,7 @@ dosver_esx:
     }
 #endif
     ui_init();
+    nd[0] = nd[1] = 0;
     /* C4: each core's zip beside INSTALL.NEX (the current folder): exact name, size, CRC-32 of the whole file */
     for (i = 0; i < 2; i++) {
         if (in.pkg[i] >= 0) continue;
@@ -201,52 +210,71 @@ dosver_esx:
                 }
                 in.inst[i] = cmp < 0 ? I_OLDER : cmp > 0 ? I_NEWER : I_SAME_OK;
             }
-            if (in.inst[i] == I_SAME_OK) {
-                /* same version: every core file of the package (the zip's central directory has the
-                   size and CRC-32; media folders and d32next.cfg are the user's) must be installed as is */
-                esx_f_seek(fh, st.size - 22, ESX_SEEK_SET);
-                esx_f_read(fh, iobuf, 22);
-                ne = iobuf[10] | iobuf[11] << 8;
-                memcpy(&cdpos, iobuf + 16, 4);
-                if (iobuf[0] != 'P' || iobuf[1] != 'K' || iobuf[2] != 5 || iobuf[3] != 6) in.inst[i] = I_SAME_DIFFERS;
-                strcpy(path, "C:/");
-                q = i ? "machines/coco/" : "machines/dragon/";
-                pl = strlen(q);
-                for (pass = 0, ptotal = 0; pass < 2 && in.inst[i] == I_SAME_OK; pass++) {
-                    pdone = 0; zpos = cdpos;
-                    for (j = 0; j < ne && in.inst[i] == I_SAME_OK; j++) {
-                        esx_f_seek(fh, zpos, ESX_SEEK_SET);
-                        esx_f_read(fh, iobuf, 46);
-                        memcpy(&zcrc, iobuf + 16, 4);
-                        memcpy(&zsz, iobuf + 24, 4);
-                        nl = iobuf[28];
-                        zpos += 46 + nl + (iobuf[30] | iobuf[31] << 8) + (iobuf[32] | iobuf[33] << 8);
-                        if (nl > 60) continue;
-                        esx_f_read(fh, path + 3, nl);
-                        path[3 + nl] = 0;
-                        if (strncmp(path + 3, q, pl) || !path[3 + pl] || strchr(path + 3 + pl, '/') ||
-                            !strcmp(path + 3 + pl, "d32next.cfg")) continue;
-                        if (!pass) { ptotal += zsz; continue; }
-                        errno = 0;
-                        dh = esx_f_open(path, ESX_MODE_OPEN_EXIST | ESX_MODE_READ);
-                        if (errno) { in.inst[i] = I_SAME_DIFFERS; break; }
-                        esx_f_fstat(dh, &sf);
-                        crc = 0;
-                        if (sf.size != zsz) in.inst[i] = I_SAME_DIFFERS;
-                        else while ((n = esx_f_read(dh, iobuf, sizeof iobuf)) > 0) {
-                            crc = crc32_update(crc, iobuf, n);
-                            pdone += n;
-                            pct(i ? "CoCo: checking files " : "Dragon: checking files ", pdone, ptotal);
-                        }
-                        esx_f_close(dh);
-                        if (crc != zcrc) in.inst[i] = I_SAME_DIFFERS;
+            /* the zip's central directory, read once for the sizes (C6: all members; C5: the core files)
+               and, for the same version, once more to compare each core file (the zip's directory has
+               the size and CRC-32; media folders and d32next.cfg are the user's) */
+            esx_f_seek(fh, st.size - 22, ESX_SEEK_SET);
+            esx_f_read(fh, iobuf, 22);
+            ne = iobuf[10] | iobuf[11] << 8;
+            memcpy(&cdpos, iobuf + 16, 4);
+            if (iobuf[0] != 'P' || iobuf[1] != 'K' || iobuf[2] != 5 || iobuf[3] != 6) {
+                ne = 0;
+                if (in.inst[i] == I_SAME_OK) in.inst[i] = I_SAME_DIFFERS;
+            }
+            strcpy(path, "C:/");
+            q = i ? "machines/coco/" : "machines/dragon/";
+            pl = strlen(q);
+            nd[i] = 0;
+            for (pass = 0, ptotal = 0; pass < 1 + (in.inst[i] == I_SAME_OK); pass++) {
+                pdone = 0; zpos = cdpos;
+                for (j = 0; j < ne && (!pass || in.inst[i] == I_SAME_OK); j++) {
+                    esx_f_seek(fh, zpos, ESX_SEEK_SET);
+                    esx_f_read(fh, iobuf, 46);
+                    memcpy(&zcrc, iobuf + 16, 4);
+                    memcpy(&zsz, iobuf + 24, 4);
+                    if (!pass) nd[i] += (zsz + 1023) >> 10;
+                    nl = iobuf[28];
+                    zpos += 46 + nl + (iobuf[30] | iobuf[31] << 8) + (iobuf[32] | iobuf[33] << 8);
+                    if (nl > 60) continue;
+                    esx_f_read(fh, path + 3, nl);
+                    path[3 + nl] = 0;
+                    if (strncmp(path + 3, q, pl) || !path[3 + pl] || strchr(path + 3 + pl, '/') ||
+                        !strcmp(path + 3 + pl, "d32next.cfg")) continue;
+                    if (!pass) { ptotal += zsz; continue; }
+                    errno = 0;
+                    dh = esx_f_open(path, ESX_MODE_OPEN_EXIST | ESX_MODE_READ);
+                    if (errno) { in.inst[i] = I_SAME_DIFFERS; break; }
+                    esx_f_fstat(dh, &sf);
+                    crc = 0;
+                    if (sf.size != zsz) in.inst[i] = I_SAME_DIFFERS;
+                    else while ((n = esx_f_read(dh, iobuf, sizeof iobuf)) > 0) {
+                        crc = crc32_update(crc, iobuf, n);
+                        pdone += n;
+                        pct(i ? "CoCo: checking files " : "Dragon: checking files ", pdone, ptotal);
                     }
+                    esx_f_close(dh);
+                    if (crc != zcrc) in.inst[i] = I_SAME_DIFFERS;
                 }
             }
         }
         esx_f_close(fh);
     }
     for (i = 0; i < 2; i++) if (in.inst[i] < 0) in.inst[i] = I_NONE;
+    if (in.space < 0) {
+        /* C6: each core that unpacks (a good package, not the same version already installed) needs its
+           unpacked size + 64 KiB (all in KiB); the free space on C: is esx_f_getfree() (512-byte blocks,
+           -1 on an error: counts as plenty) */
+        crc = esx_f_getfree();
+        fr = crc > 0x1FFFFUL ? 0xFFFF : crc >> 1;
+#ifdef TEST
+        if (freeov) fr = freeov;
+#endif
+        for (i = 0; i < 2; i++) nd[i] = in.pkg[i] == P_GOOD && in.inst[i] != I_SAME_OK && nd[i] ? nd[i] + 64 : 0;
+        in.space_core = !nd[0];
+        in.space_need = nd[in.space_core];
+        in.space_free = fr;
+        in.space = fr >= nd[0] + nd[1] ? SP_BOTH : nd[0] && fr >= nd[0] ? SP_DRAGON : nd[1] && fr >= nd[1] ? SP_COCO : SP_NOTHING;
+    }
     flow_init(&f, &in);
     while (f.screen != S_QUIT) {
         flow_view(&f, &v);

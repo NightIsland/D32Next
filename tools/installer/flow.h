@@ -41,6 +41,9 @@ struct inputs {
     int inst[2];                /* C5, per core (only for a good package) */
     char instver[2][12];        /* C5: the version found (older / newer), "" = not known */
     int space;                  /* C6 */
+    int space_core;             /* C6: the core named when nothing fits */
+    unsigned space_need, space_free;  /* C6: KiB (need = unpacked + 64 KiB), for the stop text */
+    char ver[8];                /* this installer's version, e.g. 1.2 */
     int rom[R_COUNT];           /* C7: set or found */
     int work;                   /* how stage 4 ends */
     int undo_fails;             /* an undo (BREAK-Yes or failure) fails */

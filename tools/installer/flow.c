@@ -209,13 +209,14 @@ void flow_view(const struct flow *f, struct view *v)
     const struct inputs *in = f->in;
     char *b = v->body, *t;
     const char *reason = 0;
+    char d[10];
     int c, i, k, n;
 
     memset(v, 0, sizeof *v);
     v->footer = "ENTER choose  DELETE back";
     switch (f->screen) {
     case S_INTRO:
-        strcpy(v->title, "D32Next 1.2 installer");
+        strcpy(v->title, "D32Next "); strcat(v->title, in->ver); strcat(v->title, " installer");
         if (in->pkg[0] == P_GOOD && in->pkg[1] == P_GOOD)
             strcpy(b, "This installs the Dragon 32/64 and Tandy CoCo 1/2 cores on this Next.");
         else {
@@ -239,21 +240,20 @@ void flow_view(const struct flow *f, struct view *v)
                 reason = "This card has no machines folder, so the Next cannot start cores from it. Start the Next from the card you use for cores, then run the installer again.";
                 break;
             }
-            if (in->journal == J_UNFINISHED) { put(b, "Restored Dragon 32/64 1.1", 28); strcat(b, "ok\n"); }
+            if (in->journal == J_UNFINISHED) { put(b, "Restored Dragon 32/64 ", 0); put(b, in->instver[0], 6); strcat(b, "ok\n"); }
             if (in->journal == J_UNDO_FAILS) {
                 reason = "An earlier install did not finish and could not be undone. Details are in C:/tmp/d32next/journal.txt.";
                 break;
             }
             for (c = 0; c < 2; c++) if (in->pkg[c] == P_DAMAGED) {
-                strcat(b, "D32Next-1.2-"); strcat(b, c ? "CoCo" : "Dragon");
-                strcat(b, ".zip is damaged: download it again\n");
+                strcat(b, c ? "D32Next-\1-CoCo.zip is damaged: download it again\n" : "D32Next-\1-Dragon.zip is damaged: download it again\n");
             }
             if (f->stop == STOP_PKG) {
                 for (c = 0; c < 2; c++) if (in->pkg[c] == P_OTHER) {
                     strcat(b, "D32Next-1.1-"); strcat(b, c ? "CoCo" : "Dragon");
                     strcat(b, ".zip is for 1.1: use the installer that came with it.\n");
                 }
-                reason = "The D32Next 1.2 package is not in this folder. Put D32Next-1.2-Dragon.zip or -CoCo.zip beside INSTALL.NEX.";
+                reason = "The D32Next \1 package is not in this folder. Put D32Next-\1-Dragon.zip or -CoCo.zip beside INSTALL.NEX.";
                 break;
             }
             put(b, in->pkg[0] == P_GOOD && in->pkg[1] == P_GOOD ? "Packages: Dragon, CoCo" :
@@ -264,10 +264,10 @@ void flow_view(const struct flow *f, struct view *v)
                 strcat(b, cname[c]); strcat(b, "\n ");
                 switch (in->inst[c]) {
                 case I_NONE: strcat(b, "No previous install"); break;
-                case I_OLDER: strcat(b, "v"); strcat(b, in->instver[c][0] ? in->instver[c] : "1.1"); strcat(b, " is already installed"); break;
-                case I_SAME_OK: strcat(b, "v1.2 is already installed"); break;
-                case I_SAME_DIFFERS: strcat(b, "v1.2 is installed: repair"); break;
-                default: strcat(b, "v"); strcat(b, in->instver[c][0] ? in->instver[c] : "1.3"); strcat(b, " is already installed and newer");
+                case I_OLDER: strcat(b, "v"); strcat(b, in->instver[c]); strcat(b, " is already installed"); break;
+                case I_SAME_OK: strcat(b, "v\1 is already installed"); break;
+                case I_SAME_DIFFERS: strcat(b, "v\1 is installed: repair"); break;
+                default: strcat(b, "v"); strcat(b, in->instver[c]); strcat(b, " is already installed and newer");
                 }
                 strcat(b, "\n ROMs: ");
                 t = b + strlen(b);
@@ -286,7 +286,13 @@ void flow_view(const struct flow *f, struct view *v)
                 strcat(b, *t ? "\n" : "none yet\n");
             }
             if (f->stop == STOP_SPACE) {
-                reason = "C: needs 1.5 MB free for the Dragon core and has 0.6 MB.";
+                strcat(b, "\nC: needs ");
+                for (i = 0; i < 2; i++) {       /* MB with one decimal: the need rounded up, the free space down */
+                    k = i ? in->space_free * 5 / 512 : (in->space_need * 5 + 511) / 512;
+                    d[0] = '0' + k / 10; d[1] = '.'; d[2] = '0' + k % 10; d[3] = 0;
+                    strcat(b, d);
+                    strcat(b, i ? " MB." : in->space_core ? " MB free for the CoCo core and has " : " MB free for the Dragon core and has ");
+                }
                 break;
             }
             for (c = 0, n = 0; c < 2; c++) if (f->job[c] && f->job[c] != JOB_ROMS && !f->offer[c]) {
@@ -301,8 +307,9 @@ void flow_view(const struct flow *f, struct view *v)
         for (c = 0; c < 2; c++) {
             if (in->pkg[c] != P_GOOD) continue;
             strcat(b, cname[c]);
-            strcat(b, in->inst[c] == I_NEWER ? " 1.3 is already installed (newer): left as it is.\n" :
-                " 1.2 is already installed and set up.\n");
+            strcat(b, " "); strcat(b, in->inst[c] == I_NEWER ? in->instver[c] : in->ver);
+            strcat(b, in->inst[c] == I_NEWER ? " is already installed (newer): left as it is.\n" :
+                " is already installed and set up.\n");
         }
         v->footer = "Press any key to quit";
         break;
@@ -315,9 +322,9 @@ void flow_view(const struct flow *f, struct view *v)
             put(t, cname[c], 18);
             switch (f->job[c]) {
             case JOB_INSTALL: strcat(t, "new"); break;
-            case JOB_UPDATE: strcat(t, "update 1.1"); break;
-            case JOB_REPAIR: strcat(t, "repair 1.2"); break;
-            case JOB_NEWER: strcat(t, "newer 1.3"); break;
+            case JOB_UPDATE: strcat(t, "update "); strcat(t, in->instver[c]); break;
+            case JOB_REPAIR: strcat(t, "repair "); strcat(t, in->ver); break;
+            case JOB_NEWER: strcat(t, "newer "); strcat(t, in->instver[c]); break;
             default: strcat(t, "set up ROMs");
             }
         }
@@ -325,11 +332,16 @@ void flow_view(const struct flow *f, struct view *v)
         if (f->nofr == 2) { strcpy(v->item[2].text, "3 Both"); v->nitem = 3; v->bar = 2; }
         break;
     case S_NEWER:
-        strcpy(v->title, "v1.3 of ");
+        strcpy(v->title, "v");
+        strcat(v->title, in->instver[f->core]);
+        strcat(v->title, " of ");
         strcat(v->title, cname[f->core]);
-        strcat(v->title, " is already installed. Replace it with v1.2?");
+        strcat(v->title, " is already installed. Replace it with v");
+        strcat(v->title, in->ver);
+        strcat(v->title, "?");
         strcpy(v->item[0].text, "1 Yes, replace it");
-        strcpy(v->item[1].text, "2 No, keep v1.3");
+        strcpy(v->item[1].text, "2 No, keep v");
+        strcat(v->item[1].text, in->instver[f->core]);
         v->nitem = 2; v->bar = 1;
         break;
     case S_DRAGON:
@@ -383,9 +395,9 @@ void flow_view(const struct flow *f, struct view *v)
                 k++;
                 strcat(b, cname[c]);
                 switch (f->job[c]) {
-                case JOB_INSTALL: strcat(b, " 1.2 installed.\n"); break;
-                case JOB_UPDATE: case JOB_NEWER: strcat(b, " updated to 1.2.\n"); break;
-                case JOB_REPAIR: strcat(b, " 1.2 repaired.\n"); break;
+                case JOB_INSTALL: strcat(b, " \1 installed.\n"); break;
+                case JOB_UPDATE: case JOB_NEWER: strcat(b, " updated to \1.\n"); break;
+                case JOB_REPAIR: strcat(b, " \1 repaired.\n"); break;
                 default: strcat(b, " ROM files set up.\n");
                 }
             }
@@ -422,4 +434,12 @@ void flow_view(const struct flow *f, struct view *v)
         v->footer = "ENTER choose";
         break;
     }
+    /* \1 in the body = this installer's version */
+    for (t = b; *t; t++)
+        if (*t == 1) {
+            n = strlen(in->ver);
+            memmove(t + n, t + 1, strlen(t));
+            memcpy(t, in->ver, n);
+            t += n - 1;
+        }
 }
