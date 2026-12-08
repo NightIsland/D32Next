@@ -77,7 +77,18 @@ docs/progress/<agent>.md of any running agent.
    installer-c.md, version 2 (8 Dec, after the user's review: five stages
    intro/checks/choices/work/summary; awaiting his review). Beta testers get the zips with manual steps meanwhile. Then
    build INSTALL.NEX (z88dk, zxn) with host tests + ZEsarUX screens.
-1. Then ask the user what else goes into 1.2. Later maybe: "Delete all quick
+1. Snapshot with the cassette motor on (user, 8 Dec; NOT YET: build after
+   the weekly limit resets ~12 Dec). Bug (Steve, KS3): after an auto-running
+   tape game, every save says "Busy: disk or tape active" because the game
+   left the motor on and snap_ok (rtl/dragon_core.v) needs !cas_motor.
+   Agreed fix: allow a snapshot with the motor on at a gap between tape
+   reads (no player request in flight, !tf_hold), tape position saved, motor
+   on again after a load; plus a clear message when one really can't be
+   taken ("The tape is being read. Try again when it stops."). Check first
+   exactly what cas_player/cas_fast hold between reads. RTL: snap gates +
+   tape gates + Vivado. Workaround meanwhile: monitor `m ff21` then write it
+   with bit 3 clear.
+2. Then ask the user what else goes into 1.2. Later maybe: "Delete all quick
    saves". Parked: testsplit; D32 unrolled
    FP variant (x1.74, patched-rom.md); XRoar snapshot conversion (phase 4);
    live tape counter (needs an RTL tape position register).
