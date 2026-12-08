@@ -13,3 +13,12 @@ Run (card read-only, NEX served by the esxDOS stand-in from its own directory):
 
 Scripted walk: `tools/installer/emu/run.sh SCENARIO.TST KEY...` (see header of run.sh; shots in $OUT, default
 /tmp/inst-run). jnext keeps only one delayed screenshot per run, so each shot is its own run.
+
+Happy path (scenario os=ok machines=yes journal=none dragon=good coco=good space=both work=ok;
+keys ENTER ENTER ENTER DOWN ENTER; the summary appears ~100 frames after the last key, so shoot late):
+- shots/02-checking.png: screen 2 "Checking this Next": rows ok, ROM lists. OK (label reads "NextZXOS 2.10a" on the 26.11 card: fixed text or stale version string, not checked).
+- shots/03-which-core.png: menu 1 Dragon / 2 CoCo / 3 Both, Both highlighted, DELETE back. OK.
+- shots/04-extbasic-3a.png: screen 3a "Extended BASIC is optional", choose/skip. OK.
+- shots/05-installing.png: screen 4 "Installing" step list, BREAK stop. OK (CoCo lines unmarked: the scenario ends at once).
+- shots/06-done.png: screen 5 "Done", both cores installed, ROM list, "Press any key to quit". OK. Any key then returns to NextZXOS's welcome.
+- Note: a shot taken too early shows a half-drawn screen ("Done / Dragon 32/6"): screens are drawn visibly, not a bug.

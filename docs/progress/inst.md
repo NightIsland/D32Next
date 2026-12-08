@@ -1,9 +1,9 @@
 ## inst2 Resume (JNext, 8 Dec)
 - [x] step 1: JNext run works, see tools/installer/emu/README.md (screen 1 OK)
 - [x] step 2: tools/installer/emu/run.sh SCENARIO KEY... (one jnext run per shot)
-- [ ] step 3: happy path 1->2->3a->4->5 shots
+- [x] step 3: happy path shots in emu/shots, all OK
 - [ ] step 4: BREAK/Quit?/No walk, DELETE walk
-Next: OUT=/tmp/h sh tools/installer/emu/run.sh SCENARIO.TST ENTER ENTER ... then view PNGs (happy scenario in /tmp/happy.tst: os=ok machines=yes journal=none dragon=good coco=good space=both work=ok).
+Next: step 4: BREAK -> Quit? -> No walk (keys ENTER caps+space, then No), then DELETE walk; view with Read.
 
 # inst: INSTALL.NEX skeleton (branch inst, from main fbbd773)
 
