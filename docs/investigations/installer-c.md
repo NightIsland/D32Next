@@ -1,6 +1,7 @@
 # Installer in C (INSTALL.NEX): design
 
-Version 2, 8 Dec 2026, from the user's review of version 1 the same day.
+Version 2.1, 8 Dec 2026, from the user's reviews of versions 1 and 2 the
+same day.
 Replaces the NextBASIC installer (tools/next/install.txt, spec
 installer-1.2.md) before 1.2 is released (user, 8 Dec: 1.2 is held for it;
 beta testers get the zips with manual steps meanwhile).
@@ -119,13 +120,15 @@ The checks run in order, one line each, ticked as they finish:
 ```
 Checking this Next
 
-NextZXOS 2.10a                ok
-Earlier install finished      ok
-Packages: Dragon, CoCo        ok
-Dragon 32/64: 1.1 installed   update
-CoCo 1/2: not installed       new
-Free space                    ok
-ROM files found: 4            ok
+NextZXOS 2.10a              ok
+Packages: Dragon, CoCo      ok
+Dragon 32/64
+ v1.1 is already installed
+ ROMs: Dragon 32, DragonDOS
+Tandy CoCo 1/2
+ No previous install
+ ROMs: none yet
+Free space                  ok
 
 ENTER continue   BREAK quit
 ```
@@ -143,7 +146,7 @@ ENTER continue   BREAK quit
   start cores from it. Start the Next from the card you use for cores,
   then run the installer again."
 
-**C3. An earlier install that did not finish** (`C:/tmp/d32next/journal`).
+**C3. An earlier install that did not finish** (`C:/tmp/d32next/journal.txt`).
 * No folder: no line.
 * Folder, journal says finished (or no journal): the folder is deleted; no
   line.
@@ -151,7 +154,7 @@ ENTER continue   BREAK quit
   (every file moved aside goes back, every file added is removed); line
   "Restored Dragon 32/64 1.1" `ok`; the folder is then deleted.
 * Putting it back fails: stop: "An earlier install did not finish and
-  could not be undone. Details are in C:/tmp/d32next/journal." (the folder
+  could not be undone. Details are in C:/tmp/d32next/journal.txt.txt." (the folder
   is kept).
 
 **C4. The packages** beside INSTALL.NEX (the folder it was started from,
@@ -170,13 +173,13 @@ packages of its own release; a zip is a package only if both match.
 (`C:/machines/<core>/`; VERSION.TXT from 1.2 on, core.cfg alone = 1.1 or
 older):
 
-| found | line | the core's job |
+| found | line (under the core's name) | the core's job |
 |---|---|---|
-| no folder, or a folder without core.cfg | `not installed  new` | install (the user's files in the folder are kept) |
-| an older version | `1.1 installed  update` | update |
-| this version, files match the package | `1.2 installed  ok` | nothing (ROMs only, if missing) |
-| this version, a core file differs or is missing | `1.2 installed  repair` | repair (as an update) |
-| a newer version | `1.3 installed  newer` | ask (screen 3b) |
+| no folder, or a folder without core.cfg | `No previous install` | install (the user's files in the folder are kept) |
+| an older version | `v1.1 is already installed` | update |
+| this version, files match the package | `v1.2 is already installed` | nothing (ROMs only, if a machine has none) |
+| this version, a core file differs or is missing | `v1.2 is installed: repair` | repair (as an update) |
+| a newer version | `v1.3 is already installed and newer` (wrapped) | ask (screen 3b) |
 
 The "files match" test compares the installed core files with the CRCs in
 the package's manifest.
@@ -189,15 +192,21 @@ plus 64 KiB.
 * Not enough for any: stop: "C: needs 1.5 MB free for the Dragon core and
   has 0.6 MB."
 
-**C7. ROM files**, per core with a job or with ROMs missing:
+**C7. ROM files**, for every core with a good package (whatever its job,
+because the choices depend on it):
 * Already set in d32next.cfg and present in the core folder: kept as they
   are (the installer sets up the first run; changing ROMs later is the
   core ROM page's job).
-* Still missing: looked for, by CRC (and by the content tests below for
-  unknown files), in the folder INSTALL.NEX was started from, in any zip
-  there that is not a D32Next package, and in the core's folder.
-* Line: `ROM files found: 4  ok` (all needed ones found or already set),
-  or `ROM files: some missing` (screen 3c/3d will ask).
+* Not set: looked for, by CRC (and by the content tests below for unknown
+  files), in the folder INSTALL.NEX was started from, in any zip there
+  that is not a D32Next package, and in the core's folder.
+* The line names what is there, set or found, by machine, and never says
+  "missing" (whether a ROM is needed depends on the choices still to
+  come): `ROMs: Dragon 32, DragonDOS`, `ROMs: Dragon 32, Dragon 64`,
+  `ROMs: Color BASIC, Ext. BASIC`, `ROMs: none yet`.
+* This tells the choice screens in advance what can be offered: 3c and
+  3d-3f show the ROMs found as set, and skip a screen whose ROMs are all
+  there.
 
 ### After the checks
 
@@ -207,7 +216,7 @@ plus 64 KiB.
 | no core has a job and no ROMs are missing | screen 2n |
 | two cores have a job (and space for both, or one only) | ENTER: screen 3a |
 | one core, newer version installed | ENTER: screen 3b |
-| ROMs missing for a core with a job (or the only work is ROMs) | ENTER: screen 3c (Dragon) or 3d (CoCo) |
+| a chosen core has no complete machine of ROMs (Dragon) or no Color BASIC (CoCo) | ENTER: screen 3c (Dragon) or 3d (CoCo) |
 | none of these | ENTER: screen 4 |
 | DELETE | screen 1 |
 | BREAK | "Quit the installer?" |
@@ -377,7 +386,11 @@ The steps (for each chosen core in turn):
    are not core files and are already in the folder (the user's media, the
    settings) are left as they are; d32next.cfg is converted if a later
    release ever changes its format (none for 1.2). The core folder is
-   created if needed.
+   created if needed. Only files named in the package's manifest are
+   moved, so INSTALL.NEX and the package zips are never touched, even
+   when the user has put them in the core folder itself (`C:/machines/
+   dragon/`): the unzip reads the zip there before anything moves, and
+   the installer is already in memory. A test covers this case.
 3. **Setting up ROM files** (only when ROMs were found or chosen): each is
    copied into the core folder under its standard name (d32.rom,
    d64_1.rom, d64_2.rom, ddos10.rom; CoCo bas13.rom, extbas11.rom,
@@ -386,7 +399,7 @@ The steps (for each chosen core in turn):
 4. **Tidying up**: the journal is marked finished, then `C:/tmp/d32next/`
    is deleted.
 
-**The journal** (`C:/tmp/d32next/journal`) is written before the first
+**The journal** (`C:/tmp/d32next/journal.txt`) is written before the first
 change and updated after every single change (each file moved aside, each
 file added, each ROM copied, the settings written), so the installer, or
 any later run of it, can undo exactly what was done.
