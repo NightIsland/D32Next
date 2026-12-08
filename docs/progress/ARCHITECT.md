@@ -1,13 +1,13 @@
 # Architect handoff (start a fresh Architect chat from here)
 
-Updated 7 Dec 2026, evening (session_01FcmpvqK4Gn7jEy98pBYzn7). The Architect plans,
+Updated 8 Dec 2026, evening (session_01FcmpvqK4Gn7jEy98pBYzn7). The Architect plans,
 delegates (one agent at a time), reviews, merges and reports. Read CLAUDE.md
 first (working rules, testing, usage economy), then this note, then
 docs/progress/<agent>.md of any running agent.
 
 ## State
 - Repo /home/claude/d32next, origin https://github.com/NightIsland/D32Next.git.
-  Main 6605d69: snapshots (phases 1+2, snap3 rework), installer 1.2, fast FP
+  Main 6605cb0 (8 Dec): installer checks C1-C7; earlier: snapshots (phases 1+2, snap3 rework), installer 1.2, fast FP
   (M10.4), the core's ROM page redesign (romtxt), resident headroom (room).
 - v1.0 released. v1.1 packaged, awaits tester confirmation; the user
   publishes it (tag on 40b8af3). The user creates releases and tags.
@@ -126,7 +126,7 @@ docs/progress/<agent>.md of any running agent.
    For the work stage: re[] (folder entry number) is a byte and assumes
    the same readdir order; a folder of >255 entries breaks it.
    Checks C1-C7 all real. Next: C3 (journal), then 3a-3f, file chooser,
-   work, summary., C6 (space), C7 (ROM search).
+   work, summary.
 1. Snapshot with the cassette motor on (user, 8 Dec; NOT YET: build after
    the weekly limit resets ~12 Dec). Bug (Steve, KS3): after an auto-running
    tape game, every save says "Busy: disk or tape active" because the game
