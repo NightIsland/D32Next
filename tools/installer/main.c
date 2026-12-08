@@ -85,6 +85,18 @@ dosver_esx:
             if (!val) continue;
             *val++ = 0;
             if (*val && val[strlen(val) - 1] == '\r') val[strlen(val) - 1] = 0;
+            if (!strcmp(p, "crctest")) {    /* crctest=1: CRC self-check on screen (values from python zlib) */
+                static const unsigned cn[] = { 1, 255, 256, 257, 4096 };
+                static const uint32_t cv[] = { 0x4B0BBE37UL, 0x8AF1EB92UL, 0x78825239UL, 0x8A1221CEUL, 0x6CFBE6A5UL };
+                for (i = 0; i < 4096; i++) iobuf[i] = i * 7 + (i >> 8) + 3;
+                for (j = 0, n = 0; j < 5; j++) if (crc32_update(0, iobuf, cn[j]) != cv[j]) n++;
+                if (crc32_update(crc32_update(0, iobuf, 1000), iobuf + 1000, 3096) != cv[4]) n++;
+                if (crc32_update(0, (const unsigned char *)"123456789", 9) != 0xCBF43926UL) n++;
+                strcpy(line, "CRC asm PASS");
+                if (n) { strcpy(line, "CRC asm FAIL "); line[13] = '0' + n; line[14] = 0; }
+                ui_status(line);
+                for (;;);
+            }
             if (!strcmp(p, "roms")) {       /* roms=d32,ddos,color */
                 memset(in.rom, 0, sizeof in.rom);
                 while (*val) {
