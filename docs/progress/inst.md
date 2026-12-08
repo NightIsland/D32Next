@@ -1,7 +1,8 @@
 ## inst4 Resume (8 Dec, C4 real)
 - [x] step 1: spec fix (INSTALL.NEX beside zips only)
 - [x] step 2: mkpkgsums.sh, pkgsums.h (from /home/claude/inst-pkg/D32Next-1.2-test-*.zip), release.sh step (the nex build needs pkgsums.h in main.c: step 3)
-Next: step 3 main.c C4 + crc.c + host test (make -C tools/installer test)
+- [x] step 3a: crc.c/crc.h + test_crc.c (make test: crc ok)
+Next: step 3b main.c C4 (open zips, size, CRC with progress, P_OTHER scan); then step 4 walk
 
 ## inst3 Resume (8 Dec)
 - [x] step 1: C1/C2 code in main.c/flow.c/flow.h (osver field), host tests pass
