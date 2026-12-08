@@ -44,3 +44,10 @@
   `cd /home/claude/ref/zesarux/src && ./configure --disable-xwindows --disable-sdl --disable-curses --disable-cursesw --disable-pulse --disable-alsa && make` (~1 min).
   Run headless with `--vo null --ao null` (tools/installer/emu/emu.sh sets it). Env: ZESARUX=/home/claude/ref/zesarux/src/zesarux.
 - Not restored: the 2.10a card images (old chernandezba/bc); the emulator tests use the bundled 2.06H card.
+- Trimmed for the workspace snapshot (Architect, 8 Dec): z88dk keeps bin, lib,
+  include, libsrc (without .o/.lis/.sym/.map), src/m4 (z88dk.m4 for the
+  crt) and the build scripts; src (except m4), examples, test, testsuite,
+  doc and win32 removed. ZEsarUX keeps src/ without *.o *.c *.h *.cpp *.m
+  (the binary and its data). Checked: make nex gives the same 33280-byte
+  INSTALL.NEX, make test passes, zesarux --help runs. A rebuild from source
+  is only needed if a newer z88dk is wanted (steps above).
