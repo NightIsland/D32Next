@@ -114,7 +114,19 @@ docs/progress/<agent>.md of any running agent.
    Shots 15-c6-*. Open: when either core fits alone but not both, only
    Dragon is offered (flow.h has no "either" value; spec says offer the
    cores that fit). TEST build iobuf 1024 (release 2048, BSS end F906).
-   Next: C7 (ROM search), C6 (space), C7 (ROM search).
+   C7 real + SP_EITHER (main 3d22aeb, inst8): d32next.cfg keys, then
+   cwd files, non-package zips (directory CRC only), core folders; table
+   of 34 XRoar CRCs (+ DDOS 1.2a; 2 bad dumps never used); content tests
+   (DK+COLOR = Disk BASIC, 16K vector >= C0 = D64 ROM 2, FF 06 = D64
+   ROM 1, else D32; EX; COLOR + vector A0-BF). Shots 16-c7-*. Build now
+   -startup=31 (no console driver) and static locals: BSS end release
+   F308, TEST F608 (stack ~3 KiB / 2.3 KiB). Later screens walk fine on
+   it. Under the esxDOS stub, quit always shows the NextZXOS welcome
+   (main's build too): check the return to BASIC on hardware.
+   For the work stage: re[] (folder entry number) is a byte and assumes
+   the same readdir order; a folder of >255 entries breaks it.
+   Checks C1-C7 all real. Next: C3 (journal), then 3a-3f, file chooser,
+   work, summary., C6 (space), C7 (ROM search).
 1. Snapshot with the cassette motor on (user, 8 Dec; NOT YET: build after
    the weekly limit resets ~12 Dec). Bug (Steve, KS3): after an auto-running
    tape game, every save says "Busy: disk or tape active" because the game
