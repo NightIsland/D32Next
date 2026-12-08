@@ -74,9 +74,17 @@ docs/progress/<agent>.md of any running agent.
    1.2-test packages: snapshots fine; the BASIC installer has no cursor,
    unclear wording, a CoCo ROM logic bug, no progress, an unreadable finish
    screen, temp files left). Design: docs/investigations/
-   installer-c.md, version 2 (8 Dec, after the user's review: five stages
-   intro/checks/choices/work/summary; awaiting his review). Beta testers get the zips with manual steps meanwhile. Then
-   build INSTALL.NEX (z88dk, zxn) with host tests + ZEsarUX screens.
+   installer-c.md, version 2.1 + skeleton notes (approved by the user,
+   8 Dec). Beta testers get the zips with manual steps meanwhile.
+   Skeleton merged 8 Dec (main e8eb901): tools/installer/ (flow.c state
+   machine, ui_zxn.c, main.c, test_flow.c: 477,318 host checks pass;
+   INSTALL.NEX 33,280 B, never run yet). z88dk v2.5 (zxn, sccz80) and
+   ZEsarUX 13.1-B1 are in ref/ and in the Mac workspace snapshot (8 Dec,
+   32 parts). BLOCKER for the emulator walks: ZEsarUX's bundled card does
+   not boot NextZXOS (stops at a dialog); the old 2.10a card image was
+   lost. Next: a bootable NextZXOS card image (build one from the 26.11
+   distro, Mac Resources/sn-complete-26.11, or ask the user), then the
+   walks, then the real screens one at a time.
 1. Snapshot with the cassette motor on (user, 8 Dec; NOT YET: build after
    the weekly limit resets ~12 Dec). Bug (Steve, KS3): after an auto-running
    tape game, every save says "Busy: disk or tape active" because the game
