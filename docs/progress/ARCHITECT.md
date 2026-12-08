@@ -70,6 +70,13 @@ docs/progress/<agent>.md of any running agent.
 
 ## Next, in order (one agent at a time, Sonnet; the Architect reviews every
 ## diff line by line: user, 7 Dec, after bad Sonnet output elsewhere)
+0. 1.2 is HELD for a new installer in C (user, 8 Dec, after testing the
+   1.2-test packages: snapshots fine; the BASIC installer has no cursor,
+   unclear wording, a CoCo ROM logic bug, no progress, an unreadable finish
+   screen, temp files left). Design draft: docs/investigations/
+   installer-c.md (every screen and every answer; awaiting the user's
+   comments). Beta testers get the zips with manual steps meanwhile. Then
+   build INSTALL.NEX (z88dk, zxn) with host tests + ZEsarUX screens.
 1. Then ask the user what else goes into 1.2. Later maybe: "Delete all quick
    saves". Parked: testsplit; D32 unrolled
    FP variant (x1.74, patched-rom.md); XRoar snapshot conversion (phase 4);
@@ -88,8 +95,9 @@ docs/progress/<agent>.md of any running agent.
   own now. The Snapshots page stays on the menu's top row (NMI+M / F11).
 
 ## Waiting on the user
-- Hardware test of main 2257c55 (Vivado builds started 7 Dec): snapshots
-  (snap3 flows), fast FP, installer 1.2, ROM page, New disk/tape (overlay); timing (device ~82% full);
+- Hardware test of main 2257c55 (built 7 Dec, timing met: Dragon +3.0/+3.3
+  ns, CoCo +1.1 ns, LUTs 84%): snapshots work (user, 8 Dec); still to try:
+  no-ROM start, +FP; packages on the Mac in D32Next/1.2-test; timing (device ~82% full);
   installer items in docs/investigations/installer-1.2.md "For the user to
   try".
 - Whether the 9 s reboot fallback is still slow.
