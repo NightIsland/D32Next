@@ -76,7 +76,7 @@ struct flow {
     int screen, core;
     int hs[8], hc[8], nh;       /* where DELETE goes back to */
     int rs, rc;                 /* a confirm's return screen */
-    int job[2], offer[2], stop, onecore, njobs, nofr, ofr[2];
+    int job[2], offer[2], stop, njobs, nofr, ofr[2];
     int chosen[2], declined[2];
     int set[R_COUNT];
     int outcome;

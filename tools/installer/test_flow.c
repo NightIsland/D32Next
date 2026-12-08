@@ -92,8 +92,8 @@ int main(void)
     setup(); in.inst[0] = I_SAME_DIFFERS; flow_init(&f, &in); keys("e"); HAS(" v1.2 is installed: repair");
     setup(); in.inst[0] = I_NEWER; flow_init(&f, &in); keys("e"); HAS(" v1.3 is already installed and newer");
     /* C6 */
-    setup(); in.space = SP_DRAGON; flow_init(&f, &in); keys("e"); HAS("Free space: one core only");
-    setup(); in.space = SP_COCO; flow_init(&f, &in); keys("e"); HAS("Free space: one core only");
+    setup(); in.space = SP_DRAGON; flow_init(&f, &in); keys("e"); HAS("Free space: no room for CoCo");
+    setup(); in.space = SP_COCO; flow_init(&f, &in); keys("e"); HAS("Free space: no room for Dragon");
     setup(); in.space = SP_NOTHING; flow_init(&f, &in); keys("e"); SCR("2s"); HAS("C: needs 1.5 MB free for the Dragon core and has 0.6 MB.");
     setup(); in.space = SP_COCO; in.inst[0] = I_SAME_OK; flow_init(&f, &in); keys("e"); HAS("Free space                  ok"); /* only one core unpacks */
     /* C7: the ROM lines */
@@ -104,7 +104,7 @@ int main(void)
 
     /* ---- after the checks ---- */
     setup(); keys("e"); SCR("2"); keys("e"); SCR("3a");                      /* two cores have a job */
-    setup(); in.space = SP_DRAGON; flow_init(&f, &in); keys("ee"); SCR("3a"); /* ... space for one only */
+    setup(); in.space = SP_DRAGON; flow_init(&f, &in); keys("ee"); SCR("4"); HAS("Unpacking Dragon 32/64"); HASNOT("Unpacking Tandy"); /* room for one only: no menu of one, that core goes on */
     setup(); in.inst[0] = I_SAME_OK; flow_init(&f, &in); keys("ee"); SCR("4"); /* one job, no choices */
     setup(); in.inst[0] = I_NEWER; in.inst[1] = I_SAME_OK; flow_init(&f, &in); keys("ee"); SCR("3b"); /* one core, newer */
     setup(); in.pkg[1] = P_NONE; memset(in.rom, 0, sizeof in.rom); flow_init(&f, &in); keys("ee"); SCR("3c"); /* Dragon ROMs missing */
@@ -128,16 +128,16 @@ int main(void)
     SCR("3a"); MENU("1 Dragon 32/64      update 1.1|2 Tandy CoCo 1/2    new|3 Both"); BAR(2);
     setup(); in.inst[0] = I_SAME_DIFFERS; in.inst[1] = I_NEWER; flow_init(&f, &in); keys("ee");
     MENU("1 Dragon 32/64      repair 1.2|2 Tandy CoCo 1/2    newer 1.3|3 Both");
-    setup(); in.space = SP_DRAGON; flow_init(&f, &in); keys("ee"); MENU("1 Dragon 32/64      new"); BAR(0);
-    setup(); in.space = SP_COCO; flow_init(&f, &in); keys("ee"); MENU("1 Tandy CoCo 1/2    new"); BAR(0);
+    setup(); in.space = SP_DRAGON; flow_init(&f, &in); keys("ee"); SCR("4"); HASNOT("Unpacking Tandy"); /* only the Dragon fits: no 3a */
+    setup(); in.space = SP_COCO; flow_init(&f, &in); keys("ee"); SCR("4"); HASNOT("Unpacking Dragon"); /* only the CoCo fits: no 3a */
     setup(); in.inst[0] = I_SAME_OK; memset(in.rom, 0, sizeof in.rom); flow_init(&f, &in); keys("ee"); MENU("1 Dragon 32/64      set up ROMs|2 Tandy CoCo 1/2    new|3 Both");
-    setup(); in.space = SP_NOTHING; in.inst[0] = I_SAME_OK; memset(in.rom, 0, sizeof in.rom); flow_init(&f, &in); keys("ee"); SCR("3a"); /* the ROMs-only core needs no room */
-    MENU("1 Dragon 32/64      set up ROMs");
+    setup(); in.space = SP_NOTHING; in.inst[0] = I_SAME_OK; memset(in.rom, 0, sizeof in.rom); flow_init(&f, &in); keys("e"); HAS("Free space: no room for CoCo"); keys("e"); SCR("3c"); /* the ROMs-only core needs no room and is the only one left: straight to its ROMs */
+    HASNOT("Unpacking");
     setup(); keys("ee1"); SCR("4"); HAS("Unpacking Dragon 32/64"); HASNOT("Unpacking Tandy");     /* answer 1 */
     setup(); keys("ee2"); SCR("4"); HAS("Unpacking Tandy CoCo 1/2"); HASNOT("Unpacking Dragon");   /* answer 2 */
     setup(); keys("ee3"); SCR("4"); HAS("Unpacking Dragon 32/64"); HAS("Unpacking Tandy CoCo 1/2");/* answer 3 */
     setup(); keys("ee4"); SCR("3a");                                                                /* no such item */
-    setup(); in.space = SP_DRAGON; flow_init(&f, &in); keys("ee3"); SCR("3a");                      /* no Both without space */
+    setup(); in.space = SP_DRAGON; flow_init(&f, &in); keys("ee"); SCR("4"); HASNOT("Unpacking Tandy");   /* no Both (and no menu) without space for both */
     setup(); keys("eed"); SCR("2");                                                                 /* DELETE */
     setup(); keys("eeb"); SCR("quit?"); keys("2"); SCR("3a"); keys("b1"); SCR("quit");              /* BREAK */
     /* each core in turn: newer: 3b; ROMs missing: 3c/3d; then 4 */
@@ -201,7 +201,8 @@ int main(void)
     setup(); in.pkg[0] = P_NONE; in.rom[R_EXT] = 1; in.rom[R_DISK] = 0; flow_init(&f, &in); keys("ee"); SCR("3f");                           /* Color + Ext found: Disk BASIC only */
     setup(); in.pkg[0] = P_NONE; in.inst[1] = I_SAME_OK; in.rom[R_EXT] = in.rom[R_DISK] = 1; flow_init(&f, &in); keys("e"); SCR("2n");           /* all found, nothing to do */
     setup(); in.pkg[0] = P_NONE; in.rom[R_EXT] = in.rom[R_DISK] = 1; flow_init(&f, &in); keys("ee"); SCR("4");
-    setup(); in.pkg[0] = P_NONE; in.inst[1] = I_OLDER; in.rom[R_EXT] = in.rom[R_DISK] = 0; flow_init(&f, &in); keys("ee"); SCR("3e");                                                 /* an update asks the optional ones */
+    setup(); in.pkg[0] = P_NONE; in.inst[1] = I_OLDER; in.rom[R_EXT] = in.rom[R_DISK] = 0; flow_init(&f, &in); keys("ee"); SCR("4");                                                  /* an update never asks the optional ones */
+    setup(); in.pkg[0] = P_NONE; in.rom[R_EXT] = in.rom[R_DISK] = 0; flow_init(&f, &in); keys("ee"); SCR("3e");                                           /* a new install asks the optional ones */
     setup(); in.pkg[0] = P_NONE; in.rom[R_COLOR] = in.rom[R_EXT] = in.rom[R_DISK] = 0; in.rom[R_DISK] = 1; flow_init(&f, &in); keys("ee11"); SCR("4");    /* Disk found: 3f skipped */
     /* both cores need ROMs: the Dragon's screen first */
     setup(); memset(in.rom, 0, sizeof in.rom); flow_init(&f, &in); keys("ee3"); SCR("3c"); keys("15"); SCR("3d");
@@ -223,7 +224,7 @@ int main(void)
     setup(); keys("ee1F"); SCR("5"); HAS("The install did not finish. The old core is back as it was."); HAS("could not be written");  /* failure */
     setup(); in.work = W_UNDO_FAILS; flow_init(&f, &in); keys("ee1F"); SCR("5"); HAS("The install stopped and could not be undone. Run the installer again: it will finish putting the old core back.");
     setup(); in.undo_fails = 1; flow_init(&f, &in); keys("ee1b1"); SCR("5"); HAS("could not be undone");              /* BREAK, Yes, undo fails */
-    setup(); keys("ee1b"); keys("d"); SCR("stop?"); keys("3"); SCR("stop?");                                           /* only 1 and 2 */
+    setup(); keys("ee1b"); keys("3"); SCR("stop?"); keys("d"); SCR("4");                                           /* only 1 and 2; DELETE = No */
     setup(); keys("ee1a"); SCR("4");                                                                                /* a key is not an answer */
     /* ---- screen 5: any key ---- */
     setup(); keys("ee1Da"); SCR("quit");

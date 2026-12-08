@@ -35,7 +35,7 @@ static int dragon_complete(const int *r)
 
 void flow_init(struct flow *f, const struct inputs *in)
 {
-    int c, nj = 0, nu = 0, nfit = 0, nunpack;
+    int c, nj = 0, nunpack = 0;
     memset(f, 0, sizeof *f);
     f->in = in;
     f->screen = S_INTRO;
@@ -53,15 +53,10 @@ void flow_init(struct flow *f, const struct inputs *in)
         if (f->job[c] == JOB_NONE) continue;
         nj++;
         /* a core that unpacks must fit; one that only sets up ROMs needs no room */
-        if (f->job[c] != JOB_ROMS) {
-            nu++;
-            if (in->space == SP_BOTH || in->space == (c == CORE_DRAGON ? SP_DRAGON : SP_COCO)) nfit++;
-        }
+        if (f->job[c] != JOB_ROMS) nunpack++;
         f->offer[c] = f->job[c] == JOB_ROMS || in->space == SP_BOTH ||
                       in->space == (c == CORE_DRAGON ? SP_DRAGON : SP_COCO);
     }
-    nunpack = nu;
-    f->onecore = nunpack >= 2 && nfit == 1;
     if (!in->os_ok) f->stop = STOP_OS;
     else if (!in->machines) f->stop = STOP_MACHINES;
     else if (in->journal == J_UNDO_FAILS) f->stop = STOP_UNDO;
@@ -94,8 +89,10 @@ static void step(struct flow *f, int i)
         case 0: case 2: ok = in->inst[c] == I_NEWER; break;
         case 1: ok = !dragon_complete(in->rom); break;
         case 3: ok = !in->rom[R_COLOR]; break;
-        case 4: ok = !in->rom[R_EXT]; break;
-        default: ok = f->set[R_EXT] && !in->rom[R_DISK];
+        /* the optional CoCo ROMs only when the CoCo is set up for the first time
+           (a new install, or no Color BASIC yet): an update never asks again */
+        case 4: ok = (f->job[c] == JOB_INSTALL || !in->rom[R_COLOR]) && !in->rom[R_EXT]; break;
+        default: ok = (f->job[c] == JOB_INSTALL || !in->rom[R_COLOR]) && f->set[R_EXT] && !in->rom[R_DISK];
         }
         if (ok) { go(f, ord_scr[i], c); return; }
     }
@@ -127,7 +124,7 @@ int flow_answer(struct flow *f, int a)
         if (a == 1) {
             f->outcome = in->undo_fails || in->work == W_UNDO_FAILS ? O_UNDO_FAILED : O_STOPPED;
             f->screen = S_SUMMARY;
-        } else if (a == 2) f->screen = S_WORK;
+        } else if (a == 2 || a == A_DELETE) f->screen = S_WORK;
         else return 0;
         return 1;
     case S_WORK:
@@ -149,9 +146,9 @@ int flow_answer(struct flow *f, int a)
     case S_CHECKS:
         if (a != A_ENTER) return 0;
         f->chosen[0] = f->chosen[1] = f->declined[0] = f->declined[1] = 0;
-        if (f->njobs >= 2) go(f, S_WHICH, 0);
+        if (f->nofr >= 2) go(f, S_WHICH, 0);   /* a menu of one is no choice: the checks say why the other core is out */
         else {
-            f->chosen[f->job[0] ? 0 : 1] = 1;
+            f->chosen[f->ofr[0]] = 1;
             step(f, -1);
         }
         return 1;
@@ -292,8 +289,10 @@ void flow_view(const struct flow *f, struct view *v)
                 reason = "C: needs 1.5 MB free for the Dragon core and has 0.6 MB.";
                 break;
             }
-            if (f->onecore) strcat(b, "Free space: one core only\n");
-            else { put(b, "Free space", 28); strcat(b, "ok\n"); }
+            for (c = 0, n = 0; c < 2; c++) if (f->job[c] && f->job[c] != JOB_ROMS && !f->offer[c]) {
+                strcat(b, "Free space: no room for "); strcat(b, c ? "CoCo\n" : "Dragon\n"); n = 1;
+            }
+            if (!n) { put(b, "Free space", 28); strcat(b, "ok\n"); }
         } while (0);
         if (reason) { strcat(b, "\n"); strcat(b, reason); }
         break;
