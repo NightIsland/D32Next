@@ -51,3 +51,24 @@
   (the binary and its data). Checked: make nex gives the same 33280-byte
   INSTALL.NEX, make test passes, zesarux --help runs. A rebuild from source
   is only needed if a newer z88dk is wanted (steps above).
+
+## JNext (Spectrum Next emulator for the installer's tests; replaces ZEsarUX, 8 Dec)
+- Package: ref/debs/jnext_1.5.0_ubuntu24.04_amd64.deb (from
+  github.com/jorgegv/jnext/releases/download/v1.5.0/; the release pages and
+  the API are blocked, the direct asset URL is not). Install:
+  `apt-get install -y ./ref/debs/jnext_1.5.0_ubuntu24.04_amd64.deb`.
+- The NextZXOS card (sn-emulator-26.11a, 1 GB) is NOT in the workspace
+  snapshot: it is on the Mac in D32Next/Resources/jnext/
+  (cspect-next-1gb.img.gz, 76 MB, + .sha256; www.specnext.com is blocked
+  here). Restore: stage it, gunzip to /home/claude/jnext-card/, then
+  `mkdir -p ~/.jnext/sdcard; ln -s /home/claude/jnext-card/cspect-next-1gb.img
+  ~/.jnext/sdcard/; cp ...sha256 ~/.jnext/sdcard/; echo sn-emulator-26.11a.zip
+  > ~/.jnext/sdcard/cspect-next-1gb.img.distro`. The first `jnext` run
+  verifies it and builds ~/.jnext/sdcard/jnext-sdcard.img (the "fixed"
+  card; the raw image alone stops at "Error opening menu.ini").
+- Headless boot check: `QT_QPA_PLATFORM=offscreen jnext --headless --rtc
+  2026-12-08T12:00:00 --delayed-screenshot out.png
+  --delayed-screenshot-frames 800 --delayed-automatic-exit-frames 810`
+  shows NextZXOS's welcome screen. Keys: --delayed-keypress-frames N KEY;
+  scripts (.jds): --script, with asserts on memory and on C variables via
+  a z88dk -debug map (USAGE.md "SCRIPTING").

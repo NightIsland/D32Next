@@ -80,10 +80,9 @@ docs/progress/<agent>.md of any running agent.
    machine, ui_zxn.c, main.c, test_flow.c: 477,318 host checks pass;
    INSTALL.NEX 33,280 B, never run yet). z88dk v2.5 (zxn, sccz80) and
    ZEsarUX 13.1-B1 are in ref/ and in the Mac workspace snapshot (8 Dec,
-   32 parts). BLOCKER for the emulator walks: ZEsarUX's bundled card does
-   not boot NextZXOS (stops at a dialog); the old 2.10a card image was
-   lost. Next: a bootable NextZXOS card image (build one from the 26.11
-   distro, Mac Resources/sn-complete-26.11, or ask the user), then the
+   32 parts). Emulator: JNext 1.5.0 replaces ZEsarUX (user's idea, 8 Dec):
+   installed, boots NextZXOS 26.11 headless (docs/progress/envsetup.md,
+   "JNext"). Next: the
    walks, then the real screens one at a time.
 1. Snapshot with the cassette motor on (user, 8 Dec; NOT YET: build after
    the weekly limit resets ~12 Dec). Bug (Steve, KS3): after an auto-running
