@@ -54,3 +54,4 @@ Next: nothing (done).
   4 page-aligned 256-byte tables (bss, built on first call), crc in BC/DE', 113 T-states/byte.
 - Self-check: TEST build, scenario line `crctest=1` -> screen "CRC asm PASS" (pattern lengths 1/255/256/257/4096, a chained 1000+3096 feed, "123456789"; values from python zlib): shots/13-crc-selftest.png PASS.
 - Next: re-run C4 walk, note frame counts.
+- C4 walk re-run with the asm CRC: shots/12-real-c4.png still "Packages: Dragon, CoCo  ok". JNext: ~230 frames per zip, ~460 for both (was ~1250 / ~2640), 5.7x faster; checks done by frame ~960. inst5 finished.

@@ -36,7 +36,8 @@ Real C4 (packages; scenario os=ok machines=yes journal=none space=both work=ok, 
 `sh tools/next/release.sh 1.2-test /home/claude/relbuild /home/claude/inst-pkg`, not committed, copied beside INSTALL.NEX with
 `EXTRA="zip zip" F0=3400 OUT=... sh emu/run.sh SCENARIO enter`; F0 = frame of the first key):
 - shots/12-real-c4.png: "Packages: Dragon, CoCo  ok" after the real size + CRC-32 check of both zips (pkgsums.h made from these zips; any other zip gives P_DAMAGED).
-- While it runs the screen shows one line, "Packages: checking Dragon 55%" (then CoCo). Time in JNext: ~1250 frames per zip
-  (650 KB each, 4 KiB reads, plain-C CRC), ~2640 frames (~53 s at 50 Hz) for both, plus ~500 frames of start-up. Slow:
-  a faster CRC (byte-wise asm or a split table) is the first thing to try if hardware is as slow. Scenarios that set dragon=/coco= skip the check.
+- While it runs the screen shows one line, "Packages: checking Dragon 55%" (then CoCo). Time in JNext with the asm CRC
+  (crc_zxn.asm, 113 T/byte): ~230 frames per zip (650 KB each, 4 KiB reads), ~460 frames (~9 s at 50 Hz) for both, plus
+  ~500 frames of start-up (done by frame ~960); the plain-C CRC took ~1250 frames per zip (~2640 for both). 5.7x faster.
+  shots/13-crc-selftest.png: scenario `crctest=1` (TEST build) shows "CRC asm PASS" (known CRCs of python zlib). Scenarios that set dragon=/coco= skip the check.
 - Not walked yet: damaged zip (wrong size/CRC) and another version's zip (P_OTHER, opendir "."): untested.
