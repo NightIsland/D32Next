@@ -5,9 +5,7 @@
 #include <errno.h>
 #include <z80.h>
 #include <arch/zxn.h>
-#ifdef TEST
 #include <arch/zxn/esxdos.h>
-#endif
 #include "ui.h"
 
 static struct inputs in;
@@ -28,6 +26,8 @@ static const char *romname[R_COUNT] = { "d32", "d64a", "d64b", "ddos", "color", 
 
 int main(void)
 {
+    unsigned ver;
+    unsigned char dh;
     int k, bar, step = 0, auto_key = 0, broke = 0, fired = 0, i, j, n;
 #ifdef TEST
     static char buf[512];
@@ -35,7 +35,14 @@ int main(void)
     unsigned char fh;
 #endif
 
-    in.os_ok = in.machines = in.browser_ok = 1;
+    in.machines = in.browser_ok = 1;
+    ver = esx_m_dosversion();
+    in.os_ok = ver >= 0x0207;     /* ESX_DOSVERSION_NEXTOS_MAJOR/MINOR: 2.07 or later */
+    in.osver[0] = '0' + (ver >> 8 & 15); in.osver[1] = '.';
+    in.osver[2] = '0' + (ver >> 4 & 15); in.osver[3] = '0' + (ver & 15);
+    errno = 0;
+    dh = esx_f_opendir("C:/machines");
+    if (errno) in.machines = 0; else esx_f_close(dh);
     in.space = SP_BOTH;
     in.rom[R_D32] = in.rom[R_DDOS] = in.rom[R_COLOR] = 1;
 #ifdef TEST

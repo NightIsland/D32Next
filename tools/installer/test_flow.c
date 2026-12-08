@@ -17,6 +17,7 @@ static void setup(void)
 {
     memset(&in, 0, sizeof in);
     in.os_ok = in.machines = in.browser_ok = 1;
+    strcpy(in.osver, "2.10a");
     in.space = SP_BOTH;
     in.rom[R_D32] = in.rom[R_DDOS] = in.rom[R_COLOR] = in.rom[R_EXT] = in.rom[R_DISK] = 1;
     flow_init(&f, &in);

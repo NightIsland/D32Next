@@ -34,6 +34,7 @@ enum { W_OK, W_BREAK_YES, W_BREAK_NO, W_FAILURE, W_UNDO_FAILS };       /* the wo
 /* the check results (C1-C7) and the test switches */
 struct inputs {
     int os_ok;                  /* C1: NextZXOS 2.07 or later */
+    char osver[8];              /* C1: the version text, e.g. 2.10a */
     int machines;               /* C2: C:/machines exists */
     int journal;                /* C3 */
     int pkg[2];                 /* C4, per core */

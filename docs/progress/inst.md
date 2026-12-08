@@ -1,3 +1,8 @@
+## inst3 Resume (8 Dec)
+- [x] step 1: C1/C2 code in main.c/flow.c/flow.h (osver field), host tests pass
+- [ ] step 2: JNext walk without os/machines overrides, shot -> emu/shots/10-real-c1-c2.png, note in emu/README.md
+Next: cd /home/claude/inst/tools/installer && make nex TEST=1 && see emu/README.md / run.sh
+
 ## inst2 Resume (JNext, 8 Dec)
 - [x] step 1: JNext run works, see tools/installer/emu/README.md (screen 1 OK)
 - [x] step 2: tools/installer/emu/run.sh SCENARIO KEY... (one jnext run per shot)

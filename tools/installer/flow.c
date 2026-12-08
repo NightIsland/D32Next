@@ -230,11 +230,11 @@ void flow_view(const struct flow *f, struct view *v)
         v->footer = f->screen == S_STOP ? "Press any key to quit" : "ENTER continue   BREAK quit";
         do {
             if (!in->os_ok) {
-                put(b, "NextZXOS 2.06", 28); strcat(b, "old\n");
+                put(b, "NextZXOS ", 0); put(b, in->osver, 19); strcat(b, "old\n");
                 reason = "This installer needs NextZXOS 2.07 or later. Update the Next's system first.";
                 break;
             }
-            put(b, "NextZXOS 2.10a", 28); strcat(b, "ok\n");
+            put(b, "NextZXOS ", 0); put(b, in->osver, 19); strcat(b, "ok\n");
             if (!in->machines) {
                 reason = "This card has no machines folder, so the Next cannot start cores from it. Start the Next from the card you use for cores, then run the installer again.";
                 break;
