@@ -64,7 +64,7 @@ enum { O_OK, O_STOPPED, O_FAILED, O_UNDO_FAILED };
 struct item { char pre[34]; char text[34]; unsigned char dim; };
 
 struct view {
-    char title[34];
+    char title[96];
     char body[700];             /* paragraphs separated by \n; wrapped by the screen code */
     struct item item[8];
     unsigned char nitem, bar;   /* bar: the item (0-based) the highlight starts on */

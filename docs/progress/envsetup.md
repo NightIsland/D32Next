@@ -28,3 +28,19 @@
 - ZEsarUX + emu harness (/home/claude/chernandezba): installer emulator test only.
 - Old private XRoar variants (xroar-build-os9, -dbg, -m9b, -dos-only): no
   Makefile uses them; xroar-build has 0001-0009.
+
+## Installer toolchain (inst branch, 8 Dec): z88dk + ZEsarUX, in the snapshot area
+- z88dk v2.5, built from source in /home/claude/ref/z88dk (apt has no z88dk;
+  the GitHub release assets were not reachable by name). Steps:
+  `apt-get install -y bison flex re2c dos2unix m4 libxml2-dev libgmp-dev texinfo ragel`;
+  `git clone --depth 1 --branch v2.5 --recurse-submodules --shallow-submodules https://github.com/z88dk/z88dk /home/claude/ref/z88dk`;
+  `cd /home/claude/ref/z88dk && sh build.sh -k -p zxn` (~15 min, 2 cores; building
+  all targets, the default, is far longer and died part-way). No zsdcc (SDCC) is
+  built: use sccz80. Env needed:
+  `export ZCCCFG=/home/claude/ref/z88dk/lib/config PATH=/home/claude/ref/z88dk/bin:$PATH`
+  Check: `zcc +zxn -compiler=sccz80 -clib=new -startup=1 x.c -o x -subtype=nex -create-app` writes x.nex.
+- ZEsarUX 13.1-B1 (git 4e2d0b1) in /home/claude/ref/zesarux (src/zesarux; its
+  bundled tbblue.mmc = NextZXOS 2.06H): `apt-get install -y libsdl2-dev libssl-dev libpulse-dev`;
+  `cd /home/claude/ref/zesarux/src && ./configure --disable-xwindows --disable-sdl --disable-curses --disable-cursesw --disable-pulse --disable-alsa && make` (~1 min).
+  Run headless with `--vo null --ao null` (tools/installer/emu/emu.sh sets it). Env: ZESARUX=/home/claude/ref/zesarux/src/zesarux.
+- Not restored: the 2.10a card images (old chernandezba/bc); the emulator tests use the bundled 2.06H card.

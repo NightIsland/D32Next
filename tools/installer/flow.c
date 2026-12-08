@@ -340,8 +340,8 @@ void flow_view(const struct flow *f, struct view *v)
             t = v->item[i].text;
             strcpy(t, " 1 "); t[1] = '1' + i;
             put(t, i == 0 ? "BASIC ROM" : i == 1 ? "BASIC ROM 1" : i == 2 ? "BASIC ROM 2" : "DragonDOS", 12);
-            put(t, i == 3 ? "optional" : "needed", 9);
-            strcat(t, f->set[R_D32 + i] ? rname[R_D32 + i] : "not set");
+            if (f->set[R_D32 + i]) strcat(t, rname[R_D32 + i]);
+            else { put(t, i == 3 ? "optional" : "needed", 9); strcat(t, "not set"); }
         }
         strcpy(v->item[0].pre, "Dragon 32");
         strcpy(v->item[1].pre, "Dragon 64");
