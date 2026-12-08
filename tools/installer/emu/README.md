@@ -57,3 +57,9 @@ Real C6 (free space; scenario as C4 without space=; `free=<KiB>` in a TEST scena
 - shots/15-c6-nothing.png: free=600 (KiB): stop "C: needs 2.7 MB free for the Dragon core and has 0.5 MB." shots/15-c6-one.png: free=2500: same stop, has 2.4 MB (the CoCo core needs more than that too, so the one-core-only case is covered by test_flow only).
 - Need = sum of the zip directory's uncompressed sizes (each rounded up to KiB) + 64 KiB, per core with a job. Free space = esx_f_getfree() (512-byte blocks, rst 8 F_GETFREE).
 - TEST build: iobuf is 1024 (RELEASE 2048), the scenario file is read into iobuf; crctest uses 1024 (chained 1000+24).
+
+Real C7 (ROM files; scenario c4.tst, no `roms=`, `F0=5000`; ROM fixtures are never committed, made from the local ROM set in /home/claude/inst-pkg/fx/r/{files,zip,unk,cfg}); the build now uses `-startup=31` (no console driver, about 2.3 KB less code):
+- shots/16-c7-files.png: d32.rom, ddos10.rom, bas13.rom beside INSTALL.NEX: "ROMs: Dragon 32, DragonDOS" / "ROMs: Color BASIC" (the first run without any: "none yet").
+- shots/16-c7-zip.png: only roms.zip (not a D32Next package; members matched by directory size + CRC): "Dragon 64, DragonDOS" / "Ext. BASIC, Disk BASIC".
+- shots/16-c7-unk.png: bit-changed copies (unknown CRC) of every ROM: all recognised by content (DK/EX start, reset vector, "COLOR" text, FF 06 = Dragon 64 ACIA; reset vector >= $C000 = Dragon 64 ROM 2).
+- shots/16-c7-cfg.png: machines/dragon + coco folders with d32next.cfg naming the files; CoCo dos= empty but disk11.rom in the folder is found too.
