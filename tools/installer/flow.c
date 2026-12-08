@@ -1,0 +1,426 @@
+/* flow.c - the installer's screens and what leads where (plain C, no Next
+   calls; docs/investigations/installer-c.md).  GPLv3. */
+#include <string.h>
+#include "flow.h"
+
+static const char *cname[2] = { "Dragon 32/64", "Tandy CoCo 1/2" };
+static const char *rname[R_COUNT] = { "d32.rom", "d64_1.rom", "d64_2.rom",
+    "ddos10.rom", "bas13.rom", "extbas11.rom", "disk11.rom" };
+/* the order the choice screens come in, and which core each belongs to */
+static const int ord_core[6] = { CORE_DRAGON, CORE_DRAGON, CORE_COCO, CORE_COCO, CORE_COCO, CORE_COCO };
+static const int ord_scr[6] = { S_NEWER, S_DRAGON, S_NEWER, S_COLOR, S_EXT, S_DISK };
+
+/* append s to d, padded to w characters (w 0: no padding) */
+static void put(char *d, const char *s, int w)
+{
+    int n = strlen(s);
+    d += strlen(d);
+    strcpy(d, s);
+    d += n;
+    while (n++ < w) *d++ = ' ';
+    *d = 0;
+}
+
+/* append a name to a comma list */
+static void addn(char *d, const char *s)
+{
+    if (*d) strcat(d, ", ");
+    strcat(d, s);
+}
+
+static int dragon_complete(const int *r)
+{
+    return r[R_D32] || (r[R_D64A] && r[R_D64B]);
+}
+
+void flow_init(struct flow *f, const struct inputs *in)
+{
+    int c, nj = 0, nu = 0, nfit = 0, nunpack;
+    memset(f, 0, sizeof *f);
+    f->in = in;
+    f->screen = S_INTRO;
+    memcpy(f->set, in->rom, sizeof f->set);
+    for (c = 0; c < 2; c++) {
+        if (in->pkg[c] != P_GOOD) continue;
+        switch (in->inst[c]) {
+        case I_NONE: f->job[c] = JOB_INSTALL; break;
+        case I_OLDER: f->job[c] = JOB_UPDATE; break;
+        case I_SAME_DIFFERS: f->job[c] = JOB_REPAIR; break;
+        case I_NEWER: f->job[c] = JOB_NEWER; break;
+        default:
+            if (c == CORE_DRAGON ? !dragon_complete(in->rom) : !in->rom[R_COLOR]) f->job[c] = JOB_ROMS;
+        }
+        if (f->job[c] == JOB_NONE) continue;
+        nj++;
+        /* a core that unpacks must fit; one that only sets up ROMs needs no room */
+        if (f->job[c] != JOB_ROMS) {
+            nu++;
+            if (in->space == SP_BOTH || in->space == (c == CORE_DRAGON ? SP_DRAGON : SP_COCO)) nfit++;
+        }
+        f->offer[c] = f->job[c] == JOB_ROMS || in->space == SP_BOTH ||
+                      in->space == (c == CORE_DRAGON ? SP_DRAGON : SP_COCO);
+    }
+    nunpack = nu;
+    f->onecore = nunpack >= 2 && nfit == 1;
+    if (!in->os_ok) f->stop = STOP_OS;
+    else if (!in->machines) f->stop = STOP_MACHINES;
+    else if (in->journal == J_UNDO_FAILS) f->stop = STOP_UNDO;
+    else if (in->pkg[0] != P_GOOD && in->pkg[1] != P_GOOD) f->stop = STOP_PKG;
+    else if (nunpack && !f->offer[0] && !f->offer[1]) f->stop = STOP_SPACE;
+    /* the cores screen 3a lists, in order */
+    f->nofr = 0;
+    for (c = 0; c < 2; c++) if (f->offer[c]) f->ofr[f->nofr++] = c;
+    f->njobs = nj;
+}
+
+/* move to a screen, remembering where DELETE goes back to */
+static void go(struct flow *f, int s, int c)
+{
+    if (f->nh < 8) { f->hs[f->nh] = f->screen; f->hc[f->nh] = f->core; f->nh++; }
+    f->screen = s;
+    f->core = c;
+}
+
+/* the next choice screen after position i (-1: the first), or the work, or 2n */
+static void step(struct flow *f, int i)
+{
+    const struct inputs *in = f->in;
+    int c, ok, any = 0;
+    for (c = 0; c < 2; c++) if (f->chosen[c] && !f->declined[c]) any = 1;
+    while (++i < 6) {
+        c = ord_core[i];
+        if (!f->chosen[c] || f->declined[c]) continue;
+        switch (i) {
+        case 0: case 2: ok = in->inst[c] == I_NEWER; break;
+        case 1: ok = !dragon_complete(in->rom); break;
+        case 3: ok = !in->rom[R_COLOR]; break;
+        case 4: ok = !in->rom[R_EXT]; break;
+        default: ok = f->set[R_EXT] && !in->rom[R_DISK];
+        }
+        if (ok) { go(f, ord_scr[i], c); return; }
+    }
+    go(f, any ? S_WORK : S_NOTHING, 0);
+}
+
+int flow_answer(struct flow *f, int a)
+{
+    const struct inputs *in = f->in;
+    int s = f->screen, c = f->core;
+
+    switch (s) {
+    case S_QUIT:
+        return 0;
+    case S_STOP: case S_NOTHING: case S_SUMMARY:
+        f->screen = S_QUIT;
+        return 1;
+    case S_INTRO:
+        if (a == A_ENTER) go(f, f->stop ? S_STOP : f->njobs ? S_CHECKS : S_NOTHING, 0);
+        else if (a == A_BREAK) f->screen = S_QUIT;
+        else return 0;
+        return 1;
+    case S_QUIT_ASK:
+        if (a == 1) f->screen = S_QUIT;
+        else if (a == 2 || a == A_DELETE) { f->screen = f->rs; f->core = f->rc; }
+        else return 0;
+        return 1;
+    case S_STOP_ASK:
+        if (a == 1) {
+            f->outcome = in->undo_fails || in->work == W_UNDO_FAILS ? O_UNDO_FAILED : O_STOPPED;
+            f->screen = S_SUMMARY;
+        } else if (a == 2) f->screen = S_WORK;
+        else return 0;
+        return 1;
+    case S_WORK:
+        if (a != A_BREAK) return 0;
+        f->rs = S_WORK;
+        f->screen = S_STOP_ASK;
+        return 1;
+    }
+    /* screens 2 and 3a-3f */
+    if (a == A_BREAK) { f->rs = s; f->rc = c; f->screen = S_QUIT_ASK; return 1; }
+    if (a == A_DELETE) {
+        if (!f->nh) return 0;
+        f->nh--;
+        f->screen = f->hs[f->nh];
+        f->core = f->hc[f->nh];
+        return 1;
+    }
+    switch (s) {
+    case S_CHECKS:
+        if (a != A_ENTER) return 0;
+        f->chosen[0] = f->chosen[1] = f->declined[0] = f->declined[1] = 0;
+        if (f->njobs >= 2) go(f, S_WHICH, 0);
+        else {
+            f->chosen[f->job[0] ? 0 : 1] = 1;
+            step(f, -1);
+        }
+        return 1;
+    case S_WHICH:
+        if (a < 1 || a > f->nofr + (f->nofr == 2)) return 0;
+        f->chosen[0] = f->chosen[1] = f->declined[0] = f->declined[1] = 0;
+        if (a <= f->nofr) f->chosen[f->ofr[a - 1]] = 1;
+        else f->chosen[0] = f->chosen[1] = 1;
+        step(f, -1);
+        return 1;
+    case S_NEWER:
+        if (a != 1 && a != 2) return 0;
+        f->declined[c] = a == 2;
+        step(f, c == CORE_DRAGON ? 0 : 2);
+        return 1;
+    case S_DRAGON:
+        if (a >= 1 && a <= 4) { if (in->browser_ok) f->set[R_D32 + a - 1] = 1; return 1; }
+        if (a != 5 || !dragon_complete(f->set)) return 0;
+        step(f, 1);
+        return 1;
+    case S_COLOR:
+        if (a != 1) return 0;
+        if (in->browser_ok) { f->set[R_COLOR] = 1; step(f, 3); }
+        return 1;
+    case S_EXT:
+        if (a == 1) { if (in->browser_ok) { f->set[R_EXT] = 1; step(f, 4); } }
+        else if (a == 2) step(f, 5);
+        else return 0;
+        return 1;
+    case S_DISK:
+        if (a == 1) { if (in->browser_ok) { f->set[R_DISK] = 1; step(f, 5); } }
+        else if (a == 2) step(f, 5);
+        else return 0;
+        return 1;
+    }
+    return 0;
+}
+
+int flow_event(struct flow *f, int ev)
+{
+    if (f->screen != S_WORK) return 0;
+    if (ev == EV_DONE) f->outcome = O_OK;
+    else if (ev == EV_FAIL) f->outcome = f->in->undo_fails || f->in->work == W_UNDO_FAILS ? O_UNDO_FAILED : O_FAILED;
+    else return 0;
+    f->screen = S_SUMMARY;
+    return 1;
+}
+
+const char *flow_name(int s)
+{
+    static const char *n[S_COUNT] = { "1", "2", "2s", "2n", "3a", "3b", "3c", "3d", "3e", "3f",
+        "4", "5", "quit?", "stop?", "quit" };
+    return n[s];
+}
+
+void flow_view(const struct flow *f, struct view *v)
+{
+    const struct inputs *in = f->in;
+    char *b = v->body, *t;
+    const char *reason = 0;
+    int c, i, k, n;
+
+    memset(v, 0, sizeof *v);
+    v->footer = "ENTER choose  DELETE back";
+    switch (f->screen) {
+    case S_INTRO:
+        strcpy(v->title, "D32Next 1.2 installer");
+        if (in->pkg[0] == P_GOOD && in->pkg[1] == P_GOOD)
+            strcpy(b, "This installs the Dragon 32/64 and Tandy CoCo 1/2 cores on this Next.");
+        else {
+            strcpy(b, "This installs the ");
+            strcat(b, in->pkg[1] == P_GOOD && in->pkg[0] != P_GOOD ? cname[1] : cname[0]);
+            strcat(b, " core on this Next.");
+        }
+        v->footer = "ENTER start   BREAK quit";
+        break;
+    case S_CHECKS: case S_STOP:
+        strcpy(v->title, "Checking this Next");
+        v->footer = f->screen == S_STOP ? "Press any key to quit" : "ENTER continue   BREAK quit";
+        do {
+            if (!in->os_ok) {
+                put(b, "NextZXOS 2.06", 28); strcat(b, "old\n");
+                reason = "This installer needs NextZXOS 2.07 or later. Update the Next's system first.";
+                break;
+            }
+            put(b, "NextZXOS 2.10a", 28); strcat(b, "ok\n");
+            if (!in->machines) {
+                reason = "This card has no machines folder, so the Next cannot start cores from it. Start the Next from the card you use for cores, then run the installer again.";
+                break;
+            }
+            if (in->journal == J_UNFINISHED) { put(b, "Restored Dragon 32/64 1.1", 28); strcat(b, "ok\n"); }
+            if (in->journal == J_UNDO_FAILS) {
+                reason = "An earlier install did not finish and could not be undone. Details are in C:/tmp/d32next/journal.txt.";
+                break;
+            }
+            for (c = 0; c < 2; c++) if (in->pkg[c] == P_DAMAGED) {
+                strcat(b, "D32Next-1.2-"); strcat(b, c ? "CoCo" : "Dragon");
+                strcat(b, ".zip is damaged: download it again\n");
+            }
+            if (f->stop == STOP_PKG) {
+                for (c = 0; c < 2; c++) if (in->pkg[c] == P_OTHER) {
+                    strcat(b, "D32Next-1.1-"); strcat(b, c ? "CoCo" : "Dragon");
+                    strcat(b, ".zip is for 1.1: use the installer that came with it.\n");
+                }
+                reason = "The D32Next 1.2 package is not in this folder. Put D32Next-1.2-Dragon.zip or -CoCo.zip beside INSTALL.NEX.";
+                break;
+            }
+            put(b, in->pkg[0] == P_GOOD && in->pkg[1] == P_GOOD ? "Packages: Dragon, CoCo" :
+                in->pkg[0] == P_GOOD ? "Package: Dragon" : "Package: CoCo", 28);
+            strcat(b, "ok\n");
+            for (c = 0; c < 2; c++) {
+                if (in->pkg[c] != P_GOOD) continue;
+                strcat(b, cname[c]); strcat(b, "\n ");
+                switch (in->inst[c]) {
+                case I_NONE: strcat(b, "No previous install"); break;
+                case I_OLDER: strcat(b, "v1.1 is already installed"); break;
+                case I_SAME_OK: strcat(b, "v1.2 is already installed"); break;
+                case I_SAME_DIFFERS: strcat(b, "v1.2 is installed: repair"); break;
+                default: strcat(b, "v1.3 is already installed and newer");
+                }
+                strcat(b, "\n ROMs: ");
+                t = b + strlen(b);
+                *t = 0;
+                if (c == CORE_DRAGON) {
+                    if (in->rom[R_D32]) addn(t, "Dragon 32");
+                    if (in->rom[R_D64A] && in->rom[R_D64B]) addn(t, "Dragon 64");
+                    else if (in->rom[R_D64A]) addn(t, "D64 ROM 1");
+                    else if (in->rom[R_D64B]) addn(t, "D64 ROM 2");
+                    if (in->rom[R_DDOS]) addn(t, "DragonDOS");
+                } else {
+                    if (in->rom[R_COLOR]) addn(t, "Color BASIC");
+                    if (in->rom[R_EXT]) addn(t, "Ext. BASIC");
+                    if (in->rom[R_DISK]) addn(t, "Disk BASIC");
+                }
+                strcat(b, *t ? "\n" : "none yet\n");
+            }
+            if (f->stop == STOP_SPACE) {
+                reason = "C: needs 1.5 MB free for the Dragon core and has 0.6 MB.";
+                break;
+            }
+            if (f->onecore) strcat(b, "Free space: one core only\n");
+            else { put(b, "Free space", 28); strcat(b, "ok\n"); }
+        } while (0);
+        if (reason) { strcat(b, "\n"); strcat(b, reason); }
+        break;
+    case S_NOTHING:
+        strcpy(v->title, "Nothing to do");
+        for (c = 0; c < 2; c++) {
+            if (in->pkg[c] != P_GOOD) continue;
+            strcat(b, cname[c]);
+            strcat(b, in->inst[c] == I_NEWER ? " 1.3 is already installed (newer): left as it is.\n" :
+                " 1.2 is already installed and set up.\n");
+        }
+        v->footer = "Press any key to quit";
+        break;
+    case S_WHICH:
+        strcpy(v->title, "Which core would you like to install?");
+        for (i = 0; i < f->nofr; i++) {
+            c = f->ofr[i];
+            t = v->item[i].text;
+            strcpy(t, "1 "); t[0] = '1' + i;
+            put(t, cname[c], 18);
+            switch (f->job[c]) {
+            case JOB_INSTALL: strcat(t, "new"); break;
+            case JOB_UPDATE: strcat(t, "update 1.1"); break;
+            case JOB_REPAIR: strcat(t, "repair 1.2"); break;
+            case JOB_NEWER: strcat(t, "newer 1.3"); break;
+            default: strcat(t, "set up ROMs");
+            }
+        }
+        v->nitem = f->nofr;
+        if (f->nofr == 2) { strcpy(v->item[2].text, "3 Both"); v->nitem = 3; v->bar = 2; }
+        break;
+    case S_NEWER:
+        strcpy(v->title, "v1.3 of ");
+        strcat(v->title, cname[f->core]);
+        strcat(v->title, " is already installed. Replace it with v1.2?");
+        strcpy(v->item[0].text, "1 Yes, replace it");
+        strcpy(v->item[1].text, "2 No, keep v1.3");
+        v->nitem = 2; v->bar = 1;
+        break;
+    case S_DRAGON:
+        strcpy(v->title, "Dragon ROM files");
+        strcpy(b, "Fill in one machine, or both.");
+        for (i = 0; i < 4; i++) {
+            t = v->item[i].text;
+            strcpy(t, " 1 "); t[1] = '1' + i;
+            put(t, i == 0 ? "BASIC ROM" : i == 1 ? "BASIC ROM 1" : i == 2 ? "BASIC ROM 2" : "DragonDOS", 12);
+            put(t, i == 3 ? "optional" : "needed", 9);
+            strcat(t, f->set[R_D32 + i] ? rname[R_D32 + i] : "not set");
+        }
+        strcpy(v->item[0].pre, "Dragon 32");
+        strcpy(v->item[1].pre, "Dragon 64");
+        strcpy(v->item[3].pre, "Both");
+        v->nitem = 4;
+        if (dragon_complete(f->set)) { strcpy(v->item[4].text, " 5 Done"); v->nitem = 5; v->bar = 4; }
+        break;
+    case S_COLOR:
+        strcpy(v->title, "Tandy CoCo ROM files");
+        strcpy(b, "Color BASIC is needed.");
+        strcpy(v->item[0].text, "1 Choose the Color BASIC ROM");
+        v->nitem = 1;
+        break;
+    case S_EXT: case S_DISK:
+        strcpy(v->title, f->screen == S_EXT ? "Extended BASIC is optional." : "Disk BASIC is optional.");
+        if (f->screen == S_EXT) strcpy(b, "Disk BASIC needs it.");
+        strcpy(v->item[0].text, f->screen == S_EXT ? "1 Choose the Extended BASIC ROM" : "1 Choose the Disk BASIC ROM");
+        strcpy(v->item[1].text, "2 Skip");
+        v->nitem = 2;
+        break;
+    case S_WORK:
+        strcpy(v->title, "Installing");
+        for (c = 0; c < 2; c++) {
+            if (!f->chosen[c] || f->declined[c] || f->job[c] == JOB_ROMS) continue;
+            strcat(b, "Unpacking "); strcat(b, cname[c]);
+            strcat(b, "\nInstalling the core\n");
+        }
+        for (c = 0, n = 0; c < 2; c++)
+            if (f->chosen[c] && !f->declined[c])
+                for (i = c ? R_COLOR : R_D32; i < (c ? R_COUNT : R_COLOR); i++) n |= f->set[i];
+        if (n) strcat(b, "Setting up ROM files\n");
+        strcat(b, "Tidying up\n");
+        v->footer = "BREAK stop";
+        break;
+    case S_SUMMARY:
+        strcpy(v->title, f->outcome == O_OK ? "Done" : "Not finished");
+        if (f->outcome == O_OK) {
+            for (c = 0, k = 0; c < 2; c++) {
+                if (!f->chosen[c] || f->declined[c]) continue;
+                k++;
+                strcat(b, cname[c]);
+                switch (f->job[c]) {
+                case JOB_INSTALL: strcat(b, " 1.2 installed.\n"); break;
+                case JOB_UPDATE: case JOB_NEWER: strcat(b, " updated to 1.2.\n"); break;
+                case JOB_REPAIR: strcat(b, " 1.2 repaired.\n"); break;
+                default: strcat(b, " ROM files set up.\n");
+                }
+            }
+            t = b + strlen(b);
+            for (c = 0; c < 2; c++) {
+                if (!f->chosen[c] || f->declined[c]) continue;
+                if (c == CORE_DRAGON) {
+                    if (f->set[R_D32]) addn(t, "Dragon 32");
+                    if (f->set[R_D64A] && f->set[R_D64B]) addn(t, "Dragon 64");
+                    if (f->set[R_DDOS]) addn(t, "DragonDOS");
+                } else {
+                    if (f->set[R_COLOR]) addn(t, "Color BASIC");
+                    if (f->set[R_EXT]) addn(t, "Ext. BASIC");
+                    if (f->set[R_DISK]) addn(t, "Disk BASIC");
+                }
+            }
+            if (*t) { memmove(t + 11, t, strlen(t) + 1); memcpy(t, "ROM files: ", 11); strcat(t, ".\n"); }
+            strcat(b, "\nNext: open the Cores menu and choose ");
+            if (k == 2) strcat(b, "the core.");
+            else { strcat(b, cname[f->chosen[0] ? 0 : 1]); strcat(b, "."); }
+        } else if (f->outcome == O_UNDO_FAILED)
+            strcpy(b, "The install stopped and could not be undone. Run the installer again: it will finish putting the old core back.");
+        else {
+            strcpy(b, "The install did not finish. The old core is back as it was.\n");
+            strcat(b, f->outcome == O_STOPPED ? "You stopped it." : "A file could not be written.");
+        }
+        v->footer = "Press any key to quit";
+        break;
+    case S_QUIT_ASK: case S_STOP_ASK:
+        strcpy(v->title, f->screen == S_QUIT_ASK ? "Quit the installer?" : "Stop, and put the old core back?");
+        strcpy(v->item[0].text, "1 Yes");
+        strcpy(v->item[1].text, "2 No");
+        v->nitem = 2; v->bar = 1;
+        v->footer = "ENTER choose";
+        break;
+    }
+}

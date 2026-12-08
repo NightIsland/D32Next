@@ -1,0 +1,92 @@
+/* flow.h - the installer's screens and what leads where (plain C, no Next
+   calls; docs/investigations/installer-c.md).  GPLv3. */
+#ifndef FLOW_H
+#define FLOW_H
+
+enum screen {
+    S_INTRO,    /* 1  */
+    S_CHECKS,   /* 2  */
+    S_STOP,     /* 2s */
+    S_NOTHING,  /* 2n */
+    S_WHICH,    /* 3a */
+    S_NEWER,    /* 3b */
+    S_DRAGON,   /* 3c */
+    S_COLOR,    /* 3d */
+    S_EXT,      /* 3e */
+    S_DISK,     /* 3f */
+    S_WORK,     /* 4  */
+    S_SUMMARY,  /* 5  */
+    S_QUIT_ASK, /* "Quit the installer?" */
+    S_STOP_ASK, /* "Stop, and put the old core back?" */
+    S_QUIT,     /* the installer ends */
+    S_COUNT
+};
+
+enum { CORE_DRAGON, CORE_COCO };
+enum { R_D32, R_D64A, R_D64B, R_DDOS, R_COLOR, R_EXT, R_DISK, R_COUNT };
+
+enum { J_NONE_FOUND, J_FINISHED, J_UNFINISHED, J_UNDO_FAILS };         /* C3 */
+enum { P_GOOD, P_NONE, P_DAMAGED, P_OTHER };                           /* C4 */
+enum { I_NONE, I_OLDER, I_SAME_OK, I_SAME_DIFFERS, I_NEWER };          /* C5 */
+enum { SP_BOTH, SP_DRAGON, SP_COCO, SP_NOTHING };                      /* C6: which cores fit */
+enum { W_OK, W_BREAK_YES, W_BREAK_NO, W_FAILURE, W_UNDO_FAILS };       /* the work */
+
+/* the check results (C1-C7) and the test switches */
+struct inputs {
+    int os_ok;                  /* C1: NextZXOS 2.07 or later */
+    int machines;               /* C2: C:/machines exists */
+    int journal;                /* C3 */
+    int pkg[2];                 /* C4, per core */
+    int inst[2];                /* C5, per core (only for a good package) */
+    int space;                  /* C6 */
+    int rom[R_COUNT];           /* C7: set or found */
+    int work;                   /* how stage 4 ends */
+    int undo_fails;             /* an undo (BREAK-Yes or failure) fails */
+    int browser_ok;             /* the placeholder Browser sets the row (1) or is left (0) */
+};
+
+/* the job of a core */
+enum { JOB_NONE, JOB_INSTALL, JOB_UPDATE, JOB_REPAIR, JOB_NEWER, JOB_ROMS };
+/* why the checks stop */
+enum { STOP_NONE, STOP_OS, STOP_MACHINES, STOP_UNDO, STOP_PKG, STOP_SPACE };
+/* how stage 4 ended */
+enum { O_OK, O_STOPPED, O_FAILED, O_UNDO_FAILED };
+
+/* keys / answers: 1-9 are the item numbers */
+#define A_ENTER  10
+#define A_DELETE 11
+#define A_BREAK  12
+#define A_ANY    13
+/* events of the work, besides BREAK */
+#define EV_DONE  1
+#define EV_FAIL  2
+
+struct item { char pre[34]; char text[34]; unsigned char dim; };
+
+struct view {
+    char title[34];
+    char body[700];             /* paragraphs separated by \n; wrapped by the screen code */
+    struct item item[8];
+    unsigned char nitem, bar;   /* bar: the item (0-based) the highlight starts on */
+    const char *footer;
+};
+
+struct flow {
+    const struct inputs *in;
+    int screen, core;
+    int hs[8], hc[8], nh;       /* where DELETE goes back to */
+    int rs, rc;                 /* a confirm's return screen */
+    int job[2], offer[2], stop, onecore, njobs, nofr, ofr[2];
+    int chosen[2], declined[2];
+    int set[R_COUNT];
+    int outcome;
+};
+
+void flow_init(struct flow *f, const struct inputs *in);
+/* an answer (1-9, A_ENTER, A_DELETE, A_BREAK, A_ANY); 0 = nothing happened */
+int flow_answer(struct flow *f, int a);
+int flow_event(struct flow *f, int ev);          /* EV_DONE / EV_FAIL on screen 4 */
+void flow_view(const struct flow *f, struct view *v);
+const char *flow_name(int screen);               /* "1", "2", "2s", ... */
+
+#endif
