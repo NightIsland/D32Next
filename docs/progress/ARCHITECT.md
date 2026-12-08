@@ -90,6 +90,16 @@ docs/progress/<agent>.md of any running agent.
    copy, boot, open it from the Browser) and check the version text
    (BCD from esx_m_dosversion) against what NextZXOS shows. Then the real
    screens, one at a time.
+   FIRST (user's hardware test, 8 Dec): INSTALL.NEX on a KS3 with
+   NextZXOS 26.11a says "NextZXOS 0.00" and stops. Cause: a .nex from the
+   Browser runs in NextZXOS 48K mode; M_DOSVERSION then returns A<>0 and
+   z88dk's esx_m_dosversion() returns 0 (DE still holds the version: read
+   it with our own rst 8 / $88). Worse: the API doc says M_P3DOS (and so
+   IDE_BROWSER) must not be used in 48K mode. Decide the program format
+   before the real screens: (1) a NEX header option for NextZXOS mode, if
+   any; (2) a z88dk "dotn" dot command (runs in NextZXOS mode) started by a
+   one-line INSTALL.BAS; (3) our own file chooser instead of the Browser.
+   Then fix the version read.
 1. Snapshot with the cassette motor on (user, 8 Dec; NOT YET: build after
    the weekly limit resets ~12 Dec). Bug (Steve, KS3): after an auto-running
    tape game, every save says "Busy: disk or tape active" because the game
