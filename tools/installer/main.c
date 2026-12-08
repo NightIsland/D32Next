@@ -62,7 +62,7 @@ int main(void)
     static char line[40];
     const char *q;
     unsigned char fh;
-    uint32_t crc, done;
+    uint32_t crc, done, ntot;
     unsigned nd[2], fr;
 #ifdef TEST
     char *buf = (char *)iobuf;   /* the scenario file is read before any other use of iobuf */
@@ -224,15 +224,15 @@ dosver_esx:
             strcpy(path, "C:/");
             q = i ? "machines/coco/" : "machines/dragon/";
             pl = strlen(q);
-            nd[i] = 0;
-            for (pass = 0, ptotal = 0; pass < 1 + (in.inst[i] == I_SAME_OK); pass++) {
+            ntot = 0;
+            for (pass = 0, ptotal = 0; pass < (in.inst[i] == I_SAME_OK ? 2 : 1); pass++) {
                 pdone = 0; zpos = cdpos;
                 for (j = 0; j < ne && (!pass || in.inst[i] == I_SAME_OK); j++) {
                     esx_f_seek(fh, zpos, ESX_SEEK_SET);
                     esx_f_read(fh, iobuf, 46);
                     memcpy(&zcrc, iobuf + 16, 4);
                     memcpy(&zsz, iobuf + 24, 4);
-                    if (!pass) nd[i] += (zsz + 1023) >> 10;
+                    if (!pass) ntot += zsz + 1023;
                     nl = iobuf[28];
                     zpos += 46 + nl + (iobuf[30] | iobuf[31] << 8) + (iobuf[32] | iobuf[33] << 8);
                     if (nl > 60) continue;
@@ -256,6 +256,7 @@ dosver_esx:
                     if (crc != zcrc) in.inst[i] = I_SAME_DIFFERS;
                 }
             }
+            nd[i] = (unsigned)(ntot >> 10);
         }
         esx_f_close(fh);
     }
@@ -269,11 +270,17 @@ dosver_esx:
 #ifdef TEST
         if (freeov) fr = freeov;
 #endif
-        for (i = 0; i < 2; i++) nd[i] = in.pkg[i] == P_GOOD && in.inst[i] != I_SAME_OK && nd[i] ? nd[i] + 64 : 0;
-        in.space_core = !nd[0];
+        for (i = 0; i < 2; i++) {
+            if (in.pkg[i] != P_GOOD || in.inst[i] == I_SAME_OK) nd[i] = 0;
+            else if (nd[i]) nd[i] += 64;
+        }
+        in.space_core = nd[0] ? 0 : 1;
         in.space_need = nd[in.space_core];
         in.space_free = fr;
-        in.space = fr >= nd[0] + nd[1] ? SP_BOTH : nd[0] && fr >= nd[0] ? SP_DRAGON : nd[1] && fr >= nd[1] ? SP_COCO : SP_NOTHING;
+        if (fr >= nd[0] + nd[1]) in.space = SP_BOTH;
+        else if (nd[0] && fr >= nd[0]) in.space = SP_DRAGON;
+        else if (nd[1] && fr >= nd[1]) in.space = SP_COCO;
+        else in.space = SP_NOTHING;
     }
     flow_init(&f, &in);
     while (f.screen != S_QUIT) {

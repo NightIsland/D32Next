@@ -51,3 +51,9 @@ fixtures made from the zip contents in /home/claude/inst-pkg/fx/<name>/machines,
 - shots/14-c5-v99.png: VERSION.TXT 9.9: "v9.9 is already installed and newer" (wrapped).
 - Core files = members directly in machines/<core>/ except d32next.cfg (media subfolders are the user's). Dragon check (2.2 MB core3.bit) adds ~800 frames.
 - iobuf is now 2048 bytes (the code growth put BSS_END past 64K with 4096; now 0xFD08, stack top 0xFF58).
+
+Real C6 (free space; scenario as C4 without space=; `free=<KiB>` in a TEST scenario overrides the free space, the comparison code still runs; the JNext card is not nearly full):
+- shots/15-c6-ok.png: normal card: "Free space ok". shots/15-c6-3b-newer.png: fixture VERSION.TXT 9.9, `enter enter 1`: "v9.9 of Dragon 32/64 is already installed. Replace it with v1.2?" / "2 No, keep v9.9".
+- shots/15-c6-nothing.png: free=600 (KiB): stop "C: needs 2.7 MB free for the Dragon core and has 0.5 MB." shots/15-c6-one.png: free=2500: same stop, has 2.4 MB (the CoCo core needs more than that too, so the one-core-only case is covered by test_flow only).
+- Need = sum of the zip directory's uncompressed sizes (each rounded up to KiB) + 64 KiB, per core with a job. Free space = esx_f_getfree() (512-byte blocks, rst 8 F_GETFREE).
+- TEST build: iobuf is 1024 (RELEASE 2048), the scenario file is read into iobuf; crctest uses 1024 (chained 1000+24).

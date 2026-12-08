@@ -63,3 +63,9 @@ Resume after interruption: check `git log -3` and this section; re-run the walks
 - Re-run: `P=/home/claude/inst-pkg; EXTRA="$P/D32Next-1.2-test-Dragon.zip $P/D32Next-1.2-test-CoCo.zip $P/fx/same/machines" F0=5000 OUT=$PWD/tools/installer/build/w-same sh tools/installer/emu/run.sh $P/c5.tst enter` (~35 s). same: "v1.2 is already installed" OK.
 - Next: walks none/differs/missing/v11/v99/cfgonly, shots 14-c5-*.png, README.
 - Done (all walks): none / same / differs / missing / v11 / v99 / cfgonly -> shots/14-c5-*.png all as specified; README updated. Remaining: rebase check, final tests, report.
+
+## inst7: version texts + C6
+Resume after interruption: check `git log -3` and this section; remaining: final report only.
+- Done: flow.c uses in->ver (this installer's version, from pkg_name in main) and in->instver[c]; stop text prints real MB (inputs.space_core/space_need/space_free in KiB). main.c: C6 real; the zip central directory is read once for sizes (all members) and a second time only for the same-version file compare; free space via z88dk esx_f_getfree() (rst 8 F_GETFREE, 512-byte blocks; error = plenty). Scenario free=<KiB> overrides (TEST). test_flow updated (264 checks, 0 failed).
+- Pitfalls: sccz80 returns non-0/1 from a comparison used in arithmetic (`1 + (a == b)` broke the loop): use ?: . Memory is tight: TEST iobuf 1024, flow.c text via few strcat (each strcat ~12 B).
+- Walks: shots/15-c6-*.png (README).
