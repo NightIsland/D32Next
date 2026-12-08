@@ -286,15 +286,16 @@ Dragon ROM files
 Fill in one machine, or both.
 
 Dragon 32
- 1 BASIC ROM     needed   d32.rom
+ 1 BASIC ROM   d32.rom
 Dragon 64
- 2 BASIC ROM 1   needed   not set
- 3 BASIC ROM 2   needed   not set
+ 2 BASIC ROM 1 needed   not set
+ 3 BASIC ROM 2 needed   not set
 Both
- 4 DragonDOS     optional not set
+ 4 DragonDOS   optional not set
  5 Done
 ```
-* Rows show what is set or found already; `not set` otherwise.
+* A row that is set shows only its file name; one that is not shows
+  `needed` or `optional` and `not set` (32 columns).
 * `5 Done` is only offered (not dimmed) when at least one machine is
   complete (Dragon 32 BASIC, or both Dragon 64 ROMs).
 * Choosing 1-4 opens the Browser in the folder INSTALL.NEX was started
@@ -481,6 +482,22 @@ errors) is appended to `machines/<core>/install.log`.
    line and tried on the Next before the next one starts.
 3. tools/next/release.sh then ships INSTALL.NEX instead of INSTALL.BAS;
    tools/next/install.txt and its tests are removed.
+
+## Settled while building the skeleton (8 Dec)
+
+* 2s and 2n: in the skeleton they replace screen 2; in the real installer
+  they are the end of the checks screen (its lines stay above).
+* Screen 3a only appears when two or more cores can be chosen. When one of
+  two cores has no room (C6), there is no menu of one: the core that fits
+  goes on, and the checks screen says "Free space: no room for CoCo". A
+  core whose only job is ROMs needs no room.
+* 3a's items are numbered in order; "Both" is the last.
+* The optional CoCo ROMs (3e, 3f) are asked only when the CoCo is set up for
+  the first time (a new install, or no Color BASIC yet); an update never
+  asks again about ROMs the user chose not to set.
+* Disk BASIC is never shown dimmed: 3f only appears once Extended BASIC is
+  set (rule 3's dimmed items stay for future use).
+* DELETE on a Yes/No confirm means No; DELETE on screen 1 does nothing.
 
 ## Decided (user, 8 Dec)
 
