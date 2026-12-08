@@ -62,3 +62,4 @@ Resume after interruption: check `git log -3` and this section; re-run the walks
 - Walk fixtures: /home/claude/inst-pkg/fx/{none,same,differs,missing,v11,v99,cfgonly}/machines (made from the zip contents), scenario c5.tst. Folders reach the stub root by EXTRA (run.sh now cp -r).
 - Re-run: `P=/home/claude/inst-pkg; EXTRA="$P/D32Next-1.2-test-Dragon.zip $P/D32Next-1.2-test-CoCo.zip $P/fx/same/machines" F0=5000 OUT=$PWD/tools/installer/build/w-same sh tools/installer/emu/run.sh $P/c5.tst enter` (~35 s). same: "v1.2 is already installed" OK.
 - Next: walks none/differs/missing/v11/v99/cfgonly, shots 14-c5-*.png, README.
+- Done (all walks): none / same / differs / missing / v11 / v99 / cfgonly -> shots/14-c5-*.png all as specified; README updated. Remaining: rebase check, final tests, report.

@@ -41,3 +41,13 @@ Real C4 (packages; scenario os=ok machines=yes journal=none space=both work=ok, 
   ~500 frames of start-up (done by frame ~960); the plain-C CRC took ~1250 frames per zip (~2640 for both). 5.7x faster.
   shots/13-crc-selftest.png: scenario `crctest=1` (TEST build) shows "CRC asm PASS" (known CRCs of python zlib). Scenarios that set dragon=/coco= skip the check.
 - Not walked yet: damaged zip (wrong size/CRC) and another version's zip (P_OTHER, opendir "."): untested.
+
+Real C5 (what is installed; scenario as C4, no dragon_inst=/coco_inst=; folders reach the stub root through EXTRA, run.sh copies with -r;
+fixtures made from the zip contents in /home/claude/inst-pkg/fx/<name>/machines, not committed; `F0=5000`, ~35 s per run; shots are LAST.png):
+- shots/14-c5-none.png: no machines/<core> folder: "No previous install" (Dragon and CoCo).
+- shots/14-c5-same.png: Dragon folder = zip contents, VERSION.TXT equal: "v1.2 is already installed" (CoCo none).
+- shots/14-c5-differs.png: one byte of d32mon.bin changed: "v1.2 is installed: repair". shots/14-c5-missing.png: fastfp.pat removed: same.
+- shots/14-c5-v11.png: VERSION.TXT 1.1: "v1.1 is already installed". shots/14-c5-cfgonly.png: core.cfg alone: "v1.1 ..." (older).
+- shots/14-c5-v99.png: VERSION.TXT 9.9: "v9.9 is already installed and newer" (wrapped).
+- Core files = members directly in machines/<core>/ except d32next.cfg (media subfolders are the user's). Dragon check (2.2 MB core3.bit) adds ~800 frames.
+- iobuf is now 2048 bytes (the code growth put BSS_END past 64K with 4096; now 0xFD08, stack top 0xFF58).
