@@ -27,7 +27,7 @@
 # gatecache.txt and d32next/roms, relative to /home/claude.  It is private
 # (ROMs, disks): it goes to the Mac's D32Next/workspace, never to git.
 #   sh tools/setup-env.sh restore PARTS [RESOURCES]
-# checks PARTS/SHA256SUMS, unpacks into ${ROOT:-/home/claude} and installs
+# checks PARTS/SHA256SUMS, unpacks the parts it lists into ${ROOT:-/home/claude} and installs
 # ref/debs; then rebuilds anything still missing from RESOURCES (if given).
 # A missing or bad snapshot falls back to the full rebuild from RESOURCES.
 set -eu
@@ -42,7 +42,7 @@ snapshot)
 restore)
 	P=$(cd "$2" && pwd); ROOT=${ROOT:-/home/claude}
 	if [ -f "$P/SHA256SUMS" ] && (cd "$P" && sha256sum -c --quiet SHA256SUMS); then
-		mkdir -p "$ROOT"; cat "$P"/ws.tgz.* | tar -C "$ROOT" -xzf -
+		mkdir -p "$ROOT"; (cd "$P" && cat $(awk '{print $2}' SHA256SUMS)) | tar -C "$ROOT" -xzf -   # only the listed parts (a longer old snapshot may have left more)
 		[ "$ROOT" = /home/claude ] && { [ -d /usr/lib/ghdl/gcc/vhdl/ieee ] || DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "$REF"/debs/*.deb; }
 		echo "setup-env: snapshot restored into $ROOT"
 		[ $# -ge 3 ] || exit 0
