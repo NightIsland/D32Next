@@ -27,3 +27,7 @@ BREAK / DELETE walks (run.sh, same scenario):
 - `enter BREAK` -> shots/07-quit-prompt.png: "Quit the installer?" 1 Yes / 2 No, No highlighted. OK.
 - `enter BREAK enter` (No) -> shots/08-quit-no-back.png: back on "Checking this Next". OK.
 - `enter enter DELETE` (menu 1/2/3, DELETE back) -> shots/09-delete-back.png: back on "Checking this Next". OK.
+
+Real C1/C2 (no os/machines overrides in the scenario):
+- shots/10-real-c1-c2.png: the esxDOS stand-in reports version 1.94 (not a NextZXOS), so the real C1 shows "NextZXOS 1.94 old" and the stop path. The real read works; the happy path cannot run under the stub without os=ok.
+- shots/11-real-c2-missing.png: with os=ok, the stub has no C:/machines: real C2 stops with the "no machines folder" text. Both stop paths OK. Real version text on hardware (BCD nibbles of M_DOSVERSION, e.g. 2.08) is unverified; the stub is the only run so far.

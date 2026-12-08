@@ -1,7 +1,7 @@
 ## inst3 Resume (8 Dec)
 - [x] step 1: C1/C2 code in main.c/flow.c/flow.h (osver field), host tests pass
-- [ ] step 2: JNext walk without os/machines overrides, shot -> emu/shots/10-real-c1-c2.png, note in emu/README.md
-Next: cd /home/claude/inst/tools/installer && make nex TEST=1 && see emu/README.md / run.sh
+- [x] step 2: JNext walks done (shots 10, 11, README). Stub reports 1.94 and has no C:/machines, so both real checks stop; happy path only with overrides. Fixed errno reset before INSTALL.TST open.
+Next: nothing (inst3 done); verify the version text on real hardware.
 
 ## inst2 Resume (JNext, 8 Dec)
 - [x] step 1: JNext run works, see tools/installer/emu/README.md (screen 1 OK)

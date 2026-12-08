@@ -49,6 +49,7 @@ int main(void)
     tp[0] = &in.os_ok; tp[1] = &in.machines; tp[2] = &in.journal; tp[3] = (int *)in.pkg; tp[4] = (int *)in.pkg + 1;
     tp[5] = (int *)in.inst; tp[6] = (int *)in.inst + 1; tp[7] = &in.space; tp[8] = &in.work; tp[9] = &in.undo_fails;
     tp[10] = &in.browser_ok;
+    errno = 0;
     fh = esx_f_open("INSTALL.TST", ESX_MODE_OPEN_EXIST | ESX_MODE_READ);
     if (!errno) {
         n = esx_f_read(fh, buf, sizeof buf - 1);
