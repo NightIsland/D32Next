@@ -81,6 +81,13 @@ void ui_draw(const struct view *v, int bar)
     text(v->footer, 23, NORMAL);
 }
 
+void ui_status(const char *s)
+{
+    int i;
+    for (i = 0; i < 8; i++) memset((void *)(0x4000 + 64 + i * 256), 0, 32);
+    text(s, 2, NORMAL);
+}
+
 void ui_tick(int row)
 {
     glyph(row, 30, 'o');

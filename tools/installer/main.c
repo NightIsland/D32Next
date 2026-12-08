@@ -6,7 +6,10 @@
 #include <z80.h>
 #include <arch/zxn.h>
 #include <arch/zxn/esxdos.h>
+#include <ctype.h>
 #include "ui.h"
+#include "crc.h"
+#include "pkgsums.h"
 
 static struct inputs in;
 static struct flow f;
@@ -31,10 +34,16 @@ int main(void)
     unsigned ver;
     unsigned char dh;
     int k, bar, step = 0, auto_key = 0, broke = 0, fired = 0, i, j, n;
+    static unsigned char iobuf[4096];
+    static struct esx_stat st;
+    static struct esx_dirent de;
+    static char line[40];
+    const char *q;
+    unsigned char fh;
+    uint32_t crc, done;
 #ifdef TEST
     static char buf[512];
     char *p, *e, *val;
-    unsigned char fh;
 #endif
 
     in.machines = in.browser_ok = 1;
@@ -57,6 +66,7 @@ dosver_esx:
     dh = esx_f_opendir("C:/machines");
     if (errno) in.machines = 0; else esx_f_close(dh);
     in.space = SP_BOTH;
+    in.pkg[0] = in.pkg[1] = -1;     /* -1: check the zip (a scenario can set it) */
     in.rom[R_D32] = in.rom[R_DDOS] = in.rom[R_COLOR] = 1;
 #ifdef TEST
     tp[0] = &in.os_ok; tp[1] = &in.machines; tp[2] = &in.journal; tp[3] = (int *)in.pkg; tp[4] = (int *)in.pkg + 1;
@@ -99,6 +109,44 @@ dosver_esx:
     }
 #endif
     ui_init();
+    /* C4: each core's zip beside INSTALL.NEX (the current folder): exact name, size, CRC-32 of the whole file */
+    for (i = 0; i < 2; i++) {
+        if (in.pkg[i] >= 0) continue;
+        in.pkg[i] = P_NONE;
+        errno = 0;
+        fh = esx_f_open(pkg_name[i], ESX_MODE_OPEN_EXIST | ESX_MODE_READ);
+        if (errno) {                /* another version's zip: D32Next-*-Dragon.zip / -CoCo.zip */
+            fh = esx_f_opendir(".");
+            if (!errno) {
+                while (esx_f_readdir(fh, &de)) {
+                    for (n = 0; de.name[n]; n++) line[n < 39 ? n : 39] = tolower(de.name[n]);
+                    line[n < 39 ? n : 39] = 0;
+                    q = strrchr(pkg_name[i], '-');
+                    if (!strncmp(line, "d32next-", 8) && n > 8 + strlen(q) && !strcmp(line + n - strlen(q), q[1] == 'D' ? "-dragon.zip" : "-coco.zip"))
+                        in.pkg[i] = P_OTHER;
+                }
+                esx_f_close(fh);
+            }
+            continue;
+        }
+        esx_f_fstat(fh, &st);
+        crc = 0;
+        if (st.size == pkg_size[i]) {
+            for (done = 0; (n = esx_f_read(fh, iobuf, sizeof iobuf)) > 0; ) {
+                crc = crc32_update(crc, iobuf, n);
+                done += n;
+                strcpy(line, "Packages: checking ");
+                strcat(line, i ? "CoCo " : "Dragon ");
+                j = strlen(line);
+                n = (int)(done / (st.size / 100 + 1));
+                if (n > 9) line[j++] = '0' + n / 10;
+                line[j++] = '0' + n % 10; line[j++] = '%'; line[j] = 0;
+                ui_status(line);
+            }
+        }
+        esx_f_close(fh);
+        in.pkg[i] = st.size == pkg_size[i] && crc == pkg_crc[i] ? P_GOOD : P_DAMAGED;
+    }
     flow_init(&f, &in);
     while (f.screen != S_QUIT) {
         flow_view(&f, &v);

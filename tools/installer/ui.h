@@ -14,4 +14,6 @@ void ui_draw(const struct view *v, int bar);
 void ui_tick(int row);
 /* one key, once per press: 0 none, 1-9, A_ENTER, A_DELETE, A_BREAK, A_UP, A_DOWN, A_ANY (any other key) */
 int ui_key(void);
+/* one status line on row 2 (the screen is blank before the first draw) */
+void ui_status(const char *s);
 #endif
