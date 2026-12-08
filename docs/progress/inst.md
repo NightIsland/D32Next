@@ -1,3 +1,10 @@
+## inst2 Resume (JNext, 8 Dec)
+- [x] step 1: JNext run works, see tools/installer/emu/README.md (screen 1 OK)
+- [ ] step 2: tools/installer/emu/run.sh SCENARIO KEYS...
+- [ ] step 3: happy path 1->2->3a->4->5 shots
+- [ ] step 4: BREAK/Quit?/No walk, DELETE walk
+Next: write run.sh (INSTALL.TST goes beside INSTALL.NEX in the --esxdos-stub dir).
+
 # inst: INSTALL.NEX skeleton (branch inst, from main fbbd773)
 
 ## Resume after interruption
