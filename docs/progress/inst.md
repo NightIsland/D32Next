@@ -13,8 +13,17 @@
 - ZEsarUX cloned (depth 1, 4e2d0b1) to ref/zesarux, built in ~1 min (apt libsdl2-dev libssl-dev libpulse-dev).
 - tools/installer/flow.h, flow.c written (host-compiles clean).
 
+- BOTH TOOLS INSTALLED (z88dk + ZEsarUX under /home/claude/ref, 8 Dec ~16:40): ready for the snapshot; see envsetup.md.
+- test_flow.c: 246 table-row/screen checks + 30000 random walks (reachability, no dead ends, menus numbered, <= 32 cols): 0 failed.
+- ui.h, ui_zxn.c, main.c; `make nex` (add TEST=1 for INSTALL.TST support) -> build/INSTALL.NEX 33280 bytes (sccz80, no zsdcc).
+
 ## In progress / next
-- test_flow.c, ui_zxn.c, main.c, Makefile, emu scripts, scenario file INSTALL.TST (-DTEST).
+- Emulator: harness tools/installer/emu/emu.py (copy of tools/next/emu.py, C: = bundled tbblue.mmc, files into C:/inst) boots
+  ZEsarUX but NextZXOS does not reach its menu: first boot shows the Next video-mode test card (ENTER, then y, answers it), then
+  "Welcome to NextZXOS" and a grey dialog box ("...ase re...") with the CPU in IM1 at 0038 forever. Needs the old working card
+  images (bc/card0.orig, NextZXOS 2.10a) or a fix; scripted walks (emu/walk.sh) not written.
+- INSTALL.NEX has never run anywhere yet (only compiled).
 
 ## Pitfalls
-- ZEsarUX's bundled tbblue.mmc is NextZXOS 2.06H, not 2.10a (the old bc card images are gone).
+- Env is not kept between shell calls: Makefile sets ZCCCFG/PATH itself.
+- ZEsarUX's bundled tbblue.mmc is dated Nov 2026 but does not boot to the menu headless; the old bc card images are gone.

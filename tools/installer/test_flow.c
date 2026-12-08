@@ -230,6 +230,7 @@ int main(void)
     setup(); keys("ee1Db"); SCR("quit");
     setup(); keys("ee1b1a"); SCR("quit");
 
+    printf("%d table-row and screen checks\n", count);
     /* ---- every screen reachable, and no dead ends: random walks over random scenarios ---- */
     memset(seen, 0, sizeof seen);
     for (walk = 0; walk < 30000; walk++) {

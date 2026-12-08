@@ -1,0 +1,126 @@
+/* main.c - INSTALL.NEX for the Next: the screens and keys around flow.c. GPLv3.
+   Built with -DTEST, a hidden scenario file INSTALL.TST (key=value lines) beside
+   INSTALL.NEX sets the check results and the work outcome. */
+#include <string.h>
+#include <errno.h>
+#include <z80.h>
+#include <arch/zxn.h>
+#ifdef TEST
+#include <arch/zxn/esxdos.h>
+#endif
+#include "ui.h"
+
+static struct inputs in;
+static struct flow f;
+static struct view v;
+
+#ifdef TEST
+/* key, the values in order (the value's index is the number stored), and the field (set in main) */
+static const char *tk[] = { "os", "machines", "journal", "dragon", "coco", "dragon_inst", "coco_inst",
+    "space", "work", "undo", "browser", 0 };
+static const char *tv[] = { "old,ok", "no,yes", "none,finished,unfinished,undo_fails",
+    "good,none,damaged,other", "good,none,damaged,other", "none,older,same,differs,newer",
+    "none,older,same,differs,newer", "both,dragon,coco,none", "ok,break_yes,break_no,failure,undo_fails",
+    "ok,fails", "cancel,ok" };
+static int *tp[11];
+static const char *romname[R_COUNT] = { "d32", "d64a", "d64b", "ddos", "color", "ext", "disk" };
+#endif
+
+int main(void)
+{
+    int k, bar, step = 0, auto_key = 0, broke = 0, fired = 0, i, j, n;
+#ifdef TEST
+    static char buf[512];
+    char *p, *e, *val;
+    unsigned char fh;
+#endif
+
+    in.os_ok = in.machines = in.browser_ok = 1;
+    in.space = SP_BOTH;
+    in.rom[R_D32] = in.rom[R_DDOS] = in.rom[R_COLOR] = 1;
+#ifdef TEST
+    tp[0] = &in.os_ok; tp[1] = &in.machines; tp[2] = &in.journal; tp[3] = (int *)in.pkg; tp[4] = (int *)in.pkg + 1;
+    tp[5] = (int *)in.inst; tp[6] = (int *)in.inst + 1; tp[7] = &in.space; tp[8] = &in.work; tp[9] = &in.undo_fails;
+    tp[10] = &in.browser_ok;
+    fh = esx_f_open("INSTALL.TST", ESX_MODE_OPEN_EXIST | ESX_MODE_READ);
+    if (!errno) {
+        n = esx_f_read(fh, buf, sizeof buf - 1);
+        esx_f_close(fh);
+        buf[n] = 0;
+        for (p = buf; *p; p = e) {
+            for (e = p; *e && *e != '\n'; e++);
+            if (*e) *e++ = 0;
+            val = strchr(p, '=');
+            if (!val) continue;
+            *val++ = 0;
+            if (*val && val[strlen(val) - 1] == '\r') val[strlen(val) - 1] = 0;
+            if (!strcmp(p, "roms")) {       /* roms=d32,ddos,color */
+                memset(in.rom, 0, sizeof in.rom);
+                while (*val) {
+                    for (i = 0; i < R_COUNT; i++) if (!strncmp(val, romname[i], strlen(romname[i])) &&
+                        (val[strlen(romname[i])] == ',' || !val[strlen(romname[i])])) in.rom[i] = 1;
+                    while (*val && *val != ',') val++;
+                    if (*val) val++;
+                }
+                continue;
+            }
+            for (i = 0; tk[i]; i++) {
+                if (strcmp(p, tk[i])) continue;
+                for (j = 0, n = 0; tv[i][n]; j++) {
+                    const char *s = tv[i] + n;
+                    int l = 0;
+                    while (s[l] && s[l] != ',') l++;
+                    if (!strncmp(val, s, l) && !val[l]) { *tp[i] = j; break; }
+                    n += l + (s[l] == ',');
+                }
+            }
+        }
+    }
+#endif
+    ui_init();
+    flow_init(&f, &in);
+    while (f.screen != S_QUIT) {
+        flow_view(&f, &v);
+        bar = v.bar;
+        ui_draw(&v, bar);
+        if (f.screen == S_WORK) {
+            /* the placeholder work: each line is "done" in turn; a scenario's outcome comes after line 1 */
+            for (i = 0; i < step; i++) ui_tick(2 + i);
+            for (n = 0, j = 0; v.body[j]; j++) n += v.body[j] == '\n';
+            while (step < n) {
+                for (k = 0; k < 30 && !broke; k++) {
+                    z80_delay_ms(20);
+                    if (ui_key() == A_BREAK) broke = 1;
+                }
+                if (broke) { broke = 0; flow_answer(&f, A_BREAK); break; }
+                ui_tick(2 + step);
+                step++;
+                if (step == 1 && !fired) {
+                    fired = 1;
+                    if (in.work == W_FAILURE || in.work == W_UNDO_FAILS) { flow_event(&f, EV_FAIL); break; }
+                    if (in.work == W_BREAK_YES || in.work == W_BREAK_NO) {
+                        flow_answer(&f, A_BREAK);
+                        auto_key = in.work == W_BREAK_YES ? 1 : 2;
+                        break;
+                    }
+                }
+            }
+            if (f.screen == S_WORK && step >= n) flow_event(&f, EV_DONE);
+            continue;
+        }
+        for (;;) {
+            k = auto_key ? auto_key : ui_key();
+            auto_key = 0;
+            if (!k) continue;
+            if (k == A_UP || k == A_DOWN) {
+                for (i = bar + (k == A_DOWN ? 1 : -1); i >= 0 && i < v.nitem && v.item[i].dim; i += (k == A_DOWN ? 1 : -1)) ;
+                if (i >= 0 && i < v.nitem) { bar = i; ui_draw(&v, bar); }
+                continue;
+            }
+            if (k == A_ENTER && v.nitem) k = bar + 1;
+            if (k >= 1 && k <= 9 && (k > v.nitem || v.item[k - 1].dim)) continue;
+            if (flow_answer(&f, k)) break;
+        }
+    }
+    return 0;
+}
