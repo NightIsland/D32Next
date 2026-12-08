@@ -28,7 +28,7 @@ enum { R_D32, R_D64A, R_D64B, R_DDOS, R_COLOR, R_EXT, R_DISK, R_COUNT };
 enum { J_NONE_FOUND, J_FINISHED, J_UNFINISHED, J_UNDO_FAILS };         /* C3 */
 enum { P_GOOD, P_NONE, P_DAMAGED, P_OTHER };                           /* C4 */
 enum { I_NONE, I_OLDER, I_SAME_OK, I_SAME_DIFFERS, I_NEWER };          /* C5 */
-enum { SP_BOTH, SP_DRAGON, SP_COCO, SP_NOTHING };                      /* C6: which cores fit */
+enum { SP_BOTH, SP_DRAGON, SP_COCO, SP_NOTHING, SP_EITHER };           /* C6: which cores fit (EITHER: each alone, not both) */
 enum { W_OK, W_BREAK_YES, W_BREAK_NO, W_FAILURE, W_UNDO_FAILS };       /* the work */
 
 /* the check results (C1-C7) and the test switches */

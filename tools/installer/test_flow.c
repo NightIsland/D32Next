@@ -98,6 +98,8 @@ int main(void)
     /* C6 */
     setup(); in.space = SP_DRAGON; flow_init(&f, &in); keys("e"); HAS("Free space: no room for CoCo");
     setup(); in.space = SP_COCO; flow_init(&f, &in); keys("e"); HAS("Free space: no room for Dragon");
+    setup(); in.space = SP_EITHER; flow_init(&f, &in); keys("e"); HAS("Free space: one core only"); HASNOT("no room"); keys("e"); SCR("3a");
+    MENU("1 Dragon 32/64      new|2 Tandy CoCo 1/2    new"); BAR(0); keys("3"); SCR("3a"); keys("2"); SCR("4"); HAS("Unpacking Tandy"); HASNOT("Unpacking Dragon"); /* no Both */
     setup(); in.space = SP_NOTHING; flow_init(&f, &in); keys("e"); SCR("2s"); HAS("C: needs 1.5 MB free for the Dragon core and has 0.6 MB.");
     setup(); in.space = SP_NOTHING; in.space_core = CORE_COCO; in.space_need = 2200; in.space_free = 880; flow_init(&f, &in); keys("e"); HAS("C: needs 2.2 MB free for the CoCo core and has 0.8 MB.");
     setup(); strcpy(in.ver, "2.0"); strcpy(in.instver[0], "9.9"); in.inst[0] = I_NEWER; flow_init(&f, &in); SCR("1"); HAS("D32Next 2.0 installer"); keys("e"); HAS(" v9.9 is already installed and newer"); keys("ee1"); SCR("3b"); HAS("v9.9 of Dragon 32/64 is already installed. Replace it with v2.0?"); MENU("1 Yes, replace it|2 No, keep v9.9");
@@ -248,7 +250,7 @@ int main(void)
         in.pkg[0] = (seed >> 16) % 16 ? P_GOOD : (seed >> 8) % 4; seed = seed * 1103515245u + 12345u;
         in.pkg[1] = (seed >> 16) % 16 ? P_GOOD : (seed >> 8) % 4; seed = seed * 1103515245u + 12345u;
         in.inst[0] = (seed >> 16) % 5; in.inst[1] = (seed >> 20) % 5; seed = seed * 1103515245u + 12345u;
-        in.space = (seed >> 16) % 4; in.journal = (seed >> 20) % 12 ? J_NONE_FOUND : (seed >> 24) % 4; in.os_ok = (seed >> 28) % 12 != 0;
+        in.space = (seed >> 16) % 5; in.journal = (seed >> 20) % 12 ? J_NONE_FOUND : (seed >> 24) % 4; in.os_ok = (seed >> 28) % 12 != 0;
         seed = seed * 1103515245u + 12345u;
         for (i = 0; i < R_COUNT; i++) in.rom[i] = (seed >> (16 + i)) & 1;
         in.browser_ok = (seed >> 25) % 6 != 0; in.work = (seed >> 27) % 5; in.undo_fails = (seed >> 30) & 1;

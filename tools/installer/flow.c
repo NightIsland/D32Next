@@ -54,7 +54,7 @@ void flow_init(struct flow *f, const struct inputs *in)
         nj++;
         /* a core that unpacks must fit; one that only sets up ROMs needs no room */
         if (f->job[c] != JOB_ROMS) nunpack++;
-        f->offer[c] = f->job[c] == JOB_ROMS || in->space == SP_BOTH ||
+        f->offer[c] = f->job[c] == JOB_ROMS || in->space == SP_BOTH || in->space == SP_EITHER ||
                       in->space == (c == CORE_DRAGON ? SP_DRAGON : SP_COCO);
     }
     if (!in->os_ok) f->stop = STOP_OS;
@@ -153,7 +153,7 @@ int flow_answer(struct flow *f, int a)
         }
         return 1;
     case S_WHICH:
-        if (a < 1 || a > f->nofr + (f->nofr == 2)) return 0;
+        if (a < 1 || a > f->nofr + (f->nofr == 2 && in->space != SP_EITHER)) return 0;
         f->chosen[0] = f->chosen[1] = f->declined[0] = f->declined[1] = 0;
         if (a <= f->nofr) f->chosen[f->ofr[a - 1]] = 1;
         else f->chosen[0] = f->chosen[1] = 1;
@@ -298,6 +298,7 @@ void flow_view(const struct flow *f, struct view *v)
             for (c = 0, n = 0; c < 2; c++) if (f->job[c] && f->job[c] != JOB_ROMS && !f->offer[c]) {
                 strcat(b, "Free space: no room for "); strcat(b, c ? "CoCo\n" : "Dragon\n"); n = 1;
             }
+            if (in->space == SP_EITHER) { strcat(b, "Free space: one core only\n"); n = 1; }
             if (!n) { put(b, "Free space", 28); strcat(b, "ok\n"); }
         } while (0);
         if (reason) { strcat(b, "\n"); strcat(b, reason); }
@@ -329,7 +330,7 @@ void flow_view(const struct flow *f, struct view *v)
             }
         }
         v->nitem = f->nofr;
-        if (f->nofr == 2) { strcpy(v->item[2].text, "3 Both"); v->nitem = 3; v->bar = 2; }
+        if (f->nofr == 2 && in->space != SP_EITHER) { strcpy(v->item[2].text, "3 Both"); v->nitem = 3; v->bar = 2; }
         break;
     case S_NEWER:
         strcpy(v->title, "v");
