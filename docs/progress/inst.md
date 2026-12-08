@@ -3,7 +3,7 @@
 - [x] step 2: tools/installer/emu/run.sh SCENARIO KEY... (one jnext run per shot)
 - [x] step 3: happy path shots in emu/shots, all OK
 - [ ] step 4: BREAK/Quit?/No walk, DELETE walk
-Next: step 4: BREAK -> Quit? -> No walk (keys ENTER caps+space, then No), then DELETE walk; view with Read.
+Next: OUT=/tmp/n sh tools/installer/emu/run.sh /tmp/happy.tst enter BREAK enter  (No, default) -> back to screen 2; then DELETE walk: enter enter DELETE.
 
 # inst: INSTALL.NEX skeleton (branch inst, from main fbbd773)
 

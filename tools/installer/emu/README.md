@@ -12,7 +12,7 @@ Run (card read-only, NEX served by the esxDOS stand-in from its own directory):
 - shots/01-welcome.png: screen 1 "D32Next 1.2 installer", ENTER start / BREAK quit. OK.
 
 Scripted walk: `tools/installer/emu/run.sh SCENARIO.TST KEY...` (see header of run.sh; shots in $OUT, default
-/tmp/inst-run). jnext keeps only one delayed screenshot per run, so each shot is its own run.
+/tmp/inst-run). the walk is a generated .jds script (one run, many shots; BREAK and DELETE are the Next extended keys).
 
 Happy path (scenario os=ok machines=yes journal=none dragon=good coco=good space=both work=ok;
 keys ENTER ENTER ENTER DOWN ENTER; the summary appears ~100 frames after the last key, so shoot late):
