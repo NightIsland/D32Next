@@ -82,8 +82,14 @@ docs/progress/<agent>.md of any running agent.
    ZEsarUX 13.1-B1 are in ref/ and in the Mac workspace snapshot (8 Dec,
    32 parts). Emulator: JNext 1.5.0 replaces ZEsarUX (user's idea, 8 Dec):
    installed, boots NextZXOS 26.11 headless (docs/progress/envsetup.md,
-   "JNext"). Next: the
-   walks, then the real screens one at a time.
+   "JNext"). Walks (tools/installer/emu/run.sh) pass on the happy path,
+   BREAK and DELETE; checks C1 (NextZXOS version) and C2 (C:/machines) are
+   real (main f5e0519). BUT run.sh starts the .nex with JNext's
+   --esxdos-stub (reports 1.94, no machines folder): next session, launch
+   INSTALL.NEX from the booted NextZXOS card instead (copy it onto a card
+   copy, boot, open it from the Browser) and check the version text
+   (BCD from esx_m_dosversion) against what NextZXOS shows. Then the real
+   screens, one at a time.
 1. Snapshot with the cassette motor on (user, 8 Dec; NOT YET: build after
    the weekly limit resets ~12 Dec). Bug (Steve, KS3): after an auto-running
    tape game, every save says "Busy: disk or tape active" because the game
