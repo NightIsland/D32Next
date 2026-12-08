@@ -73,9 +73,9 @@ docs/progress/<agent>.md of any running agent.
 0. 1.2 is HELD for a new installer in C (user, 8 Dec, after testing the
    1.2-test packages: snapshots fine; the BASIC installer has no cursor,
    unclear wording, a CoCo ROM logic bug, no progress, an unreadable finish
-   screen, temp files left). Design draft: docs/investigations/
-   installer-c.md (every screen and every answer; awaiting the user's
-   comments). Beta testers get the zips with manual steps meanwhile. Then
+   screen, temp files left). Design: docs/investigations/
+   installer-c.md, version 2 (8 Dec, after the user's review: five stages
+   intro/checks/choices/work/summary; awaiting his review). Beta testers get the zips with manual steps meanwhile. Then
    build INSTALL.NEX (z88dk, zxn) with host tests + ZEsarUX screens.
 1. Then ask the user what else goes into 1.2. Later maybe: "Delete all quick
    saves". Parked: testsplit; D32 unrolled

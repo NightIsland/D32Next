@@ -1,356 +1,489 @@
-# Installer in C (INSTALL.NEX): design, every screen and every answer
+# Installer in C (INSTALL.NEX): design
 
-Draft for the user's comments, 8 Dec 2026. Replaces the NextBASIC installer
-(tools/next/install.txt, spec installer-1.2.md) before 1.2 is released
-(user, 8 Dec: hold 1.2 for it; beta testers get the zips with manual steps).
-The goals of installer-1.2.md stand (few questions, no typed paths, safe to
-run again, never loses settings, media, snapshots or ROMs); this design adds
-a usable screen and covers every answer, not only the happy path.
+Version 2, 8 Dec 2026, from the user's review of version 1 the same day.
+Replaces the NextBASIC installer (tools/next/install.txt, spec
+installer-1.2.md) before 1.2 is released (user, 8 Dec: 1.2 is held for it;
+beta testers get the zips with manual steps meanwhile).
 
-## What went wrong with the 1.2 BASIC installer (user's test, 8 Dec)
+## The idea in one paragraph
 
-* Menus had no cursor: up/down only changed the hint line.
-* "installed: earlier version" after installing 1.2 (zip name in capitals
-  against VERSION.TXT in lower case).
-* Unclear wording: "Packages beside INSTALL.BAS", "Step 1 of 4" over a menu
-  with five items, "Find and set an installed core's" (clipped).
-* CoCo ROMs: no Color BASIC known by CRC, so it offered any 8 KiB file
-  (ddos10.rom); "no" dropped Color BASIC and filled the other two without
-  showing or asking.
-* Step 3 looked hung for minutes (copy + .UNZIP with nothing on screen).
-* The finish screen: wrapping for the wrong width, words split and clipped,
-  far too much information.
-* The ROMs it unzipped stayed in C:/tmp; Tidy did not clean them.
+The installer finds out everything it can **before** it asks anything or
+changes anything: what the Next has, what is installed, which packages are
+here and whether they are good, the free space, and which ROM files it can
+find by itself. Then it asks only the questions it cannot answer itself,
+all of them together. Then it does all the work on one screen, and ends
+with a short summary. Five stages, always in this order:
+
+1. **Introduction**
+2. **Checks** (no questions)
+3. **Choices** (only those that are needed; often none)
+4. **Work** (no questions)
+5. **Summary**
 
 ## Rules for every screen
 
-1. **One question per screen**, asked in one short sentence. Anything else
-   the user needs fits in at most two more lines. Details go to
-   `install.log`, never on screen.
-2. **Menus have a highlight bar** (inverse video) on the current item,
-   moved by the arrow keys (Next: CAPS SHIFT + 5-8; PS/2 arrows) and
-   chosen with ENTER. Digits 1-9 pick an item directly. The bar starts on
-   the item most people want.
-3. **Keys, as in the core's menus:** ENTER choose, DELETE back to the
-   previous screen, BREAK quit (asks "Quit the installer?" Yes / No). The
-   footer always shows `ENTER choose  DELETE back` (and nothing else).
-4. **No step counter.** The title says what is happening ("Install Dragon
-   32/64 1.2"), because the path branches.
-5. **Text is wrapped at word boundaries for the real width** (32 columns,
-   see "Choices for the user"), never cut.
-6. **Anything that takes more than a second shows progress** ("Unpacking...
-   about a minute", "Checking files: 7 of 12", "Copying ROMs: 2 of 3").
-   BREAK is ignored while files are being moved ("Please wait").
-7. **Errors say what failed and what to do**, in plain words, with the
-   choices that make sense: `Try again` / `Back` (and `Skip` where skipping
-   is safe). The error code goes to the log, not the screen.
-8. **Nothing about the user's files changes without being shown first.**
-   ROM choices are listed and can be changed before anything is copied; an
-   existing ROM setting is never replaced or removed without the user
-   choosing it on screen.
-9. **Temporary files are always removed**: at start (leftovers of an earlier
-   run), at the end, after an error, and on quit.
+1. **Only offer a choice the user can actually take.** A menu item that
+   could not work is not shown; anything that would stop a choice from
+   working is found in the checks first.
+2. **One question per screen**, in one short sentence. At most two more
+   lines of help. No folder paths unless essential. Details go to the log.
+3. **Menus have a highlight bar** (inverse video), moved by the arrow keys
+   (Next: CAPS SHIFT + 5-8; PS/2 arrows), chosen with ENTER, and every item
+   shows its number ("1 Dragon 32/64"): typing the number chooses it
+   directly. The bar starts on the item most people want. An item that
+   cannot be chosen yet (CoCo Disk BASIC before Extended BASIC) is shown
+   dimmed and the bar skips it.
+4. **Keys:** ENTER choose, DELETE back one screen, BREAK quit. BREAK always
+   asks first ("Quit the installer?" `1 Yes` / `2 No`, bar on No; during
+   the work: "Stop, and put the old core back?"). The footer shows
+   `ENTER choose  DELETE back` on choice screens.
+5. **One text width for the whole installer: 32 columns**, wrapped at word
+   boundaries, never cut. If a screen ever has to show something wider
+   (a path), the whole installer moves to 64 columns, not one screen.
+6. **Anything slow shows progress** on its own line (a percentage, or a
+   count), so nothing ever looks hung.
+7. **Nothing about the user's files changes without being shown first**,
+   in one short line per change ("DragonDOS: ddos10.rom"), not more.
+8. **The installer only writes to C:**, the card the Next started from.
+   It may read packages and ROM files from anywhere (the Browser can reach
+   D:), but it never changes anything on another card.
+9. **Temporary files** live only in `C:/tmp/d32next/` and are removed when
+   they are finished with (see the journal).
 
-## Start (no screen unless something is wrong)
+## Flow map
 
-* NextZXOS older than 2.07: screen "This installer needs NextZXOS 2.07 or
-  later (you have x.yz). Update the Next's system first." `Quit`.
-* Remove `<card>:/tmp/d32next*` left by an earlier run on both cards.
-* Find the packages in the installer's own folder: `D32NEXT-<version>-
-  DRAGON.ZIP` and `-COCO.ZIP`, any letter case; else any zip with DRAGON
-  or COCO in its name. For each core, read what is installed on each card:
-  `machines/<core>/VERSION.TXT` (1.2 on), else `core.cfg` present = "1.1 or
-  older", else not installed. Versions compare by their numbers, ignoring
-  letter case and any suffix text (1.2-test = 1.2).
+```mermaid
+flowchart TD
+  I[1 Introduction] -->|ENTER| C[2 Checks]
+  C -->|a check stops the install| X[2s Cannot install]
+  C -->|nothing to do| N[2n Nothing to do]
+  C -->|ENTER continue| Q{choices needed?}
+  Q -->|which core| W[3a Which core]
+  Q -->|no choices| K[4 Work]
+  W --> D{newer core installed?}
+  Q -->|downgrade| D
+  D -->|yes| G[3b Replace newer version]
+  D -->|no| R{ROMs missing?}
+  G -->|1 Yes| R
+  G -->|2 No, and nothing else to do| N
+  G -->|2 No, the other core still to do| R
+  Q -->|ROMs| R
+  R -->|Dragon core| RD[3c Dragon ROM files]
+  R -->|CoCo core| RC1[3d Color BASIC]
+  RC1 --> RC2[3e Extended BASIC]
+  RC2 -->|set| RC3[3f Disk BASIC]
+  RC2 -->|skipped| K
+  RC3 --> K
+  RD -->|5 Done| K
+  R -->|none missing| K
+  K --> S[5 Summary]
+  K -->|BREAK, Yes| U[undo from the journal] --> S
+  K -->|unexpected failure| U
+  X -->|any key| Z((quit))
+  N -->|any key| Z
+  S -->|any key| Z
+```
 
-## Screen 1: the main menu, title "D32Next installer"
+DELETE goes back along the arrows (3a to 2, 3b to 3a or 2, 3c/3d to the
+previous choice screen or 2, 3e to 3d, 3f to 3e); BREAK on any screen asks
+"Quit the installer?" and quits on Yes (nothing has been changed before
+stage 4). When both cores need ROM files, the Dragon's screen comes first,
+then the CoCo's.
 
-Question: "What would you like to do?"
+## Screen 1: Introduction
 
-Items, only those that apply, in this order:
+*Reached from:* starting INSTALL.NEX.
 
-| item | hint (one line, under the menu) | shown when |
+```
+D32Next 1.2 installer
+
+This installs the Dragon 32/64 and
+Tandy CoCo 1/2 cores on this Next.
+
+ENTER start   BREAK quit
+```
+(Only one package beside the installer: "This installs the Dragon 32/64
+core on this Next.")
+
+| answer | next |
+|---|---|
+| ENTER | screen 2 |
+| BREAK | quit at once (nothing to lose here) |
+
+## Screen 2: Checks
+
+*Reached from:* screen 1 (ENTER); screen 3a/3b/3c/3d (DELETE).
+
+The checks run in order, one line each, ticked as they finish:
+
+```
+Checking this Next
+
+NextZXOS 2.10a                ok
+Earlier install finished      ok
+Packages: Dragon, CoCo        ok
+Dragon 32/64: 1.1 installed   update
+CoCo 1/2: not installed       new
+Free space                    ok
+ROM files found: 4            ok
+
+ENTER continue   BREAK quit
+```
+
+### What each check does, and what each result leads to
+
+**C1. NextZXOS version** (M_DOSVERSION).
+* 2.07 or later: `ok`.
+* Older: stop (screen 2s): "This installer needs NextZXOS 2.07 or later.
+  Update the Next's system first."
+
+**C2. The machines folder on C:.**
+* `C:/machines` exists: no line (nothing to say).
+* Missing: stop: "This card has no machines folder, so the Next cannot
+  start cores from it. Start the Next from the card you use for cores,
+  then run the installer again."
+
+**C3. An earlier install that did not finish** (`C:/tmp/d32next/journal`).
+* No folder: no line.
+* Folder, journal says finished (or no journal): the folder is deleted; no
+  line.
+* Journal says not finished: the old core is put back from the journal
+  (every file moved aside goes back, every file added is removed); line
+  "Restored Dragon 32/64 1.1" `ok`; the folder is then deleted.
+* Putting it back fails: stop: "An earlier install did not finish and
+  could not be undone. Details are in C:/tmp/d32next/journal." (the folder
+  is kept).
+
+**C4. The packages** beside INSTALL.NEX (the folder it was started from,
+on any card). INSTALL.NEX holds the exact size and CRC-32 of the two
+packages of its own release; a zip is a package only if both match.
+* Both found: `Packages: Dragon, CoCo  ok`. One: `Package: Dragon  ok`.
+* None found: stop: "The D32Next 1.2 package is not in this folder. Put
+  D32Next-1.2-Dragon.zip or -CoCo.zip beside INSTALL.NEX." If a zip of
+  another version is there, one more line: "D32Next-1.1-Dragon.zip is
+  for 1.1: use the installer that came with it."
+* A zip with the right name but the wrong size or CRC: it is not used,
+  line "D32Next-1.2-CoCo.zip is damaged: download it again"; if no good
+  package is left, stop as above.
+
+**C5. What is installed**, per core with a good package
+(`C:/machines/<core>/`; VERSION.TXT from 1.2 on, core.cfg alone = 1.1 or
+older):
+
+| found | line | the core's job |
 |---|---|---|
-| Install Dragon 32/64 1.2 | New install / Update from 1.1 / Reinstall 1.2 / C: has 1.3 (newer) | a Dragon package was found |
-| Install Tandy CoCo 1/2 1.2 | as above | a CoCo package was found |
-| Choose a package... | Pick a D32Next zip with the Browser | always |
-| Set ROM files | For a core that is already installed | a core is installed on either card |
-| Quit | | always |
+| no folder, or a folder without core.cfg | `not installed  new` | install (the user's files in the folder are kept) |
+| an older version | `1.1 installed  update` | update |
+| this version, files match the package | `1.2 installed  ok` | nothing (ROMs only, if missing) |
+| this version, a core file differs or is missing | `1.2 installed  repair` | repair (as an update) |
+| a newer version | `1.3 installed  newer` | ask (screen 3b) |
 
-* The bar starts on the first Install item whose hint is not "Reinstall";
-  else on the first item.
-* No package found: the question becomes "No D32Next zip is in this folder.
-  What would you like to do?" and the Install items are missing.
-* `Choose a package...`: the Browser, zips only. ENTER on a zip: it is
-  read; not a D32Next package (no `machines/<core>/MANIFEST.TXT` in it):
-  screen "That zip is not a D32Next package." `Choose another` / `Back`.
-  A package: it joins the menu as an Install item and the bar moves to it.
-  SPACE/BREAK in the Browser: back to this menu.
-* `Set ROM files`: screen 7.
-* `Quit`, BREAK, DELETE: quit (no question on this screen).
+The "files match" test compares the installed core files with the CRCs in
+the package's manifest.
 
-## Screen 2: which card (only when there is a choice)
+**C6. Free space on C:** for each core with a job: the unpacked package
+plus 64 KiB.
+* Enough for every core with a job: `Free space  ok`.
+* Enough for one only: line `Free space: one core only`; screen 3a then
+  offers only the cores that fit (no "Both").
+* Not enough for any: stop: "C: needs 1.5 MB free for the Dragon core and
+  has 0.6 MB."
 
-Asked only when a second card is present. Title "Install Dragon 32/64 1.2",
-question "Which card?"
+**C7. ROM files**, per core with a job or with ROMs missing:
+* Already set in d32next.cfg and present in the core folder: kept as they
+  are (the installer sets up the first run; changing ROMs later is the
+  core ROM page's job).
+* Still missing: looked for, by CRC (and by the content tests below for
+  unknown files), in the folder INSTALL.NEX was started from, in any zip
+  there that is not a D32Next package, and in the core's folder.
+* Line: `ROM files found: 4  ok` (all needed ones found or already set),
+  or `ROM files: some missing` (screen 3c/3d will ask).
 
-* `The card the Next starts from (C:)` (bar here)
-* `The other card (D:)`, hint "The Cores menu only shows cores on the
-  card the Next starts from".
+### After the checks
 
-Answers:
-* C: go to screen 3.
-* D: screen "The Cores menu will only show this copy when you start the
-  Next from that card." `Install on D: anyway` / `Back`.
-* One card only: no screen; C: is used.
-* Not enough free space on the chosen card (package size x 2 + 64 KiB):
-  screen "C: needs 1.4 MB free; it has 0.6 MB." `Back`.
+| situation | next |
+|---|---|
+| a stop above | screen 2s (instead of the ENTER line) |
+| no core has a job and no ROMs are missing | screen 2n |
+| two cores have a job (and space for both, or one only) | ENTER: screen 3a |
+| one core, newer version installed | ENTER: screen 3b |
+| ROMs missing for a core with a job (or the only work is ROMs) | ENTER: screen 3c (Dragon) or 3d (CoCo) |
+| none of these | ENTER: screen 4 |
+| DELETE | screen 1 |
+| BREAK | "Quit the installer?" |
 
-## Screen 3: ready to install
+### Screen 2s: Cannot install
 
-Title "Install Dragon 32/64 1.2 on C:". One of these, by what is there:
+The checks so far stay on screen; the stopping check's line says why, then
+one or two lines on what to do, then `Press any key to quit`. No choices.
 
-| found | text | items (bar on the first) |
-|---|---|---|
-| nothing | "This creates C:/machines/dragon." | `Install` / `Back` |
-| 1.1 or older, or an older 1.x | "This updates the core. Your settings, disks, tapes, cartridges, snapshots and ROM files are kept." | `Install` / `Fresh install` / `Back` |
-| the same version | "1.2 is already installed. Reinstalling replaces the core files only; your own files are kept." | `Reinstall` / `Fresh install` / `Back` |
-| a newer version | "C: has 1.3, which is newer than this package." | `Back` / `Install 1.2 anyway` |
-| a folder with no core.cfg | "C:/machines/dragon exists but is not a complete core. Its files will be kept; the core files are added." | `Install` / `Back` |
+### Screen 2n: Nothing to do
 
-* `Fresh install`: one more screen, "Reset the core's settings? Your old
-  settings are kept as d32next.bak. Disks, tapes, cartridges, snapshots and
-  ROM files are not touched." `Reset settings` / `Back`.
+"Dragon 32/64 1.2 is already installed and set up." (and the same for the
+CoCo), then `Press any key to quit`.
 
-## Screen 4: installing (no questions unless something fails)
+## Screen 3a: Which core
 
-Title as screen 3. Progress lines, each ticked when done:
-
-1. `Copying the package` (only when the zip is on the other card, or the
-   chosen zip is elsewhere on that card): copy into `<card>:/tmp/d32next/`,
-   with a percentage.
-2. `Unpacking (about a minute)`: `.UNZIP -o -q` run in `<card>:/tmp/
-   d32next/` (M_EXECCMD), with a moving dot so it never looks hung.
-3. `Checking files: n of m`: each file against MANIFEST.TXT (size and
-   CRC-32, computed by the installer).
-4. `Installing`: the core files (core3.bit, core.cfg, core.nxi, d32mon.bin,
-   fastfp.pat, VERSION.TXT, MANIFEST.TXT, the docs) replace the old ones;
-   each old one is first renamed to `<name>.old`; package files that are
-   missing in the core folder are added (e.g. test media); the user's
-   files (d32next.cfg, disks/, tapes/, carts/, snaps/, ROM files) are never
-   touched (Fresh install: d32next.cfg renamed to d32next.bak first, the
-   package's one used). When every file is in place, the `.old` files are
-   deleted.
-5. The temporary folder is removed.
-
-Failures:
-* Copy fails (card full, read error): "The package could not be copied to
-  C:. The card may be full." `Try again` / `Back`.
-* Unpack fails: "The package could not be unpacked. The zip may be damaged:
-  download it again." `Try again` / `Back`.
-* A file fails its check: "<file> in the package is damaged. Download the
-  package again." `Back`.
-* A file cannot be put in place: everything already moved is put back from
-  the `.old` files, then "The install could not finish, and the old core is
-  back as it was. <reason>." `Try again` / `Back`.
-* Every failure removes the temporary folder and goes back to screen 3 on
-  `Back`.
-
-After success:
-* An older copy of the same core on the other card (`machines/<core>` on D:
-  while installing on C:, or the reverse): screen "D: also has a copy of
-  this core (1.1). Rename it to dragon.old so it is not used by mistake?"
-  `Rename it` / `Leave it`. A failed rename: "Could not rename it (a
-  dragon.old may already be there)." `OK`. (This replaces the old Tidy.)
-* Then screen 5 if the core needs ROM files (no BASIC ROM set or a set file
-  is missing), else screen 6.
-
-## Screen 5: ROM files
-
-Title "ROM files for Dragon 32/64" (CoCo: "Tandy CoCo 1/2").
-
-### 5a. What is set now
-
-The core's sockets with what is set, as on the core's ROM page:
+*Reached from:* screen 2 (ENTER), when two cores have a job. DELETE comes
+back here from 3b/3c/3d.
 
 ```
-Dragon 32 BASIC  d32.rom
-Dragon 64 BASIC  not set
-DragonDOS        ddos10.rom
+Which core would you like to
+install?
 
-You only need the BASIC ROM of each
-machine you use. DOS is optional.
+1 Dragon 32/64      update 1.1
+2 Tandy CoCo 1/2    new
+3 Both
 ```
-(CoCo: Color BASIC, Extended BASIC, Disk BASIC; "You need Color BASIC.
-Extended BASIC and Disk BASIC are optional; Disk BASIC needs Extended
-BASIC.")
+* "3 Both" only when C6 found space for both. A core whose only job is
+  missing ROMs is listed as "set up ROMs".
+* Bar on 3 when offered, else on 1.
 
-Items: `Find my ROM files` (bar here) / `Done` (bar here instead when every
-needed ROM is set).
+| answer | next |
+|---|---|
+| 1, 2 or 3 | the chosen cores go on; for each in turn: newer installed: 3b; ROMs missing: 3c/3d; then screen 4 |
+| DELETE | screen 2 |
+| BREAK | "Quit the installer?" |
 
-* `Find my ROM files`: the Browser, showing .ROM, .BIN and .ZIP: "Choose
-  any ROM file in the folder where your ROM files are, or a zip of them."
-  * A ROM or BIN file: every 8 KiB and 16 KiB file in that folder is read.
-  * A zip: unpacked (`.UNZIP -j -o -q`) into `<card>:/tmp/d32roms/`, which
-    is then read the same way and removed afterwards.
-  * SPACE/BREAK: back to 5a.
-* `Done` with a needed ROM not set: "Dragon 32/64 needs the BASIC ROM of at
-  least one machine. Without it the core opens its ROM page when it
-  starts." `Set ROM files` / `Finish without them`.
+## Screen 3b: Replace a newer version
 
-### 5b. What was found (identification)
-
-Each file is matched by CRC-32 against the ROM table (XRoar 1.13.1's
-src/rom.c checksums and names, plus DragonDOS 1.2a; known bad dumps
-flagged). Results:
-
-* **Known ROM of this core:** proposed for its socket.
-* **Known ROM of the other core** (e.g. ddos10.rom when setting the CoCo):
-  never proposed; listed at the bottom as "for the Dragon core".
-* **Known bad dump:** not proposed; listed as "bad dump" and choosable
-  (with a warning) in 5c.
-* **Unknown file of a ROM size:** not proposed; listed as "unknown" and
-  choosable in 5c (e.g. an enhanced BASIC).
-* **Two known ROMs for one socket** (e.g. bas12 and bas13): the newer
-  version is proposed; the other is choosable in 5c.
-* **Nothing usable:** screen "No ROM files for Dragon 32/64 in
-  <folder>." `Choose another folder` / `Back`.
-
-Screen 5b lists every socket with its proposal and asks "Use these?":
+*Reached from:* screen 2 or 3a, for a chosen core with a newer version
+installed.
 
 ```
-Dragon 32 BASIC  d32.rom       new
-Dragon 64 BASIC  d64_1.rom +   new
-                 d64_2.rom
-DragonDOS        ddos10.rom    same
+v1.3 of Dragon 32/64 is already
+installed. Replace it with v1.2?
+
+1 Yes, replace it
+2 No, keep v1.3
 ```
-Marks: `new` (nothing set before), `same` (already set to this ROM),
-`replaces ddos12a.rom` (a different ROM was set), `keeps ddos12a.rom`
-(nothing found for it: the setting stays), `not set`.
+Bar on 2.
 
-Items: `Use these` (bar) / `Change one` / `Back`.
+| answer | next |
+|---|---|
+| 1 Yes | the core is installed as an update; then 3c/3d if its ROMs are missing, else the next core, else screen 4 |
+| 2 No | the core is left out; the next chosen core, else screen 4 if a core is left to do, else screen 2n |
+| DELETE | screen 3a (or 2) |
+| BREAK | "Quit the installer?" |
 
-* A socket set before and with a *different* ROM found is proposed as
-  **keep the current one** (mark `found ddos10.rom`); the user switches it
-  in 5c if wanted. Nothing set before is ever cleared.
-* `Change one`: screen 5c.
-* `Use these`: 5d.
-* `Back`: 5a, nothing changed.
+## Screen 3c: Dragon ROM files
 
-### 5c. Change one socket
-
-First "Which one?": a menu of the sockets. Then the choices for that
-socket: every known ROM of that kind found, then the unknown files, then
-the bad dumps, then `Not set` (only for an optional socket, or a BASIC
-socket of a machine not used), then `Another file...` (the Browser, any
-8/16 KiB file of the right size), then `Back`. The current choice has the
-bar.
-
-* An unknown file or `Another file...`: "This is not a known Dragon 32
-  BASIC ROM. Use it anyway?" `Use it` / `Back`.
-* A bad dump: "This is a known bad copy of Dragon 32 BASIC; programs may
-  fail. Use it anyway?" `Use it` / `Back`.
-* A file of the wrong size: "Dragon 32 BASIC is 16 KiB; this file is
-  8 KiB." `Back`.
-* Dragon 64: choosing IC17 proposes the matching IC18 from what was found;
-  none found: the IC18 menu opens next.
-* After a choice: back to 5b with the new proposal.
-
-### 5d. Copying
-
-`Copying ROM files: n of m`. Each chosen file is copied into the core's
-folder under its standard name (d32.rom, d64_1.rom, d64_2.rom, ddos10.rom;
-CoCo bas13.rom, extbas11.rom, disk11.rom, or the table's name), unless it
-is already that file there. A different file already under that name is
-renamed to `<name>.bak` first. Then the keys in d32next.cfg are set (rom=,
-d64rom1=, d64rom2=, dos=; CoCo rom=, ext=, dos=); every other line of the
-file is kept as it is.
-
-* Copy fails: "Could not copy <file> (the card may be full)." `Try again`
-  / `Skip this one` / `Back`. A skipped ROM keeps its old setting.
-* d32next.cfg cannot be written: "Could not save the ROM settings. The
-  ROM files are copied; choose them on the core's ROM page." `OK`.
-* Then screen 6 (or back to screen 7's list when started from there).
-
-## Screen 6: finished
-
-Title "Done". At most five lines, for example:
+*Reached from:* screen 2, 3a or 3b, when the Dragon core is being
+installed (or set up) and C7 did not find a full machine.
 
 ```
-Dragon 32/64 1.2 is installed on C:.
+Dragon ROM files
 
-Ready: Dragon 32, Dragon 64, DragonDOS.
+Fill in one machine, or both.
 
-Next: open the Cores menu and choose
-Dragon 32/64.
+Dragon 32
+ 1 BASIC ROM     needed   d32.rom
+Dragon 64
+ 2 BASIC ROM 1   needed   not set
+ 3 BASIC ROM 2   needed   not set
+Both
+ 4 DragonDOS     optional not set
+ 5 Done
 ```
-* Missing needed ROMs: the second line is "No BASIC ROM yet: the core
-  will ask for it when it starts."
-* Installed on D:: the next-step line is "Start the Next from D: to see it
-  in the Cores menu."
-* A flashed copy of the core: one more line, "The Next asks once to update
-  the core in its slot."
+* Rows show what is set or found already; `not set` otherwise.
+* `5 Done` is only offered (not dimmed) when at least one machine is
+  complete (Dragon 32 BASIC, or both Dragon 64 ROMs).
+* Choosing 1-4 opens the Browser in the folder INSTALL.NEX was started
+  from, showing .ROM, .BIN and .ZIP:
+  * a ROM file: tested (below); if it passes: set on the row, back here;
+  * a zip: its ROM-size files are tested; the one that passes for this row
+    is set; none passes: "No Dragon 32 BASIC ROM in that zip." `OK`;
+  * a file that passes no test: "This file is not a Dragon 32 BASIC ROM
+    that the installer can recognise. Use it anyway?" `1 Yes` / `2 No`
+    (bar on No);
+  * a file of the wrong size: "That file is 8 KiB; a Dragon 32 BASIC ROM
+    is 16 KiB." `OK`;
+  * SPACE/BREAK in the Browser: back here, nothing changed.
+* Choosing row 2 with a file that is IC18, or row 3 with IC17: set on the
+  right row instead, with the note "That is BASIC ROM 2; set there."
+* Choosing a Dragon 64 ROM 1 also sets ROM 2 if the matching file is in
+  the same folder or zip.
 
-Items: `Install Tandy CoCo 1/2 too` (only if its package is here and it is
-not installed at this version) / `Change ROM files` (screen 5) / `Quit`
-(bar here).
+| answer | next |
+|---|---|
+| 1-4 | the Browser, then back here |
+| 5 Done | the CoCo's ROM screens if they are needed, else screen 4 |
+| DELETE | the previous screen (3b, 3a or 2); the choices made here are kept |
+| BREAK | "Quit the installer?" |
 
-The log `machines/<core>/install.log` holds everything: versions, card,
-each file replaced/added/kept, CRCs, ROMs found and chosen, errors.
+## Screens 3d-3f: CoCo ROM files, one at a time
 
-## Screen 7: Set ROM files (an installed core)
+*Reached from:* screen 2, 3a, 3b or 3c, when the CoCo core is being
+installed (or set up) and C7 did not find Color BASIC (3d), or found it
+but not the optional ones and the user has not been asked (3e).
 
-"Which core?": one item per installed core and card ("Dragon 32/64 1.2 on
-C:", "Tandy CoCo 1/2 1.1 on D:"); exactly one: no screen. Then screen 5 for
-it, then screen 6 without the "installed" line ("ROM files saved for
-Dragon 32/64 on C:"), or back here.
+**3d. Color BASIC** (needed):
+```
+Tandy CoCo ROM files
 
-## BREAK, DELETE and quitting, everywhere
+Color BASIC is needed.
 
-* DELETE: back one screen; on screen 1 it quits.
-* BREAK: "Quit the installer?" `Yes` / `No` (bar on No), except on screen
-  1 (quits at once) and during screen 4/5d file moves (ignored, "Please
-  wait").
-* Quitting at any point removes the temporary folders; a half-finished
-  install never happens because of the `.old` rule in screen 4.
+1 Choose the Color BASIC ROM
+```
+Same Browser and tests as 3c. Set: on to 3e. DELETE: previous screen.
+
+**3e. Extended BASIC** (optional):
+```
+Extended BASIC is optional.
+Disk BASIC needs it.
+
+1 Choose the Extended BASIC ROM
+2 Skip
+```
+Set: on to 3f. Skip: screen 4 (Disk BASIC cannot be used without it, so
+it is not offered). DELETE: 3d.
+
+**3f. Disk BASIC** (optional):
+```
+Disk BASIC is optional.
+
+1 Choose the Disk BASIC ROM
+2 Skip
+```
+Set or Skip: screen 4. DELETE: 3e.
+
+A ROM already set or found by C7 is shown as set ("Color BASIC: bas13.rom
+ok") and its screen is skipped.
+
+## Screen 4: Work
+
+*Reached from:* the last choice screen, or screen 2 (ENTER) when there
+were no choices.
+
+One line per broad step and core, each ticked when done; a slow step
+shows a percentage:
+
+```
+Installing
+
+Unpacking Dragon 32/64       62%
+Installing the core
+Setting up ROM files
+Tidying up
+```
+The steps (for each chosen core in turn):
+
+1. **Unpacking**: the installer's own unzip reads the package where it is
+   (any card) and writes its files into `C:/tmp/d32next/new/<core>/`,
+   checking each file's CRC as it goes.
+2. **Installing the core**: each core file already in the core folder is
+   moved (renamed: no copy) into `C:/tmp/d32next/old/<core>/`, then each
+   new file is moved from `new/` into the core folder; package files that
+   are not core files and are already in the folder (the user's media, the
+   settings) are left as they are; d32next.cfg is converted if a later
+   release ever changes its format (none for 1.2). The core folder is
+   created if needed.
+3. **Setting up ROM files** (only when ROMs were found or chosen): each is
+   copied into the core folder under its standard name (d32.rom,
+   d64_1.rom, d64_2.rom, ddos10.rom; CoCo bas13.rom, extbas11.rom,
+   disk11.rom); the d32next.cfg keys are set (rom=, d64rom1=, d64rom2=,
+   dos=; CoCo rom=, ext=, dos=); every other line is kept.
+4. **Tidying up**: the journal is marked finished, then `C:/tmp/d32next/`
+   is deleted.
+
+**The journal** (`C:/tmp/d32next/journal`) is written before the first
+change and updated after every single change (each file moved aside, each
+file added, each ROM copied, the settings written), so the installer, or
+any later run of it, can undo exactly what was done.
+
+| event | next |
+|---|---|
+| all steps done | screen 5 |
+| BREAK | "Stop, and put the old core back?" `1 Yes` / `2 No` (bar on No). Yes: everything done so far is undone from the journal; screen 5 says so. No: the work goes on |
+| an unexpected failure (a write error, a card removed) | undone from the journal; screen 5 says so |
+| undoing fails | screen 5: "The install stopped and could not be undone. Run the installer again: it will finish putting the old core back." (the journal is kept; check C3 does it next time) |
+
+## Screen 5: Summary
+
+*Reached from:* screen 4.
+
+```
+Done
+
+Dragon 32/64 updated to 1.2.
+ROM files: Dragon 32, DragonDOS.
+
+Next: open the Cores menu and
+choose Dragon 32/64.
+
+Press any key to quit
+```
+* One line per core installed, updated, repaired or set up.
+* Stopped or failed: "The install did not finish. The old core is back as
+  it was." (and the reason in one line), then `Press any key to quit`.
+* A flashed copy of the core (a core slot): one more line, "The Next asks
+  once to update the core in its slot."
+
+The full record (versions, every file moved, CRCs, ROMs found and chosen,
+errors) is appended to `machines/<core>/install.log`.
+
+## Recognising ROM files
+
+1. **CRC-32** against the ROM table (XRoar 1.13.1's src/rom.c checksums and
+   names, plus DragonDOS 1.2a; known bad dumps flagged, not used unless
+   chosen in the Browser and confirmed).
+2. **Content tests**, for files the table does not know (another version,
+   an enhanced BASIC), by what the machines themselves look for:
+   * DOS ROMs (DragonDOS, Disk BASIC): 8 KiB (DragonDOS up to 16 KiB),
+     starting with "DK", as BASIC checks at start-up.
+   * Extended BASIC: 8 KiB, starting with "EX", as Color BASIC checks.
+   * BASIC ROMs: the right size (Color BASIC 8 KiB, Dragon 16 KiB), with
+     the reset and interrupt vectors at the end pointing into the ROM's
+     own address range; Dragon 32 and 64 (and IC17/IC18) told apart by
+     their texts. To be confirmed against the real ROMs when building.
+   A file that passes is used with the note "(unknown version)".
+3. A file that passes neither is only used if the user chooses it in the
+   Browser and answers Yes to "Use it anyway?".
+4. A ROM of the other core (ddos10.rom when setting up the CoCo) is never
+   used for this core.
 
 ## How it is built
 
-* C with z88dk for the zxn target, output `INSTALL.NEX` (the Browser runs a
-  .NEX on ENTER). It sits beside the two zips and in each zip, as
-  INSTALL.BAS does now. Runs at 28 MHz.
-* Files through the esxDOS API (f_open, f_read, f_opendir, f_rename,
-  f_unlink, f_mkdir, f_stat, drive and free-space calls); the Browser
-  through NextZXOS IDE_BROWSER ($01ba, via M_P3DOS; returns the long name,
-  SPACE leaves the current folder chosen); `.UNZIP` through M_EXECCMD
-  ($8f), after changing to the target folder (it extracts into the
-  current folder and takes no drive letter). CRC-32 is computed by the
-  installer (no .CRC32 output file).
-* Screen: the ULA in 32 columns with our own text routines (word wrap,
-  inverse bar, clear lines); keys read from the keyboard ports so the
-  Next's arrows, PS/2 arrows, DELETE and BREAK are all seen directly.
-* The logic (finding packages and versions, the plan of screen 3, ROM
-  identification and proposals of 5b, the d32next.cfg merge, the manifest
-  check) is plain C with no Next calls, built on the host too and tested
-  there with `make test` (seconds), including every branch above with fake
-  ROMs that carry real CRCs (as test_install.sh does now: no ROM data).
-* The screens are tested in ZEsarUX with scripted keys and the screen text
-  read back (as the 1.2 emu tests): every screen, every answer in the
-  tables above, BREAK and DELETE everywhere, a full card, a damaged zip, a
-  zip that is not ours, one card and two cards, install on D:, update over
-  1.1 and 1.2, downgrade, Fresh install, ROMs from a folder and from a zip,
-  unknown and bad dumps, other-core ROMs, two candidates, Dragon 64 pairs.
-* tools/next/release.sh puts INSTALL.NEX beside and inside the zips instead
-  of INSTALL.BAS; tools/next/install.txt and its emu tests are removed when
-  INSTALL.NEX passes.
+* C with z88dk for the zxn target, output `INSTALL.NEX`, beside the two
+  zips and inside each. 28 MHz.
+* Files through the esxDOS API (f_open, f_read, f_write, f_opendir,
+  f_rename, f_unlink, f_mkdir, f_stat, free space, M_DOSVERSION); the
+  Browser through NextZXOS IDE_BROWSER ($01ba, via M_P3DOS); its own unzip
+  (inflate, ~3 KiB) and CRC-32; no dot commands.
+* Screen: the ULA, 32 columns, our own text routines (word wrap, inverse
+  bar, dimmed items); keys read from the keyboard ports.
+* The decisions (the checks C1-C7 and what they lead to, the choices
+  offered, the ROM tests, the settings merge, the journal and its undo)
+  are plain C with no Next calls, built and tested on the host with
+  `make test`: one test per row of every table in this document.
 
-## Choices for the user
+## How it is built and tested, step by step (user, 8 Dec)
 
-1. **Text width:** 32 columns (big, readable, forces short wording; the
-   designs above fit it) or 64 columns (more on one line, smaller letters).
-   Proposed: 32.
-2. **Keys:** DELETE back, BREAK quit (asks first), as in the core's menus.
-   Proposed as above.
-3. **Name:** `INSTALL.NEX`. Proposed.
-4. **The log:** `install.log` in the core's folder, appended on every run.
-   Proposed.
+1. **Skeleton:** every screen of the flow map as a placeholder (its title,
+   its menu, its keys) with every answer and event wired to the screen it
+   leads to; the checks' results and the failures forced by a hidden test
+   key. Walked through in ZEsarUX: every arrow of the map reached.
+2. **One screen at a time:** each placeholder replaced by the real screen
+   and work, with its host tests and its ZEsarUX run, reviewed line by
+   line and tried on the Next before the next one starts.
+3. tools/next/release.sh then ships INSTALL.NEX instead of INSTALL.BAS;
+   tools/next/install.txt and its tests are removed.
+
+## Decided (user, 8 Dec)
+
+* 1.2 is held for this installer.
+* C: only; never write to another card; read packages and ROMs from
+  anywhere.
+* No machines folder on C: = no install, and no other choice offered.
+* No Fresh install; core files always replaced as a whole set; settings
+  migrated automatically if their format changes.
+* One installer works with its own release's packages only.
+* Unzip inside the installer.
+* Journal and backups in `C:/tmp/d32next/`, so any later run can undo an
+  unfinished install, and finished leftovers are always safe to delete.
+* ROMs: automatic where possible; ROMs already set are kept and not
+  offered; the installer only sets up the first run.
+* 32 columns; numbers on every menu item; DELETE back; BREAK quit (asks
+  first, also during the work).
+* After 1.2: look at the Next's own ROM configuration (Simon Goodwin: it
+  should not ask for the ROM every time).
