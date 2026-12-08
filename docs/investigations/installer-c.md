@@ -154,7 +154,7 @@ ENTER continue   BREAK quit
   (every file moved aside goes back, every file added is removed); line
   "Restored Dragon 32/64 1.1" `ok`; the folder is then deleted.
 * Putting it back fails: stop: "An earlier install did not finish and
-  could not be undone. Details are in C:/tmp/d32next/journal.txt.txt." (the folder
+  could not be undone. Details are in C:/tmp/d32next/journal.txt." (the folder
   is kept).
 
 **C4. The packages** beside INSTALL.NEX (the folder it was started from,
