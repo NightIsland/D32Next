@@ -264,10 +264,10 @@ void flow_view(const struct flow *f, struct view *v)
                 strcat(b, cname[c]); strcat(b, "\n ");
                 switch (in->inst[c]) {
                 case I_NONE: strcat(b, "No previous install"); break;
-                case I_OLDER: strcat(b, "v1.1 is already installed"); break;
+                case I_OLDER: strcat(b, "v"); strcat(b, in->instver[c][0] ? in->instver[c] : "1.1"); strcat(b, " is already installed"); break;
                 case I_SAME_OK: strcat(b, "v1.2 is already installed"); break;
                 case I_SAME_DIFFERS: strcat(b, "v1.2 is installed: repair"); break;
-                default: strcat(b, "v1.3 is already installed and newer");
+                default: strcat(b, "v"); strcat(b, in->instver[c][0] ? in->instver[c] : "1.3"); strcat(b, " is already installed and newer");
                 }
                 strcat(b, "\n ROMs: ");
                 t = b + strlen(b);

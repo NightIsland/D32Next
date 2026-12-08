@@ -55,3 +55,10 @@ Next: nothing (done).
 - Self-check: TEST build, scenario line `crctest=1` -> screen "CRC asm PASS" (pattern lengths 1/255/256/257/4096, a chained 1000+3096 feed, "123456789"; values from python zlib): shots/13-crc-selftest.png PASS.
 - Next: re-run C4 walk, note frame counts.
 - C4 walk re-run with the asm CRC: shots/12-real-c4.png still "Packages: Dragon, CoCo  ok". JNext: ~230 frames per zip, ~460 for both (was ~1250 / ~2640), 5.7x faster; checks done by frame ~960. inst5 finished.
+
+## inst6: C5
+Resume after interruption: check `git log -3` and this section; re-run the walks not yet listed under Done.
+- Done: C5 real in tools/installer/main.c (version from VERSION.TXT vs the version in pkg_name; file CRC/size vs the zip central directory, members directly under machines/<core>/ except d32next.cfg; media subfolders skipped). flow.h inputs.instver[2][12]; flow.c prints it in the older/newer lines only (screens 3b/nothing/summary still say 1.1/1.3: follow-up). iobuf cut 4096 -> 2048 (BSS_END was over 64K; now 0xFD08, stack 0xFF58 down: ~590 bytes); crctest uses 2048.
+- Walk fixtures: /home/claude/inst-pkg/fx/{none,same,differs,missing,v11,v99,cfgonly}/machines (made from the zip contents), scenario c5.tst. Folders reach the stub root by EXTRA (run.sh now cp -r).
+- Re-run: `P=/home/claude/inst-pkg; EXTRA="$P/D32Next-1.2-test-Dragon.zip $P/D32Next-1.2-test-CoCo.zip $P/fx/same/machines" F0=5000 OUT=$PWD/tools/installer/build/w-same sh tools/installer/emu/run.sh $P/c5.tst enter` (~35 s). same: "v1.2 is already installed" OK.
+- Next: walks none/differs/missing/v11/v99/cfgonly, shots 14-c5-*.png, README.
