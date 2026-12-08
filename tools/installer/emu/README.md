@@ -22,3 +22,8 @@ keys ENTER ENTER ENTER DOWN ENTER; the summary appears ~100 frames after the las
 - shots/05-installing.png: screen 4 "Installing" step list, BREAK stop. OK (CoCo lines unmarked: the scenario ends at once).
 - shots/06-done.png: screen 5 "Done", both cores installed, ROM list, "Press any key to quit". OK. Any key then returns to NextZXOS's welcome.
 - Note: a shot taken too early shows a half-drawn screen ("Done / Dragon 32/6"): screens are drawn visibly, not a bug.
+
+BREAK / DELETE walks (run.sh, same scenario):
+- `enter BREAK` -> shots/07-quit-prompt.png: "Quit the installer?" 1 Yes / 2 No, No highlighted. OK.
+- `enter BREAK enter` (No) -> shots/08-quit-no-back.png: back on "Checking this Next". OK.
+- `enter enter DELETE` (menu 1/2/3, DELETE back) -> shots/09-delete-back.png: back on "Checking this Next". OK.

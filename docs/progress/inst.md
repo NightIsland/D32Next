@@ -2,8 +2,8 @@
 - [x] step 1: JNext run works, see tools/installer/emu/README.md (screen 1 OK)
 - [x] step 2: tools/installer/emu/run.sh SCENARIO KEY... (one jnext run per shot)
 - [x] step 3: happy path shots in emu/shots, all OK
-- [ ] step 4: BREAK/Quit?/No walk, DELETE walk
-Next: OUT=/tmp/n sh tools/installer/emu/run.sh /tmp/happy.tst enter BREAK enter  (No, default) -> back to screen 2; then DELETE walk: enter enter DELETE.
+- [x] step 4: BREAK/Quit?/No and DELETE walks done, OK. ALL STEPS DONE, no bug found.
+Next: nothing (done).
 
 # inst: INSTALL.NEX skeleton (branch inst, from main fbbd773)
 
