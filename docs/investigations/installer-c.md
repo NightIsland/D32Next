@@ -459,7 +459,7 @@ errors) is appended to `machines/<core>/install.log`.
 ## How it is built
 
 * C with z88dk for the zxn target, output `INSTALL.NEX`, beside the two
-  zips and inside each. 28 MHz.
+  zips, never inside them (it carries their CRCs). 28 MHz.
 * Files through the esxDOS API only (f_open, f_read, f_write, f_opendir,
   f_rename, f_unlink, f_mkdir, f_stat, free space, M_DOSVERSION): a .NEX
   runs in NextZXOS's 48K mode, where only the esxDOS API may be used (the

@@ -1,3 +1,7 @@
+## inst4 Resume (8 Dec, C4 real)
+- [x] step 1: spec fix (INSTALL.NEX beside zips only)
+Next: step 2 pkgsums.h + mkpkgsums.sh + release.sh step
+
 ## inst3 Resume (8 Dec)
 - [x] step 1: C1/C2 code in main.c/flow.c/flow.h (osver field), host tests pass
 - [x] step 2: JNext walks done (shots 10, 11, README). Stub reports 1.94 and has no C:/machines, so both real checks stop; happy path only with overrides. Fixed errno reset before INSTALL.TST open.
