@@ -107,9 +107,14 @@ docs/progress/<agent>.md of any running agent.
    file (zip central directory, minus d32next.cfg and carts/disks/tapes)
    size + CRC, else "repair". Walks: shots/14-c5-*. iobuf cut to 2048 to
    fit 64K: ~590 B stack left (no local arrays; measure on hardware).
-   Follow-up: 3b / "Nothing to do" / summary still hard-code 1.1/1.3
-   (use in.instver). Not walked: CoCo folder, zip with comment.
-   Next: C6, C6 (space), C7 (ROM search).
+   Not walked: CoCo folder, zip with comment.
+   C6 real + versions from inputs (main 9484794, inst7): esx_f_getfree,
+   need = unpacked (central directory) + 64 KiB, KiB in 16 bits (free
+   clamped at 64 MB), stop text in real MB. TEST-only `free=<KiB>`.
+   Shots 15-c6-*. Open: when either core fits alone but not both, only
+   Dragon is offered (flow.h has no "either" value; spec says offer the
+   cores that fit). TEST build iobuf 1024 (release 2048, BSS end F906).
+   Next: C7 (ROM search), C6 (space), C7 (ROM search).
 1. Snapshot with the cassette motor on (user, 8 Dec; NOT YET: build after
    the weekly limit resets ~12 Dec). Bug (Steve, KS3): after an auto-running
    tape game, every save says "Busy: disk or tape active" because the game
