@@ -12,8 +12,8 @@ rm -rf "${OUT:?}"; mkdir -p "$OUT/w"
 cp "$here/../build/INSTALL.NEX" "$OUT/w/"
 [ -z "$EXTRA" ] || cp $EXTRA "$OUT/w/"   # EXTRA="files..." beside INSTALL.NEX (e.g. the test zips)
 [ "$sc" = - ] || cp "$sc" "$OUT/w/INSTALL.TST"
-j=$OUT/w/run.jds; f=600; n=0
-echo "on frame 590 do screenshot \"$OUT/00.png\" end" >$j
+j=$OUT/w/run.jds; f=${F0:-600}; n=0   # F0: first key frame (a slow start, e.g. the CRC check, needs more)
+echo "on frame $((f-10)) do screenshot \"$OUT/00.png\" end" >$j
 for k in "$@"; do
   n=$((n+1)); nn=$(printf %02d $n)
   case $k in

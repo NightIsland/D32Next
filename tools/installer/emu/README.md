@@ -31,3 +31,12 @@ BREAK / DELETE walks (run.sh, same scenario):
 Real C1/C2 (no os/machines overrides in the scenario):
 - shots/10-real-c1-c2.png: the esxDOS stand-in reports version 1.94 (not a NextZXOS), so the real C1 shows "NextZXOS 1.94 old" and the stop path. The real read works; the happy path cannot run under the stub without os=ok.
 - shots/11-real-c2-missing.png: with os=ok, the stub has no C:/machines: real C2 stops with the "no machines folder" text. Both stop paths OK. Real version text on hardware (BCD nibbles of M_DOSVERSION, e.g. 2.08) is unverified; the stub is the only run so far.
+
+Real C4 (packages; scenario os=ok machines=yes journal=none space=both work=ok, no dragon=/coco=; test zips from
+`sh tools/next/release.sh 1.2-test /home/claude/relbuild /home/claude/inst-pkg`, not committed, copied beside INSTALL.NEX with
+`EXTRA="zip zip" F0=3400 OUT=... sh emu/run.sh SCENARIO enter`; F0 = frame of the first key):
+- shots/12-real-c4.png: "Packages: Dragon, CoCo  ok" after the real size + CRC-32 check of both zips (pkgsums.h made from these zips; any other zip gives P_DAMAGED).
+- While it runs the screen shows one line, "Packages: checking Dragon 55%" (then CoCo). Time in JNext: ~1250 frames per zip
+  (650 KB each, 4 KiB reads, plain-C CRC), ~2640 frames (~53 s at 50 Hz) for both, plus ~500 frames of start-up. Slow:
+  a faster CRC (byte-wise asm or a split table) is the first thing to try if hardware is as slow. Scenarios that set dragon=/coco= skip the check.
+- Not walked yet: damaged zip (wrong size/CRC) and another version's zip (P_OTHER, opendir "."): untested.

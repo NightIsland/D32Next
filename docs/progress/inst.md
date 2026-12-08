@@ -4,7 +4,8 @@
 - [x] step 3a: crc.c/crc.h + test_crc.c (make test: crc ok)
 - [x] step 3b: main.c C4 real (compiles; -1 = not set by scenario => real check; ui_status progress line). Untested in emulator.
 - step 4 partial: real C4 runs in JNext (progress line OK); CRC is slow: Dragon 6% at frame 590, 19% at ~750 => ~1200 frames/zip. run.sh got EXTRA="files" (copied beside INSTALL.NEX); scenario /home/claude/inst-pkg/c4.tst
-Next: timing run (shots every 400 frames), then final shot 12-real-c4.png, README note. Old next was: JNext walk, see emu/README.md and emu/run.sh (zips from /home/claude/inst-pkg/ beside INSTALL.NEX, scenario without dragon=/coco=)
+- [x] step 4 done: shots/12-real-c4.png, README note, timing ~1250 frames/zip (~2640 both). ALL STEPS DONE. Untested: P_DAMAGED, P_OTHER (opendir ".") in the emulator.
+Next: nothing (inst4 done). Old next was: JNext walk, see emu/README.md and emu/run.sh (zips from /home/claude/inst-pkg/ beside INSTALL.NEX, scenario without dragon=/coco=)
 
 ## inst3 Resume (8 Dec)
 - [x] step 1: C1/C2 code in main.c/flow.c/flow.h (osver field), host tests pass
