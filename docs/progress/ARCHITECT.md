@@ -102,7 +102,14 @@ docs/progress/<agent>.md of any running agent.
    took ~53 s for both zips in JNext; the Z80 asm CRC (crc_zxn.asm, 113
    T/byte, ~9 s for both, saves/restores BC' DE' HL') is merged (main
    8d132a9). Damaged and other-version zips not walked yet.
-   Next: C5 (installed state), C6 (space), C7 (ROM search).
+   C5 real (main e8880d0, inst6): VERSION.TXT (numeric compare, so
+   "1.2-test" = 1.2; core.cfg alone = 1.1); same version -> every core
+   file (zip central directory, minus d32next.cfg and carts/disks/tapes)
+   size + CRC, else "repair". Walks: shots/14-c5-*. iobuf cut to 2048 to
+   fit 64K: ~590 B stack left (no local arrays; measure on hardware).
+   Follow-up: 3b / "Nothing to do" / summary still hard-code 1.1/1.3
+   (use in.instver). Not walked: CoCo folder, zip with comment.
+   Next: C6, C6 (space), C7 (ROM search).
 1. Snapshot with the cassette motor on (user, 8 Dec; NOT YET: build after
    the weekly limit resets ~12 Dec). Bug (Steve, KS3): after an auto-running
    tape game, every save says "Busy: disk or tape active" because the game
