@@ -1682,12 +1682,13 @@ wire h_wp    = dbg_b && dbg_wh;
 wire h_mid   = dbg_bwin && !dbg_skip && dbg_brk && dbg_age == DBG_MID;
 // SNAP: a boundary in the snap-safe window (docs/investigations/snapshots.md
 // section 2): 1x with no posted write, vertical blank (vdg_vb), FDC quiet,
-// tape motor off and fast tape idle, no warm reset, and (sn_ok) the recorder
+// fast tape idle (no trap; the tape motor may be on: the player's running
+// pulse and prefetched unit are in the chain), no warm reset, and (sn_ok) the recorder
 // disarmed and idle, the Becker queues empty
 // D32Next TEST ONLY (as tst_lines): sim/system tb --snap-vbmut sets it, the
 // mutant that drops the vertical-blank rule; constant 0 in synthesis
 reg  tb_vbmut /*verilator public_flat_rw*/ = 1'b0;
-wire snap_ok = !tm && pw_n == 3'd0 && !tq && (vdg_vb | tb_vbmut) && fdc_quiet && !cas_motor && !tf_hold && !warm_d && started && sn_ok;
+wire snap_ok = !tm && pw_n == 3'd0 && !tq && (vdg_vb | tb_vbmut) && fdc_quiet && !tf_hold && !warm_d && started && sn_ok;
 wire h_snap  = dbg_b && dbg_snap && snap_ok;
 wire dbg_hit = DEBUG != 0 && (h_bp | h_tbp | h_fin | h_step | h_tick | h_brk | h_wp | h_mid | h_snap);
 wire sn_stop = dbg_stopped && dbg_why == 4'd9;   // stopped by SNAP: the chain may shift

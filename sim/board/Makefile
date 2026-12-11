@@ -813,7 +813,8 @@ fastfp: $(B)/Vks3_board
 	rm -f out/fastfp/frames.bin out/fastfp/bad/frames.bin
 .PHONY: fastfp
 # snapshots (snap2, snap3; fw/snap.c): run 1 (snap.script): the card has no
-# snaps/; F5 twice (snaps/quick/SNAP0001-2.D32S), F6, the Snapshots page (a named
+# snaps/; F5 twice (snaps/quick/SNAP0001-2.D32S), F6, F5 with the tape motor on (SNAP0003) and the
+# message when the tape is being read, the Snapshots page (a named
 # save, Replace, the Load lists), tape position and counter, undo; the files are
 # checked (tools/snap/d32s.py); run 2 (snap-b.script) on cards without TEST.DSK
 # and with fastfp.pat: snaps/FPON.D32S = SNAP0001 with fp_on = 1 (loads after the
@@ -830,12 +831,13 @@ snap: $(B)/Vks3_board
 	cp out/snap/internal.img out/snap/external.img out/snap/d32next.cfg out/snap/b/
 	stdbuf -oL $(B)/Vks3_board --rom $(ROM) --frames 100000 --sd1 out/snap/internal.img:sdsc --fwcfg --sd0 out/snap/external.img \
 	  --script snap.script --no-ce --out out/snap
-	cd out/snap && for f in quick/SNAP0001 quick/SNAP0002 TEST UNDO; do \
+	cd out/snap && for f in quick/SNAP0001 quick/SNAP0002 quick/SNAP0003 TEST UNDO; do \
 	  $(SNAP_MT) mcopy -o -i internal.img $(SNAP_D)/snaps/$$f.D32S $$(basename $$f).D32S || exit 1; done && \
 	  $(SNAP_MT) mcopy -o -i internal.img $(SNAP_D)/d32next.cfg . && cat d32next.cfg
 	python3 $(ROOT)/tools/snap/d32s.py out/snap/SNAP0001.D32S --want fp_on=0 --want tape.pos=317 \
 	  --conf 'drive1=1:/DISKS/TEST.DSK|TEST.DSK' --conf 'tape=1:/TAPES/TEST.CAS|TEST.CAS' --conf fasttape=1
 	python3 $(ROOT)/tools/snap/d32s.py out/snap/SNAP0002.D32S
+	python3 $(ROOT)/tools/snap/d32s.py out/snap/SNAP0003.D32S --want tape.motor=1
 	python3 $(ROOT)/tools/snap/d32s.py out/snap/TEST.D32S
 	python3 $(ROOT)/tools/snap/d32s.py out/snap/UNDO.D32S
 	python3 $(ROOT)/tools/snap/d32s.py out/snap/SNAP0001.D32S --set fp_on=1 -o out/snap/b/FPON.D32S

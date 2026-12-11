@@ -13,7 +13,7 @@
 //      [--dbg SCRIPT [--dbg-log FILE] [--dbg-seed N] [--dbg-hold N]]
 //      [--turbo N[@T][,N@T...] [--iocheck]] [--mark ADDR] [--dump FILE] [--fastfp PAT]
 //      [--becker X0[,X1..] [--becker-out FILE] [--becker-log FILE] [--becker-init N] [--becker-lat N]]
-//      [--snap-save TICK FILE [--snap-save ...] [--snap-vbmut] | --snap-load FILE [--snap-drop FIELD] [--snap-flip FIELD]]
+//      [--lat-tick] [--snap-save TICK FILE [--snap-save ...] [--snap-vbmut] | --snap-load FILE [--snap-drop FIELD] [--snap-flip FIELD]]
 //
 // --snap-save (D32Next snap1, docs/investigations/snapshots.md section 6): at
 // tick TICK SNAP is armed (SCTL [2], in that tick's clk); at the stop (the
@@ -35,6 +35,9 @@
 // Mutants: --snap-drop FIELD keeps the fresh machine's value of that field
 // (as a field missing from the chain), --snap-flip FIELD inverts its bit 0,
 // --snap-vbmut forces the VDG's vertical-blank rule of snap_ok to 1.
+// --lat-tick: the media port's answer latency (1..63 clks) comes from the tick of the request,
+// not from rand(), so a loaded run sees the latencies of the saving run (tape fast loading's
+// wait for a byte shows in the CPU's BRA * spin; the snapshot tests need it the same).
 //
 // --becker (D32Next P1): dragon_core becker = 1 (needs --dos) and the
 // tools/dw/dwserver.h DriveWire server on the bk_* port, serving the images
@@ -353,7 +356,7 @@ int main(int argc, char **argv) {
 	bool snap_armed = false;
 	const char *snap_load = nullptr;
 	std::vector<std::string> snap_drop, snap_flip;
-	bool snap_vbmut = false;
+	bool snap_vbmut = false, lat_tick = false;
 	DwServer dw;
 	unsigned bk_lat = 100;
 	uint64_t bk_due = 0;
@@ -437,6 +440,7 @@ int main(int argc, char **argv) {
 		else if (a == "--snap-drop") snap_drop.push_back(next());
 		else if (a == "--snap-flip") snap_flip.push_back(next());
 		else if (a == "--snap-vbmut") snap_vbmut = true;
+		else if (a == "--lat-tick") lat_tick = true;
 		else if (a[0] == '+') ;   // verilator plusargs
 		else die("unknown option ", argv[i]);
 	}
@@ -564,6 +568,7 @@ int main(int argc, char **argv) {
 	uint32_t xm_rng = 1, xm_a = 0;
 	uint64_t xm_n = 0;
 	int dsk_cnt = 0;                          // clks to the ack of the request in flight
+	uint64_t t = 0;                           // the tick (main loop)
 	uint32_t dsk_a = 0;
 	uint64_t dsk_nreq = 0, dsk_nwr = 0;
 	uint64_t clk_n = 0;
@@ -584,7 +589,7 @@ int main(int argc, char **argv) {
 			if (!in) die("med: write outside a disk image");
 			sram[dsk_a] = top->med_wdata; if (written[dsk_a >> 8] != 2) written[dsk_a >> 8] = 1; dsk_nwr++;
 		}
-		dsk_cnt = 1 + rand() % 63;
+		dsk_cnt = lat_tick ? 1 + (unsigned)((t * 0x9e3779b97f4a7c15ull >> 40) % 63) : 1 + rand() % 63;
 		dsk_nreq++;
 	};
 	auto xm_ack = [&]() {
@@ -888,7 +893,7 @@ int main(int argc, char **argv) {
 	size_t pause_i = 0;
 	uint64_t paused_clks = 0;
 
-	uint64_t t = 0, ncyc = 0, nlines = 0;
+	uint64_t ncyc = 0, nlines = 0;
 	long fs_count = 0;          // FS rises since reset
 	bool keys_pre = false;      // the coming FS rise's keys already applied
 	bool stop_bus = false, stopping = false;

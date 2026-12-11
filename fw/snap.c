@@ -70,6 +70,9 @@ static const uint32_t sbase[6] = { 0x120000, 0x1d8000, 0x290000, 0x348000, 0x058
 
 static void shift(uint32_t c) { MR(0xc4) = c; while (MR(0xc4) & 1) ; }
 static void rd_chain(uint32_t *s) { for (unsigned w = 0; w < SNAP_WORDS; w++) { shift(3); s[w] = MR(0xc5); } }
+// the tape is being read (the motor is on): two rows, the second after the NUL
+static const char tape_busy[] = "The tape is being read.\0Try again when it stops.";
+static const char *busy(void) { return MR_STAT & 0x40000 ? tape_busy : "Busy: disk or tape active, try again"; }
 static void say(const char *s, int y) { text(0, y, 40, s, A_BAR); A->con_puts("snap: "); A->con_puts(s); A->con_puts("\n"); }
 static int ask(const char *l1, const char *l2)   // a prompt on rows 10-12: the key (KY_RET, KY_ESC, ASCII)
 {
@@ -343,7 +346,7 @@ void snap(const struct mon_api *api, int op)
             else {
                 char *q = qpath(t, qmax + 1);
                 say(strncat(strcpy(u, "Saving "), q, 8), 11);
-                if (halt(2 * TIMER_HZ, 1)) r = "Busy: disk or tape active, try again";
+                if (halt(2 * TIMER_HZ, 1)) r = busy();
                 else { r = save(t) ? "Save failed" : strncat(strcpy(u, "Saved "), q, 8); MR(0x80) = 2; }
             }
         } else if (!qn) r = "No quick saves";
@@ -353,7 +356,7 @@ void snap(const struct mon_api *api, int op)
             if (ask(u, "ENTER load  DELETE cancel") != KY_RET) r = 0;
             else if (!(r = load(t, 0))) { r = strncat(strcpy(u, "Loaded "), q, 8); done = 1; }
         }
-        if (r > (const char *)1) { say(r, 11); for (uint32_t t0 = HW_TIMER; HW_TIMER - t0 < TIMER_HZ; ) A->media_poll(); }
+        if (r > (const char *)1) { say(r, 11); if (r == tape_busy) say(r + sizeof "The tape is being read.", 12); for (uint32_t t0 = HW_TIMER; HW_TIMER - t0 < TIMER_HZ; ) A->media_poll(); }
         if (!(m0 & 1)) done = 1;
     }
     while (!(op & 0x18)) {                     // the page (from the media menu, which is open)
@@ -380,7 +383,7 @@ void snap(const struct mon_api *api, int op)
             if (!md && !i && nf) text(15, 3, 24, strcat(strcpy(u, nm), "_"), A_CUR);
         }
         text(1, 22, 38, r > (const char *)1 ? r : md == 1 && more ? "More snapshots not shown" : "", A_INFO);
-        text(1, 23, 38, nf ? "A-Z 0-9  Enter save  Bksp/DELETE back" : "Enter ok  Bksp/DELETE back  Esc/BREAK", A_INFO);
+        text(1, 23, 38, r == tape_busy ? r + sizeof "The tape is being read." : nf ? "A-Z 0-9  Enter save  Bksp/DELETE back" : "Enter ok  Bksp/DELETE back  Esc/BREAK", A_INFO);
         A->con_puts("osd ready\n");
         int k = 0;
         while (!k && (HW_MENU & 1)) { A->media_poll(); k = key(); }
@@ -404,7 +407,7 @@ void snap(const struct mon_api *api, int op)
         }
         if (c == 's') {
             HW_MENU = 7;
-            if (halt(2 * TIMER_HZ, 1)) r = "Busy: disk or tape active, try again";
+            if (halt(2 * TIMER_HZ, 1)) r = busy();
             else { r = save(t) ? "Save failed" : strcat(strcpy(u, "Saved "), nm); MR(0x80) = 2; }
         }
         else if (k == KY_UP && sel) sel--;

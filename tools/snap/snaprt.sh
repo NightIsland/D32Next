@@ -8,6 +8,12 @@
 # equals A (bus trace, frames, events, the RAM at the end: a save leaves the
 # run unchanged); every C's bus trace, frames and events are A's from the
 # stop on (a suffix of A's, byte for byte) and its RAM at the end is A's.
+# tapem / tapef: the tape motor is on (POKE &HFF21,60; the tape plays) at every
+# save, while CLOAD"SECOND" skips FIRST and reads SECOND (tapef: fast loading,
+# whose traps hold the player; --lat-tick: the SD latency does not depend on the
+# rand() stream a loaded run starts anew, as the CPU sees it in a trap's spin loop);
+# each load must continue the tape exactly (the
+# PIA reads of the tape level are in the bus trace).
 # Mutants (scenario "mut", after bas and dos): a field dropped from the load
 # (PIA1 CRB, a SAM counter, the FDC head cylinders), a field's bit flipped (the
 # VDG scanline), and the vertical-blank rule of snap_ok switched off: each
@@ -27,6 +33,7 @@ R="--rom $ROOT/roms/d32.rom"
 D64R="--machine dragon64 --rom $ROOT/roms/d64_1.rom --altbas $ROOT/roms/d64_2.rom"
 FR=284544
 python3 $ROOT/tools/tape/mkcas.py gap $O/m/gap.cas > /dev/null &&
+python3 $ROOT/tools/tape/mkcas.py two $O/m/two.cas > /dev/null &&
 python3 $ROOT/tools/dos/mkdisk.py $O/m/test.dsk --test > /dev/null &&
 python3 $ROOT/tools/cart/mkcart.py auto $O/m/auto.rom > /dev/null &&
 python3 $ROOT/tools/cart/mkcart.py midrow $O/m/midrow.rom > /dev/null &&
@@ -77,6 +84,8 @@ sc() { case $1 in
 	d64)    one d64 260 120 250 $D64R --keys '66:EXEC\n;140:POKE65286,11:POKE65287,30:?PEEK(65286)\;PEEK(65287)\;MEM\n' ;;
 	dos)    one dos 420 190 290 $R --dos $ROOT/roms/ddos10.rom --disk $O/m/test.dsk --keys '130:DIR\n;300:LOAD"HELLO"\n;380:RUN\n' ;;
 	tape)   one tape 380 70 330 $R --tape $O/m/gap.cas --tape-seed 4 --keys '66:CLOAD\n;345:RUN\n' ;;
+	tapem)  one tapem 360 140 300 $R --tape $O/m/two.cas --tape-seed 3 --keys '66:POKE65313,60\n;150:CLOAD"SECOND"\n;330:RUN\n' ;;
+	tapef)  one tapef 360 140 300 $R --tape $O/m/two.cas --tape-seed 3 --tape-fast --lat-tick --keys '66:POKE65313,60\n;150:CLOAD"SECOND"\n;330:RUN\n' ;;
 	coco)   [ -x $B/cocous/Vdragon_core ] || { echo "coco: $B/cocous/Vdragon_core missing"; return 1; }
 	        TB=$B/cocous/Vdragon_core; one coco 200 60 190 --machine cocous --rom $B/coco.rom --keys '140:PRINT 1+1\n;170:CLS 3\n'; r=$?
 	        TB=$B/Vdragon_core; return $r ;;

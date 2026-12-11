@@ -179,4 +179,36 @@ wait snap: Undo: loaded
 wait menu closed
 type RUN|
 screen UNDO
+# the tape motor left on (as an auto-running game does): F5 saves SNAP0003 (it was "Busy"
+# while the motor ran), CLOADM"BYTES" reads on from the tape's position, F6 loads SNAP0003
+# (memory 7 7 again, the tape back at the saved position, motor on) and the same CLOADM
+# reads it again: 255 (= 0 * 1000 + 255)
+type POKE12288,7:POKE12543,7:POKE65313,60|
+sleep 300
+ps2 03 f0 03
+wait snap: Saved SNAP0003
+sleep 1500
+type CLOADM"BYTES"|
+sleep 4000
+type ?PEEK(12288)*1000+PEEK(12543)|
+screen 255
+ps2 0b f0 0b
+wait osd ready
+osd 10 Load SNAP0003?
+ps2 5a f0 5a
+wait snap: Loaded SNAP0003
+sleep 1500
+type ?PEEK(12288)*1000+PEEK(12543)|
+screen 7007
+type CLOADM"BYTES"|
+sleep 4000
+type ?PEEK(12288)*1000+PEEK(12543)|
+screen 255
+# motor on and the CPU never at a boundary (ORCC #$50, CWAI #$FF: no interrupt can wake it): F5 says the tape is being read, on two rows
+type POKE16384,26:POKE16385,80:POKE16386,60:POKE16387,255:POKE65313,60:EXEC16384|
+sleep 300
+ps2 03 f0 03
+wait snap: The tape is being read.
+osd 11 The tape is being read.
+osd 12 Try again when it stops.
 end

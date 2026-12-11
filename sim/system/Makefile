@@ -1029,14 +1029,14 @@ tapefast: $(B)/Vdragon_core $(if $(filter coco,$(TFS)),$(B)/cocous/Vdragon_core 
 # RAM); "mut": five mutants that must be caught.  SNAPS='...' selects.
 # snapchain: the chain's completeness check and generated layout are current,
 # and a new flop that is neither chained nor skipped fails the check (mutant).
-SNAPS ?= bas raster cart d64 dos tape coco mmu mut
+SNAPS ?= bas raster cart d64 dos tape tapem tapef coco mmu mut
 NT    ?= 8
 .PHONY: snap snap-short snapchain
 snap: $(B)/Vdragon_core $(B)/cocous/Vdragon_core $(COROM)
 	python3 $(ROOT)/tools/snap/chain.py --check
 	ROOT=$(ROOT) B=$(B) NT=$(NT) sh $(ROOT)/tools/snap/snaprt.sh out_snap $(SNAPS)
 snap-short:
-	$(MAKE) snap NT=2 SNAPS='bas d64 dos tape coco mut'
+	$(MAKE) snap NT=2 SNAPS='bas d64 dos tape tapem coco mut'
 snapchain:
 	python3 $(ROOT)/tools/snap/chain.py --check
 	python3 $(ROOT)/tools/snap/chain.py --mutant

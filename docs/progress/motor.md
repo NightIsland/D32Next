@@ -51,5 +51,24 @@ After an auto-running tape game the motor stays on (PIA1 CRA bit 3); snap_ok has
    reads match) and "tapef" (the same with --tape-fast); the mutant check stays.
    Board snap.script: a save with the motor on, and the message when it is busy.
 
+## Done (11 Dec)
+- rtl: snap_ok without !cas_motor (dragon_core.v), comments (cas_fast SNAP-SKIP). Chain unchanged (id 80b7).
+- fw/snap.c: busy() picks the text; tape_busy = two rows (F5 rows 11/12, page rows 22/23).
+- tb.cpp --lat-tick (media latency from the tick, not rand(): a loaded run starts rand() anew and the
+  fast-tape trap's BRA * spin length depends on the latency; found by the first tapef run).
+- snaprt.sh scenarios tapem (snap-short) and tapef (long list): motor on at the saves (POKE &HFF21,60),
+  CLOAD"SECOND" skips FIRST and loads SECOND. system snap tapem PASS (saves at ticks 66.2M, 67.6M),
+  tapef PASS (65.2M, 76.0M) with NT=2 (~25 min each).
+- sim/board snap.script: F5 with the motor on (SNAP0003, motor=1 checked by d32s.py), F6, CLOADM again;
+  the CWAI hang gives the new message on two rows; snap-b.script: the old text with the motor off.
+
 ## Decisions / open
-(see below as the work goes)
+- Which message: firmware cannot see why SNAP failed; "motor on" (MR_STAT bit 18) after a failed halt selects
+  the tape text. Any other hang with the motor on (a CPU that never reaches a boundary) shows it too. The
+  disk wording stays "Busy: disk or tape active, try again" verbatim (the brief: keep the disk case's own).
+- 48 chars do not fit a 40-column row: two rows (design choice, easy to change).
+- A save while a fast-tape trap runs waits for the trap to end (tf_hold); not measured how often that makes
+  the 2 s timeout fire on hardware.
+
+## Re-run
+cd sim/system && make snap NT=2 SNAPS='tapem tapef'   (out_snap/summary.txt)
