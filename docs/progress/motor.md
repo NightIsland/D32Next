@@ -81,3 +81,8 @@ cd sim/system && make snap NT=2 SNAPS='tapem tapef'   (out_snap/summary.txt)
 - snapm #2 FAIL 11466 s: only line 41: OSD row 12 empty (row 11 "The tape is being read." ok; the save, load, 255 checks
   and the disk text passed): the check ran before the second say(). Changed: `wait snap: Try again when it stops.` first.
 - snapm #3 PASS 12007 s (all checks: disk text, mid-read save, load, 255 twice, tape message on two rows; SNAP0002 tape.motor=1).
+
+## Gate results (final, branch tip, main still d6a226d, no rebase needed)
+PASS system snapchain 45s, snap-short 3850s (bas d64 dos tape tapem coco mut), board synth 323s; system snap tapef
+(long list) PASS ~25 min; board snap 7542s; board snapm 12007s; fw tier: helper 275s (firmware rebuilt, committed);
+smoke 4537s wall, 0 FAIL.
