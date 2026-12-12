@@ -80,4 +80,4 @@ cd sim/system && make snap NT=2 SNAPS='tapem tapef'   (out_snap/summary.txt)
   were lost by the key typer, and typing during CLOADM loses keys. Changed: sleep 12000 after the save/load, PRINT PEEK+PEEK.
 - snapm #2 FAIL 11466 s: only line 41: OSD row 12 empty (row 11 "The tape is being read." ok; the save, load, 255 checks
   and the disk text passed): the check ran before the second say(). Changed: `wait snap: Try again when it stops.` first.
-- snapm #3 running (started ~11:55).
+- snapm #3 PASS 12007 s (all checks: disk text, mid-read save, load, 255 twice, tape message on two rows; SNAP0002 tape.motor=1).
