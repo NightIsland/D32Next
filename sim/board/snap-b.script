@@ -74,10 +74,4 @@ ps2 5a f0 5a
 wait snap: Undo: loaded
 wait menu closed
 fastfp 184dc
-# the motor off and the CPU never at a boundary (ORCC #$50, CWAI #$FF): F5 keeps the disk-or-tape text
-type POKE16384,26:POKE16385,80:POKE16386,60:POKE16387,255:POKE65313,52:EXEC16384|
-sleep 300
-ps2 03 f0 03
-wait snap: Busy: disk or tape active, try again
-osd 11 Busy: disk or tape active, try again
 end

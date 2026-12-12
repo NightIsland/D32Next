@@ -1,0 +1,52 @@
+# sim/board make snapm (snapshots with the tape motor on, fw/snap.c; cards as in
+# make snap, TEST.CAS mounted, no fast tape).  F5 saves SNAP0001 (motor off).
+# ORCC #$50, CWAI #$FF with the motor off: the CPU never reaches a boundary; F5
+# keeps the text "Busy: disk or tape active, try again"; F6 loads SNAP0001 (the
+# machine runs again).  CLOADM"BYTES" and F5 in the middle of the read (motor on):
+# SNAP0002 is saved; the load ends (255 = PEEK(12288)+PEEK(12543)); F6 loads
+# the keys wait until the load is over (typing into CLOADM loses characters); F6 loads SNAP0002 (memory 7 7, mid-read, motor on): the tape goes on, the load ends, 255
+# again.  The same hang with the motor on: F5 says on two rows that the tape is
+# being read.
+wait ready
+sleep 2500
+screen OK
+ps2 03 f0 03
+wait snap: Saved SNAP0001
+sleep 1500
+type POKE16384,26:POKE16385,80:POKE16386,60:POKE16387,255:POKE65313,52:EXEC16384|
+sleep 300
+ps2 03 f0 03
+wait snap: Busy: disk or tape active, try again
+osd 11 Busy: disk or tape active, try again
+sleep 1500
+ps2 0b f0 0b
+wait osd ready
+osd 10 Load SNAP0001?
+ps2 5a f0 5a
+wait snap: Loaded SNAP0001
+sleep 1500
+type POKE12288,7:POKE12543,7|
+sleep 300
+type CLOADM"BYTES"|
+sleep 2500
+ps2 03 f0 03
+wait snap: Saved SNAP0002
+sleep 12000
+type PRINT PEEK(12288)+PEEK(12543)|
+screen 255
+ps2 0b f0 0b
+wait osd ready
+osd 10 Load SNAP0002?
+ps2 5a f0 5a
+wait snap: Loaded SNAP0002
+sleep 12000
+type PRINT PEEK(12288)+PEEK(12543)|
+screen 255
+type POKE16384,26:POKE16385,80:POKE16386,60:POKE16387,255:POKE65313,60:EXEC16384|
+sleep 300
+ps2 03 f0 03
+wait snap: The tape is being read.
+osd 11 The tape is being read.
+wait snap: Try again when it stops.
+osd 12 Try again when it stops.
+end

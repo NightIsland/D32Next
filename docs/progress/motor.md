@@ -72,3 +72,12 @@ After an auto-running tape game the motor stays on (PIA1 CRA bit 3); snap_ok has
 
 ## Re-run
 cd sim/system && make snap NT=2 SNAPS='tapem tapef'   (out_snap/summary.txt)
+
+## snapm / board snap runs (log, since each run overwrites board_snapm.log)
+- board snap (motor section in snap.script) FAIL 9642 s: line 171 "255" not found, screen "S" only: the early POKE
+  motor-on ate BYTES' leader. Moved to its own target `snapm` (snapm.script); snap.script/snap-b.script back to main's.
+- snapm #1 FAIL 8130 s: line 27 "255" not found: screen "OK / PEEK(12288)1000+PEEK(12543) / ?SN ERROR": '?' and '*'
+  were lost by the key typer, and typing during CLOADM loses keys. Changed: sleep 12000 after the save/load, PRINT PEEK+PEEK.
+- snapm #2 FAIL 11466 s: only line 41: OSD row 12 empty (row 11 "The tape is being read." ok; the save, load, 255 checks
+  and the disk text passed): the check ran before the second say(). Changed: `wait snap: Try again when it stops.` first.
+- snapm #3 running (started ~11:55).
