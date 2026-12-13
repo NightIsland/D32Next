@@ -10,49 +10,39 @@
 #include "ui.h"
 #include "crc.h"
 #include "journal.h"
+#include "chooser.h"
+#include "rom.h"
 #include "winmap.h"
 #include "pkgsums.h"
 
-#define v (W->v)                /* in the work page */
-#define in (W->in)
-#define f (W->f)
-#define ch (W->ch)
-#define iobuf (W->iobuf)
-#define st (W->st)
-#define sf (W->sf)
-#define dent (W->de)
-#define path (W->path)
-#define line (W->line)
+/* in the work page (a constant address makes smaller code than W->member) */
+#define v (*(struct view *)WIN_AT(v))
+#define in (*(struct inputs *)WIN_AT(in))
+#define f (*(struct flow *)WIN_AT(f))
+#define ch (*(struct choice *)WIN_AT(ch))
+#define iobuf ((unsigned char *)WIN_AT(iobuf))
+#define st (*(struct esx_stat *)WIN_AT(st))
+#define sf (*(struct esx_stat *)WIN_AT(sf))
+#define dent (*(struct esx_dirent *)WIN_AT(de))
+#define path ((char *)WIN_AT(path))
+#define line ((char *)WIN_AT(line))
+#define cs (*(struct chooser *)WIN_AT(cs))
+#define pcts ((char *)WIN_AT(pcts))
 
 #ifdef TEST
 /* key, the values in order (the value's index is the number stored), and the field (set in main) */
 static const char *tk[] = { "os", "machines", "journal", "dragon", "coco", "dragon_inst", "coco_inst",
-    "space", "work", "undo", "browser", 0 };
+    "space", "work", "undo", 0 };
 static const char *tv[] = { "old,ok", "no,yes", "none,finished,unfinished,undo_fails",
     "good,none,damaged,other", "good,none,damaged,other", "none,older,same,differs,newer",
     "none,older,same,differs,newer", "both,dragon,coco,none,either", "ok,break_yes,break_no,failure,undo_fails",
-    "ok,fails", "cancel,ok" };
-static int *tp[11];
+    "ok,fails" };
+static int *tp[10];
 static const char *romname[R_COUNT] = { "d32", "d64a", "d64b", "ddos", "color", "ext", "disk" };
 #endif
 
 static unsigned dosver;
 
-/* C7: the ROM table (XRoar 1.13.1 src/rom.c checksums, DragonDOS 1.2a from the project's docs): CRC-32, size in
-   256-byte units, the R_ index (bit 7: a known bad dump: recognised, never used) */
-#define RBAD 0x80
-static const struct { uint32_t crc; unsigned char sz, r; } rt[] = {
-    { 0xe3879310UL, 0x40, R_D32 }, { 0xff7bf41eUL, 0x40, R_D32 }, { 0x9c7eed69UL, 0x40, R_D32 },
-    { 0x84f68bf9UL, 0x40, R_D64A }, { 0xee33ae92UL, 0x40, R_D64A }, { 0x95af0a0aUL, 0x40, R_D64A }, { 0x60a4634cUL, 0x40, R_D64A | RBAD },
-    { 0x17893a42UL, 0x40, R_D64B }, { 0x1660ae35UL, 0x40, R_D64B }, { 0x48b985dfUL, 0x40, R_D64B },
-    { 0xb44536f6UL, 0x20, R_DDOS }, { 0xd4041f0aUL, 0x20, R_DDOS }, { 0x67bd6e27UL, 0x20, R_DDOS }, { 0x0d1b492cUL, 0x20, R_DDOS },
-    { 0x14f4c54aUL, 0x20, R_DDOS }, { 0x16d25658UL, 0x20, R_DDOS }, { 0x6bb0b4bbUL, 0x20, R_DDOS }, { 0xd4d954a0UL, 0x20, R_DDOS },
-    { 0x7c6dfca8UL, 0x20, R_DDOS }, { 0x8023c1c8UL, 0x20, R_DDOS }, { 0x460b703aUL, 0x20, R_DDOS }, { 0x8c1d6c45UL, 0x20, R_DDOS },
-    { 0x00b50aaaUL, 0x20, R_COLOR }, { 0x6270955aUL, 0x20, R_COLOR }, { 0x54368805UL, 0x20, R_COLOR }, { 0xd8f4d15eUL, 0x20, R_COLOR },
-    { 0xd918156eUL, 0x20, R_COLOR }, { 0xd11b1c96UL, 0x20, R_COLOR },
-    { 0xe031d076UL, 0x20, R_EXT }, { 0xa82a6254UL, 0x20, R_EXT }, { 0x322a3d58UL, 0x20, R_EXT }, { 0x6111a086UL, 0x20, R_EXT | RBAD },
-    { 0xb4f9968eUL, 0x20, R_DISK }, { 0x0b9c5415UL, 0x20, R_DISK },
-};
 #ifdef TEST
 static int romov;                /* the scenario set the ROMs (roms=): C7 is skipped */
 #endif
@@ -62,11 +52,11 @@ static void pct(const char *label, uint32_t done, uint32_t total)
 {
     int n = (int)(done / (total / 100 + 1)), j;
 
-    strcpy(W->pcts, label);
-    j = strlen(W->pcts);
-    if (n > 9) W->pcts[j++] = '0' + n / 10;
-    W->pcts[j++] = '0' + n % 10; W->pcts[j++] = '%'; W->pcts[j] = 0;
-    ui_status(W->pcts);
+    strcpy(pcts, label);
+    j = strlen(pcts);
+    if (n > 9) pcts[j++] = '0' + n / 10;
+    pcts[j++] = '0' + n % 10; pcts[j++] = '%'; pcts[j] = 0;
+    ui_status(pcts);
 }
 
 int main(void)
@@ -92,8 +82,8 @@ int main(void)
     /* the work page: page 80 (carried by the .NEX, win.asm) in slot 3, zeroed; the old page goes back at the end */
     mmu3 = ZXN_READ_REG(REG_MMU3);
     ZXN_WRITE_REG(REG_MMU3, WIN_PAGE);
-    memset(W, 0, sizeof *W);
-    in.machines = in.browser_ok = 1;
+    memset((void *)WIN_AT(crctab), 0, sizeof(struct win));
+    in.machines = 1;
     /* M_DOSVERSION: DE = the NextZXOS version in BCD, also in 48K mode (a
        .NEX runs in it), where z88dk's esx_m_dosversion() returns 0; carry
        set = plain esxDOS (dosver stays 0) */
@@ -118,7 +108,6 @@ dosver_esx:
 #ifdef TEST
     tp[0] = &in.os_ok; tp[1] = &in.machines; tp[2] = &in.journal; tp[3] = (int *)in.pkg; tp[4] = (int *)in.pkg + 1;
     tp[5] = (int *)in.inst; tp[6] = (int *)in.inst + 1; tp[7] = &in.space; tp[8] = &in.work; tp[9] = &in.undo_fails;
-    tp[10] = &in.browser_ok;
     errno = 0;
     fh = esx_f_open("INSTALL.TST", ESX_MODE_OPEN_EXIST | ESX_MODE_READ);
     if (!errno) {
@@ -201,7 +190,7 @@ dosver_esx:
         esx_f_fstat(fh, &st);
         crc = 0;
         if (st.size == pkg_size[i]) {
-            for (done = 0; (n = esx_f_read(fh, iobuf, sizeof iobuf)) > 0; ) {
+            for (done = 0; (n = esx_f_read(fh, iobuf, IOBUF)) > 0; ) {
                 crc = crc32_update(crc, iobuf, n);
                 done += n;
                 pct(i ? "Packages: checking CoCo " : "Packages: checking Dragon ", done, st.size);
@@ -277,7 +266,7 @@ dosver_esx:
                     esx_f_fstat(dh, &sf);
                     crc = 0;
                     if (sf.size != zsz) in.inst[i] = I_SAME_DIFFERS;
-                    else while ((n = esx_f_read(dh, iobuf, sizeof iobuf)) > 0) {
+                    else while ((n = esx_f_read(dh, iobuf, IOBUF)) > 0) {
                         crc = crc32_update(crc, iobuf, n);
                         pdone += n;
                         pct(i ? "CoCo: checking files " : "Dragon: checking files ", pdone, ptotal);
@@ -327,8 +316,8 @@ dosver_esx:
         static const char *const cd[3] = { ".", "C:/machines/dragon", "C:/machines/coco" };
         static const char *const ck[5] = { "rom=", "dos=", "d64rom1=", "d64rom2=", "ext=" };
         static const signed char cm[2][5] = { { R_D32, R_DDOS, R_D64A, R_D64B, -1 }, { R_COLOR, R_DISK, -1, -1, R_EXT } };
-        static int src, r, m, nm, unk, color, acia, zip;
-        static unsigned char c0, c1, rv, prev;
+        static int src, r, m, nm, zip;
+        static struct zdir zd;
 
         ui_status("ROMs: looking");
         for (i = 0; i < 2; i++) {               /* named in d32next.cfg and present */
@@ -337,7 +326,7 @@ dosver_esx:
             errno = 0;
             fh = esx_f_open(path, ESX_MODE_OPEN_EXIST | ESX_MODE_READ);
             if (errno) continue;
-            n = esx_f_read(fh, iobuf, sizeof iobuf - 1);
+            n = esx_f_read(fh, iobuf, IOBUF - 1);
             esx_f_close(fh);
             iobuf[n > 0 ? n : 0] = 0;
             for (q = (const char *)iobuf; *q; ) {
@@ -380,45 +369,12 @@ dosver_esx:
                 if (errno) continue;
                 esx_f_fstat(dh, &st);
                 nm = 1;
-                if (zip) {
-                    esx_f_seek(dh, st.size - 22, ESX_SEEK_SET);
-                    esx_f_read(dh, iobuf, 22);
-                    nm = iobuf[10] | iobuf[11] << 8;
-                    memcpy(&zpos, iobuf + 16, 4);
-                    if (iobuf[0] != 'P' || iobuf[1] != 'K' || iobuf[2] != 5 || iobuf[3] != 6) nm = 0;
-                } else if (st.size != 0x2000 && st.size != 0x4000) nm = 0;
+                if (zip) nm = zip_open(dh, st.size, &zd);
+                else if (st.size != 0x2000 && st.size != 0x4000) nm = 0;
                 for (m = 0; m < nm; m++) {
-                    color = acia = 0; prev = 0; rv = 0; c0 = c1 = 0;
-                    if (zip) {
-                        esx_f_seek(dh, zpos, ESX_SEEK_SET);
-                        esx_f_read(dh, iobuf, 46);
-                        memcpy(&zcrc, iobuf + 16, 4);
-                        memcpy(&zsz, iobuf + 24, 4);
-                        zpos += 46 + iobuf[28] + (iobuf[30] | iobuf[31] << 8) + (iobuf[32] | iobuf[33] << 8);
-                    } else {
-                        zsz = st.size;
-                        for (zcrc = 0, done = 0; (n = esx_f_read(dh, iobuf, sizeof iobuf)) > 0; done += n) {
-                            zcrc = crc32_update(zcrc, iobuf, n);
-                            if (!done) {
-                                c0 = iobuf[0]; c1 = iobuf[1];
-                                for (x = 0; x < 1000; x++) if (!memcmp(iobuf + x, "COLOR", 5)) color = 1;
-                            }
-                            rv = iobuf[n - 2];
-                            if (zsz == 0x4000) for (x = 0; x < n; x++) { if (prev == 0xFF && iobuf[x] == 6) acia = 1; prev = iobuf[x]; }
-                        }
-                    }
-                    for (j = 0, r = -1, unk = 1; j < sizeof rt / sizeof rt[0]; j++)
-                        if (rt[j].crc == zcrc && zsz == (uint32_t)rt[j].sz << 8) {
-                            r = rt[j].r & RBAD ? -1 : rt[j].r; unk = 0;
-                            break;
-                        }
-                    if (unk && !zip) {          /* not in the table: what the machines themselves look for */
-                        if (c0 == 'D' && c1 == 'K') r = color ? R_DISK : R_DDOS;
-                        else if (zsz == 0x4000) r = rv < 0x80 ? -1 : rv >= 0xC0 ? R_D64B : acia ? R_D64A : R_D32;
-                        else if (c0 == 'E' && c1 == 'X') r = R_EXT;
-                        else if (color && rv >= 0xA0 && rv < 0xC0) r = R_COLOR;
-                    }
-                    if (r < 0 || in.rom[r] || in.pkg[r < R_COLOR ? 0 : 1] != P_GOOD) continue;
+                    if (zip) { zip_next(dh, &zd); r = rom_crc(zd.crc, zd.size); }
+                    else r = rom_scan(dh, st.size);
+                    if (r < 0 || r & RBAD || in.rom[r] || in.pkg[r < R_COLOR ? 0 : 1] != P_GOOD) continue;
                     in.rom[r] = 1;
                     strcpy(ch.file[r], path); ch.member[r] = zip ? m : ZIP_NONE;
                 }
@@ -429,7 +385,7 @@ dosver_esx:
     }
     flow_init(&f, &in, &ch);
     while (f.screen != S_QUIT) {
-        flow_view(&f, &v);
+        if (cs.ct) ch_view(); else flow_view(&f, &v);
         bar = v.bar;
         ui_draw(&v, bar);
         if (f.screen == S_WORK) {
@@ -464,23 +420,21 @@ dosver_esx:
             if (k == A_UP || k == A_DOWN) {
                 for (i = bar + (k == A_DOWN ? 1 : -1); i >= 0 && i < v.nitem && v.item[i].dim; i += (k == A_DOWN ? 1 : -1)) ;
                 if (i >= 0 && i < v.nitem) { bar = i; ui_draw(&v, bar); }
+                else if (cs.ct && ch_answer(k)) break;     /* past the first or last entry: the page turns */
                 continue;
             }
             if (k == A_ENTER && v.nitem) k = bar + 1;
             if (k >= 1 && k <= 9 && (k > v.nitem || v.item[k - 1].dim)) continue;
-            if (flow_answer(&f, k)) break;
+            if (cs.ct ? ch_answer(k) : flow_answer(&f, k)) break;
         }
-        if (f.want) {           /* the file chooser: not built yet.  TEST, browser=ok: it chooses the slot's standard file */
-            n = f.want - 1;
-            j = 0;
-#ifdef TEST
-            if (in.browser_ok) {
-                strcpy(ch.file[n], rom_file[n]); ch.member[n] = ZIP_NONE; ch.kept[n] = 0;
-                j = 1;
+        if (cs.ct && cs.out) {  /* the file chooser is over: the ROMs it took go on to the flow, the slot asked for last */
+            if (cs.out == CH_QUIT) f.screen = S_QUIT;
+            else {
+                for (n = 0; n < R_COUNT; n++) if (n != cs.r && cs.taken >> n & 1) flow_rom(&f, n, 1);
+                flow_rom(&f, cs.r, cs.out == CH_DONE && cs.taken >> cs.r & 1);
             }
-#endif
-            flow_rom(&f, n, j);
-        }
+            cs.ct = 0;
+        } else if (f.want && !cs.ct) ch_open(&ch, f.want - 1);
     }
     ZXN_WRITE_REG(REG_MMU3, mmu3);
     return 0;

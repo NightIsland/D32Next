@@ -48,7 +48,6 @@ struct inputs {
     unsigned char rom[R_COUNT]; /* C7: set or found */
     int work;                   /* how stage 4 ends */
     int undo_fails;             /* an undo (BREAK-Yes or failure) fails */
-    int browser_ok;             /* TEST: the placeholder file chooser returns the slot's standard file (1) or nothing (0) */
 };
 
 /* the job of a core */
@@ -90,7 +89,7 @@ struct item { char pre[34]; char text[34]; unsigned char dim; };
 struct view {
     char title[96];
     char body[700];             /* paragraphs separated by \n; wrapped by the screen code */
-    struct item item[8];
+    struct item item[9];
     unsigned char nitem, bar;   /* bar: the item (0-based) the highlight starts on */
     const char *footer;
 };
@@ -110,9 +109,10 @@ struct flow {
 void flow_init(struct flow *f, const struct inputs *in, struct choice *ch);
 /* an answer (1-9, A_ENTER, A_DELETE, A_BREAK, A_ANY); 0 = nothing happened */
 int flow_answer(struct flow *f, int a);
-/* the file chooser's answer for ROM slot r (f->want - 1): ok = 1: it wrote the slot's source into ch->rom[r] (only
-   then; for another slot it filled too, e.g. the other Dragon 64 ROM, it calls flow_rom again); ok = 0: nothing
-   chosen, nothing changes.  On 3d-3f a chosen file goes on to the next screen */
+/* the file chooser's answer (chooser.h) for ROM slot r: ok = 1: it wrote the slot's source into ch->file, member and
+   kept (only then).  Call it for every other slot the chooser filled first (e.g. the other Dragon 64 ROM, or each ROM
+   "Use this folder" found: they only set use), the slot asked for (f->want - 1) last: it ends the chooser (ok = 0:
+   nothing chosen for it, nothing else changes; on 3d-3f a chosen file goes on to the next screen) */
 void flow_rom(struct flow *f, int r, int ok);
 int flow_event(struct flow *f, int ev);          /* EV_DONE / EV_FAIL on screen 4 */
 void flow_view(const struct flow *f, struct view *v);

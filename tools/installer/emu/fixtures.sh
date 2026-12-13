@@ -47,3 +47,22 @@ z = zipfile.ZipFile(sys.argv[2], "w", zipfile.ZIP_DEFLATED)
 for n in ("d64_1.rom", "ddos10.rom"): z.write(sys.argv[1] + "/" + n, n)
 z.close()
 PY
+# DEST/ch-tree: folders for the file chooser walks (23-chooser-*), copied beside INSTALL.NEX (the folder the chooser opens in):
+#   ROMS: every ROM, BAD.ROM (16 KiB, no known CRC, no ROM content), EIGHT.ROM (8 KiB), ROMS.ZIP (d64_1, ddos10, bas13), NOTES.TXT (not listed), DEEP/X.ROM
+#   SWAP: the Dragon 64 pair; MANY: 20 small files (paging); LONGFOLDER1/LONGFOLDER2/LONGFOLDER3: a path over 39 characters
+t=$d/ch-tree; mkdir -p "$t/ROMS/DEEP" "$t/SWAP" "$t/MANY" "$t/LONGFOLDER1/LONGFOLDER2/LONGFOLDER3/DEEPER"
+for n in d32 d64_1 d64_2 ddos10 bas13 extbas11 disk11; do cp "$r/$n.rom" "$t/ROMS/"; done
+python3 -I - "$r" "$t" <<'PY'
+import sys, zipfile, os
+r, t = sys.argv[1:]
+open(t + "/ROMS/BAD.ROM", "wb").write(bytes((i * 31 + 7) & 0x7F for i in range(16384)))
+open(t + "/ROMS/EIGHT.ROM", "wb").write(bytes((i * 17 + 3) & 255 for i in range(8192)))
+open(t + "/ROMS/NOTES.TXT", "w").write("not a ROM\n")
+open(t + "/ROMS/DEEP/X.ROM", "wb").write(open(r + "/d32.rom", "rb").read())
+z = zipfile.ZipFile(t + "/ROMS/ROMS.ZIP", "w", zipfile.ZIP_DEFLATED)
+for n in ("d64_1.rom", "ddos10.rom", "bas13.rom"): z.write(r + "/" + n, n)
+z.close()
+for n in ("d64_1.rom", "d64_2.rom"): open(t + "/SWAP/" + n.upper(), "wb").write(open(r + "/" + n, "rb").read())
+for i in range(20): open(t + "/MANY/F%02d.ROM" % i, "wb").write(bytes([i]) * 100)
+open(t + "/LONGFOLDER1/LONGFOLDER2/LONGFOLDER3/ABCDEFGH.ROM", "wb").write(open(r + "/d32.rom", "rb").read())
+PY

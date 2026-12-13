@@ -15,6 +15,10 @@ int jf_write(int h, const void *buf, unsigned n);
 int jf_seek(int h, long pos);                            /* from the start */
 void jf_close(int h);
 int jf_exists(const char *path);                         /* 1 if the file or folder exists */
+long jf_size(int h);                                     /* the size of an open file */
+int jf_dopen(const char *dir);                           /* a folder to list: a handle (>= 0) or -1 */
+int jf_dnext(int h, char *name, int *isdir);             /* the next entry (not . or ..; name <= 13 characters): 1; no more: 0 */
+void jf_dclose(int h);
 int jf_first(const char *dir, char *name, int *isdir);   /* the first entry (not . or ..): 1; empty: 0; no such folder: -1 */
 int jf_rename(const char *from, const char *to);
 int jf_unlink(const char *path);

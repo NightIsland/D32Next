@@ -10,9 +10,9 @@
 
 static const char *const cn[2] = { "dragon", "coco" };
 static const char *const base[3] = { "C:/machines/", JDIR "/old/", JDIR "/new/" };   /* where: 0 core folder, 1 old, 2 new */
-#define rec (W->jrec)
-#define pa (W->jpa)
-#define pb (W->jpb)
+#define rec ((char *)WIN_AT(jrec))
+#define pa ((char *)WIN_AT(jpa))
+#define pb ((char *)WIN_AT(jpb))
 static int isd;
 
 /* the path of <name> (blank: the folder) in the core folder (0), old/ (1) or new/ (2) */

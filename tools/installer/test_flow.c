@@ -9,7 +9,7 @@ static struct inputs in;
 static struct flow f;
 static struct choice ch;
 static struct view v;
-static int count, fails;
+static int count, fails, bok;      /* bok: the file chooser (a stand-in here) returns the slot's standard file (1) or nothing (0) */
 static int seen[S_COUNT];
 
 /* the happy path: both packages good, nothing installed, space, Dragon 32 +
@@ -18,7 +18,7 @@ static void setup(void)
 {
     int i;
     memset(&in, 0, sizeof in);
-    in.os_ok = in.machines = in.browser_ok = 1;
+    in.os_ok = in.machines = bok = 1;
     strcpy(in.osver, "2.10a");
     strcpy(in.ver, "1.2");
     strcpy(in.instver[0], "1.1"); strcpy(in.instver[1], "1.1");
@@ -40,8 +40,8 @@ static void keys(const char *k)
                          *k == 'a' ? A_ANY : *k - '0');
         if (f.want) {           /* the placeholder file chooser: the slot's standard file, or nothing */
             int r = f.want - 1;
-            if (in.browser_ok) { strcpy(ch.file[r], rom_file[r]); ch.member[r] = ZIP_NONE; ch.kept[r] = 0; }
-            flow_rom(&f, r, in.browser_ok);
+            if (bok) { strcpy(ch.file[r], rom_file[r]); ch.member[r] = ZIP_NONE; ch.kept[r] = 0; }
+            flow_rom(&f, r, bok);
         }
         seen[f.screen] = 1;
     }
@@ -168,7 +168,7 @@ int main(void)
     setup(); keys("eeb"); SCR("quit?"); keys("2"); SCR("3a"); keys("b1"); SCR("quit");              /* BREAK */
     /* each core in turn: newer: 3b; ROMs missing: 3c/3d; then 4 */
     setup(); in.inst[0] = in.inst[1] = I_NEWER; strcpy(in.instver[0], "1.3"); strcpy(in.instver[1], "1.3"); strcpy(in.instver[1], "1.3"); memset(in.rom, 0, sizeof in.rom); flow_init(&f, &in, &ch); keys("ee3");
-    SCR("3b"); HAS("v1.3 of Dragon 32/64"); keys("1"); SCR("3c"); in.browser_ok = 1; keys("1"); keys("5"); SCR("3b"); HAS("v1.3 of Tandy CoCo 1/2");
+    SCR("3b"); HAS("v1.3 of Dragon 32/64"); keys("1"); SCR("3c"); bok = 1; keys("1"); keys("5"); SCR("3b"); HAS("v1.3 of Tandy CoCo 1/2");
     keys("1"); SCR("3d");
 
     /* ---- 3b: replace a newer version ---- */
@@ -196,7 +196,7 @@ int main(void)
     keys("5"); SCR("4");                                /* Done, no CoCo ROMs needed */
     setup(); in.pkg[1] = P_NONE; memset(in.rom, 0, sizeof in.rom); in.rom[R_COLOR] = 1; flow_init(&f, &in, &ch); keys("ee23"); MENU(" 1 BASIC ROM   needed   not set| 2 BASIC ROM 1 d64_1.rom| 3 BASIC ROM 2 d64_2.rom| 4 DragonDOS   optional not set| 5 Done");
     setup(); in.pkg[1] = P_NONE; memset(in.rom, 0, sizeof in.rom); in.rom[R_COLOR] = 1; flow_init(&f, &in, &ch); keys("ee2"); MENU(" 1 BASIC ROM   needed   not set| 2 BASIC ROM 1 d64_1.rom| 3 BASIC ROM 2 needed   not set| 4 DragonDOS   optional not set"); /* ROM 1 alone: not complete */
-    setup(); in.pkg[1] = P_NONE; memset(in.rom, 0, sizeof in.rom); in.rom[R_COLOR] = 1; in.browser_ok = 0; flow_init(&f, &in, &ch); keys("ee1"); SCR("3c"); keys("5"); SCR("3c"); /* SPACE/BREAK in the Browser: nothing changed */
+    setup(); in.pkg[1] = P_NONE; memset(in.rom, 0, sizeof in.rom); in.rom[R_COLOR] = 1; bok = 0; flow_init(&f, &in, &ch); keys("ee1"); SCR("3c"); keys("5"); SCR("3c"); /* SPACE/BREAK in the Browser: nothing changed */
     MENU(" 1 BASIC ROM   needed   not set| 2 BASIC ROM 1 needed   not set| 3 BASIC ROM 2 needed   not set| 4 DragonDOS   optional not set");
     setup(); in.pkg[1] = P_NONE; memset(in.rom, 0, sizeof in.rom); in.rom[R_D64A] = in.rom[R_D64B] = 1; flow_init(&f, &in, &ch); keys("ee"); SCR("4"); /* a found machine: 3c skipped */
     setup(); memset(in.rom, 0, sizeof in.rom); flow_init(&f, &in, &ch); keys("ee3"); keys("15"); SCR("3d"); /* CoCo's screens follow */
@@ -221,7 +221,7 @@ int main(void)
     setup(); in.pkg[0] = P_NONE; in.rom[R_COLOR] = in.rom[R_EXT] = in.rom[R_DISK] = 0; flow_init(&f, &in, &ch); keys("eed"); SCR("2");                       /* 3d DELETE */
     setup(); in.pkg[0] = P_NONE; in.rom[R_COLOR] = in.rom[R_EXT] = in.rom[R_DISK] = 0; flow_init(&f, &in, &ch); keys("ee11d"); SCR("3e");                    /* 3f DELETE -> 3e */
     setup(); in.pkg[0] = P_NONE; in.rom[R_COLOR] = in.rom[R_EXT] = in.rom[R_DISK] = 0; flow_init(&f, &in, &ch); keys("ee1d"); SCR("3d");                      /* 3e DELETE -> 3d */
-    setup(); in.pkg[0] = P_NONE; in.rom[R_COLOR] = in.rom[R_EXT] = in.rom[R_DISK] = 0; in.browser_ok = 0; flow_init(&f, &in, &ch); keys("ee1"); SCR("3d");   /* Browser left: stay */
+    setup(); in.pkg[0] = P_NONE; in.rom[R_COLOR] = in.rom[R_EXT] = in.rom[R_DISK] = 0; bok = 0; flow_init(&f, &in, &ch); keys("ee1"); SCR("3d");   /* Browser left: stay */
     setup(); in.pkg[0] = P_NONE; in.rom[R_COLOR] = in.rom[R_EXT] = in.rom[R_DISK] = 0; flow_init(&f, &in, &ch); keys("ee2"); SCR("3d");
     setup(); in.pkg[0] = P_NONE; in.rom[R_COLOR] = in.rom[R_EXT] = in.rom[R_DISK] = 0; flow_init(&f, &in, &ch); keys("ee1b"); SCR("quit?"); keys("2"); SCR("3e"); keys("b1"); SCR("quit");
     /* a ROM found by C7: its screen is skipped */
@@ -284,7 +284,7 @@ int main(void)
     /* 3c: a chosen file ends up in the struct; rows can be chosen again (replaced); Done -> 4 */
     setup(); in.pkg[1] = P_NONE; memset(in.rom, 0, sizeof in.rom); flow_init(&f, &in, &ch); keys("ee14"); USE(R_D32, 1); USE(R_DDOS, 1); USE(R_D64A, 0); keys("5"); SCR("4"); JOBS(JOB_INSTALL, JOB_NONE);
     USE(R_D32, 1); USE(R_DDOS, 1); USE(R_D64A, 0); USE(R_COLOR, 0); FILE_(R_D32, "d32.rom"); MEMBER(R_D32, ZIP_NONE);
-    setup(); in.pkg[1] = P_NONE; memset(in.rom, 0, sizeof in.rom); flow_init(&f, &in, &ch); keys("ee1"); strcpy(ch.file[R_D32], "other.rom"); in.browser_ok = 0; keys("1"); SCR("3c");
+    setup(); in.pkg[1] = P_NONE; memset(in.rom, 0, sizeof in.rom); flow_init(&f, &in, &ch); keys("ee1"); strcpy(ch.file[R_D32], "other.rom"); bok = 0; keys("1"); SCR("3c");
     FILE_(R_D32, "other.rom"); keys("5"); SCR("4");                      /* a chooser that returns nothing leaves the row as it was */
     /* 3c: ROMs found by C7 stay with their source (file, zip member, kept) */
     setup(); in.pkg[1] = P_NONE; in.rom[R_D32] = 0; in.rom[R_D64A] = in.rom[R_D64B] = 1; strcpy(ch.file[R_D64A], "roms.zip"); ch.member[R_D64A] = 5; strcpy(ch.file[R_D64B], "roms.zip"); ch.member[R_D64B] = 6;
@@ -309,7 +309,9 @@ int main(void)
     /* Skip drops what an earlier pass chose: Disk BASIC only after Extended BASIC */
     setup(); in.pkg[0] = P_NONE; in.rom[R_COLOR] = in.rom[R_EXT] = in.rom[R_DISK] = 0; flow_init(&f, &in, &ch); keys("ee11d"); SCR("3e"); keys("2"); SCR("4"); USE(R_EXT, 0); USE(R_DISK, 0); HAS("Setting up ROM files");
     setup(); in.pkg[0] = P_NONE; in.rom[R_COLOR] = in.rom[R_EXT] = in.rom[R_DISK] = 0; flow_init(&f, &in, &ch); keys("ee11"); keys("d"); keys("1"); SCR("3f"); keys("2"); SCR("4"); USE(R_EXT, 1); USE(R_DISK, 0); /* 3f: Skip after DELETE: only Disk BASIC dropped */
-    setup(); in.pkg[0] = P_NONE; in.rom[R_EXT] = 0; in.rom[R_DISK] = 1; flow_init(&f, &in, &ch); keys("ee2"); SCR("4"); USE(R_EXT, 0); USE(R_DISK, 1);       /* 3e skipped: what C7 found for Disk BASIC stays */
+    setup(); in.pkg[0] = P_NONE; in.rom[R_EXT] = 0; in.rom[R_DISK] = 1; flow_init(&f, &in, &ch); keys("ee2"); SCR("4"); USE(R_EXT, 0); USE(R_DISK, 0);       /* 3e skipped: a Disk BASIC C7 found is not set up without Extended BASIC */
+    setup(); in.pkg[0] = P_NONE; in.rom[R_EXT] = 0; in.rom[R_DISK] = 1; ch.kept[R_DISK] = 1; flow_init(&f, &in, &ch); keys("ee2"); SCR("4"); USE(R_EXT, 0); USE(R_DISK, 1);   /* ... unless it is already set in d32next.cfg */
+    setup(); in.pkg[0] = P_NONE; in.rom[R_EXT] = 1; in.rom[R_DISK] = 1; flow_init(&f, &in, &ch); keys("ee"); SCR("4"); USE(R_EXT, 1); USE(R_DISK, 1);       /* with Extended BASIC found it is set up */
     /* 3d skipped (Color BASIC found): DELETE from 3e goes to the screen before, not to 3d */
     setup(); in.pkg[0] = P_NONE; in.rom[R_EXT] = in.rom[R_DISK] = 0; flow_init(&f, &in, &ch); keys("ee"); SCR("3e"); keys("d"); SCR("2");
     setup(); in.inst[0] = I_NEWER; strcpy(in.instver[0], "1.3"); in.rom[R_D32] = 0; in.rom[R_EXT] = in.rom[R_DISK] = 0; in.rom[R_COLOR] = 0; flow_init(&f, &in, &ch);
@@ -381,7 +383,7 @@ int main(void)
         in.space = (seed >> 16) % 5; in.journal = (seed >> 20) % 12 ? J_NONE_FOUND : (seed >> 24) % 4; in.os_ok = (seed >> 28) % 12 != 0;
         seed = seed * 1103515245u + 12345u;
         for (i = 0; i < R_COUNT; i++) in.rom[i] = (seed >> (16 + i)) & 1;
-        in.browser_ok = (seed >> 25) % 6 != 0; in.work = (seed >> 27) % 5; in.undo_fails = (seed >> 30) & 1;
+        bok = (seed >> 25) % 6 != 0; in.work = (seed >> 27) % 5; in.undo_fails = (seed >> 30) & 1;
         flow_init(&f, &in, &ch);
         keys("e");
         for (n = 0; n < 40 && f.screen != S_QUIT; n++) {
@@ -434,7 +436,7 @@ int main(void)
             else flow_answer(&f, v.nitem ? 1 + (seed >> 20) % v.nitem : A_ENTER);
             if (f.want) {               /* the chooser: the slot's standard file, or nothing */
                 strcpy(ch.file[f.want - 1], rom_file[f.want - 1]);
-                flow_rom(&f, f.want - 1, in.browser_ok);
+                flow_rom(&f, f.want - 1, bok);
             }
         }
         seen[f.screen] = 1;

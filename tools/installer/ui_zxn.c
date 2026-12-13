@@ -14,7 +14,7 @@ extern unsigned char font_8x8_clairsys[];
 #define BARATTR 0x38
 #define DIMATTR 0x01
 
-static unsigned char itemrow[8];
+static unsigned char itemrow[9];
 
 void ui_init(void)
 {

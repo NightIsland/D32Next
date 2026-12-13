@@ -5,8 +5,8 @@
 #include "journal.h"
 
 #include "winmap.h"
-#define st (W->jst)
-#define de (W->jde)
+#define st (*(struct esx_stat *)WIN_AT(jst))
+#define de (*(struct esx_dirent *)WIN_AT(jde))
 
 int jf_open(const char *path, int mode)
 {
@@ -46,22 +46,42 @@ int jf_exists(const char *path)
     return !errno;
 }
 
-int jf_first(const char *dir, char *name, int *isdir)
+long jf_size(int h)
+{
+    esx_f_fstat(h, &st);
+    return st.size;
+}
+
+int jf_dopen(const char *dir)
 {
     unsigned char h;
-    int r = 0;
 
     errno = 0;
     h = esx_f_opendir(dir);
-    if (errno) return -1;
-    while (!r && esx_f_readdir(h, &de)) {
+    return errno ? -1 : h;
+}
+
+int jf_dnext(int h, char *name, int *isdir)
+{
+    while (esx_f_readdir(h, &de)) {
         if (de.name[0] == '.' && de.name[1] <= '.') continue;     /* . and .. */
-        strncpy(name, de.name, 30);
-        name[30] = 0;
+        strncpy(name, de.name, 13);
+        name[13] = 0;
         *isdir = de.attr & ESX_DIR_A_DIR ? 1 : 0;
-        r = 1;
+        return 1;
     }
-    esx_f_close(h);
+    return 0;
+}
+
+void jf_dclose(int h) { esx_f_close(h); }
+
+int jf_first(const char *dir, char *name, int *isdir)
+{
+    int h = jf_dopen(dir), r;
+
+    if (h < 0) return -1;
+    r = jf_dnext(h, name, isdir);
+    jf_dclose(h);
     return r;
 }
 
