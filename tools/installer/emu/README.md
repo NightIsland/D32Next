@@ -63,3 +63,14 @@ Real C7 (ROM files; scenario c4.tst, no `roms=`, `F0=5000`; ROM fixtures are nev
 - shots/16-c7-zip.png: only roms.zip (not a D32Next package; members matched by directory size + CRC): "Dragon 64, DragonDOS" / "Ext. BASIC, Disk BASIC".
 - shots/16-c7-unk.png: bit-changed copies (unknown CRC) of every ROM: all recognised by content (DK/EX start, reset vector, "COLOR" text, FF 06 = Dragon 64 ACIA; reset vector >= $C000 = Dragon 64 ROM 2).
 - shots/16-c7-cfg.png: machines/dragon + coco folders with d32next.cfg naming the files; CoCo dos= empty but disk11.rom in the folder is found too.
+
+Real C3 (journal; 13 Dec). The esxDOS stand-in serves a HOST directory as C: (the per-run copy OUT/w; the SD card image is never read or written
+by these walks), read-only unless `WRITABLE=1` (run.sh passes --esxdos-stub-writable). Fixtures: `python3 -I emu/c3fix.py finished|unfinished|undofails DIR`
+(journal.txt in the 20-byte records of journal.c, plus the files); scenario os=ok machines=yes dragon=good coco=none dragon_inst=none coco_inst=none
+space=both work=ok (no journal=); `EXTRA="<fixture>/*" WRITABLE=1 F0=700 OUT=... sh emu/run.sh SCEN enter`; inspect OUT/w afterwards.
+- shots/17-c3-none.png: no tmp folder: no line, tmp not created. 17-c3-finished.png: journal ends with `end`: folder deleted, the new core3.bit stays, no line.
+- shots/17-c3-unfinished.png: "Restored Dragon 32/64 1.1 ok". Afterwards in OUT/w: core3.bit, d32mon.bin, d32next.cfg are the OLD contents, the added newdir is gone,
+  keep.txt (the user's) is there, tmp/d32next is gone (tmp stays).
+- shots/17-c3-undofails.png: core folder missing, so the old file cannot go back: stop text "An earlier install did not finish and could not be undone...", journal and old/ kept,
+  the record that was undone first is marked `-`. shots/17-c3-undofails-rerun.png: with machines/dragon made, the next start finishes it (core3.bit back, folder deleted).
+- shots/18-work-page-c4.png: real C4 with the CRC tables in the work page (page 80 in slot 3) and the regenerated pkgsums.h: "Packages: Dragon, CoCo ok". 13-crc-selftest-workpage.png: crctest=1 PASS.

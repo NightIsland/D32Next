@@ -72,3 +72,6 @@
   shows NextZXOS's welcome screen. Keys: --delayed-keypress-frames N KEY;
   scripts (.jds): --script, with asserts on memory and on C variables via
   a z88dk -debug map (USAGE.md "SCRIPTING").
+
+JNext install note (13 Dec): `apt-get install -y ./jnext_*.deb` needs its Qt6 dependency debs, now all in ref/debs; offline (no network) install with `cd ref/debs && apt-get install -y ./*.deb`
+(the whole list). After the card is restored run the headless boot check once: it builds ~/.jnext/sdcard/jnext-sdcard.img (run.sh needs it).
