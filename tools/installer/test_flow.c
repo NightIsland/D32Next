@@ -64,6 +64,12 @@ static void fail(const char *what, int line, const char *got, const char *want)
 #define HAS(s) do { count++; flow_view(&f, &v); if (!strstr(v.title, s) && !strstr(v.body, s)) fail("text", __LINE__, v.body, s); } while (0)
 #define HASNOT(s) do { count++; flow_view(&f, &v); if (strstr(v.title, s) || strstr(v.body, s)) fail("text absent", __LINE__, v.body, s); } while (0)
 
+/* the choice struct: cores' jobs, a ROM slot's use flag and file, kept flag */
+#define JOBS(d, c) do { count++; if (ch.job[0] != (d) || ch.job[1] != (c)) fail("choice.job", __LINE__, f.screen == S_WORK ? "4" : flow_name(f.screen), "jobs"); } while (0)
+#define USE(r, w) do { count++; if (ch.use[r] != (w)) fail("choice.use", __LINE__, rom_file[r], (w) ? "set" : "not set"); } while (0)
+#define FILE_(r, s) do { count++; if (strcmp(ch.file[r], s)) fail("choice.file", __LINE__, ch.file[r], s); } while (0)
+#define MEMBER(r, m) do { count++; if (ch.member[r] != (m)) fail("choice.member", __LINE__, rom_file[r], "member"); } while (0)
+
 static const char *M_YN = "1 Yes|2 No";
 
 int main(void)
@@ -228,6 +234,117 @@ int main(void)
     setup(); memset(in.rom, 0, sizeof in.rom); flow_init(&f, &in, &ch); keys("ee3"); SCR("3c"); keys("15"); SCR("3d");
     setup(); memset(in.rom, 0, sizeof in.rom); flow_init(&f, &in, &ch); keys("ee3"); SCR("3c"); keys("15d"); SCR("3c");
 
+
+    /* ---- the choices: the struct the work stage reads (flow.h) ---- */
+    /* 3a: each answer puts its core(s) and job in ch.job */
+    setup(); in.inst[0] = I_OLDER; flow_init(&f, &in, &ch); keys("ee1"); SCR("4"); JOBS(JOB_UPDATE, JOB_NONE);
+    setup(); in.inst[0] = I_OLDER; flow_init(&f, &in, &ch); keys("ee2"); SCR("4"); JOBS(JOB_NONE, JOB_INSTALL);
+    setup(); in.inst[0] = I_OLDER; flow_init(&f, &in, &ch); keys("ee3"); SCR("4"); JOBS(JOB_UPDATE, JOB_INSTALL);
+    setup(); in.inst[0] = I_SAME_DIFFERS; in.inst[1] = I_SAME_DIFFERS; flow_init(&f, &in, &ch); keys("ee3"); JOBS(JOB_REPAIR, JOB_REPAIR);
+    setup(); in.inst[0] = I_SAME_OK; in.rom[R_D32] = 0; flow_init(&f, &in, &ch); keys("ee1"); SCR("3c"); keys("15"); SCR("4"); JOBS(JOB_ROMS, JOB_NONE); /* a core whose only job is ROMs */
+    setup(); in.space = SP_COCO; flow_init(&f, &in, &ch); keys("ee"); SCR("4"); JOBS(JOB_NONE, JOB_INSTALL);                 /* no menu of one: the core that fits */
+    /* 3a: a core that is not chosen takes none of its ROMs along; the chosen core's stay */
+    setup(); keys("ee1"); JOBS(JOB_INSTALL, JOB_NONE); USE(R_D32, 1); USE(R_DDOS, 1); USE(R_COLOR, 0); USE(R_EXT, 0); USE(R_DISK, 0);
+    setup(); keys("ee2"); JOBS(JOB_NONE, JOB_INSTALL); USE(R_D32, 0); USE(R_DDOS, 0); USE(R_COLOR, 1); USE(R_EXT, 1); USE(R_DISK, 1);
+    setup(); keys("ee3"); USE(R_D32, 1); USE(R_COLOR, 1); USE(R_DISK, 1);
+    setup(); in.rom[R_D32] = 0; flow_init(&f, &in, &ch); keys("ee11d"); SCR("3a"); keys("2"); SCR("4"); JOBS(JOB_NONE, JOB_INSTALL); USE(R_D32, 0); /* a Dragon ROM chosen, then CoCo only: the Dragon's ROM is not for the work */
+    /* 3a: the order of the screens for each answer: newer 3b, ROMs 3c/3d, then 4 */
+    setup(); in.inst[0] = in.inst[1] = I_NEWER; strcpy(in.instver[0], "1.3"); strcpy(in.instver[1], "1.4"); in.rom[R_D32] = in.rom[R_COLOR] = 0; flow_init(&f, &in, &ch);
+    keys("ee1"); SCR("3b"); HAS("v1.3 of Dragon"); keys("1"); SCR("3c"); keys("15"); SCR("4");
+    setup(); in.inst[0] = in.inst[1] = I_NEWER; strcpy(in.instver[0], "1.3"); strcpy(in.instver[1], "1.4"); in.rom[R_D32] = in.rom[R_COLOR] = in.rom[R_EXT] = in.rom[R_DISK] = 0; flow_init(&f, &in, &ch);
+    keys("ee2"); SCR("3b"); HAS("v1.4 of Tandy CoCo 1/2"); keys("1"); SCR("3d"); keys("1"); SCR("3e"); keys("2"); SCR("4");
+    setup(); in.inst[0] = in.inst[1] = I_NEWER; strcpy(in.instver[0], "1.3"); strcpy(in.instver[1], "1.4"); in.rom[R_D32] = in.rom[R_COLOR] = in.rom[R_EXT] = in.rom[R_DISK] = 0; flow_init(&f, &in, &ch);
+    keys("ee3"); SCR("3b"); keys("1"); SCR("3c"); keys("15"); SCR("3b"); HAS("v1.4 of Tandy"); keys("1"); SCR("3d"); keys("1"); SCR("3e"); keys("1"); SCR("3f"); keys("1"); SCR("4");
+    /* 3b: Yes = replace (JOB_NEWER), No = left out; the other core goes on */
+    setup(); in.inst[0] = I_NEWER; strcpy(in.instver[0], "1.3"); flow_init(&f, &in, &ch); keys("ee1"); SCR("3b"); keys("1"); SCR("4"); JOBS(JOB_NEWER, JOB_NONE);
+    setup(); in.inst[0] = I_NEWER; strcpy(in.instver[0], "1.3"); flow_init(&f, &in, &ch); keys("ee3"); SCR("3b"); keys("2"); SCR("4"); JOBS(JOB_NONE, JOB_INSTALL);
+    setup(); in.inst[0] = I_NEWER; strcpy(in.instver[0], "1.3"); flow_init(&f, &in, &ch); keys("ee3"); keys("1"); SCR("4"); JOBS(JOB_NEWER, JOB_INSTALL);
+    setup(); in.inst[0] = in.inst[1] = I_NEWER; strcpy(in.instver[0], "1.3"); strcpy(in.instver[1], "1.4"); flow_init(&f, &in, &ch); keys("ee3"); SCR("3b"); keys("2"); SCR("3b"); HAS("v1.4 of Tandy"); keys("1"); SCR("4"); JOBS(JOB_NONE, JOB_NEWER);
+    setup(); in.inst[0] = in.inst[1] = I_NEWER; strcpy(in.instver[0], "1.3"); strcpy(in.instver[1], "1.4"); flow_init(&f, &in, &ch); keys("ee3"); keys("22"); SCR("2n"); /* No to both: nothing left to do */
+    setup(); in.inst[0] = I_NEWER; strcpy(in.instver[0], "1.3"); in.inst[1] = I_SAME_OK; flow_init(&f, &in, &ch); keys("ee2"); SCR("2n");   /* No to the only core */
+    /* 3b: DELETE back, then a different answer replaces the earlier one */
+    setup(); in.inst[0] = I_NEWER; strcpy(in.instver[0], "1.3"); flow_init(&f, &in, &ch); keys("ee3"); keys("1"); JOBS(JOB_NEWER, JOB_INSTALL);
+    setup(); in.inst[0] = I_NEWER; strcpy(in.instver[0], "1.3"); in.inst[1] = I_NEWER; strcpy(in.instver[1], "1.4"); in.rom[R_COLOR] = 0; flow_init(&f, &in, &ch);
+    keys("ee3"); keys("2"); SCR("3b"); keys("1"); SCR("3d"); keys("d"); SCR("3b"); keys("d"); SCR("3b"); HAS("v1.3 of Dragon"); keys("1"); SCR("3b"); keys("1"); SCR("3d"); /* back to Dragon's 3b: Yes this time */
+    keys("1"); keys("2"); SCR("4"); JOBS(JOB_NEWER, JOB_NEWER);
+    /* 3c: what the user sees for each ROM file: the file's name; a zip member shows the zip's */
+    setup(); in.pkg[1] = P_NONE; memset(in.rom, 0, sizeof in.rom); in.rom[R_D32] = 1; in.rom[R_DDOS] = 1; in.inst[0] = I_SAME_OK; flow_init(&f, &in, &ch);
+    keys("e"); SCR("2n");                                               /* a complete machine and no job: nothing to do, no 3c */
+    setup(); in.pkg[1] = P_NONE; memset(in.rom, 0, sizeof in.rom); in.rom[R_DDOS] = 1; strcpy(ch.file[R_DDOS], "C:/machines/dragon/DDOS10.ROM"); flow_init(&f, &in, &ch);
+    keys("ee"); SCR("3c"); MENU(" 1 BASIC ROM   needed   not set| 2 BASIC ROM 1 needed   not set| 3 BASIC ROM 2 needed   not set| 4 DragonDOS   DDOS10.ROM");
+    setup(); in.pkg[1] = P_NONE; memset(in.rom, 0, sizeof in.rom); in.rom[R_DDOS] = in.rom[R_D64A] = 1; strcpy(ch.file[R_DDOS], "roms.zip"); strcpy(ch.file[R_D64A], "a_very_long_file_name_of_a_rom_file.bin"); flow_init(&f, &in, &ch);
+    keys("ee"); SCR("3c"); flow_view(&f, &v); count++;
+    if (strcmp(v.item[1].text, " 2 BASIC ROM 1 a_very_long_file_") || strcmp(v.item[3].text, " 4 DragonDOS   roms.zip")) fail("3c names", __LINE__, v.item[1].text, " 2 BASIC ROM 1 a_very_long_file_");
+    setup(); in.pkg[1] = P_NONE; memset(in.rom, 0, sizeof in.rom); in.rom[R_D64B] = 1; strcpy(ch.file[R_D64B], "d64_2.rom"); flow_init(&f, &in, &ch);
+    keys("ee"); MENU(" 1 BASIC ROM   needed   not set| 2 BASIC ROM 1 needed   not set| 3 BASIC ROM 2 d64_2.rom| 4 DragonDOS   optional not set"); /* ROM 2 found: ROM 1 still needed */
+    /* 3c: "Done" needs a complete machine: Dragon 32 BASIC, or both Dragon 64 ROMs; DragonDOS alone is not enough */
+    setup(); in.pkg[1] = P_NONE; memset(in.rom, 0, sizeof in.rom); in.rom[R_D64B] = 1; flow_init(&f, &in, &ch); keys("ee5"); SCR("3c"); keys("2"); MENU(" 1 BASIC ROM   needed   not set| 2 BASIC ROM 1 d64_1.rom| 3 BASIC ROM 2 d64_2.rom| 4 DragonDOS   optional not set| 5 Done"); BAR(4);
+    setup(); in.pkg[1] = P_NONE; memset(in.rom, 0, sizeof in.rom); flow_init(&f, &in, &ch); keys("ee4"); keys("5"); SCR("3c"); count++; flow_view(&f, &v); if (v.nitem != 4) fail("Done offered with DragonDOS only", __LINE__, "5", "4 items");
+    /* 3c: a chosen file ends up in the struct; rows can be chosen again (replaced); Done -> 4 */
+    setup(); in.pkg[1] = P_NONE; memset(in.rom, 0, sizeof in.rom); flow_init(&f, &in, &ch); keys("ee14"); USE(R_D32, 1); USE(R_DDOS, 1); USE(R_D64A, 0); keys("5"); SCR("4"); JOBS(JOB_INSTALL, JOB_NONE);
+    USE(R_D32, 1); USE(R_DDOS, 1); USE(R_D64A, 0); USE(R_COLOR, 0); FILE_(R_D32, "d32.rom"); MEMBER(R_D32, ZIP_NONE);
+    setup(); in.pkg[1] = P_NONE; memset(in.rom, 0, sizeof in.rom); flow_init(&f, &in, &ch); keys("ee1"); strcpy(ch.file[R_D32], "other.rom"); in.browser_ok = 0; keys("1"); SCR("3c");
+    FILE_(R_D32, "other.rom"); keys("5"); SCR("4");                      /* a chooser that returns nothing leaves the row as it was */
+    /* 3c: ROMs found by C7 stay with their source (file, zip member, kept) */
+    setup(); in.pkg[1] = P_NONE; in.rom[R_D32] = 0; in.rom[R_D64A] = in.rom[R_D64B] = 1; strcpy(ch.file[R_D64A], "roms.zip"); ch.member[R_D64A] = 5; strcpy(ch.file[R_D64B], "roms.zip"); ch.member[R_D64B] = 6;
+    ch.kept[R_DDOS] = 1; flow_init(&f, &in, &ch); keys("ee"); SCR("4"); FILE_(R_D64A, "roms.zip"); MEMBER(R_D64A, 5); MEMBER(R_D64B, 6); USE(R_D64A, 1); USE(R_D64B, 1); USE(R_D32, 0); count++; if (!ch.kept[R_DDOS]) fail("kept flag", __LINE__, "0", "1");
+    HASNOT("Setting up ROM files\n\n");
+    /* 4: "Setting up ROM files" only when a ROM is to be copied; ROMs already set in d32next.cfg (kept) need none */
+    setup(); in.inst[0] = I_OLDER; in.pkg[1] = P_NONE; ch.kept[R_D32] = ch.kept[R_DDOS] = 1; flow_init(&f, &in, &ch); keys("ee"); SCR("4"); HASNOT("Setting up ROM files"); HAS("Tidying up");
+    setup(); in.inst[0] = I_OLDER; in.pkg[1] = P_NONE; ch.kept[R_D32] = 1; flow_init(&f, &in, &ch); keys("ee"); HAS("Setting up ROM files");
+    /* the chooser asked for the slot of the row (f.want); nothing changes until it answers */
+    setup(); in.pkg[1] = P_NONE; memset(in.rom, 0, sizeof in.rom); flow_init(&f, &in, &ch); keys("ee"); count++;
+    flow_answer(&f, 3); if (f.want != R_D64B + 1 || f.screen != S_DRAGON) fail("want 3c row 3", __LINE__, "?", "slot 2");
+    flow_rom(&f, R_D64B, 0); count++; if (f.want || ch.use[R_D64B]) fail("flow_rom cancel", __LINE__, "?", "nothing");
+    flow_answer(&f, 2); flow_rom(&f, R_D64A, 1); flow_rom(&f, R_D64B, 1); keys("5"); SCR("4");                    /* a chooser that fills two slots: ROM 1 and ROM 2 */
+    setup(); in.pkg[0] = P_NONE; in.rom[R_COLOR] = in.rom[R_EXT] = in.rom[R_DISK] = 0; flow_init(&f, &in, &ch); keys("ee"); SCR("3d"); flow_answer(&f, 1); count++;
+    if (f.want != R_COLOR + 1) fail("want 3d", __LINE__, "?", "Color");
+    flow_rom(&f, R_COLOR, 1); SCR("3e"); flow_answer(&f, 1); count++;
+    if (f.want != R_EXT + 1 || f.screen != S_EXT) fail("want 3e", __LINE__, "?", "Ext");
+    /* 3d-3f: the struct after each path */
+    setup(); in.pkg[0] = P_NONE; in.rom[R_COLOR] = in.rom[R_EXT] = in.rom[R_DISK] = 0; flow_init(&f, &in, &ch); keys("ee111"); SCR("4"); JOBS(JOB_NONE, JOB_INSTALL); USE(R_COLOR, 1); USE(R_EXT, 1); USE(R_DISK, 1); FILE_(R_DISK, "disk11.rom");
+    setup(); in.pkg[0] = P_NONE; in.rom[R_COLOR] = in.rom[R_EXT] = in.rom[R_DISK] = 0; flow_init(&f, &in, &ch); keys("ee112"); SCR("4"); USE(R_COLOR, 1); USE(R_EXT, 1); USE(R_DISK, 0);
+    setup(); in.pkg[0] = P_NONE; in.rom[R_COLOR] = in.rom[R_EXT] = in.rom[R_DISK] = 0; flow_init(&f, &in, &ch); keys("ee12"); SCR("4"); USE(R_COLOR, 1); USE(R_EXT, 0); USE(R_DISK, 0);
+    /* Skip drops what an earlier pass chose: Disk BASIC only after Extended BASIC */
+    setup(); in.pkg[0] = P_NONE; in.rom[R_COLOR] = in.rom[R_EXT] = in.rom[R_DISK] = 0; flow_init(&f, &in, &ch); keys("ee11d"); SCR("3e"); keys("2"); SCR("4"); USE(R_EXT, 0); USE(R_DISK, 0); HAS("Setting up ROM files");
+    setup(); in.pkg[0] = P_NONE; in.rom[R_COLOR] = in.rom[R_EXT] = in.rom[R_DISK] = 0; flow_init(&f, &in, &ch); keys("ee11"); keys("d"); keys("1"); SCR("3f"); keys("2"); SCR("4"); USE(R_EXT, 1); USE(R_DISK, 0); /* 3f: Skip after DELETE: only Disk BASIC dropped */
+    setup(); in.pkg[0] = P_NONE; in.rom[R_EXT] = 0; in.rom[R_DISK] = 1; flow_init(&f, &in, &ch); keys("ee2"); SCR("4"); USE(R_EXT, 0); USE(R_DISK, 1);       /* 3e skipped: what C7 found for Disk BASIC stays */
+    /* 3d skipped (Color BASIC found): DELETE from 3e goes to the screen before, not to 3d */
+    setup(); in.pkg[0] = P_NONE; in.rom[R_EXT] = in.rom[R_DISK] = 0; flow_init(&f, &in, &ch); keys("ee"); SCR("3e"); keys("d"); SCR("2");
+    setup(); in.inst[0] = I_NEWER; strcpy(in.instver[0], "1.3"); in.rom[R_D32] = 0; in.rom[R_EXT] = in.rom[R_DISK] = 0; in.rom[R_COLOR] = 0; flow_init(&f, &in, &ch);
+    keys("ee3"); SCR("3b"); keys("1"); SCR("3c"); keys("15"); SCR("3d"); keys("d"); SCR("3c"); keys("d"); SCR("3b"); keys("d"); SCR("3a"); keys("d"); SCR("2"); /* DELETE walks the screens back one at a time */
+    /* Settled: no menu of one */
+    setup(); in.space = SP_DRAGON; flow_init(&f, &in, &ch); keys("e"); SCR("2"); keys("e"); SCR("4");
+    setup(); in.inst[0] = I_SAME_OK; in.rom[R_COLOR] = 0; in.rom[R_EXT] = in.rom[R_DISK] = 1; flow_init(&f, &in, &ch); keys("ee"); SCR("3d");   /* one job: no 3a */
+    setup(); in.pkg[1] = P_NONE; in.inst[0] = I_NEWER; strcpy(in.instver[0], "1.3"); flow_init(&f, &in, &ch); keys("ee"); SCR("3b");
+    /* Settled: the optional CoCo ROMs only when the CoCo is set up for the first time */
+    setup(); in.pkg[0] = P_NONE; in.inst[1] = I_OLDER; in.rom[R_EXT] = in.rom[R_DISK] = 0; flow_init(&f, &in, &ch); keys("ee"); SCR("4");        /* an update: no 3e, no 3f */
+    setup(); in.pkg[0] = P_NONE; in.inst[1] = I_SAME_DIFFERS; in.rom[R_EXT] = in.rom[R_DISK] = 0; flow_init(&f, &in, &ch); keys("ee"); SCR("4"); /* a repair: none either */
+    setup(); in.pkg[0] = P_NONE; in.inst[1] = I_NEWER; strcpy(in.instver[1], "1.3"); in.rom[R_EXT] = in.rom[R_DISK] = 0; flow_init(&f, &in, &ch); keys("ee1"); SCR("4");
+    setup(); in.pkg[0] = P_NONE; in.inst[1] = I_OLDER; in.rom[R_COLOR] = in.rom[R_EXT] = in.rom[R_DISK] = 0; flow_init(&f, &in, &ch); keys("ee1"); SCR("3e"); /* no Color BASIC yet counts as a first set-up */
+    setup(); in.pkg[0] = P_NONE; in.inst[1] = I_SAME_OK; in.rom[R_COLOR] = in.rom[R_EXT] = in.rom[R_DISK] = 0; flow_init(&f, &in, &ch); keys("ee1"); SCR("3e");
+    /* Settled: Disk BASIC only after Extended BASIC (found or chosen) */
+    setup(); in.pkg[0] = P_NONE; in.rom[R_EXT] = 1; in.rom[R_DISK] = 0; flow_init(&f, &in, &ch); keys("ee"); SCR("3f");                          /* Ext. BASIC found */
+    setup(); in.pkg[0] = P_NONE; in.rom[R_EXT] = 0; in.rom[R_DISK] = 0; flow_init(&f, &in, &ch); keys("ee1"); SCR("3f");                          /* Ext. BASIC chosen */
+    setup(); in.pkg[0] = P_NONE; in.rom[R_EXT] = 0; in.rom[R_DISK] = 0; flow_init(&f, &in, &ch); keys("ee2"); SCR("4");                           /* skipped */
+    /* Settled: BREAK on every choice screen asks, No comes back, Yes quits; DELETE on the confirm = No */
+    {
+        static const char *go[6] = { "ee", "ee1", "ee11", "ee21", "ee211", "ee2111" };
+        static const char *sc[6] = { "3a", "3b", "3c", "3d", "3e", "3f" };
+        int s;
+        for (s = 0; s < 6; s++) {
+            setup(); memset(in.rom, 0, sizeof in.rom); in.inst[0] = in.inst[1] = I_NEWER; strcpy(in.instver[0], "1.3"); strcpy(in.instver[1], "1.3");
+            flow_init(&f, &in, &ch);
+            keys(go[s]); SCR(sc[s]);
+            n = f.screen;
+            keys("b"); SCR("quit?"); MENU(M_YN); BAR(1); keys("2"); count++;
+            if (f.screen != n) fail("BREAK, No", __LINE__, flow_name(f.screen), sc[s]);
+            keys("bd"); count++;
+            if (f.screen != n) fail("BREAK, DELETE", __LINE__, flow_name(f.screen), sc[s]);
+            keys("b1"); SCR("quit");
+        }
+    }
+
     /* ---- screen 4: work ---- */
     setup(); keys("ee1"); SCR("4"); HAS("Installing"); HAS("Unpacking Dragon 32/64"); HAS("Installing the core"); HAS("Tidying up"); HAS("Setting up ROM files");
     setup(); keys("ee1"); keys("d"); SCR("4");                                  /* no way back once the work started */
@@ -268,8 +385,23 @@ int main(void)
         keys("e");
         for (n = 0; n < 40 && f.screen != S_QUIT; n++) {
             struct flow g;
+            struct choice cs = ch;      /* the probes below share ch: put it back after */
             int moved = 0;
             seen[f.screen] = 1;
+            if (f.screen == S_WORK) {   /* the choice struct the work stage gets */
+                count++;
+                if (!ch.job[0] && !ch.job[1]) fail("work with no core", __LINE__, "4", "a core");
+                for (i = 0; i < 2; i++) {
+                    count += 3;
+                    if (ch.job[i] && (ch.job[i] != f.job[i] || !f.offer[i])) fail("job not the core's, or not offered", __LINE__, "4", "job");
+                    if (ch.job[i] == JOB_NEWER && in.inst[i] != I_NEWER) fail("replace without a newer version", __LINE__, "4", "newer");
+                    if (ch.job[i] && !(i ? ch.use[R_COLOR] : ch.use[R_D32] || (ch.use[R_D64A] && ch.use[R_D64B]))) fail("core in the run without its needed ROMs", __LINE__, "4", "ROMs");
+                }
+                for (i = 0; i < R_COUNT; i++) {
+                    count++;
+                    if (ch.use[i] && !ch.job[i < R_COLOR ? 0 : 1]) fail("ROM of a core that is not in the run", __LINE__, rom_file[i], "none");
+                }
+            }
             flow_view(&f, &v);
             if (v.nitem > 8 || (v.nitem && v.bar >= v.nitem)) fail("bar", __LINE__, flow_name(f.screen), "a bar on an item");
             for (i = 0; i < v.nitem; i++) {
@@ -280,6 +412,7 @@ int main(void)
             if (v.nitem) {              /* an item that is not offered cannot be chosen */
                 g = f; count++;
                 if (flow_answer(&g, v.nitem + 1) || g.screen != f.screen) fail("absent item chosen", __LINE__, flow_name(f.screen), "unchanged");
+                ch = cs;
             }
             for (j = 1; j <= A_ANY + 2 && !moved; j++) {
                 g = f;
@@ -288,6 +421,7 @@ int main(void)
                 else flow_answer(&g, j);
                 moved = g.screen != f.screen;
             }
+            ch = cs;
             count++;
             if (!moved) { fail("dead end", __LINE__, flow_name(f.screen), "a way forward or back"); break; }
             seed = seed * 1103515245u + 12345u;
@@ -297,6 +431,10 @@ int main(void)
             else if (j == 1) flow_answer(&f, A_BREAK);
             else if (j == 2 && v.nitem) flow_answer(&f, 1);
             else flow_answer(&f, v.nitem ? 1 + (seed >> 20) % v.nitem : A_ENTER);
+            if (f.want) {               /* the chooser: the slot's standard file, or nothing */
+                strcpy(ch.file[f.want - 1], rom_file[f.want - 1]);
+                flow_rom(&f, f.want - 1, in.browser_ok);
+            }
         }
         seen[f.screen] = 1;
     }
