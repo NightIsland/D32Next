@@ -1,0 +1,42 @@
+#!/bin/sh
+# fixtures.sh DEST : the card folders and ROM files the choice-screen walks (shots 19-22) copy beside INSTALL.NEX
+# (EXTRA="..." of run.sh).  ROMs come from the local ROM set (/home/claude/d32next/roms, never committed).
+#   DEST/inst-<d>-<c>/machines : what is installed; <d>, <c> = none | 11 (core.cfg + VERSION.TXT 1.1) | 12 | 99 (newer)
+#   DEST/rom-<set>/            : ROM files (set: all | d32 | d64 | ddos | color | coco | zip) to put beside INSTALL.NEX
+set -e
+d=${1:?dest}; r=${ROMS:-/home/claude/d32next/roms}
+rm -rf "${d:?}"; mkdir -p "$d"
+for dv in none 11 12 99; do for cv in none 11 12 99; do
+  m=$d/inst-$dv-$cv/machines; mkdir -p "$m"
+  for c in dragon:$dv coco:$cv; do
+    n=${c%%:*}; v=${c##*:}; [ "$v" = none ] && continue
+    mkdir -p "$m/$n"; echo "core=$n" >"$m/$n/core.cfg"
+    case $v in 11) ;; 12) echo 1.2 >"$m/$n/VERSION.TXT" ;; 99) echo 9.9 >"$m/$n/VERSION.TXT" ;; esac
+    [ $v = 11 ] && echo 1.1 >"$m/$n/VERSION.TXT"
+  done
+done; done
+mk() { mkdir -p "$d/rom-$1"; shift; for f in "$@"; do cp "$r/$f" "$d/rom-$s/"; done; }
+s=all;   mk all d32.rom d64_1.rom d64_2.rom ddos10.rom bas13.rom extbas11.rom disk11.rom
+s=d32;   mk d32 d32.rom
+s=d64;   mk d64 d64_1.rom d64_2.rom
+s=ddos;  mk ddos ddos10.rom
+s=color; mk color bas13.rom
+s=coco;  mk coco bas13.rom extbas11.rom disk11.rom
+#   DEST/inst-same-<c>/machines: the Dragon core as the package has it (same version, files match): c = none | same (CoCo too)
+#   DEST/inst-none-same/machines: only the CoCo core as the package has it
+z=${ZIPS:-/home/claude/inst-pkg}
+same() { python3 -I - "$1" "$2" "$z" <<'PY'
+import sys, zipfile, os
+dest, cores, z = sys.argv[1], sys.argv[2].split(","), sys.argv[3]
+for c in cores:
+    zf = zipfile.ZipFile("%s/D32Next-1.2-test-%s.zip" % (z, "Dragon" if c == "dragon" else "CoCo"))
+    for i in zf.infolist():
+        p = i.filename.split("/")
+        if len(p) == 3 and p[0] == "machines" and p[1] == c and p[2] and p[2] != "d32next.cfg":
+            os.makedirs(os.path.join(dest, "machines", c), exist_ok=True)
+            open(os.path.join(dest, "machines", c, p[2]), "wb").write(zf.read(i))
+PY
+}
+same "$d/inst-same-none" dragon
+same "$d/inst-same-same" dragon,coco
+same "$d/inst-none-same" coco

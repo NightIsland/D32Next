@@ -308,6 +308,7 @@ dosver_esx:
         in.space_need = nd[in.space_core];
         in.space_free = fr;
         if (fr >= nd[0] + nd[1]) in.space = SP_BOTH;
+        else if (fr >= nd[0] && fr >= nd[1]) in.space = SP_EITHER;      /* each fits alone, not both */
         else if (nd[0] && fr >= nd[0]) in.space = SP_DRAGON;
         else if (nd[1] && fr >= nd[1]) in.space = SP_COCO;
         else in.space = SP_NOTHING;
