@@ -618,6 +618,19 @@ one free slot.
   set (rule 3's dimmed items stay for future use).
 * DELETE on a Yes/No confirm means No; DELETE on screen 1 does nothing.
 
+## Settled while building the choice screens (inst10, 13 Dec)
+
+* The choices end in one struct, `struct choice` in flow.h (cores' jobs with JOB_NEWER = "Yes, replace it";
+  per ROM slot: use, kept (already set in d32next.cfg: nothing to copy), the source file and, for a zip, the
+  member number). The ROMs of a core that is not in the run are cleared on the way into screen 4.
+* The file chooser is called through `flow_rom` (f->want says which slot); until it is built the Next build's
+  placeholder returns "nothing chosen" (TEST: `browser=ok` returns the slot's standard file).
+* A set row on 3c shows the file's name (a zip member: the zip's name), cut at column 32.
+* Skip on 3e or 3f drops the Extended or Disk BASIC chosen earlier on those screens (after DELETE and back);
+  what C7 found stays (a found Disk BASIC with Extended BASIC skipped is kept as found: open question for the work stage).
+* C6: each core fits alone but not both = "Free space: one core only" and 3a without Both (it was never produced).
+* 2n lists only the cores that have no job left (a core not chosen is not "already installed").
+
 ## Decided (user, 8 Dec)
 
 * 1.2 is held for this installer.

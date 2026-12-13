@@ -178,6 +178,7 @@ int main(void)
     setup(); in.inst[0] = I_NEWER; strcpy(in.instver[0], "1.3"); in.inst[1] = I_SAME_OK; in.rom[R_D32] = 0; flow_init(&f, &in, &ch); keys("ee1"); SCR("3c"); /* Yes, ROMs missing */
     setup(); in.inst[0] = I_NEWER; strcpy(in.instver[0], "1.3"); in.inst[1] = I_SAME_OK; flow_init(&f, &in, &ch); keys("ee2"); SCR("2n");   /* No, nothing else to do */
     setup(); in.inst[0] = I_NEWER; strcpy(in.instver[0], "1.3"); in.inst[1] = I_SAME_OK; flow_init(&f, &in, &ch); keys("ee2"); HAS("Dragon 32/64 1.3 is already installed (newer)");
+    setup(); in.inst[0] = I_NEWER; strcpy(in.instver[0], "1.3"); flow_init(&f, &in, &ch); keys("ee1"); keys("2"); SCR("2n"); HAS("Dragon 32/64 1.3 is already installed (newer): left as it is."); HASNOT("Tandy"); /* the CoCo, not chosen and still to do, is not "already installed" */
     setup(); in.inst[0] = I_NEWER; strcpy(in.instver[0], "1.3"); flow_init(&f, &in, &ch); keys("ee3"); SCR("3b"); keys("2"); SCR("4"); HAS("Unpacking Tandy CoCo 1/2"); HASNOT("Unpacking Dragon"); /* No, the other core still to do */
     setup(); in.inst[0] = I_NEWER; strcpy(in.instver[0], "1.3"); flow_init(&f, &in, &ch); keys("ee1"); keys("3"); SCR("3b"); keys("1"); SCR("4"); /* both newer path via 3a: Dragon 3b, CoCo none */
     setup(); in.inst[0] = I_NEWER; strcpy(in.instver[0], "1.3"); in.inst[1] = I_SAME_OK; flow_init(&f, &in, &ch); keys("eed"); SCR("2");   /* DELETE: to 2 (single core) */

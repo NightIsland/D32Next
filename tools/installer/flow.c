@@ -328,7 +328,7 @@ void flow_view(const struct flow *f, struct view *v)
     case S_NOTHING:
         strcpy(v->title, "Nothing to do");
         for (c = 0; c < 2; c++) {
-            if (in->pkg[c] != P_GOOD) continue;
+            if (in->pkg[c] != P_GOOD || (f->job[c] && f->job[c] != JOB_NEWER)) continue;   /* a core that still has a job is not "already installed" */
             strcat(b, cname[c]);
             strcat(b, " "); strcat(b, in->inst[c] == I_NEWER ? in->instver[c] : in->ver);
             strcat(b, in->inst[c] == I_NEWER ? " is already installed (newer): left as it is.\n" :

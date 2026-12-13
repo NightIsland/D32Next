@@ -46,6 +46,7 @@ w 21-3c-done      $R "$ZD" - -    $F enter enter 1 4 5
 w 21-3c-cancel    $C "$ZD" - -                  $F enter enter 1 5
 w 21-3c-found     $R "$ZD" - rom-ddos           $F enter enter
 w 21-3c-found-d64 $R "$ZD" - rom-d64            $F enter enter
+w 21-3c-found-zip $R "$ZD" - rom-zip              $F enter enter
 w 21-3c-delete    $R "$ZD" - -    $F enter enter 1 DELETE
 w 21-3c-both      $R "$B" - -     $F enter enter 3 1 5
 w 21-3c-from3b    $R "$ZD" inst-99-none - $F enter enter 1 1

@@ -40,3 +40,10 @@ PY
 same "$d/inst-same-none" dragon
 same "$d/inst-same-same" dragon,coco
 same "$d/inst-none-same" coco
+# DEST/rom-zip/roms.zip: a zip that is not a D32Next package, with Dragon 64 ROM 1 and DragonDOS
+mkdir -p "$d/rom-zip"; python3 -I - "$r" "$d/rom-zip/roms.zip" <<'PY'
+import sys, zipfile
+z = zipfile.ZipFile(sys.argv[2], "w", zipfile.ZIP_DEFLATED)
+for n in ("d64_1.rom", "ddos10.rom"): z.write(sys.argv[1] + "/" + n, n)
+z.close()
+PY
