@@ -240,7 +240,10 @@ void flow_view(const struct flow *f, struct view *v)
                 reason = "This card has no machines folder, so the Next cannot start cores from it. Start the Next from the card you use for cores, then run the installer again.";
                 break;
             }
-            if (in->journal == J_UNFINISHED) { put(b, "Restored Dragon 32/64 ", 0); put(b, in->instver[0], 6); strcat(b, "ok\n"); }
+            if (in->journal == J_UNFINISHED) for (c = 0; c < 2; c++) if (in->jver[c][0]) {
+                put(b, c ? "Restored Tandy CoCo 1/2 " : "Restored Dragon 32/64 ", 0);
+                put(b, in->jver[c][0] == '-' ? "" : in->jver[c], c ? 4 : 6); strcat(b, "ok\n");
+            }
             if (in->journal == J_UNDO_FAILS) {
                 reason = "An earlier install did not finish and could not be undone. Details are in C:/tmp/d32next/journal.txt.";
                 break;

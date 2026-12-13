@@ -80,7 +80,8 @@ int main(void)
     /* C3: none/finished: no line; unfinished: restored line; undo fails: stop */
     setup(); in.journal = J_NONE_FOUND; flow_init(&f, &in); keys("e"); SCR("2"); HASNOT("Restored");
     setup(); in.journal = J_FINISHED; flow_init(&f, &in); keys("e"); SCR("2"); HASNOT("Restored");
-    setup(); in.journal = J_UNFINISHED; flow_init(&f, &in); keys("e"); SCR("2"); HAS("Restored Dragon 32/64 1.1   ok");
+    setup(); in.journal = J_UNFINISHED; strcpy(in.jver[0], "1.1"); flow_init(&f, &in); keys("e"); SCR("2"); HAS("Restored Dragon 32/64 1.1   ok"); HASNOT("Restored Tandy");
+    setup(); in.journal = J_UNFINISHED; strcpy(in.jver[0], "1.1"); strcpy(in.jver[1], "-"); flow_init(&f, &in); keys("e"); HAS("Restored Dragon 32/64 1.1   ok"); HAS("Restored Tandy CoCo 1/2     ok");
     setup(); in.journal = J_UNDO_FAILS; flow_init(&f, &in); keys("e"); SCR("2s"); HAS("could not be undone"); HAS("journal.txt"); HASNOT("Packages");
     /* C4 */
     setup(); in.pkg[1] = P_NONE; flow_init(&f, &in); keys("e"); SCR("2"); HAS("Package: Dragon"); HASNOT("Tandy CoCo");

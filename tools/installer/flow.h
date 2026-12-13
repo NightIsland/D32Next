@@ -37,6 +37,7 @@ struct inputs {
     char osver[8];              /* C1: the version text, e.g. 2.10a */
     int machines;               /* C2: C:/machines exists */
     int journal;                /* C3 */
+    char jver[2][12];           /* C3: the version put back, per core ("-" = a new install removed, "" = untouched) */
     int pkg[2];                 /* C4, per core */
     int inst[2];                /* C5, per core (only for a good package) */
     char instver[2][12];        /* C5: the version found (older / newer), "" = not known */

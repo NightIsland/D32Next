@@ -3,13 +3,15 @@
 ## Resume after interruption
 1. cd /home/claude/wt-inst9; `roms` is an untracked symlink: never git add it. git log -3; read this note.
 2. Tools: z88dk /home/claude/ref/z88dk (Makefile sets ZCCCFG/PATH). Host test: `make -C tools/installer test`; nex: `make -C tools/installer nex [TEST=1]`.
-3. Re-run what is listed under "Next".
+3. State: code and host tests done (see below); waiting on the Architect for the memory decision.
 
 ## Done
-- (start) spec: "Journal format" under Screen 4 in docs/investigations/installer-c.md (20-byte records, write-ahead).
+- spec: "Journal format" under Screen 4 in installer-c.md (20-byte records, write-ahead, `-` mark per undone record, free names only, delete stays inside C:/tmp/d32next).
+- journal.c/h (j_begin, j_log, j_finish, j_recover), jfile_zxn.c (esxDOS layer), test_journal.c (fake FS, fault injection at every undo operation), flow.c/flow.h (jver, one "Restored" line per core), main.c C3 real (scenario journal= still overrides), Makefile.
+- Tests: make test: flow 276 checks, journal 1068 checks, crc ok, all pass.
+- Release nex: 33280 bytes, BSS_END 0xFB08 (was 0xF308; iobuf cut 2048 -> 1024 to pay for the journal's ~2.3 KB). TEST nex does NOT link: BSS_END 0x10208 (over 64K).
+- JNext and /home/claude/inst-pkg (zips, fixtures) are gone from this container: no walks done.
 
-## Next
-- journal.c/h, jfile_zxn.c, test_journal.c, flow.c jver, main.c C3, Makefile; nex size/BSS; walks.
-
-## Pitfalls
-- JNext and /home/claude/inst-pkg (test zips, fixtures) were gone after the restart (checked): walks may not be possible.
+## Next (needs a decision)
+- TEST build must shrink by >= 0x209 bytes (and the stack margin is only ~1 KiB in release).
+- Then JNext walks (shots 17-c3-*): needs JNext + a writable card copy (run.sh uses --sdcard-readonly).

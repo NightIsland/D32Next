@@ -428,7 +428,7 @@ dir D                folder created: the core folder itself (name blank) or a fo
 mv  D d32.rom        file moved aside: machines/<core>/<name> -> tmp/d32next/old/<core>/<name>
 add D core3.bit      file added: moved from tmp/d32next/new/<core>/<name> into machines/<core>/
 rom D d32.rom        ROM copied into machines/<core>/
-cfg D d32next.cfg    d32next.cfg written; its old copy (if any) was moved aside with a rename (never a copy)
+cfg D d32next.cfg    d32next.cfg written (an old one was moved aside first, with its own mv record: a rename, never a copy)
 end                  finished
 ```
 * Names are files or folders directly in the core folder (8.3, at most 13
@@ -441,17 +441,26 @@ end                  finished
   made, before the first change.
 * **Undo** reads the records from the last to the first (a trailing partial
   record is ignored): `add`/`rom`/`cfg`: the file is removed (a missing file
-  is fine); `mv`/`cfg`: the file in `old/` is renamed back; `dir`: the folder
-  is removed if it is empty (kept, without an error, if the user's files are
-  in it). No record is rewritten, so an undo that stops (a failing
-  operation) is simply run again from the end by the next start (check C3).
+  is fine); `mv`: the file in `old/` is renamed back (a missing one is
+  fine); `dir`: the folder is removed if it is empty (kept, without an
+  error, if the user's files are in it). After each record is undone its
+  first byte is overwritten with `-`, and a `-` record is skipped. So an
+  undo that stops (a failing operation) is simply run again from the end by
+  the next start (check C3) without removing what an earlier record
+  already put back (an `add` of a name that an earlier `mv` moved aside).
+* **Free names only:** the undo of `add`/`rom`/`cfg` deletes a file, so the
+  work stage never adds or copies over a name that exists in the core folder
+  without an earlier `mv` record for it (rename the old file aside first).
+  `j_log` refuses (returns -1, writes nothing) an `add`/`rom`/`cfg` whose
+  name exists; the work stage treats that as a failure and undoes.
 * **Finished** = the last full record is `end`: nothing to undo, the folder
   is deleted. A journal with no change record (cut off in the header) is
   the same. A journal with a change record and no `end` is unfinished; a cut
   `end` record counts as unfinished, so the complete install is put back
   (safe, the installer is simply run again).
 * After a successful undo, or after `end`, `C:/tmp/d32next/` is deleted
-  whole (files first, then folders). A failure of that delete is ignored:
+  whole (files first, then folders). Only that folder and what is under it:
+  never `C:/tmp` itself or anything else in it. A failure of that delete is ignored:
   leftovers are deleted by the next start (check C3, "no journal").
 * C3's line names each core that had changes undone: "Restored Dragon 32/64
   1.1" (the `old` version); a core that had no earlier version (a new

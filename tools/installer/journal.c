@@ -1,0 +1,128 @@
+/* journal.c - the install journal and its undo (shared by check C3 and the work stage). GPLv3. */
+#include <string.h>
+#include "flow.h"
+#include "journal.h"
+
+#define RL 20                                   /* a record: "vvv c name(13)\n" */
+#define JDIR "C:/tmp/d32next"
+#define JFILE JDIR "/journal.txt"
+
+static const char *const cn[2] = { "dragon", "coco" };
+static const char *const base[3] = { "C:/machines/", JDIR "/old/", JDIR "/new/" };   /* where: 0 core folder, 1 old, 2 new */
+static char rec[RL + 1], pa[80], pb[48];
+static int isd;
+
+/* the path of <name> (blank: the folder) in the core folder (0), old/ (1) or new/ (2) */
+static void jpath(char *d, int where, int core, const char *name)
+{
+    strcpy(d, base[where]);
+    strcat(d, cn[core]);
+    if (*name) { strcat(d, "/"); strcat(d, name); }
+}
+
+int j_log(const char *verb, int core, const char *name)
+{
+    int h, n;
+
+    if (verb[0] == 'a' || verb[0] == 'r' || verb[0] == 'c') {   /* add, rom, cfg: the undo deletes the name, so it must be free (moved aside by an mv record first) */
+        jpath(pa, 0, core, name);
+        if (jf_exists(pa)) return -1;
+    }
+    memset(rec, ' ', RL);
+    memcpy(rec, verb, 3);
+    rec[4] = core ? 'C' : 'D';
+    for (n = 0; name[n] && n < 13; n++) rec[6 + n] = name[n];
+    rec[RL - 1] = '\n';
+    h = jf_open(JFILE, JF_APPEND);
+    if (h < 0) return -1;
+    n = jf_write(h, rec, RL);
+    jf_close(h);
+    return n;
+}
+
+int j_begin(const char *ver, const char *old[2])
+{
+    int i, k, c;
+
+    for (i = 0; i < 4; i++) {                   /* old/<core> and new/<core> of each core in this run, with their parents */
+        if (!old[i & 1]) continue;
+        jpath(pa, 1 + (i >> 1), i & 1, "");
+        for (k = 3; ; k++) {
+            if (pa[k] != '/' && pa[k]) continue;
+            c = pa[k]; pa[k] = 0;
+            if (jf_first(pa, pb, &isd) < 0 && jf_mkdir(pa)) return -1;
+            pa[k] = c;
+            if (!c) break;
+        }
+    }
+    if (j_log("ver", 0, ver)) return -1;
+    for (i = 0; i < 2; i++) if (old[i] && j_log("old", i, old[i])) return -1;
+    return 0;
+}
+
+/* delete the folder in pa (length n) with everything in it: any entry, until none is left */
+static int rmtree(int n)
+{
+    int r, d;
+
+    for (;;) {
+        r = jf_first(pa, pa + n + 1, &d);
+        if (r <= 0) break;
+        pa[n] = '/';
+        r = d ? rmtree(n + 1 + strlen(pa + n + 1)) : jf_unlink(pa);
+        pa[n] = 0;
+        if (r) return -1;
+    }
+    return r < 0 || jf_rmdir(pa) ? -1 : 0;
+}
+
+void j_finish(void)
+{
+    j_log("end", 0, "");
+    strcpy(pa, JDIR);
+    rmtree(strlen(pa));
+}
+
+int j_recover(char jv[2][12])
+{
+    static int h, k, c, chg, bad;
+    static long pos;
+
+    jv[0][0] = jv[1][0] = 0;
+    if (jf_first(JDIR, pb, &isd) < 0) return J_NONE_FOUND;
+    chg = bad = 0;
+    h = jf_open(JFILE, JF_UPDATE);
+    if (h < 0 && jf_exists(JFILE)) return J_UNDO_FAILS;
+    /* the whole records (a partial one at the end is ignored), then back from the last */
+    for (pos = 0; h >= 0 && jf_read(h, rec, RL) == RL; ) pos += RL;
+    while (pos && !bad) {
+        pos -= RL;
+        if (jf_seek(h, pos) || jf_read(h, rec, RL) != RL) { bad = 1; break; }
+        if (rec[0] == 'e') break;                               /* finished: nothing to undo */
+        c = rec[4] == 'C';
+        rec[RL - 1] = 0;
+        for (k = RL - 2; rec[k] == ' '; k--) rec[k] = 0;
+        if (rec[0] == 'o') {
+            if (chg) strcpy(jv[c], rec + 6);
+            continue;
+        }
+        if (rec[0] == 'v') continue;
+        chg = 1;
+        if (rec[0] == '-') continue;                            /* undone by an earlier run */
+        jpath(pa, 0, c, rec + 6);
+        if (rec[0] == 'm') {                                    /* mv: put the old file back */
+            jpath(pb, 1, c, rec + 6);
+            bad = jf_exists(pb) && jf_rename(pb, pa);
+        } else if (rec[0] == 'd')                               /* dir: remove it if empty */
+            bad = jf_first(pa, pb, &isd) == 0 && jf_rmdir(pa);
+        else                                                    /* add, rom, cfg: remove the file */
+            bad = jf_exists(pa) && jf_unlink(pa);
+        /* mark the record undone, so a run after a stop does not remove what an earlier record put back */
+        if (!bad && (jf_seek(h, pos) || jf_write(h, "-", 1))) bad = 1;
+    }
+    if (h >= 0) jf_close(h);
+    if (bad) return J_UNDO_FAILS;
+    strcpy(pa, JDIR);
+    rmtree(strlen(pa));
+    return chg ? J_UNFINISHED : J_FINISHED;
+}

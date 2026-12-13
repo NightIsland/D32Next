@@ -9,6 +9,7 @@
 #include <ctype.h>
 #include "ui.h"
 #include "crc.h"
+#include "journal.h"
 #include "pkgsums.h"
 
 static struct inputs in;
@@ -66,11 +67,7 @@ int main(void)
     static unsigned ver;
     static unsigned char dh;
     static int k, bar, step, auto_key, broke, fired, i, j, n;
-#ifdef TEST
-    static unsigned char iobuf[1024];     /* TEST: the scenario parse and its tables need the room */
-#else
-    static unsigned char iobuf[2048];
-#endif
+    static unsigned char iobuf[1024];     /* was 2048 until the journal (C3) needed the room; the TEST scenario parse reads into it too */
     static struct esx_stat st, sf;
     static char path[72];
     static const char *a, *b;
@@ -110,7 +107,7 @@ dosver_esx:
     if (errno) in.machines = 0; else esx_f_close(dh);
     in.space = -1;                                            /* -1: C6 decides (a scenario can set it) */
     for (n = 0; pkg_name[0][8 + n] == '.' || isdigit(pkg_name[0][8 + n]); n++) in.ver[n] = pkg_name[0][8 + n];   /* D32Next-<version>-Dragon.zip */
-    in.pkg[0] = in.pkg[1] = in.inst[0] = in.inst[1] = -1;     /* -1: check (a scenario can set it) */
+    in.pkg[0] = in.pkg[1] = in.inst[0] = in.inst[1] = in.journal = -1;     /* -1: check (a scenario can set it) */
 #ifdef TEST
     tp[0] = &in.os_ok; tp[1] = &in.machines; tp[2] = &in.journal; tp[3] = (int *)in.pkg; tp[4] = (int *)in.pkg + 1;
     tp[5] = (int *)in.inst; tp[6] = (int *)in.inst + 1; tp[7] = &in.space; tp[8] = &in.work; tp[9] = &in.undo_fails;
@@ -166,6 +163,11 @@ dosver_esx:
 #endif
     ui_init();
     nd[0] = nd[1] = 0;
+    /* C3: an earlier install that did not finish (the journal puts the old core back; only when C1 and C2 passed) */
+    if (in.journal < 0) in.journal = in.os_ok && in.machines ? j_recover(in.jver) : J_NONE_FOUND;
+#ifdef TEST
+    else if (in.journal == J_UNFINISHED) strcpy(in.jver[0], "1.1");
+#endif
     /* C4: each core's zip beside INSTALL.NEX (the current folder): exact name, size, CRC-32 of the whole file */
     for (i = 0; i < 2; i++) {
         if (in.pkg[i] >= 0) continue;
