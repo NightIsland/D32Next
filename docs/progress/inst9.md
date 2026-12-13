@@ -15,3 +15,7 @@
 ## Next (needs a decision)
 - TEST build must shrink by >= 0x209 bytes (and the stack margin is only ~1 KiB in release).
 - Then JNext walks (shots 17-c3-*): needs JNext + a writable card copy (run.sh uses --sdcard-readonly).
+
+## Architect round 2 (13 Dec)
+- Review fixes done (per-core chg, names > 13 refused, jv[14]; host tests 1078 journal checks). Core-file names in both test zips are <= 13 chars (media files sit in subfolders carts/ disks/ tapes/ and are not journaled: the work stage must give them dir records or leave them out of the undo).
+- pkgsums.h regenerated from /home/claude/inst-pkg/*.zip: mkpkgsums.sh uses zlib.crc32 (same variant as the Architect's check); the zips on disk are other builds of the same sizes (CRC 0x9d4646af / 0x9d94e1cf).
