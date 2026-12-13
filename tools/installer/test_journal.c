@@ -4,6 +4,9 @@
 #include <string.h>
 #include "flow.h"
 #include "journal.h"
+#include "winmap.h"
+
+struct win win_mem;
 
 #define NF 128
 static struct { char path[100]; int used, dir; char *data; long size; } fs[NF];

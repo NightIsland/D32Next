@@ -19,3 +19,4 @@
 ## Architect round 2 (13 Dec)
 - Review fixes done (per-core chg, names > 13 refused, jv[14]; host tests 1078 journal checks). Core-file names in both test zips are <= 13 chars (media files sit in subfolders carts/ disks/ tapes/ and are not journaled: the work stage must give them dir records or leave them out of the undo).
 - pkgsums.h regenerated from /home/claude/inst-pkg/*.zip: mkpkgsums.sh uses zlib.crc32 (same variant as the Architect's check); the zips on disk are other builds of the same sizes (CRC 0x9d4646af / 0x9d94e1cf).
+- Memory map committed (installer-c.md). Work page = page 80 (16 KiB bank 40 carried by win.asm), mapped in slot 3 (0x6000) for the whole run: CRC tables, view, iobuf (2048), journal buffers, main's path/line/progress, esx_stat/dirent structs (struct win, winmap.h). Release nex 49664 bytes: BSS end 0xEC5C, stack 4604 bytes. TEST nex: BSS end 0xF354, stack 3076 bytes. Host tests unchanged (276 flow, 1078 journal checks).

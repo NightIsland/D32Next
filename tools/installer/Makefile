@@ -11,7 +11,7 @@ build/test_flow: test_flow.c flow.c flow.h
 build/test_crc: test_crc.c crc.c crc.h
 	@mkdir -p build
 	cc -std=c99 -Wall -Wextra -O1 -o $@ test_crc.c crc.c
-build/test_journal: test_journal.c journal.c journal.h flow.h
+build/test_journal: test_journal.c journal.c journal.h flow.h winmap.h
 	@mkdir -p build
 	cc -std=c99 -Wall -Wextra -O1 -o $@ test_journal.c journal.c
 test: build/test_flow build/test_crc build/test_journal
@@ -21,7 +21,7 @@ test: build/test_flow build/test_crc build/test_journal
 	python3 -I -c "import zlib;b=bytes((i*7+(i>>8)+3)&255 for i in range(70000));[print(n,'%08x'%zlib.crc32(b[:n])) for n in (0,1,9,1000,70000)]" | cmp - build/crc.out && echo crc ok
 nex:
 	@mkdir -p build
-	$(ZCC) +zxn -vn -SO3 --opt-code-size -compiler=sccz80 -clib=new -startup=31 $(if $(TEST),-DTEST) main.c ui_zxn.c flow.c journal.c jfile_zxn.c crc_zxn.asm -o build/INSTALL -subtype=nex -create-app
+	$(ZCC) +zxn -vn -SO3 --opt-code-size -compiler=sccz80 -clib=new -startup=31 $(if $(TEST),-DTEST) main.c ui_zxn.c flow.c journal.c jfile_zxn.c crc_zxn.asm win.asm -o build/INSTALL -subtype=nex -create-app
 	cp build/INSTALL.nex build/INSTALL.NEX
 clean:
 	rm -rf build

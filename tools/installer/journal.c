@@ -2,6 +2,7 @@
 #include <string.h>
 #include "flow.h"
 #include "journal.h"
+#include "winmap.h"
 
 #define RL 20                                   /* a record: "vvv c name(13)\n" */
 #define JDIR "C:/tmp/d32next"
@@ -9,7 +10,9 @@
 
 static const char *const cn[2] = { "dragon", "coco" };
 static const char *const base[3] = { "C:/machines/", JDIR "/old/", JDIR "/new/" };   /* where: 0 core folder, 1 old, 2 new */
-static char rec[RL + 1], pa[80], pb[48];
+#define rec (W->jrec)
+#define pa (W->jpa)
+#define pb (W->jpb)
 static int isd;
 
 /* the path of <name> (blank: the folder) in the core folder (0), old/ (1) or new/ (2) */

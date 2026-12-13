@@ -4,9 +4,7 @@
 ; Four 256-byte tables (one per CRC byte, page aligned), built on the first call.
 ; Loop: crc in BC:DE' (c1c0, c3c2), data pointer HL, count B (low) / C (high pages); 113 T-states per byte.
 
-    section bss_user
-    align 256
-tab: defs 1024
+defc tab = 0x6000       ; the work page (winmap.h): 1024 bytes, zeroed at start (the build test is "tab+1 <> 0")
 
     section code_user
     public _crc32_update

@@ -10,11 +10,18 @@
 #include "ui.h"
 #include "crc.h"
 #include "journal.h"
+#include "winmap.h"
 #include "pkgsums.h"
 
 static struct inputs in;
 static struct flow f;
-static struct view v;
+#define v (W->v)                /* in the work page */
+#define iobuf (W->iobuf)
+#define st (W->st)
+#define sf (W->sf)
+#define dent (W->de)
+#define path (W->path)
+#define line (W->line)
 
 #ifdef TEST
 /* key, the values in order (the value's index is the number stored), and the field (set in main) */
@@ -52,14 +59,13 @@ static int romov;                /* the scenario set the ROMs (roms=): C7 is ski
 /* the one status line "<label>NN%" */
 static void pct(const char *label, uint32_t done, uint32_t total)
 {
-    static char s[40];
     int n = (int)(done / (total / 100 + 1)), j;
 
-    strcpy(s, label);
-    j = strlen(s);
-    if (n > 9) s[j++] = '0' + n / 10;
-    s[j++] = '0' + n % 10; s[j++] = '%'; s[j] = 0;
-    ui_status(s);
+    strcpy(W->pcts, label);
+    j = strlen(W->pcts);
+    if (n > 9) W->pcts[j++] = '0' + n / 10;
+    W->pcts[j++] = '0' + n % 10; W->pcts[j++] = '%'; W->pcts[j] = 0;
+    ui_status(W->pcts);
 }
 
 int main(void)
@@ -67,15 +73,11 @@ int main(void)
     static unsigned ver;
     static unsigned char dh;
     static int k, bar, step, auto_key, broke, fired, i, j, n;
-    static unsigned char iobuf[1024];     /* was 2048 until the journal (C3) needed the room; the TEST scenario parse reads into it too */
-    static struct esx_stat st, sf;
-    static char path[72];
+    static unsigned char mmu3;
     static const char *a, *b;
     static unsigned x, y;
     static int cmp, pass, ne, nl, pl;
     static uint32_t zcrc, zsz, zpos, cdpos, ptotal, pdone;
-    static struct esx_dirent de;
-    static char line[40];
     static const char *q;
     static unsigned char fh;
     static uint32_t crc, done, ntot;
@@ -86,6 +88,10 @@ int main(void)
     static char *p, *e, *val;
 #endif
 
+    /* the work page: page 80 (carried by the .NEX, win.asm) in slot 3, zeroed; the old page goes back at the end */
+    mmu3 = ZXN_READ_REG(REG_MMU3);
+    ZXN_WRITE_REG(REG_MMU3, WIN_PAGE);
+    memset(W, 0, sizeof *W);
     in.machines = in.browser_ok = 1;
     /* M_DOSVERSION: DE = the NextZXOS version in BCD, also in 48K mode (a
        .NEX runs in it), where z88dk's esx_m_dosversion() returns 0; carry
@@ -177,8 +183,8 @@ dosver_esx:
         if (errno) {                /* another version's zip: D32Next-*-Dragon.zip / -CoCo.zip */
             fh = esx_f_opendir(".");
             if (!errno) {
-                while (esx_f_readdir(fh, &de)) {
-                    for (n = 0; de.name[n]; n++) line[n < 39 ? n : 39] = tolower(de.name[n]);
+                while (esx_f_readdir(fh, &dent)) {
+                    for (n = 0; dent.name[n]; n++) line[n < 39 ? n : 39] = tolower(dent.name[n]);
                     line[n < 39 ? n : 39] = 0;
                     q = strrchr(pkg_name[i], '-');
                     if (!strncmp(line, "d32next-", 8) && n > 8 + strlen(q) && !strcmp(line + n - strlen(q), q[1] == 'D' ? "-dragon.zip" : "-coco.zip"))
@@ -352,12 +358,12 @@ dosver_esx:
             errno = 0;
             fh = esx_f_opendir(cd[src]);
             if (errno) continue;
-            for (ei = 0; esx_f_readdir(fh, &de); ei++) {
-                if (de.attr & ESX_DIR_A_DIR) continue;
-                for (n = 0; de.name[n]; n++) line[n < 39 ? n : 39] = tolower(de.name[n]);
+            for (ei = 0; esx_f_readdir(fh, &dent); ei++) {
+                if (dent.attr & ESX_DIR_A_DIR) continue;
+                for (n = 0; dent.name[n]; n++) line[n < 39 ? n : 39] = tolower(dent.name[n]);
                 if (n > 39) continue;
                 line[n] = 0;
-                strcpy(path, src ? cd[src] : ""); if (src) strcat(path, "/"); strcat(path, de.name);
+                strcpy(path, src ? cd[src] : ""); if (src) strcat(path, "/"); strcat(path, dent.name);
                 zip = n > 4 && !strcmp(line + n - 4, ".zip");
                 if (zip && (src || (!strncmp(line, "d32next-", 8) && n > 11 &&
                     (!strcmp(line + n - 11, "-dragon.zip") || !strcmp(line + n - 9, "-coco.zip"))))) continue;   /* a package */
@@ -457,5 +463,6 @@ dosver_esx:
             if (flow_answer(&f, k)) break;
         }
     }
+    ZXN_WRITE_REG(REG_MMU3, mmu3);
     return 0;
 }

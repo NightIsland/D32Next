@@ -4,8 +4,9 @@
 #include <arch/zxn/esxdos.h>
 #include "journal.h"
 
-static struct esx_stat st;
-static struct esx_dirent de;
+#include "winmap.h"
+#define st (W->jst)
+#define de (W->jde)
 
 int jf_open(const char *path, int mode)
 {
