@@ -412,6 +412,56 @@ any later run of it, can undo exactly what was done.
 | an unexpected failure (a write error, a card removed) | undone from the journal; screen 5 says so |
 | undoing fails | screen 5: "The install stopped and could not be undone. Run the installer again: it will finish putting the old core back." (the journal is kept; check C3 does it next time) |
 
+### Journal format
+
+`C:/tmp/d32next/journal.txt`, plain text, **one record per line, every
+record exactly 20 bytes** (so the undo can read it backwards by seeking, and
+a record cut short by a power failure is recognised by the file size):
+
+```
+vvv c nnnnnnnnnnnnn\n      vvv = verb, c = D (Dragon) or C (CoCo), n = name, padded with spaces
+```
+```
+ver - 1.2            header: this installer's version
+old D 1.1            header: the version the Dragon core had (- = a new install); one line per core in this run
+dir D                folder created: the core folder itself (name blank) or a folder in it
+mv  D d32.rom        file moved aside: machines/<core>/<name> -> tmp/d32next/old/<core>/<name>
+add D core3.bit      file added: moved from tmp/d32next/new/<core>/<name> into machines/<core>/
+rom D d32.rom        ROM copied into machines/<core>/
+cfg D d32next.cfg    d32next.cfg written; its old copy (if any) was moved aside with a rename (never a copy)
+end                  finished
+```
+* Names are files or folders directly in the core folder (8.3, at most 13
+  characters). The paths are always `C:/machines/<core>/<name>` (dragon,
+  coco) and `C:/tmp/d32next/old/<core>/<name>`.
+* **Write ahead:** the record is appended (open, write, close = flushed)
+  *before* the change it names. A record whose change did not happen is
+  harmless, because every undo step accepts "already as it should be".
+  The `ver`/`old` header is written, and the `old/` and `new/` folders are
+  made, before the first change.
+* **Undo** reads the records from the last to the first (a trailing partial
+  record is ignored): `add`/`rom`/`cfg`: the file is removed (a missing file
+  is fine); `mv`/`cfg`: the file in `old/` is renamed back; `dir`: the folder
+  is removed if it is empty (kept, without an error, if the user's files are
+  in it). No record is rewritten, so an undo that stops (a failing
+  operation) is simply run again from the end by the next start (check C3).
+* **Finished** = the last full record is `end`: nothing to undo, the folder
+  is deleted. A journal with no change record (cut off in the header) is
+  the same. A journal with a change record and no `end` is unfinished; a cut
+  `end` record counts as unfinished, so the complete install is put back
+  (safe, the installer is simply run again).
+* After a successful undo, or after `end`, `C:/tmp/d32next/` is deleted
+  whole (files first, then folders). A failure of that delete is ignored:
+  leftovers are deleted by the next start (check C3, "no journal").
+* C3's line names each core that had changes undone: "Restored Dragon 32/64
+  1.1" (the `old` version); a core that had no earlier version (a new
+  install) gives "Restored Dragon 32/64" without a version.
+* The code is `journal.c`: `j_begin`, `j_log` (the work stage appends with it
+  before each change), `j_finish` (`end` + delete), `j_recover` (undo +
+  delete: C3 at start, the work stage's BREAK-Yes and failure path); the file
+  operations are behind `jf_*` (jfile_zxn.c on the Next, a fake in
+  test_journal.c).
+
 ## Screen 5: Summary
 
 *Reached from:* screen 4.
