@@ -302,6 +302,20 @@ int main(void)
     if (f.want != R_COLOR + 1) fail("want 3d", __LINE__, "?", "Color");
     flow_rom(&f, R_COLOR, 1); SCR("3e"); flow_answer(&f, 1); count++;
     if (f.want != R_EXT + 1 || f.screen != S_EXT) fail("want 3e", __LINE__, "?", "Ext");
+    /* the chooser filled several slots ("Use this folder"): the others first, the slot asked for last; it goes on once */
+    setup(); in.pkg[0] = P_NONE; in.rom[R_COLOR] = in.rom[R_EXT] = in.rom[R_DISK] = 0; flow_init(&f, &in, &ch); keys("ee"); SCR("3d"); flow_answer(&f, 1);
+    flow_rom(&f, R_EXT, 1); flow_rom(&f, R_DISK, 1); SCR("3d"); count++; if (f.want != R_COLOR + 1) fail("others end the chooser", __LINE__, "?", "want 3d");
+    flow_rom(&f, R_COLOR, 1); SCR("4"); USE(R_COLOR, 1); USE(R_EXT, 1); USE(R_DISK, 1);                    /* 3e and 3f are not asked: set already */
+    setup(); in.pkg[0] = P_NONE; in.rom[R_COLOR] = in.rom[R_EXT] = in.rom[R_DISK] = 0; flow_init(&f, &in, &ch); keys("ee"); SCR("3d"); flow_answer(&f, 1);
+    flow_rom(&f, R_EXT, 1); flow_rom(&f, R_COLOR, 1); SCR("3f"); USE(R_EXT, 1);                            /* Color and Extended BASIC: Disk BASIC next */
+    setup(); in.pkg[0] = P_NONE; in.rom[R_COLOR] = in.rom[R_EXT] = in.rom[R_DISK] = 0; flow_init(&f, &in, &ch); keys("ee"); SCR("3d"); flow_answer(&f, 1);
+    flow_rom(&f, R_EXT, 1); flow_rom(&f, R_COLOR, 0); SCR("3d"); USE(R_EXT, 1); USE(R_COLOR, 0); count++; if (f.want) fail("chooser ended", __LINE__, "?", "want 0");   /* no Color BASIC in the folder: stay */
+    setup(); in.pkg[0] = P_NONE; in.rom[R_COLOR] = in.rom[R_EXT] = in.rom[R_DISK] = 0; flow_init(&f, &in, &ch); keys("ee"); SCR("3d"); flow_answer(&f, 1);
+    flow_rom(&f, R_DISK, 1); flow_rom(&f, R_COLOR, 1); SCR("3e"); keys("2"); SCR("4"); USE(R_DISK, 0);        /* Disk BASIC without Extended BASIC is dropped */
+    setup(); in.pkg[0] = P_NONE; in.rom[R_COLOR] = in.rom[R_EXT] = in.rom[R_DISK] = 0; flow_init(&f, &in, &ch); keys("ee"); SCR("3d"); flow_answer(&f, 1);
+    flow_rom(&f, R_DISK, 1); flow_rom(&f, R_COLOR, 1); SCR("3e"); keys("1"); SCR("4"); USE(R_EXT, 1); USE(R_DISK, 1);   /* ... kept with it */
+    setup(); in.pkg[1] = P_NONE; memset(in.rom, 0, sizeof in.rom); flow_init(&f, &in, &ch); keys("ee"); SCR("3c"); flow_answer(&f, 2);
+    flow_rom(&f, R_D64B, 1); flow_rom(&f, R_DDOS, 1); flow_rom(&f, R_D64A, 1); SCR("3c"); USE(R_D64A, 1); USE(R_D64B, 1); USE(R_DDOS, 1); keys("5"); SCR("4");   /* 3c stays on the screen */
     /* 3d-3f: the struct after each path */
     setup(); in.pkg[0] = P_NONE; in.rom[R_COLOR] = in.rom[R_EXT] = in.rom[R_DISK] = 0; flow_init(&f, &in, &ch); keys("ee111"); SCR("4"); JOBS(JOB_NONE, JOB_INSTALL); USE(R_COLOR, 1); USE(R_EXT, 1); USE(R_DISK, 1); FILE_(R_DISK, "disk11.rom");
     setup(); in.pkg[0] = P_NONE; in.rom[R_COLOR] = in.rom[R_EXT] = in.rom[R_DISK] = 0; flow_init(&f, &in, &ch); keys("ee112"); SCR("4"); USE(R_COLOR, 1); USE(R_EXT, 1); USE(R_DISK, 0);
@@ -384,6 +398,7 @@ int main(void)
         seed = seed * 1103515245u + 12345u;
         for (i = 0; i < R_COUNT; i++) in.rom[i] = (seed >> (16 + i)) & 1;
         bok = (seed >> 25) % 6 != 0; in.work = (seed >> 27) % 5; in.undo_fails = (seed >> 30) & 1;
+        for (i = 0; i < R_COUNT; i++) ch.kept[i] = in.rom[i] && (seed >> (9 + i)) & 1;      /* kept: set in d32next.cfg and present */
         flow_init(&f, &in, &ch);
         keys("e");
         for (n = 0; n < 40 && f.screen != S_QUIT; n++) {
@@ -404,6 +419,8 @@ int main(void)
                     count++;
                     if (ch.use[i] && !ch.job[i < R_COLOR ? 0 : 1]) fail("ROM of a core that is not in the run", __LINE__, rom_file[i], "none");
                 }
+                count++;
+                if (ch.use[R_DISK] && !ch.use[R_EXT] && !ch.kept[R_DISK]) fail("Disk BASIC without Extended BASIC", __LINE__, "4", "no Disk BASIC");
             }
             flow_view(&f, &v);
             if (v.nitem > 8 || (v.nitem && v.bar >= v.nitem)) fail("bar", __LINE__, flow_name(f.screen), "a bar on an item");
@@ -434,9 +451,14 @@ int main(void)
             else if (j == 1) flow_answer(&f, A_BREAK);
             else if (j == 2 && v.nitem) flow_answer(&f, 1);
             else flow_answer(&f, v.nitem ? 1 + (seed >> 20) % v.nitem : A_ENTER);
-            if (f.want) {               /* the chooser: the slot's standard file, or nothing */
-                strcpy(ch.file[f.want - 1], rom_file[f.want - 1]);
-                flow_rom(&f, f.want - 1, bok);
+            if (f.want) {               /* the chooser: the slot's standard file, or nothing; sometimes more slots of the core ("Use this folder"), those first */
+                int w = f.want - 1, o;
+                for (o = w < R_COLOR ? 0 : R_COLOR; bok && (seed >> 12) % 3 == 0 && o < (w < R_COLOR ? R_COLOR : R_COUNT); o++)
+                    if (o != w && (seed >> (o + 3)) & 1) { strcpy(ch.file[o], rom_file[o]); flow_rom(&f, o, 1); }
+                strcpy(ch.file[w], rom_file[w]);
+                flow_rom(&f, w, bok);
+                count++;
+                if (f.want) fail("chooser not ended", __LINE__, flow_name(f.screen), "want 0");
             }
         }
         seen[f.screen] = 1;

@@ -9,13 +9,15 @@
 
 #define C (*(struct chooser *)WIN_AT(cs))
 #define V (*(struct view *)WIN_AT(v))
-#define PER (9 - C.nctl)                /* entries on a page */
+#define PER ((unsigned)(9 - C.nctl))                /* entries on a page */
 
 /* each slot's name with its article (the name alone is after the first space) */
 static const char *const rname[R_COUNT] = { "a Dragon 32 BASIC ROM", "a Dragon 64 BASIC ROM 1", "a Dragon 64 BASIC ROM 2",
     "a DragonDOS ROM", "a Color BASIC ROM", "an Extended BASIC ROM", "a Disk BASIC ROM" };
 
+#ifdef __Z88DK
 #pragma codeseg PAGE_80         /* the work page's free end (winmap.h, WIN_CODE): kindof ... scan_dir; the rest stays in the main code */
+#endif
 
 /* 0: not a listed file; 1: .ROM or .BIN; 2: .ZIP */
 static int kindof(const char *n)
@@ -79,7 +81,7 @@ static void relist(void)
     C.page = 0;
     list(1);
     list(0);
-    C.bar = C.nent ? C.nctl : 0;
+    C.bar = C.nent ? C.nctl : C.nctl - 1;       /* no entries: on "Use this folder" */
 }
 
 /* test the file in C.path (a zip: each member) for the slots in C.mask; a ROM recognised for one of them
@@ -134,7 +136,9 @@ static void scan_dir(void)
     jf_dclose(h);
 }
 
+#ifdef __Z88DK
 #pragma codeseg code_compiler
+#endif
 
 void ch_open(struct choice *ct, int r)
 {

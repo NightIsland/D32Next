@@ -7,7 +7,9 @@
 
 #define iobuf ((unsigned char *)WIN_AT(iobuf))
 
+#ifdef __Z88DK
 #pragma codeseg PAGE_80       /* the work page (winmap.h, WIN_CODE) */
+#endif
 
 /* the ROM table (XRoar 1.13.1 src/rom.c checksums, DragonDOS 1.2a from the project's docs): CRC-32, size in
    256-byte units, the R_ index (RBAD: a known bad dump) */
