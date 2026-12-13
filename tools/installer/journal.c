@@ -24,6 +24,7 @@ int j_log(const char *verb, int core, const char *name)
 {
     int h, n;
 
+    if (strlen(name) > 13) return -1;                           /* a cut name would make the undo act on another file */
     if (verb[0] == 'a' || verb[0] == 'r' || verb[0] == 'c') {   /* add, rom, cfg: the undo deletes the name, so it must be free (moved aside by an mv record first) */
         jpath(pa, 0, core, name);
         if (jf_exists(pa)) return -1;
@@ -83,14 +84,14 @@ void j_finish(void)
     rmtree(strlen(pa));
 }
 
-int j_recover(char jv[2][12])
+int j_recover(char jv[2][14])
 {
-    static int h, k, c, chg, bad;
+    static int h, k, c, chg[2], bad;
     static long pos;
 
     jv[0][0] = jv[1][0] = 0;
     if (jf_first(JDIR, pb, &isd) < 0) return J_NONE_FOUND;
-    chg = bad = 0;
+    chg[0] = chg[1] = bad = 0;
     h = jf_open(JFILE, JF_UPDATE);
     if (h < 0 && jf_exists(JFILE)) return J_UNDO_FAILS;
     /* the whole records (a partial one at the end is ignored), then back from the last */
@@ -103,11 +104,11 @@ int j_recover(char jv[2][12])
         rec[RL - 1] = 0;
         for (k = RL - 2; rec[k] == ' '; k--) rec[k] = 0;
         if (rec[0] == 'o') {
-            if (chg) strcpy(jv[c], rec + 6);
+            if (chg[c]) strcpy(jv[c], rec + 6);
             continue;
         }
         if (rec[0] == 'v') continue;
-        chg = 1;
+        chg[c] = 1;
         if (rec[0] == '-') continue;                            /* undone by an earlier run */
         jpath(pa, 0, c, rec + 6);
         if (rec[0] == 'm') {                                    /* mv: put the old file back */
@@ -124,5 +125,5 @@ int j_recover(char jv[2][12])
     if (bad) return J_UNDO_FAILS;
     strcpy(pa, JDIR);
     rmtree(strlen(pa));
-    return chg ? J_UNFINISHED : J_FINISHED;
+    return chg[0] || chg[1] ? J_UNFINISHED : J_FINISHED;
 }

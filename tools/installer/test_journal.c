@@ -178,7 +178,7 @@ static void work(int core_folder_new, int finish)
 
 int main(void)
 {
-    static char before[8192], after[8192], jv[2][12];
+    static char before[8192], after[8192], jv[2][14];
     int k, n, r;
 
     /* no folder: nothing found, nothing touched */
@@ -238,6 +238,20 @@ int main(void)
         reset(); snapshot(before); j_begin("1.2", old);
         CHECK(j_log("add", 0, "keep.txt") != 0);
         CHECK(j_recover(jv) == J_FINISHED); snapshot(after); CHECK(!strcmp(before, after)); CHECK(find("C:/machines/dragon/keep.txt") >= 0);
+    }
+
+    /* both cores in the run, changes only in the Dragon: no line for the CoCo; a 13-character version fits jv; a long name is refused */
+    {
+        const char *old[2] = { "1.1", "1234567890abc" };
+        reset(); snapshot(before); j_begin("1.2", old);
+        CHECK(j_log("mv ", 0, "d32.rom") == 0); jf_rename("C:/machines/dragon/d32.rom", "C:/tmp/d32next/old/dragon/d32.rom");
+        CHECK(j_recover(jv) == J_UNFINISHED); CHECK(!strcmp(jv[0], "1.1") && !jv[1][0]);
+        snapshot(after); CHECK(!strcmp(before, after));
+        reset(); j_begin("1.2", old); CHECK(j_log("dir", 1, "sub") == 0);
+        CHECK(j_recover(jv) == J_UNFINISHED); CHECK(!jv[0][0] && !strcmp(jv[1], "1234567890abc"));
+        reset(); j_begin("1.2", old); CHECK(j_log("mv ", 0, "123456789.abcde") != 0); CHECK(j_log("add", 0, "1234567890.abc") != 0);
+        CHECK(j_log("add", 0, "1234567.89ab") == 0);
+        j_recover(jv);
     }
 
     /* the folder delete stays inside C:/tmp/d32next: other things in C:/tmp survive (unfinished, finished, no journal) */
