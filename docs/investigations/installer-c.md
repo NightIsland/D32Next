@@ -543,6 +543,53 @@ errors) is appended to `machines/<core>/install.log`.
   are plain C with no Next calls, built and tested on the host with
   `make test`: one test per row of every table in this document.
 
+## Memory map (Architect, 13 Dec)
+
+The .NEX runs in NextZXOS's 48K mode: the CPU sees 64 KiB as eight 8 KiB
+slots, each set by the MMU registers (nextreg 0x50 + slot number). Code, the
+static data and the stack alone nearly fill them, and the work stage will need
+a 32 KiB inflate window and bigger buffers, which can never fit in 64 KiB. So
+**big buffers live in extra 8 KiB RAM pages** that the installer maps into the
+one free slot.
+
+| slot | addresses | holds | rule |
+|---|---|---|---|
+| 0, 1 | 0000-3FFF | NextZXOS / ROM (the esxDOS API is called through it) | never remapped; **never the address of a buffer given to esxDOS** |
+| 2 | 4000-5FFF | the ULA screen, the system variables (NextZXOS's 48K interrupt routine writes them) | never remapped |
+| 3 | 6000-7FFF | **the window slot**: free RAM in 48K mode | the installer maps its own page here (MMU3, nextreg 0x53) at the start and puts the original page back before it ends |
+| 4, 5, 6, 7 | 8000-FFFF | the .NEX's code and read-only data from 8000; its BSS (small statics) above it; the stack at the top (FF58, growing down) | fixed by the loader; the stack keeps at least 3 KiB below FF58 (the build checks BSS end <= F358) |
+
+* **Pages (allocation):** the .NEX *carries* its extra RAM: the build puts a
+  one-byte section `PAGE_80` in `win.asm`, so the header lists 16 KiB bank 40
+  (pages 80 and 81 = 0x50, 0x51) and the loader writes it, as it does the code.
+  No allocator is called (the API doc allows no M_P3DOS, so no IDE_BANK). Cost:
+  the .NEX grows by 16 KiB. Page 80 is the **work page**; page 81 is the
+  spare (the first page of the inflate window). Bank 40 is inside a 1 MB
+  Next, so every model has it. **To verify on the Next:** that NextZXOS keeps
+  nothing alive in pages 80/81 while a .NEX runs.
+* **The work page (page 80, mapped at 6000 for the whole run, zeroed at
+  start)** holds everything big and fixed, in one `struct win` (winmap.h):
+  `0x6000` the CRC tables (4 x 256 bytes, page aligned: crc_zxn.asm), the
+  screen text (`struct view`), `iobuf` (2048 bytes), the journal's path and
+  record buffers; the rest (about 3.5 KiB) is for the file chooser's list.
+  Everything the screens and checks use at the same time is in the one page,
+  so no screen has to map anything.
+* **The inflate window (work stage, later):** 32 KiB = four 8 KiB pages, one
+  at a time in slot 3 in place of the work page. While a window page is
+  mapped nothing in the work page can be touched, so the inflate's own working
+  set (its input buffer and the CRC tables, copied there) stays in BSS and
+  the work page is mapped back after each window access: to be designed and
+  measured with that step; it may need the spare page and more banks in the
+  header (2 more 16 KiB banks).
+* **esxDOS rule:** a buffer passed to an esxDOS call (read, write, path
+  string, directory entry) must lie in a slot that is mapped at the call, and
+  never in slots 0/1. So an esxDOS call is never made with a window page other
+  than the work page mapped if its buffer is in the work page.
+* **Host build:** the window is an ordinary 8 KiB array (`win_mem`); mapping is
+  a no-op there, so the host tests do not change.
+* **Walks:** JNext shows the mapping works (its MMU is exact); its esxDOS stub
+  is not NextZXOS, so the rule for esxDOS buffers is checked on the Next.
+
 ## How it is built and tested, step by step (user, 8 Dec)
 
 1. **Skeleton:** every screen of the flow map as a placeholder (its title,
