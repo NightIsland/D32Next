@@ -13,9 +13,10 @@
 #include "winmap.h"
 #include "pkgsums.h"
 
-static struct inputs in;
-static struct flow f;
 #define v (W->v)                /* in the work page */
+#define in (W->in)
+#define f (W->f)
+#define ch (W->ch)
 #define iobuf (W->iobuf)
 #define st (W->st)
 #define sf (W->sf)
@@ -145,10 +146,13 @@ dosver_esx:
             }
             if (!strcmp(p, "free")) { freeov = 0; while (isdigit(*val)) freeov = freeov * 10 + *val++ - '0'; continue; }
             if (!strcmp(p, "roms")) {       /* roms=d32,ddos,color */
-                memset(in.rom, 0, sizeof in.rom); romov = 1;
+                memset(in.rom, 0, R_COUNT); romov = 1;
                 while (*val) {
                     for (i = 0; i < R_COUNT; i++) if (!strncmp(val, romname[i], strlen(romname[i])) &&
-                        (val[strlen(romname[i])] == ',' || !val[strlen(romname[i])])) in.rom[i] = 1;
+                        (val[strlen(romname[i])] == ',' || !val[strlen(romname[i])])) {
+                        in.rom[i] = 1;
+                        strcpy(ch.file[i], rom_file[i]); ch.member[i] = ZIP_NONE;
+                    }
                     while (*val && *val != ',') val++;
                     if (*val) val++;
                 }
@@ -322,9 +326,7 @@ dosver_esx:
         static const char *const cd[3] = { ".", "C:/machines/dragon", "C:/machines/coco" };
         static const char *const ck[5] = { "rom=", "dos=", "d64rom1=", "d64rom2=", "ext=" };
         static const signed char cm[2][5] = { { R_D32, R_DDOS, R_D64A, R_D64B, -1 }, { R_COLOR, R_DISK, -1, -1, R_EXT } };
-        static unsigned char rk[R_COUNT], re[R_COUNT];
-        static unsigned rm[R_COUNT];
-        static int src, r, m, nm, ei, unk, color, acia, zip;
+        static int src, r, m, nm, unk, color, acia, zip;
         static unsigned char c0, c1, rv, prev;
 
         ui_status("ROMs: looking");
@@ -347,7 +349,11 @@ dosver_esx:
                     path[n + x] = 0;
                     errno = 0;
                     fh = esx_f_open(path, ESX_MODE_OPEN_EXIST | ESX_MODE_READ);
-                    if (!errno && x) { esx_f_close(fh); in.rom[r] = 1; rk[r] = 4; }
+                    if (!errno && x) {
+                        esx_f_close(fh);
+                        in.rom[r] = 1;
+                        strcpy(ch.file[r], path); ch.member[r] = ZIP_NONE; ch.kept[r] = 1;
+                    }
                 }
                 while (*q && *q != '\n') q++;
                 if (*q) q++;
@@ -358,12 +364,13 @@ dosver_esx:
             errno = 0;
             fh = esx_f_opendir(cd[src]);
             if (errno) continue;
-            for (ei = 0; esx_f_readdir(fh, &dent); ei++) {
+            while (esx_f_readdir(fh, &dent)) {
                 if (dent.attr & ESX_DIR_A_DIR) continue;
                 for (n = 0; dent.name[n]; n++) line[n < 39 ? n : 39] = tolower(dent.name[n]);
                 if (n > 39) continue;
                 line[n] = 0;
                 strcpy(path, src ? cd[src] : ""); if (src) strcat(path, "/"); strcat(path, dent.name);
+                if (strlen(path) > 39) continue;       /* does not fit struct romsrc */
                 zip = n > 4 && !strcmp(line + n - 4, ".zip");
                 if (zip && (src || (!strncmp(line, "d32next-", 8) && n > 11 &&
                     (!strcmp(line + n - 11, "-dragon.zip") || !strcmp(line + n - 9, "-coco.zip"))))) continue;   /* a package */
@@ -412,14 +419,14 @@ dosver_esx:
                     }
                     if (r < 0 || in.rom[r] || in.pkg[r < R_COLOR ? 0 : 1] != P_GOOD) continue;
                     in.rom[r] = 1;
-                    rk[r] = (src ? 3 : zip ? 2 : 1) | (unk ? 0x80 : 0); re[r] = ei; rm[r] = m;
+                    strcpy(ch.file[r], path); ch.member[r] = zip ? m : ZIP_NONE;
                 }
                 esx_f_close(dh);
             }
             esx_f_close(fh);
         }
     }
-    flow_init(&f, &in);
+    flow_init(&f, &in, &ch);
     while (f.screen != S_QUIT) {
         flow_view(&f, &v);
         bar = v.bar;
@@ -461,6 +468,17 @@ dosver_esx:
             if (k == A_ENTER && v.nitem) k = bar + 1;
             if (k >= 1 && k <= 9 && (k > v.nitem || v.item[k - 1].dim)) continue;
             if (flow_answer(&f, k)) break;
+        }
+        if (f.want) {           /* the file chooser: not built yet.  TEST, browser=ok: it chooses the slot's standard file */
+            n = f.want - 1;
+            j = 0;
+#ifdef TEST
+            if (in.browser_ok) {
+                strcpy(ch.file[n], rom_file[n]); ch.member[n] = ZIP_NONE; ch.kept[n] = 0;
+                j = 1;
+            }
+#endif
+            flow_rom(&f, n, j);
         }
     }
     ZXN_WRITE_REG(REG_MMU3, mmu3);

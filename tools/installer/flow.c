@@ -4,7 +4,7 @@
 #include "flow.h"
 
 static const char *cname[2] = { "Dragon 32/64", "Tandy CoCo 1/2" };
-static const char *rname[R_COUNT] = { "d32.rom", "d64_1.rom", "d64_2.rom",
+const char *const rom_file[R_COUNT] = { "d32.rom", "d64_1.rom", "d64_2.rom",
     "ddos10.rom", "bas13.rom", "extbas11.rom", "disk11.rom" };
 /* the order the choice screens come in, and which core each belongs to */
 static const int ord_core[6] = { CORE_DRAGON, CORE_DRAGON, CORE_COCO, CORE_COCO, CORE_COCO, CORE_COCO };
@@ -28,18 +28,20 @@ static void addn(char *d, const char *s)
     strcat(d, s);
 }
 
-static int dragon_complete(const int *r)
+static int dragon_complete(const unsigned char *r)
 {
     return r[R_D32] || (r[R_D64A] && r[R_D64B]);
 }
 
-void flow_init(struct flow *f, const struct inputs *in)
+void flow_init(struct flow *f, const struct inputs *in, struct choice *ch)
 {
     int c, nj = 0, nunpack = 0;
     memset(f, 0, sizeof *f);
     f->in = in;
+    f->ch = ch;
+    ch->job[0] = ch->job[1] = JOB_NONE;
     f->screen = S_INTRO;
-    memcpy(f->set, in->rom, sizeof f->set);
+    memcpy(ch->use, in->rom, sizeof ch->use);
     for (c = 0; c < 2; c++) {
         if (in->pkg[c] != P_GOOD) continue;
         switch (in->inst[c]) {
@@ -80,11 +82,12 @@ static void go(struct flow *f, int s, int c)
 static void step(struct flow *f, int i)
 {
     const struct inputs *in = f->in;
-    int c, ok, any = 0;
-    for (c = 0; c < 2; c++) if (f->chosen[c] && !f->declined[c]) any = 1;
+    struct choice *ch = f->ch;
+    int c, r, ok, any = 0;
+    any = ch->job[0] || ch->job[1];
     while (++i < 6) {
         c = ord_core[i];
-        if (!f->chosen[c] || f->declined[c]) continue;
+        if (!ch->job[c]) continue;
         switch (i) {
         case 0: case 2: ok = in->inst[c] == I_NEWER; break;
         case 1: ok = !dragon_complete(in->rom); break;
@@ -92,17 +95,20 @@ static void step(struct flow *f, int i)
         /* the optional CoCo ROMs only when the CoCo is set up for the first time
            (a new install, or no Color BASIC yet): an update never asks again */
         case 4: ok = (f->job[c] == JOB_INSTALL || !in->rom[R_COLOR]) && !in->rom[R_EXT]; break;
-        default: ok = (f->job[c] == JOB_INSTALL || !in->rom[R_COLOR]) && f->set[R_EXT] && !in->rom[R_DISK];
+        default: ok = (f->job[c] == JOB_INSTALL || !in->rom[R_COLOR]) && ch->use[R_EXT] && !in->rom[R_DISK];
         }
         if (ok) { go(f, ord_scr[i], c); return; }
     }
+    if (any)        /* the ROMs of a core that is not in the run are not for the work stage (nothing comes back from screen 4) */
+        for (r = 0; r < R_COUNT; r++) if (!ch->job[r < R_COLOR ? 0 : 1]) ch->use[r] = 0;
     go(f, any ? S_WORK : S_NOTHING, 0);
 }
 
 int flow_answer(struct flow *f, int a)
 {
     const struct inputs *in = f->in;
-    int s = f->screen, c = f->core;
+    struct choice *ch = f->ch;
+    int s = f->screen, c = f->core, r;
 
     switch (s) {
     case S_QUIT:
@@ -145,46 +151,58 @@ int flow_answer(struct flow *f, int a)
     switch (s) {
     case S_CHECKS:
         if (a != A_ENTER) return 0;
-        f->chosen[0] = f->chosen[1] = f->declined[0] = f->declined[1] = 0;
+        ch->job[0] = ch->job[1] = JOB_NONE;
         if (f->nofr >= 2) go(f, S_WHICH, 0);   /* a menu of one is no choice: the checks say why the other core is out */
         else {
-            f->chosen[f->ofr[0]] = 1;
+            ch->job[f->ofr[0]] = f->job[f->ofr[0]];
             step(f, -1);
         }
         return 1;
     case S_WHICH:
         if (a < 1 || a > f->nofr + (f->nofr == 2 && in->space != SP_EITHER)) return 0;
-        f->chosen[0] = f->chosen[1] = f->declined[0] = f->declined[1] = 0;
-        if (a <= f->nofr) f->chosen[f->ofr[a - 1]] = 1;
-        else f->chosen[0] = f->chosen[1] = 1;
+        ch->job[0] = ch->job[1] = JOB_NONE;
+        if (a <= f->nofr) ch->job[f->ofr[a - 1]] = f->job[f->ofr[a - 1]];
+        else { ch->job[0] = f->job[0]; ch->job[1] = f->job[1]; }
         step(f, -1);
         return 1;
     case S_NEWER:
         if (a != 1 && a != 2) return 0;
-        f->declined[c] = a == 2;
+        ch->job[c] = a == 1 ? f->job[c] : JOB_NONE;
         step(f, c == CORE_DRAGON ? 0 : 2);
         return 1;
     case S_DRAGON:
-        if (a >= 1 && a <= 4) { if (in->browser_ok) f->set[R_D32 + a - 1] = 1; return 1; }
-        if (a != 5 || !dragon_complete(f->set)) return 0;
+        if (a >= 1 && a <= 4) { f->want = R_D32 + a; return 1; }      /* the file chooser (R_D32 is 0, so rows 1-4 are slots 0-3) */
+        if (a != 5 || !dragon_complete(ch->use)) return 0;
         step(f, 1);
         return 1;
     case S_COLOR:
         if (a != 1) return 0;
-        if (in->browser_ok) { f->set[R_COLOR] = 1; step(f, 3); }
+        f->want = R_COLOR + 1;
         return 1;
     case S_EXT:
-        if (a == 1) { if (in->browser_ok) { f->set[R_EXT] = 1; step(f, 4); } }
-        else if (a == 2) step(f, 5);
-        else return 0;
+        if (a == 1) f->want = R_EXT + 1;
+        else if (a == 2) {      /* skipped: what was chosen here and on 3f is dropped (what C7 found stays) */
+            for (r = R_EXT; r <= R_DISK; r++) if (!in->rom[r]) ch->use[r] = 0;
+            step(f, 5);
+        } else return 0;
         return 1;
     case S_DISK:
-        if (a == 1) { if (in->browser_ok) { f->set[R_DISK] = 1; step(f, 5); } }
-        else if (a == 2) step(f, 5);
-        else return 0;
+        if (a == 1) f->want = R_DISK + 1;
+        else if (a == 2) {
+            if (!in->rom[R_DISK]) ch->use[R_DISK] = 0;
+            step(f, 5);
+        } else return 0;
         return 1;
     }
     return 0;
+}
+
+void flow_rom(struct flow *f, int r, int ok)
+{
+    f->want = 0;
+    if (!ok) return;
+    f->ch->use[r] = 1;
+    if (f->screen >= S_COLOR && f->screen <= S_DISK) step(f, r - 1);      /* 3d-3f: on to the screen after this ROM's */
 }
 
 int flow_event(struct flow *f, int ev)
@@ -207,8 +225,9 @@ const char *flow_name(int s)
 void flow_view(const struct flow *f, struct view *v)
 {
     const struct inputs *in = f->in;
+    const struct choice *ch = f->ch;
     char *b = v->body, *t;
-    const char *reason = 0;
+    const char *reason = 0, *p;
     char d[10];
     int c, i, k, n;
 
@@ -355,14 +374,17 @@ void flow_view(const struct flow *f, struct view *v)
             t = v->item[i].text;
             strcpy(t, " 1 "); t[1] = '1' + i;
             put(t, i == 0 ? "BASIC ROM" : i == 1 ? "BASIC ROM 1" : i == 2 ? "BASIC ROM 2" : "DragonDOS", 12);
-            if (f->set[R_D32 + i]) strcat(t, rname[R_D32 + i]);
+            if (ch->use[R_D32 + i]) {       /* the file's name (of a zip member: the zip's), cut at the screen's edge */
+                p = strrchr(ch->file[R_D32 + i], '/');
+                strncat(t, p ? p + 1 : ch->file[R_D32 + i], 32 - strlen(t));
+            }
             else { put(t, i == 3 ? "optional" : "needed", 9); strcat(t, "not set"); }
         }
         strcpy(v->item[0].pre, "Dragon 32");
         strcpy(v->item[1].pre, "Dragon 64");
         strcpy(v->item[3].pre, "Both");
         v->nitem = 4;
-        if (dragon_complete(f->set)) { strcpy(v->item[4].text, " 5 Done"); v->nitem = 5; v->bar = 4; }
+        if (dragon_complete(ch->use)) { strcpy(v->item[4].text, " 5 Done"); v->nitem = 5; v->bar = 4; }
         break;
     case S_COLOR:
         strcpy(v->title, "Tandy CoCo ROM files");
@@ -380,13 +402,11 @@ void flow_view(const struct flow *f, struct view *v)
     case S_WORK:
         strcpy(v->title, "Installing");
         for (c = 0; c < 2; c++) {
-            if (!f->chosen[c] || f->declined[c] || f->job[c] == JOB_ROMS) continue;
+            if (!ch->job[c] || ch->job[c] == JOB_ROMS) continue;
             strcat(b, "Unpacking "); strcat(b, cname[c]);
             strcat(b, "\nInstalling the core\n");
         }
-        for (c = 0, n = 0; c < 2; c++)
-            if (f->chosen[c] && !f->declined[c])
-                for (i = c ? R_COLOR : R_D32; i < (c ? R_COUNT : R_COLOR); i++) n |= f->set[i];
+        for (i = 0, n = 0; i < R_COUNT; i++) n |= ch->use[i] && !ch->kept[i];
         if (n) strcat(b, "Setting up ROM files\n");
         strcat(b, "Tidying up\n");
         v->footer = "BREAK stop";
@@ -395,10 +415,10 @@ void flow_view(const struct flow *f, struct view *v)
         strcpy(v->title, f->outcome == O_OK ? "Done" : "Not finished");
         if (f->outcome == O_OK) {
             for (c = 0, k = 0; c < 2; c++) {
-                if (!f->chosen[c] || f->declined[c]) continue;
+                if (!ch->job[c]) continue;
                 k++;
                 strcat(b, cname[c]);
-                switch (f->job[c]) {
+                switch (ch->job[c]) {
                 case JOB_INSTALL: strcat(b, " \1 installed.\n"); break;
                 case JOB_UPDATE: case JOB_NEWER: strcat(b, " updated to \1.\n"); break;
                 case JOB_REPAIR: strcat(b, " \1 repaired.\n"); break;
@@ -407,21 +427,21 @@ void flow_view(const struct flow *f, struct view *v)
             }
             t = b + strlen(b);
             for (c = 0; c < 2; c++) {
-                if (!f->chosen[c] || f->declined[c]) continue;
+                if (!ch->job[c]) continue;
                 if (c == CORE_DRAGON) {
-                    if (f->set[R_D32]) addn(t, "Dragon 32");
-                    if (f->set[R_D64A] && f->set[R_D64B]) addn(t, "Dragon 64");
-                    if (f->set[R_DDOS]) addn(t, "DragonDOS");
+                    if (ch->use[R_D32]) addn(t, "Dragon 32");
+                    if (ch->use[R_D64A] && ch->use[R_D64B]) addn(t, "Dragon 64");
+                    if (ch->use[R_DDOS]) addn(t, "DragonDOS");
                 } else {
-                    if (f->set[R_COLOR]) addn(t, "Color BASIC");
-                    if (f->set[R_EXT]) addn(t, "Ext. BASIC");
-                    if (f->set[R_DISK]) addn(t, "Disk BASIC");
+                    if (ch->use[R_COLOR]) addn(t, "Color BASIC");
+                    if (ch->use[R_EXT]) addn(t, "Ext. BASIC");
+                    if (ch->use[R_DISK]) addn(t, "Disk BASIC");
                 }
             }
             if (*t) { memmove(t + 11, t, strlen(t) + 1); memcpy(t, "ROM files: ", 11); strcat(t, ".\n"); }
             strcat(b, "\nNext: open the Cores menu and choose ");
             if (k == 2) strcat(b, "the core.");
-            else { strcat(b, cname[f->chosen[0] ? 0 : 1]); strcat(b, "."); }
+            else { strcat(b, cname[ch->job[0] ? 0 : 1]); strcat(b, "."); }
         } else if (f->outcome == O_UNDO_FAILED)
             strcpy(b, "The install stopped and could not be undone. Run the installer again: it will finish putting the old core back.");
         else {

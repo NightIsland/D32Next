@@ -45,10 +45,10 @@ struct inputs {
     int space_core;             /* C6: the core named when nothing fits */
     unsigned space_need, space_free;  /* C6: KiB (need = unpacked + 64 KiB), for the stop text */
     char ver[8];                /* this installer's version, e.g. 1.2 */
-    int rom[R_COUNT];           /* C7: set or found */
+    unsigned char rom[R_COUNT]; /* C7: set or found */
     int work;                   /* how stage 4 ends */
     int undo_fails;             /* an undo (BREAK-Yes or failure) fails */
-    int browser_ok;             /* the placeholder Browser sets the row (1) or is left (0) */
+    int browser_ok;             /* TEST: the placeholder file chooser returns the slot's standard file (1) or nothing (0) */
 };
 
 /* the job of a core */
@@ -67,6 +67,24 @@ enum { O_OK, O_STOPPED, O_FAILED, O_UNDO_FAILED };
 #define EV_DONE  1
 #define EV_FAIL  2
 
+/* The user's choices: the one struct the work stage (stage 4) reads.  flow.c fills .job and .use on the way into
+   screen 4 (S_WORK) and the file chooser fills the slot of a chosen file (flow_rom); main.c's C7 fills file, member
+   and kept for the ROMs it set or found, before flow_init.  Valid once f.screen == S_WORK. */
+#define ZIP_NONE 0xFFFFu
+struct choice {
+    /* per core: JOB_NONE = left out of this run, else JOB_INSTALL, JOB_UPDATE, JOB_REPAIR, JOB_ROMS (only the ROM
+       files), or JOB_NEWER = a newer version is installed and the user chose "Yes, replace it" (an update) */
+    unsigned char job[2];
+    /* per ROM slot (R_*): */
+    unsigned char use[R_COUNT]; /* 1 = set this ROM up (a file was set or chosen, and its core is in the run) */
+    unsigned char kept[R_COUNT];/* 1 = already set in d32next.cfg and present in the core folder: nothing to copy or set */
+    unsigned member[R_COUNT];   /* ZIP_NONE: file is the ROM; else file is a zip and this is the member's number in its central directory */
+    char file[R_COUNT][40];     /* the file as esxDOS opens it (relative to where INSTALL.NEX started, or a C: path) */
+};
+
+/* the standard file name of each ROM slot (d32.rom, d64_1.rom, d64_2.rom, ddos10.rom, bas13.rom, extbas11.rom, disk11.rom) */
+extern const char *const rom_file[R_COUNT];
+
 struct item { char pre[34]; char text[34]; unsigned char dim; };
 
 struct view {
@@ -79,18 +97,23 @@ struct view {
 
 struct flow {
     const struct inputs *in;
+    struct choice *ch;
+    int want;                   /* the screen wants the file chooser for ROM slot want-1 (0 = no); answer with flow_rom */
     int screen, core;
     int hs[8], hc[8], nh;       /* where DELETE goes back to */
     int rs, rc;                 /* a confirm's return screen */
     int job[2], offer[2], stop, njobs, nofr, ofr[2];
-    int chosen[2], declined[2];
-    int set[R_COUNT];
     int outcome;
 };
 
-void flow_init(struct flow *f, const struct inputs *in);
+/* ch.rom: the ROMs C7 set or found (file, member, kept) must be in it before this call */
+void flow_init(struct flow *f, const struct inputs *in, struct choice *ch);
 /* an answer (1-9, A_ENTER, A_DELETE, A_BREAK, A_ANY); 0 = nothing happened */
 int flow_answer(struct flow *f, int a);
+/* the file chooser's answer for ROM slot r (f->want - 1): ok = 1: it wrote the slot's source into ch->rom[r] (only
+   then; for another slot it filled too, e.g. the other Dragon 64 ROM, it calls flow_rom again); ok = 0: nothing
+   chosen, nothing changes.  On 3d-3f a chosen file goes on to the next screen */
+void flow_rom(struct flow *f, int r, int ok);
 int flow_event(struct flow *f, int ev);          /* EV_DONE / EV_FAIL on screen 4 */
 void flow_view(const struct flow *f, struct view *v);
 const char *flow_name(int screen);               /* "1", "2", "2s", ... */
