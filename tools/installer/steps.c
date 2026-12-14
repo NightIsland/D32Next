@@ -1,5 +1,5 @@
 /* steps.c - page 82, the steps page: stage 4's order of work (docs/investigations/installer-c.md, "Screen 4: Work"): the
-   journal, the moves into the core folder, the ROM copies, d32next.cfg, install.log.  The unzip is page 81 (unzip.c), reached
+   journal, the moves into the core folder, the ROM copies, d32next.cfg.  The unzip is page 81 (unzip.c), reached
    through uz_call in main.  Plain C on the jf_* file layer (journal.h) and the journal.  GPLv3. */
 #include <string.h>
 #include <ctype.h>
@@ -33,7 +33,6 @@ extern const char *pkg_name[2];             /* main's (always mapped) */
 static const char *const cn[2] = { "dragon", "coco" };
 static const char *const where[3] = { "C:/machines/", "C:/tmp/d32next/old/", "C:/tmp/d32next/new/" };
 static const char *const ckey[R_COUNT] = { "rom", "d64rom1", "d64rom2", "dos", "rom", "ext", "dos" };
-static const char *const jword[6] = { "", "installed", "updated", "repaired", "updated", "ROM files set up" };
 
 /* n characters (0: the whole strings) equal, ignoring case */
 static int ieq(const char *a, const char *b, unsigned n)
@@ -140,14 +139,22 @@ static int roms(int c)
         if (poll()) return -1;
         pth(P2, 0, c, rom_file[r]);
         src = ORD.ch.file[r];
-        if (ieq(src, P2, 0)) continue;                          /* the file is in the core folder already */
+        if (src[1] == ':') strcpy(P3, src);                     /* where the file is, in full (a name is relative to where INSTALL.NEX started) */
+        else if (jf_cwd(P3) < 0) return -1;
+        else { if (P3[strlen(P3) - 1] != '/') strcat(P3, "/"); strcat(P3, src); }
+        if (ieq(P3, P2, 0)) continue;                           /* the file is in the core folder already */
         if (jf_exists(P2)) {
-            pth(P3, 1, c, rom_file[r]);
-            if (j_log("mv ", c, rom_file[r]) || jf_rename(P2, P3)) return -1;
+            pth(P1, 1, c, rom_file[r]);
+            if (j_log("mv ", c, rom_file[r]) || jf_rename(P2, P1)) return -1;
+        }
+        pth(P1, 0, c, "");                                      /* a file of the core folder that this run moved aside (a slot replaced before): read it from old/ */
+        if (ieq(P3, P1, strlen(P1)) && P3[strlen(P1)] == '/') {
+            pth(P1, 1, c, P3 + strlen(P1) + 1);
+            if (jf_exists(P1)) strcpy(P3, P1);
         }
         if (j_log("rom", c, rom_file[r])) return -1;
         if (ORD.ch.member[r] == ZIP_NONE) {                     /* a file: copied */
-            h = jf_open(src, JF_READ);
+            h = jf_open(P3, JF_READ);
             h2 = jf_open(P2, JF_APPEND);
             if (h < 0 || h2 < 0) return -1;
             while ((n = jf_read(h, BUF, SBUF)) > 0 && !jf_write(h2, BUF, n) && !poll());
@@ -216,17 +223,6 @@ int work_run(void)
         if (!rc) { ui_tick(2 + wline); wline++; }
     }
     if (!rc && poll()) rc = -1;
-    for (c = 0; c < 2 && !rc; c++) {                            /* Tidying up: the log, then the journal is finished */
-        if (!ORD.ch.job[c]) continue;
-        pth(P1, 0, c, "install.log");
-        j = jf_open(P1, JF_APPEND);
-        if (j < 0) continue;
-        strcpy(BUFC, VER); strcat(BUFC, " "); strcat(BUFC, jword[ORD.ch.job[c]]);
-        if (OLD(c)[0] != '-') { strcat(BUFC, " (was "); strcat(BUFC, OLD(c)); strcat(BUFC, ")"); }
-        strcat(BUFC, "\n");
-        jf_write(j, BUF, strlen(BUFC));
-        jf_close(j);
-    }
     if (!rc) { j_finish(); ui_tick(2 + wline); wline++; }
     return !rc ? W_OK : SBRK ? W_BREAK_YES : W_FAILURE;
 }

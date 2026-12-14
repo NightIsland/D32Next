@@ -15,7 +15,7 @@
 - NEXT: win.asm PAGE_81..85, main.c glue (win_move, work_ask, order copy, undo, summary, TEST hooks failat), build nex (sizes!), test_flow/test_journal case for add-folder undo, spec Screen 4/5 notes, JNext walks.
 
 ## Decisions (flag in the report)
-- install.log is written only on success, before j_finish (not journaled, not undone).
+- No install.log (Architect, 14 Dec: not in the spec steps, outside the journal).
 - A package subfolder (carts, disks, tapes) missing in the core folder is moved whole with one `add` record; undo removes the tree. An existing one is left alone.
 - d32next.cfg: installed from the package only if missing; rewritten (mv aside + cfg record) only when ROM keys are set.
 

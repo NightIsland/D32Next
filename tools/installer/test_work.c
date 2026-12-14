@@ -87,7 +87,8 @@ int jf_seek(int h, long pos) { hd[h].pos = pos; return 0; }
 void jf_close(int h) { hd[h].used = 0; }
 int jf_exists(const char *p) { return find(p) >= 0; }
 long jf_size(int h) { return fs[hd[h].idx].size; }
-int jf_cwd(char *d) { strcpy(d, "C:/"); return 0; }
+static const char *cwd = "C:/";                 /* what jf_cwd says: where INSTALL.NEX started */
+int jf_cwd(char *d) { strcpy(d, cwd); return 0; }
 static int nth(const char *dir, int k, char *name, int *isdir)
 {
     int i, n = strlen(dir);
@@ -278,7 +279,6 @@ int main(int argc, char **argv)
     CHECK(verify(0, 0));
     CHECK(find("C:/tmp/d32next") < 0 && find("C:/machines/dragon/carts/A.ROM") >= 0 && find("C:/machines/dragon/tapes/T.CAS") >= 0);
     CHECK(find("C:/machines/dragon/empty.dat") >= 0 && fs[find("C:/machines/dragon/empty.dat")].size == 0 && find("C:/machines/dragon/empty2.dat") >= 0);
-    CHECK(find("C:/machines/dragon/install.log") >= 0);
     CHECK(ticks == 3 && wline == 3);                         /* unpacking, installing, tidying up */
 
     /* both cores */
@@ -298,7 +298,6 @@ int main(int argc, char **argv)
     CHECK(find("C:/machines/dragon/carts/USER.ROM") >= 0 && find("C:/machines/dragon/carts/A.ROM") < 0 && find("C:/machines/dragon/disks/T.DSK") >= 0);
     CHECK(find("C:/machines/coco/core3.bit") >= 0 && !memcmp((unsigned char *)D("C:/machines/coco/core3.bit"), "OLD-COCO", 8));
     CHECK(!memcmp((unsigned char *)D("C:/machines/dragon/INSTALL.NEX"), "NEX", 3) && !memcmp((unsigned char *)D("C:/machines/dragon/D32Next-1.2-Dragon.zip"), "ZIP", 3));
-    CHECK(strstr(D("C:/machines/dragon/install.log"), "updated (was 1.1)") != 0);
 
     /* ROMs: a file, a stored zip member, a deflated zip member, one already in the core folder, an old d32.rom replaced; the cfg merged */
     setup(JOB_UPDATE, 0, OLD);
@@ -349,6 +348,24 @@ int main(int argc, char **argv)
     ORDER.ch.use[R_D32] = 1; strcpy(ORDER.ch.file[R_D32], "C:/machines/dragon/D32.ROM");
     CHECK(run(0) == W_OK);
     CHECK(!memcmp((unsigned char *)D("C:/machines/dragon/d32.rom"), "OLDROM", 6) && strstr(D("C:/machines/dragon/d32next.cfg"), "rom=d32.rom\n"));
+
+    /* INSTALL.NEX runs from the core folder: a ROM named relative to it ("D32.ROM") is the standard file already: no copy, the key is set */
+    cwd = "C:/machines/dragon";
+    setup(JOB_ROMS, 0, OLD);
+    ORDER.ch.use[R_D32] = 1; strcpy(ORDER.ch.file[R_D32], "D32.ROM");
+    strcpy(before, snapshot());
+    CHECK(run(0) == W_OK);
+    CHECK(!memcmp((unsigned char *)D("C:/machines/dragon/d32.rom"), "OLDROM", 6) && strstr(D("C:/machines/dragon/d32next.cfg"), "rom=d32.rom\n") && find("C:/tmp/d32next") < 0);
+    /* the same folder: the file chosen for Dragon 64 is the core folder's d32.rom, which the Dragon 32 slot replaces (moved aside first): read from old/ */
+    setup(JOB_ROMS, 0, OLD);
+    ORDER.ch.use[R_D32] = 1; strcpy(ORDER.ch.file[R_D32], "C:/start/D32.ROM");
+    ORDER.ch.use[R_D64A] = 1; strcpy(ORDER.ch.file[R_D64A], "d32.rom");
+    strcpy(before, snapshot());
+    CHECK(run(0) == W_OK);
+    CHECK(!memcmp((unsigned char *)D("C:/machines/dragon/d64_1.rom"), "OLDROM", 6));
+    CHECK(fs[find("C:/machines/dragon/d32.rom")].size == 16384);
+    CHECK(strstr(D("C:/machines/dragon/d32next.cfg"), "d64rom1=d64_1.rom\n") != 0 && find("C:/tmp/d32next") < 0);
+    cwd = "C:/";
 
     /* BREAK: No goes on; Yes at every poll point, undone to the exact card (an update with ROMs and an install of both) */
     for (w = 0; w < 4; w++) {

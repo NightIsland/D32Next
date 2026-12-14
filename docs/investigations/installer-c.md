@@ -448,6 +448,11 @@ end                  finished
   undo that stops (a failing operation) is simply run again from the end by
   the next start (check C3) without removing what an earlier record
   already put back (an `add` of a name that an earlier `mv` moved aside).
+* An `add` that names a **folder** (a whole subfolder such as `carts`, moved in
+  from `new/` with one rename because the user had none) is undone by removing
+  that folder **with everything in it**. This is the only place the recursive
+  remove reaches outside `C:/tmp/d32next`; every other use of it is limited to
+  `C:/tmp/d32next`.
 * **Free names only:** the undo of `add`/`rom`/`cfg` deletes a file, so the
   work stage never adds or copies over a name that exists in the core folder
   without an earlier `mv` record for it (rename the old file aside first).
@@ -492,8 +497,8 @@ Press any key to quit
 * A flashed copy of the core (a core slot): one more line, "The Next asks
   once to update the core in its slot."
 
-The full record (versions, every file moved, CRCs, ROMs found and chosen,
-errors) is appended to `machines/<core>/install.log`.
+No install log is written (settled 14 Dec, Architect review): the core folder
+gets only the package's files, and a file outside the journal would survive an undo.
 
 ## Recognising ROM files
 

@@ -4,6 +4,7 @@
 # or BREAK / DELETE (the Next's extended keys). Key k is pressed at frame 600+60*(k-1); shot NN.png is taken
 # 30 frames after key NN (00 = before any key); LAST.png 150 frames after the last key (late screens).
 # OUT defaults to /tmp/inst-run. Card is read-only; the original is never written.
+# LAST=N: frames from the last key to LAST.png and the exit (default 90; the work stage needs thousands).
 # WRITABLE=1: the guest may change the files in $OUT/w (the stub's C:, a per-run copy: EXTRA files are copied there; the card image is never touched).
 set -e
 sc=${1:?scenario}; shift
@@ -27,8 +28,8 @@ on frame $((f+5)) do release \"ext:delete\" end" >>$j ;;
   echo "on frame $((f+30)) do screenshot \"$OUT/$nn.png\" end" >>$j
   f=$((f+60))
 done
-echo "on frame $((f+90)) do screenshot \"$OUT/LAST.png\" end
-on frame $((f+95)) do exit 0 end" >>$j
+echo "on frame $((f+${LAST:-90})) do screenshot \"$OUT/LAST.png\" end
+on frame $((f+${LAST:-90}+5)) do exit 0 end" >>$j
 cd "$OUT/w"
 QT_QPA_PLATFORM=offscreen timeout 600 jnext --headless --sdcard "$HOME/.jnext/sdcard/jnext-sdcard.img" \
   --sdcard-readonly --load INSTALL.NEX --esxdos-stub ${WRITABLE:+--esxdos-stub-writable} --script run.jds >"$OUT/log.txt" 2>&1
