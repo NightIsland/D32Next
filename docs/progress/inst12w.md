@@ -42,6 +42,11 @@
 - emu/walks-work.sh (all the work walks, checkc.py inspects C:), run with `sh emu/walks-work.sh [PATTERN]` (~45 min in all: inflate 7 min/core). Log /tmp/wk/ww.log, results /tmp/wk/24-work-*.
 - OPEN (for the Architect): flow.c makes a ROMs-only job only when a machine has no ROM in IN.rom; but C7 sets in.rom for ROM files FOUND beside INSTALL.NEX too, so a core that is installed and complete, with ROM files found but not set in d32next.cfg, gets "Nothing to do" (the old miscompiled build showed "repair" there). Spec C5 line 180 says "ROMs only, if a machine has none": no decision, nothing changed. Walk: inst-same-same + rom-all gives screen 2n (the 2n view is blank grey?? on JNext: check it; text is built in flow_view S_NOTHING).
 
+## Walk results (14 Dec, build after 1d2401a; emu/walks-work.sh, out/walks-work.log, shots emu/shots)
+- PASS: new Dragon (18 files = manifest, cfg keys), both cores, update 1.1->1.2 with user carts/disks/cfg (user folders untouched, package carts not merged: by design), ROMs only, nothing-to-do (2n renders fine), BREAK-Yes (old core back, tmp gone), BREAK-No (continues, completes), failat=60 (undone, tmp gone), failall (undo fails: tmp left, journal kept; summary shows undo-failed text).
+- Bugs found by the walks: jf_exists false for folders on the stub (fixed: opendir fallback in jfile_zxn.c); flow ROMs job decided on found ROMs (Architect: now on kept); card fixture needs C:/machines.
+- Left: repair, both, break-no re-run in progress; timing measure; TEST stack (BSS end 0xF3C6, rule 0xF358); release sizes; spec memory plan rewrite; README emu notes.
+
 ## Tests passed
 - (14 Dec) make test incl. build/test_work (full sweeps ~45 s).
 
