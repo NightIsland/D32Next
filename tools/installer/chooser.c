@@ -16,7 +16,7 @@ static const char *const rname[R_COUNT] = { "a Dragon 32 BASIC ROM", "a Dragon 6
     "a DragonDOS ROM", "a Color BASIC ROM", "an Extended BASIC ROM", "a Disk BASIC ROM" };
 
 #ifdef __Z88DK
-#pragma codeseg PAGE_80         /* the work page's free end (winmap.h, WIN_CODE): kindof ... scan_dir; the rest stays in the main code */
+#pragma codeseg PAGE_80         /* the work page's free end (winmap.h, WIN_CODE): kindof ... scan_file; the rest stays in the main code */
 #endif
 
 /* 0: not a listed file; 1: .ROM or .BIN; 2: .ZIP */
@@ -50,6 +50,15 @@ static void join(const char *name)
     strcpy(C.path, C.dir);
     if (C.dir[0] && C.dir[strlen(C.dir) - 1] != '/') strcat(C.path, "/");
     strcat(C.path, name);
+}
+
+/* C.path as the choice stores it: relative to the start folder if it is in or below it, else whole */
+static const char *rel(void)
+{
+    static int n;
+
+    n = strlen(C.home);
+    return n && !strncmp(C.path, C.home, n) && C.path[n] == '/' ? C.path + n + 1 : C.path;
 }
 
 /* this page's entries: folders first, then the listed files, in the order the card gives them.  count: only
@@ -93,7 +102,7 @@ static void scan_file(int over)
     static struct zdir z;
 
     C.kind = -1;
-    if (strlen(C.path) > 39) { C.skip++; return; }
+    if (strlen(rel()) > 39) { C.skip++; return; }
     h = jf_open(C.path, JF_READ);
     if (h < 0) return;
     C.size = jf_size(h);
@@ -107,7 +116,7 @@ static void scan_file(int over)
             m = z.i - 1;
         } else k = C.kind = C.size == 0x2000 || C.size == 0x4000 ? rom_scan(h, C.size) : -1;
         if (k >= 0 && !(k & RBAD) && (C.mask >> k & 1) && (over || !C.ct->use[k])) {
-            strcpy(C.ct->file[k], C.path);
+            strcpy(C.ct->file[k], rel());
             C.ct->member[k] = m;
             C.ct->kept[k] = 0;
             C.taken |= 1 << k;
@@ -117,6 +126,10 @@ static void scan_file(int over)
     }
     jf_close(h);
 }
+
+#ifdef __Z88DK
+#pragma codeseg code_compiler
+#endif
 
 /* test every listed file of this folder for the slots in C.mask (only rows not set yet) */
 static void scan_dir(void)
@@ -136,10 +149,6 @@ static void scan_dir(void)
     jf_dclose(h);
 }
 
-#ifdef __Z88DK
-#pragma codeseg code_compiler
-#endif
-
 void ch_open(struct choice *ct, int r)
 {
     static int h;
@@ -150,6 +159,8 @@ void ch_open(struct choice *ct, int r)
     h = jf_dopen("D:/");
     if (h >= 0) { C.hasd = 1; jf_dclose(h); }
     C.nctl = C.hasd + 1;
+    if (jf_cwd(C.dir) < 0) C.dir[0] = 0;
+    else if (strlen(C.dir) < 40) { strcpy(C.home, C.dir); if (!C.home[3]) C.home[2] = 0; }
     relist();
 }
 
@@ -158,7 +169,7 @@ void ch_open(struct choice *ct, int r)
 static const char *const dtext[] = { "", "Quit the installer?",
     "This file is not \1 that the installer can recognise. Use it anyway?", "That is BASIC ROM \5; set there.",
     "That ROM is for the other core.", "That file is \2 KiB; \1 is \3 KiB.", "No \4 in that zip.",
-    "No ROM files recognised in this folder.", "That path is longer than 39 characters. Use a shorter one." };
+    "No ROM files recognised in this folder.", "That path is too long (39 characters at most). Use a shorter one." };
 
 void ch_view(void)
 {
@@ -247,7 +258,7 @@ int ch_answer(int a)
         if (k == 1) {
             if (C.dlg == D_QUIT) C.out = CH_QUIT;
             else {                      /* the file is set though nothing recognised it */
-                strcpy(C.ct->file[C.r], C.path);
+                strcpy(C.ct->file[C.r], rel());
                 C.ct->member[C.r] = ZIP_NONE;
                 C.ct->kept[C.r] = 0;
                 C.taken = 1 << C.r;
@@ -295,7 +306,7 @@ int ch_answer(int a)
         if (C.taken && !C.skip) C.out = CH_DONE;
     } else if (C.page * PER + i - C.nctl < C.nd) {      /* a folder: open it */
         join(C.name[i - C.nctl]);
-        if (strlen(C.path) > 37) { C.dlg = D_LONG; C.after = 0; }
+        if (strlen(C.path) > 63) { C.dlg = D_LONG; C.after = 0; }
         else { strcpy(C.dir, C.path); relist(); }
     } else pick(C.name[i - C.nctl]);
     return 1;

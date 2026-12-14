@@ -49,8 +49,8 @@ z.close()
 PY
 # DEST/ch-tree: folders for the file chooser walks (23-chooser-*), copied beside INSTALL.NEX (the folder the chooser opens in):
 #   ROMS: every ROM, BAD.ROM (16 KiB, no known CRC, no ROM content), EIGHT.ROM (8 KiB), ROMS.ZIP (d64_1, ddos10, bas13), NOTES.TXT (not listed), DEEP/X.ROM
-#   SWAP: the Dragon 64 pair; MANY: 20 small files (paging); LONGFOLDER1/LONGFOLDER2/LONGFOLDER3: a path over 39 characters
-t=$d/ch-tree; mkdir -p "$t/ROMS/DEEP" "$t/SWAP" "$t/MANY" "$t/LONGFOLDER1/LONGFOLDER2/LONGFOLDER3/DEEPER"
+#   SWAP: the Dragon 64 pair; MANY: 20 small files (paging); FOLDERAA/FOLDERBB/FOLDERCC/FOLDERDD: a file whose path is over 39 characters, FOLDEREE under it (a path over 37: not entered)
+t=$d/ch-tree; mkdir -p "$t/ROMS/DEEP" "$t/SWAP" "$t/MANY" "$t/FOLDERAA/FOLDERBB/FOLDERCC/FOLDERDD/FOLDEREE"
 for n in d32 d64_1 d64_2 ddos10 bas13 extbas11 disk11; do cp "$r/$n.rom" "$t/ROMS/"; done
 python3 -I - "$r" "$t" <<'PY'
 import sys, zipfile, os
@@ -64,5 +64,5 @@ for n in ("d64_1.rom", "ddos10.rom", "bas13.rom"): z.write(r + "/" + n, n)
 z.close()
 for n in ("d64_1.rom", "d64_2.rom"): open(t + "/SWAP/" + n.upper(), "wb").write(open(r + "/" + n, "rb").read())
 for i in range(20): open(t + "/MANY/F%02d.ROM" % i, "wb").write(bytes([i]) * 100)
-open(t + "/LONGFOLDER1/LONGFOLDER2/LONGFOLDER3/ABCDEFGH.ROM", "wb").write(open(r + "/d32.rom", "rb").read())
+open(t + "/FOLDERAA/FOLDERBB/FOLDERCC/FOLDERDD/ABCDEFGH.ROM", "wb").write(open(r + "/d32.rom", "rb").read())
 PY

@@ -631,6 +631,54 @@ one free slot.
 * C6: each core fits alone but not both = "Free space: one core only" and 3a without Both (it was never produced).
 * 2n lists only the cores that have no job left (a core not chosen is not "already installed").
 
+## Settled while building the file chooser (inst11, 13 Dec)
+
+* **Listing.** One folder at a time: folders first, then only .ROM, .BIN and .ZIP files (any case), in the order the
+  card gives them. The first items are "Switch to D:" (or C:; only when D: can be opened) and "Use this folder", then
+  the entries; items are numbered 1-9 on every page, so a page holds 7 entries (8 without the drive item). **No list is
+  kept**: the folder is read again for each page (one pass to count, one to fill), so there is no cap: any folder
+  pages. The bar moving past the last (first) item turns the page; the body says "Page 2 of 4" only when there is more
+  than one. An empty folder says "No folders or ROM files here."
+* **Top.** The chooser opens in the folder INSTALL.NEX started from, found with F_GETCWD (`esx_f_getcwd`, the drive from
+  `esx_m_getdrv` if the path has none; `jf_cwd`), and shows its full path ("C:/D32NEXT"). DELETE goes up folder by
+  folder to the card's root ("C:/" or "D:/"); DELETE at a root goes back to the screen that opened it, nothing
+  changed. The drive item switches to the other card's root. Checked in JNext (the stub answers "C:/" and
+  "C:/ROMS/" after a chdir); on a real NextZXOS the call is documented in the esxDOS API but not yet tried:
+  if it fails, the chooser falls back to the old design (start folder = top, shown as "(INSTALL.NEX's folder)",
+  relative names, no way above it).
+* **BREAK** in the chooser asks "Quit the installer?" like everywhere (rule 4): Yes ends the installer, No returns to
+  the same place. DELETE on Yes/No = No, on an OK = OK.
+* **Paths (the 39-character rule).** `choice.file` is 40 characters and is used as esxDOS opens it, so a path is never
+  cut: a file in or below the start folder is stored relative to it ("ROMS/D32.ROM"; only if the start folder's own
+  path is under 40 characters), any other file whole ("C:/ROOT.ROM", "D:/ROMS/D32.ROM"); the work stage opens the
+  strings as they are. A file whose stored path is longer than 39 characters is **refused** with "That path is too
+  long (39 characters at most). Use a shorter one."; a folder whose full path is 64 characters or more is not
+  entered; "Use this folder" skips such files and says so after setting the others. Tested at 39 (accepted) and 40.
+* **Choosing a file for a row**: a zip is tested member by member (size + CRC-32 from its directory, no unpacking) and
+  the member that passes is set (`member` = its number in the directory); a plain file of the wrong size gets "That file is N KiB; a X is M KiB."
+  (DragonDOS: 8 KiB, a 16 KiB file with DK at the start is accepted); a file recognised for the other Dragon 64 row is
+  set on that row with "That is BASIC ROM n; set there."; a file recognised for the other core gets "That ROM is for
+  the other core." (rule 4; the spec had no text: added); a known bad dump, or a file of the right size nothing
+  recognises (also one recognised for another row of the same core), gets "This file is not a X that the installer can
+  recognise. Use it anyway?" (No is the default, DELETE = No). Choosing a Dragon 64 ROM also sets the other one from
+  the same folder (a zip: the same zip) unless that row is already set.
+* **Use this folder** tests every listed file of the folder and the members of every zip there (same tests) and sets
+  each recognised ROM of the calling core on its row; a row already set is left alone, the first file found wins. Nothing
+  recognised: "No ROM files recognised in this folder." and the chooser stays. A line "Testing NAME" shows the progress.
+* **Flow.** The chooser fills `ch->file`, `member`, `kept` = 0 for each slot it set, then the caller calls `flow_rom`
+  for each of those slots, the slot asked for last (only that call ends the chooser and, on 3d-3f, moves on). 3e and
+  3f are skipped when their ROM is already set (by "Use this folder" on 3d).
+* **Disk BASIC needs Extended BASIC** (the core's ROM page says DOS needs it): on the way into screen 4, if Extended
+  BASIC is not set up and Disk BASIC is not already set in d32next.cfg (`kept`), Disk BASIC is not set up either (so a
+  Disk BASIC that C7 found beside INSTALL.NEX is dropped when 3e was skipped; it answers the open question above).
+* **Memory.** The chooser and the ROM tests did not fit the main 64 KiB part (stack 3 KiB rule), so flow.c reads the
+  work page at constant addresses (smaller code), and `rom.c` plus the listing and scanning half of `chooser.c` are linked into the
+  work page's free end (win.asm pads 0x1600 for struct win; `#pragma codeseg PAGE_80`). The "list" the memory map
+  planned for that end is not needed, but the end is now full (about 120 bytes left): the work stage must find its
+  room elsewhere (page 81, more banks). **For the work stage:** code in that section lives in slot 3 and is gone whenever
+  another page is mapped there (e.g. the inflate window), so never call rom.c or the chooser's listing/scanning code
+  (`rom_*`, `zip_*`, `kindof`, `join`, `rel`, `list`, `scan_file`) while slot 3 holds something else.
+
 ## Decided (user, 8 Dec)
 
 * 1.2 is held for this installer.

@@ -52,6 +52,25 @@ long jf_size(int h)
     return st.size;
 }
 
+int jf_cwd(char *d)
+{
+    static char *b, *p;
+
+    b = (char *)WIN_AT(iobuf);
+    errno = 0;
+    esx_f_getcwd(b);
+    if (errno) return -1;
+    if (b[1] == ':') { d[0] = b[0]; p = b + 2; }
+    else { d[0] = 'A' + (esx_m_getdrv() >> 3); p = b; }
+    if (*p == '/') p++;
+    if (strlen(p) > 60) return -1;
+    d[1] = ':'; d[2] = '/';
+    strcpy(d + 3, p);
+    p = d + strlen(d) - 1;
+    if (p > d + 2 && *p == '/') *p = 0;
+    return 0;
+}
+
 int jf_dopen(const char *dir)
 {
     unsigned char h;

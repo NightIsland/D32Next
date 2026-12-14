@@ -17,6 +17,7 @@ struct win win_mem;
 #define NF 200
 static struct { char path[96]; int dir; unsigned char *data; long size; } fs[NF];
 static int nfs, hasd;
+static const char *cwdp;                 /* what jf_cwd says (0: it cannot) */
 static struct { int idx; long pos; int used; } hd[8];
 static struct { int idx, n, used; char dir[96]; } dh[4];
 static int checks, failed, statuses;
@@ -41,7 +42,7 @@ static void reset(void)
 {
     int i;
     for (i = 0; i < nfs; i++) free(fs[i].data);
-    nfs = 0; hasd = 1;
+    nfs = 0; hasd = 1; cwdp = 0;
     memset(hd, 0, sizeof hd); memset(dh, 0, sizeof dh);
     mk("C:/", 0, 0); mk("C:/start", 0, 0);       /* mk of a folder: data NULL */
     mk("D:/", 0, 0);
@@ -69,6 +70,7 @@ int jf_read(int h, void *b, unsigned n)
 int jf_seek(int h, long pos) { hd[h].pos = pos; return 0; }
 void jf_close(int h) { hd[h].used = 0; }
 long jf_size(int h) { return fs[hd[h].idx].size; }
+int jf_cwd(char *d) { if (!cwdp) return -1; strcpy(d, cwdp); return 0; }
 int jf_dopen(const char *p)
 {
     char t[96]; int i, x;
@@ -252,11 +254,11 @@ int main(void)
     CHECK(keys("3")); BODY("C:/start");                          /* C: top: the folder INSTALL.NEX is in, by its path */
     CHECK(keys("1")); BODY("D:/");
     CHECK(keys("d")); OUT(CH_CANCEL);
-    /* a long path is cut at the left in the body */
-    reset(); mk("AAAAAAAAAA", 0, 0); mk("AAAAAAAAAA/BBBBBBBBBB", 0, 0); mk("AAAAAAAAAA/BBBBBBBBBB/CCCCCCCCCC", 0, 0); mk("AAAAAAAAAA/BBBBBBBBBB/CCCCCCCCCC/DDDDD", 0, 0);
-    open_(R_D32); keys("333"); BODY("..AAAAAA/BBBBBBBBBB/CCCCCCCCCC");                       /* 32 characters: cut at the left to 30 */
-    CHECK(keys("3")); /* DDDDD: the path would be 38 characters: refused (nothing could be chosen in it) */
-    TITLE("That path is longer than 39 characters. Use a shorter one."); CHECK(keys("1")); BODY("..AAAAAA/BBBBBBBBBB/CCCCCCCCCC");
+    /* a long path is cut at the left in the body; a folder path of 64 characters is not entered */
+    reset(); mk("AAAAAAAAAAAA", 0, 0); mk("AAAAAAAAAAAA/BBBBBBBBBBBB", 0, 0); mk("AAAAAAAAAAAA/BBBBBBBBBBBB/CCCCCCCCCCCC", 0, 0);
+    mk("AAAAAAAAAAAA/BBBBBBBBBBBB/CCCCCCCCCCCC/DDDDDDDDDDDD", 0, 0); mk("AAAAAAAAAAAA/BBBBBBBBBBBB/CCCCCCCCCCCC/DDDDDDDDDDDD/EEEEEEEEEEEE", 0, 0);
+    open_(R_D32); keys("3333"); BODY("..BB/CCCCCCCCCCCC/DDDDDDDDDDDD");                          /* 51 characters: the last 28 */
+    CHECK(keys("3")); TITLE("That path is too long (39 characters at most). Use a shorter one."); CHECK(keys("1")); BODY("..BB/CCCCCCCCCCCC/DDDDDDDDDDDD");
 
     /* ---- choosing a file ---- */
     reset(); mk("ROMS", 0, 0); mk("ODD", 0, 0); mk("ZIPS", 0, 0);
@@ -340,7 +342,7 @@ int main(void)
     /* an empty folder, a folder that cannot be opened */
     reset(); open_(R_COLOR); CHECK(keys("2")); TITLE("No ROM files recognised in this folder.");
 
-    /* ---- paths: the file's path must fit the 39 characters of the choice (never cut), a folder over 37 is not entered ---- */
+    /* ---- paths: the file's path must fit the 39 characters of the choice (never cut), a folder over 63 is not entered ---- */
     reset(); mk("AAAAAAAA", 0, 0); mk("AAAAAAAA/BBBBBBBB", 0, 0); mk("AAAAAAAA/BBBBBBBB/CCCCCCCC", 0, 0);       /* 26 characters */
     mkrom("AAAAAAAA/BBBBBBBB/CCCCCCCC/ABCDEFGH.ROM", T_D32, 0x4000);     /* 26 + 1 + 12 = 39: fits */
     mkrom("AAAAAAAA/BBBBBBBB/CCCCCCCC/ABCDEFGHI.ROM", T_D32, 0x4000);    /* 40: too long (not a short name, but the layer gives what the card gives) */
@@ -348,16 +350,35 @@ int main(void)
     open_(R_D32); keys("3333"); BODY("AAAAAAAA/BBBBBBBB/CCCCCCCC");
     ITEMS("1 Switch to D:|2 Use this folder|3 ABCDEFGH.ROM|4 ABCDEFGHI.ROM|5 A.ROM");
     pick_("ABCDEFGH.ROM"); OUT(CH_DONE); CHECK(strlen(ct.file[R_D32]) == 39); FILE_(R_D32, "AAAAAAAA/BBBBBBBB/CCCCCCCC/ABCDEFGH.ROM");
-    open_(R_D32); keys("333"); pick_("ABCDEFGHI.ROM"); TITLE("That path is longer than 39 characters. Use a shorter one."); OUT(CH_OPEN); TAKEN(0); CHECK(!ct.file[R_D32][0]);
+    open_(R_D32); keys("333"); pick_("ABCDEFGHI.ROM"); TITLE("That path is too long (39 characters at most). Use a shorter one."); OUT(CH_OPEN); TAKEN(0); CHECK(!ct.file[R_D32][0]);
     CHECK(keys("1")); BODY("AAAAAAAA/BBBBBBBB/CCCCCCCC");
     /* Use this folder: the file that fits is set, the other is reported */
-    CHECK(keys("2")); TITLE("That path is longer than 39 characters. Use a shorter one."); OUT(CH_OPEN); CHECK(keys("1")); OUT(CH_DONE); TAKEN(B(R_D32));
+    CHECK(keys("2")); TITLE("That path is too long (39 characters at most). Use a shorter one."); OUT(CH_OPEN); CHECK(keys("1")); OUT(CH_DONE); TAKEN(B(R_D32));
     FILE_(R_D32, "AAAAAAAA/BBBBBBBB/CCCCCCCC/ABCDEFGH.ROM");
     /* only long ones: back to the list */
     reset(); mk("AAAAAAAAA", 0, 0); mk("AAAAAAAAA/BBBBBBBBB", 0, 0); mk("AAAAAAAAA/BBBBBBBBB/CCCCCCCCC", 0, 0); mk("AAAAAAAAA/BBBBBBBBB/CCCCCCCCC/DDDDDDD", 0, 0);
     mkrom("AAAAAAAAA/BBBBBBBBB/CCCCCCCCC/DDDDDDD/ABCDEFGH.ROM", T_D32, 0x4000);        /* the folder is 37 characters: entered; the file 51 */
     open_(R_D32); keys("3333"); BODY("../BBBBBBBBB/CCCCCCCCC/DDDDDDD");
-    CHECK(keys("2")); TITLE("That path is longer than 39 characters. Use a shorter one."); CHECK(keys("1")); OUT(CH_OPEN); TAKEN(0); BODY("../BBBBBBBBB/CCCCCCCCC/DDDDDDD");
+    CHECK(keys("2")); TITLE("That path is too long (39 characters at most). Use a shorter one."); CHECK(keys("1")); OUT(CH_OPEN); TAKEN(0); BODY("../BBBBBBBBB/CCCCCCCCC/DDDDDDD");
+
+    /* ---- jf_cwd: the start folder is a place in the tree: DELETE goes up folder by folder to the card's root ---- */
+    reset(); cwdp = "C:/start"; mk("SUB", 0, 0); mkrom("SUB/S.ROM", T_D32, 0x4000); mkrom("IN.ROM", T_D32, 0x4000); mkrom("C:/ROOT.ROM", T_D32, 0x4000);
+    mkrom("D:/DD.ROM", T_D32, 0x4000); mk("C:/startx", 0, 0); mkrom("C:/startx/X.ROM", T_D32, 0x4000);
+    open_(R_D32); BODY("C:/start"); ITEMS("1 Switch to D:|2 Use this folder|3 SUB/|4 IN.ROM");
+    CHECK(keys("d")); BODY("C:/"); OUT(CH_OPEN); CHECK(keys("d")); OUT(CH_CANCEL);          /* start, the root, then back to the screen */
+    open_(R_D32); keys("3"); BODY("C:/start/SUB"); pick_("S.ROM"); OUT(CH_DONE); FILE_(R_D32, "SUB/S.ROM");   /* below the start folder: relative */
+    open_(R_D32); pick_("IN.ROM"); OUT(CH_DONE); FILE_(R_D32, "IN.ROM");
+    open_(R_D32); keys("d"); pick_("ROOT.ROM"); OUT(CH_DONE); FILE_(R_D32, "C:/ROOT.ROM");  /* above it: whole */
+    open_(R_D32); keys("d"); keys("1"); BODY("D:/"); pick_("DD.ROM"); OUT(CH_DONE); FILE_(R_D32, "D:/DD.ROM");
+    open_(R_D32); keys("d"); pick_("startx/"); BODY("C:/startx"); pick_("X.ROM"); OUT(CH_DONE); FILE_(R_D32, "C:/startx/X.ROM");   /* not below C:/start */
+    open_(R_D32); keys("d"); keys("2"); OUT(CH_DONE); TAKEN(B(R_D32)); FILE_(R_D32, "C:/ROOT.ROM");     /* Use this folder in the root */
+    /* the start folder is the root: its files are relative; a start folder of 40 characters or more: whole paths (and the 39 rule) */
+    reset(); cwdp = "C:/"; mkrom("C:/ROOT.ROM", T_D32, 0x4000); open_(R_D32); BODY("C:/"); pick_("ROOT.ROM"); FILE_(R_D32, "ROOT.ROM");
+    OUT(CH_DONE);
+    reset(); cwdp = "C:/AAAAAAAAAAAAAAAAAAAA/BBBBBBBBBBBBBBBBBBB"; mk("C:/AAAAAAAAAAAAAAAAAAAA", 0, 0); mk(cwdp, 0, 0); mkrom("C:/AAAAAAAAAAAAAAAAAAAA/BBBBBBBBBBBBBBBBBBB/A.ROM", T_D32, 0x4000);
+    open_(R_D32); BODY("..AAAAAAAA/BBBBBBBBBBBBBBBBBBB"); pick_("A.ROM"); TITLE("That path is too long (39 characters at most). Use a shorter one."); OUT(CH_OPEN);
+    reset(); cwdp = "C:/AAAAAAAAAAAAAAAAAAAA/BBBBBBBBBBBBBB"; mk("C:/AAAAAAAAAAAAAAAAAAAA", 0, 0); mk(cwdp, 0, 0); mkrom("C:/AAAAAAAAAAAAAAAAAAAA/BBBBBBBBBBBBBB/A.ROM", T_D32, 0x4000);
+    open_(R_D32); pick_("A.ROM"); OUT(CH_DONE); FILE_(R_D32, "A.ROM");        /* the folder is 38 characters, the whole path 44: relative, it fits */
 
     /* ---- BREAK asks first; DELETE is No / OK; keys that do nothing ---- */
     reset(); mk("S", 0, 0); mkjunk("S/J.ROM", 0x4000);

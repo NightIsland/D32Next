@@ -22,8 +22,9 @@ struct chooser {
     int kind;                   /* the last plain file tested: its ROM kind (rom.h), -1 = none */
     uint32_t size;              /* its size */
     unsigned nd, nf, page;      /* folders and files here; the page shown (0-based) */
-    char dir[40];               /* "" = the folder INSTALL.NEX started from (relative names), else "X:/..." or below it */
-    char path[54];              /* the file being tested: dir + / + name */
+    char dir[64];               /* the folder shown: "X:/..." (from jf_cwd; "" = the folder INSTALL.NEX started from, if the card cannot say) */
+    char home[40];              /* the start folder without its closing / ("" = none, or over 39 characters): files in or below it are stored by their relative path */
+    char path[80];              /* the file being tested: dir + / + name */
     char name[9][14];           /* this page's entries */
 };
 

@@ -36,30 +36,14 @@ w 20-3b-single    $R "$ZD" inst-99-none rom-all $F enter enter
 w 20-3b-single-no $R "$ZD" inst-99-none rom-all $F enter enter 2
 w 20-3b-two       $R "$B" inst-99-99 rom-all    $F enter enter 3 1
 w 20-3b-roms      $R "$ZD" inst-99-none -       $F enter enter 1
+# (the walks that chose a file through the placeholder chooser are gone: the file chooser walks are emu/walks-chooser.sh, the screen flow after a choice is in test_flow)
 # 21: 3c Dragon ROM files (Dragon package alone, new install)
 w 21-3c-empty     $R "$ZD" - -                  $F enter enter
-w 21-3c-d32       $R "$ZD" - -    $F enter enter 1
-w 21-3c-d64       $R "$ZD" - -    $F enter enter 2 3
-w 21-3c-d64-one   $R "$ZD" - -    $F enter enter 2
-w 21-3c-ddos      $R "$ZD" - -    $F enter enter 4
-w 21-3c-done      $R "$ZD" - -    $F enter enter 1 4 5
-w 21-3c-cancel    $C "$ZD" - -                  $F enter enter 1 5
 w 21-3c-found     $R "$ZD" - rom-ddos           $F enter enter
 w 21-3c-found-d64 $R "$ZD" - rom-d64            $F enter enter
 w 21-3c-found-zip $R "$ZD" - rom-zip              $F enter enter
-w 21-3c-delete    $R "$ZD" - -    $F enter enter 1 DELETE
-w 21-3c-both      $R "$B" - -     $F enter enter 3 1 5
-w 21-3c-from3b    $R "$ZD" inst-99-none - $F enter enter 1 1
 # 22: 3d-3f CoCo ROM files (CoCo package alone)
 w 22-3d-color     $R "$ZC" - -                  $F enter enter
-w 22-3e-ext       $R "$ZC" - -    $F enter enter 1
-w 22-3f-disk      $R "$ZC" - -    $F enter enter 1 1
-w 22-3f-set       $R "$ZC" - -    $F enter enter 1 1 1
-w 22-3e-skip      $R "$ZC" - -    $F enter enter 1 2
-w 22-3f-skip      $R "$ZC" - -    $F enter enter 1 1 2
-w 22-3-delete     $R "$ZC" - -    $F enter enter 1 1 DELETE DELETE DELETE
-w 22-3d-cancel    $C "$ZC" - -                  $F enter enter 1
 w 22-3e-found     $R "$ZC" - rom-color          $F enter enter
 w 22-3-allfound   $R "$ZC" - rom-coco           $F enter enter
 w 22-3-update     $R "$ZC" inst-none-11 rom-color $F enter enter
-w 22-3-update-nocolor $R "$ZC" inst-none-11 -   $F enter enter 1

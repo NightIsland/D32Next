@@ -5,7 +5,8 @@
 #include "journal.h"
 #include "winmap.h"
 
-#define iobuf ((unsigned char *)WIN_AT(iobuf))
+/* a variable, not the constant address: sccz80 mis-compiles comparisons of io[i] with a constant pointer */
+static unsigned char *io;
 
 #ifdef __Z88DK
 #pragma codeseg PAGE_80       /* the work page (winmap.h, WIN_CODE) */
@@ -42,16 +43,17 @@ int rom_scan(int h, uint32_t size)
     static unsigned x;
     static unsigned char c0, c1, rv, prev;
 
+    io = (unsigned char *)WIN_AT(iobuf);
     crc = 0; first = 1; color = acia = 0; prev = rv = c0 = c1 = 0;
-    while ((n = jf_read(h, iobuf, IOBUF)) > 0) {
-        crc = crc32_update(crc, iobuf, n);
+    while ((n = jf_read(h, io, IOBUF)) > 0) {
+        crc = crc32_update(crc, io, n);
         if (first) {
             first = 0;
-            c0 = iobuf[0]; c1 = iobuf[1];
-            for (x = 0; x < 1000; x++) if (!memcmp(iobuf + x, "COLOR", 5)) color = 1;
+            c0 = io[0]; c1 = io[1];
+            for (x = 0; x < 1000; x++) if (!memcmp(io + x, "COLOR", 5)) color = 1;
         }
-        rv = iobuf[n - 2];
-        if (size == 0x4000) for (x = 0; x < n; x++) { if (prev == 0xFF && iobuf[x] == 6) acia = 1; prev = iobuf[x]; }
+        rv = io[n - 2];
+        if (size == 0x4000) for (x = 0; x < n; x++) { if (prev == 0xFF && io[x] == 6) acia = 1; prev = io[x]; }
     }
     k = rom_crc(crc, size);
     if (k >= 0) return k;
@@ -64,24 +66,26 @@ int rom_scan(int h, uint32_t size)
 
 unsigned zip_open(int h, uint32_t size, struct zdir *z)
 {
+    io = (unsigned char *)WIN_AT(iobuf);
     z->i = z->n = 0;
     if (size < 22) return 0;
     jf_seek(h, size - 22);
-    jf_read(h, iobuf, 22);
-    if (iobuf[0] != 'P' || iobuf[1] != 'K' || iobuf[2] != 5 || iobuf[3] != 6) return 0;
-    z->n = iobuf[10] | iobuf[11] << 8;
-    memcpy(&z->pos, iobuf + 16, 4);
+    jf_read(h, io, 22);
+    if (io[0] != 'P' || io[1] != 'K' || io[2] != 5 || io[3] != 6) return 0;
+    z->n = io[10] | io[11] << 8;
+    memcpy(&z->pos, io + 16, 4);
     return z->n;
 }
 
 int zip_next(int h, struct zdir *z)
 {
     if (z->i >= z->n) return 0;
+    io = (unsigned char *)WIN_AT(iobuf);
     jf_seek(h, z->pos);
-    jf_read(h, iobuf, 46);
-    memcpy(&z->crc, iobuf + 16, 4);
-    memcpy(&z->size, iobuf + 24, 4);
-    z->pos += 46 + iobuf[28] + (iobuf[30] | iobuf[31] << 8) + (iobuf[32] | iobuf[33] << 8);
+    jf_read(h, io, 46);
+    memcpy(&z->crc, io + 16, 4);
+    memcpy(&z->size, io + 24, 4);
+    z->pos += 46 + io[28] + (io[30] | io[31] << 8) + (io[32] | io[33] << 8);
     z->i++;
     return 1;
 }

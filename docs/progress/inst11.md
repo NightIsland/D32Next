@@ -13,12 +13,18 @@
 - Memory: the code was ~3.6 KB too big for the main area, so rom.c and the first half of chooser.c are linked into the work page's free end (win.asm pads 0x1600, `#pragma codeseg PAGE_80`).
 
 ## In progress / next
-- host test test_chooser.c (fake layer); spec text; walks 23-chooser-*; README; sizes.
+- Architect (14 Dec): F_GETCWD. Done: jf_cwd (jfile_zxn.c), chooser starts at the full cwd, DELETE goes up to the drive root, home[40] = start folder (files in/below it stored relative, else whole), dir[64], path[80], WIN_CODE 0x1650, scan_dir moved to main code (PAGE_80 tail 0x7F85, 123 B free). Spec updated (Top, Paths, work-stage warning about slot 3).
+- Left: walks re-run with that build (`sh emu/walks-chooser.sh; sh emu/walks-choices.sh`, logs /tmp/wch2.log /tmp/wc2.log; look at shots 23-chooser-* and 19-22), release+TEST sizes, final commit, report.
 
 ## Tests passed
-- (13 Dec) make test: flow 492 + 30000 walks, journal 1078, crc ok (before the chooser tests).
+- (14 Dec) make test: flow 522 + 1063044 random checks 0 failed, journal 1078, chooser 341 (incl. jf_cwd cases), crc ok.
+- (13 Dec, before jf_cwd) all walks-choices + walks-chooser walks ran, 0 failed to run; zip walks viewed OK after the io fix.
+- getcwd probe in JNext (/tmp/probe): stub returns "C:/" and "C:/ROMS/" after chdir, drive-prefixed, trailing slash; real NextZXOS not tried.
 
 ## Pitfalls
 - sccz80: W->member is not folded into a constant (8 bytes of code per access): use WIN_AT(member) (winmap.h); a macro named like the member breaks offsetof (WO_ enumerators); pointer-to-array casts crash the compiler.
+- sccz80 mis-compiles `iobuf[i]` compares through the constant pointer (zip signature always failed): rom.c uses a static `io` pointer set per function.
 - `sizeof` of a macro-named array no longer works: use IOBUF.
 - rom_file (flow.h) is the standard-file-name array: the ROM scanner is rom_scan.
+- Code in PAGE_80 vanishes when slot 3 maps another page (work stage must not call it then).
+- jf_dnext names are cut at 13 characters (test names must be <= 12 + dot forms).

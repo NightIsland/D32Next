@@ -29,7 +29,7 @@ struct win {
 #ifdef __Z88DK
 #include <stddef.h>
 #define WIN_PAGE 80                 /* 16 KiB bank 40 of win.asm = pages 80 and 81 */
-#define WIN_CODE 0x1600             /* the C files' code in section PAGE_80 follows struct win from here (win.asm: keep equal) */
+#define WIN_CODE 0x1650             /* the C files' code in section PAGE_80 follows struct win from here (win.asm: keep equal) */
 /* the address of member m: a constant, which sccz80 turns into much smaller code than W->m (the offsets are
    enumerators so that a macro of the same name as the member, as in main.c, does not disturb offsetof) */
 enum { WO_crctab = offsetof(struct win, crctab), WO_v = offsetof(struct win, v), WO_in = offsetof(struct win, in),
