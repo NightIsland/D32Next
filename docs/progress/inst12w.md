@@ -37,6 +37,11 @@
 - Hypothesis: jf_exists on a folder is false on the stub (steps.c:95 mkdir of core folder / dirs), or sccz80 constant-pointer miscompile in steps.c page 82 accessors.
 - Next: map the return addresses to install()/work_run lines (build/*.map, z88dk-dis), break on _jf_mkdir/_jf_rename/_jf_open to see the failing call; then rerun walk (~7 min).
 
+## Update (14 Dec, 04:30)
+- FIXED: the install stage failed on a fresh card only because the walk's card had no C:/machines (a walk fixture matter, `machines` now in the EXTRA list). Full Dragon install on JNext PASSES (all 18 files CRC = manifest, d32next.cfg keys set, tmp/d32next gone, screen "Dragon 32/64 1.2 installed."): /tmp/wk/w6.
+- emu/walks-work.sh (all the work walks, checkc.py inspects C:), run with `sh emu/walks-work.sh [PATTERN]` (~45 min in all: inflate 7 min/core). Log /tmp/wk/ww.log, results /tmp/wk/24-work-*.
+- OPEN (for the Architect): flow.c makes a ROMs-only job only when a machine has no ROM in IN.rom; but C7 sets in.rom for ROM files FOUND beside INSTALL.NEX too, so a core that is installed and complete, with ROM files found but not set in d32next.cfg, gets "Nothing to do" (the old miscompiled build showed "repair" there). Spec C5 line 180 says "ROMs only, if a machine has none": no decision, nothing changed. Walk: inst-same-same + rom-all gives screen 2n (the 2n view is blank grey?? on JNext: check it; text is built in flow_view S_NOTHING).
+
 ## Tests passed
 - (14 Dec) make test incl. build/test_work (full sweeps ~45 s).
 
