@@ -31,16 +31,16 @@
 #define pcts ((char *)WIN_AT(pcts))
 
 #ifdef TEST
-/* key, the values in order (the value's index is the number stored), and the field (set in main) */
-static const char *tk[] = { "os", "machines", "journal", "dragon", "coco", "dragon_inst", "coco_inst",
-    "space", 0 };
-static const char *tv[] = { "old,ok", "no,yes", "none,finished,unfinished,undo_fails",
-    "good,none,damaged,other", "good,none,damaged,other", "none,older,same,differs,newer",
-    "none,older,same,differs,newer", "both,dragon,coco,none,either" };
-static int *tp[8];
+/* scenario keys (INSTALL.TST, key=number; the number is the value's index in the list given here) and the field each sets:
+   os 0 old, 1 ok; machines 0 no, 1 yes; journal 0 none, 1 finished, 2 unfinished, 3 undo_fails;
+   dragon, coco 0 good, 1 none, 2 damaged, 3 other; dragon_inst, coco_inst 0 none, 1 older, 2 same, 3 differs, 4 newer;
+   space 0 both, 1 dragon, 2 coco, 3 none, 4 either.  Also: failat=N, failall=1, free=<KiB>, roms=<digits of the ROM numbers> */
+static const char *tk[] = { "os", "machines", "journal", "dragon", "coco", "dragon_inst", "coco_inst", "space", 0 };
+static const unsigned char tp[8] = { offsetof(struct inputs, os_ok), offsetof(struct inputs, machines), offsetof(struct inputs, journal),
+    offsetof(struct inputs, pkg), offsetof(struct inputs, pkg) + 2, offsetof(struct inputs, inst), offsetof(struct inputs, inst) + 2,
+    offsetof(struct inputs, space) };
 extern unsigned jf_failat;          /* failat=N: the Nth changing file operation fails; failall=1: and every one after it */
 extern unsigned char jf_failall;
-static const char *romname[R_COUNT] = { "d32", "d64a", "d64b", "ddos", "color", "ext", "disk" };
 #endif
 
 static unsigned dosver;
@@ -69,13 +69,15 @@ int work_ask(void)
         if (k == A_ENTER) k = b + 1;
         if (k == 1 || k == 2 || k == A_DELETE) break;
     }
-    if (k == 1) { ZXN_WRITE_REG(REG_MMU3, pg); return 1; }
-    flow_answer(&f, 2);                         /* No (or DELETE): the work goes on, its screen is drawn again */
-    flow_view(&f, &v);
-    ui_draw(&v, 0);
-    for (k = 0; k < wline; k++) ui_tick(2 + k);
+    if (k != 1) {                               /* No (or DELETE): the work goes on, its screen is drawn again */
+        flow_answer(&f, 2);
+        flow_view(&f, &v);
+        ui_draw(&v, 0);
+        for (k = 0; k < wline; k++) ui_tick(2 + k);
+        k = 0;
+    }
     ZXN_WRITE_REG(REG_MMU3, pg);
-    return 0;
+    return k;
 }
 
 /* page 82's call into page 81: the command is copied in through the stack */
@@ -94,25 +96,6 @@ int uz_call(int core, unsigned member, const char *zip, const char *dest)
     r = uz_run();
     ZXN_WRITE_REG(REG_MMU3, S_PAGE);
     return r;
-}
-
-void win_move(int put, unsigned w, unsigned char *b, unsigned n)
-{
-    unsigned char t[128];
-    unsigned c;
-
-    while (n) {
-        c = 0x2000 - (w & 0x1FFF);
-        if (c > n) c = n;
-        if (c > 128) c = 128;
-        if (put) memcpy(t, b, c);
-        ZXN_WRITE_REG(REG_MMU3, W_FIRST + (w >> 13));
-        if (put) memcpy((void *)(0x6000 + (w & 0x1FFF)), t, c);
-        else memcpy(t, (void *)(0x6000 + (w & 0x1FFF)), c);
-        ZXN_WRITE_REG(REG_MMU3, U_PAGE);
-        if (!put) memcpy(b, t, c);
-        b += c; w = (w + c) & 0x7FFF; n -= c;
-    }
 }
 
 /* the one status line "<label>NN%" */
@@ -173,8 +156,6 @@ dosver_esx:
     for (n = 0; pkg_name[0][8 + n] == '.' || isdigit(pkg_name[0][8 + n]); n++) in.ver[n] = pkg_name[0][8 + n];   /* D32Next-<version>-Dragon.zip */
     in.pkg[0] = in.pkg[1] = in.inst[0] = in.inst[1] = in.journal = -1;     /* -1: check (a scenario can set it) */
 #ifdef TEST
-    tp[0] = &in.os_ok; tp[1] = &in.machines; tp[2] = &in.journal; tp[3] = (int *)in.pkg; tp[4] = (int *)in.pkg + 1;
-    tp[5] = (int *)in.inst; tp[6] = (int *)in.inst + 1; tp[7] = &in.space;
     errno = 0;
     fh = esx_f_open("INSTALL.TST", ESX_MODE_OPEN_EXIST | ESX_MODE_READ);
     if (!errno) {
@@ -182,50 +163,22 @@ dosver_esx:
         esx_f_close(fh);
         buf[n] = 0;
         for (p = buf; *p; p = e) {
+            y = 0;
             for (e = p; *e && *e != '\n'; e++);
             if (*e) *e++ = 0;
             val = strchr(p, '=');
             if (!val) continue;
             *val++ = 0;
             if (*val && val[strlen(val) - 1] == '\r') val[strlen(val) - 1] = 0;
-            if (!strcmp(p, "crctest")) {    /* crctest=1: CRC self-check on screen (values from python zlib) */
-                static const unsigned cn[] = { 1, 255, 256, 257, 1024 };
-                static const uint32_t cv[] = { 0x4B0BBE37UL, 0x8AF1EB92UL, 0x78825239UL, 0x8A1221CEUL, 0x3560DD26UL };
-                for (i = 0; i < 1024; i++) iobuf[i] = i * 7 + (i >> 8) + 3;
-                for (j = 0, n = 0; j < 5; j++) if (crc32_update(0, iobuf, cn[j]) != cv[j]) n++;
-                if (crc32_update(crc32_update(0, iobuf, 1000), iobuf + 1000, 24) != cv[4]) n++;
-                if (crc32_update(0, (const unsigned char *)"123456789", 9) != 0xCBF43926UL) n++;
-                strcpy(line, "CRC asm PASS");
-                if (n) { strcpy(line, "CRC asm FAIL "); line[13] = '0' + n; line[14] = 0; }
-                ui_status(2, line);
-                for (;;);
-            }
-            if (!strcmp(p, "failat")) { while (isdigit(*val)) jf_failat = jf_failat * 10 + *val++ - '0'; continue; }
-            if (!strcmp(p, "failall")) { jf_failall = 1; continue; }
-            if (!strcmp(p, "free")) { freeov = 0; while (isdigit(*val)) freeov = freeov * 10 + *val++ - '0'; continue; }
-            if (!strcmp(p, "roms")) {       /* roms=d32,ddos,color */
+            for (n = 0; isdigit(val[n]); n++) y = y * 10 + val[n] - '0';      /* y: the number of failat/free */
+            if (!strcmp(p, "failat")) jf_failat = y;
+            else if (!strcmp(p, "failall")) jf_failall = 1;
+            else if (!strcmp(p, "free")) freeov = y;
+            else if (!strcmp(p, "roms")) {       /* roms=034: the ROM numbers set (R_D32 0, R_DDOS 3, R_COLOR 4 ...) */
                 memset(in.rom, 0, R_COUNT); romov = 1;
-                while (*val) {
-                    for (i = 0; i < R_COUNT; i++) if (!strncmp(val, romname[i], strlen(romname[i])) &&
-                        (val[strlen(romname[i])] == ',' || !val[strlen(romname[i])])) {
-                        in.rom[i] = 1;
-                        strcpy(ch.file[i], rom_file[i]); ch.member[i] = ZIP_NONE;
-                    }
-                    while (*val && *val != ',') val++;
-                    if (*val) val++;
-                }
-                continue;
+                for (; *val; val++) { i = *val - '0'; in.rom[i] = 1; strcpy(ch.file[i], rom_file[i]); ch.member[i] = ZIP_NONE; }
             }
-            for (i = 0; tk[i]; i++) {
-                if (strcmp(p, tk[i])) continue;
-                for (j = 0, n = 0; tv[i][n]; j++) {
-                    const char *s = tv[i] + n;
-                    int l = 0;
-                    while (s[l] && s[l] != ',') l++;
-                    if (!strncmp(val, s, l) && !val[l]) { *tp[i] = j; break; }
-                    n += l + (s[l] == ',');
-                }
-            }
+            else for (i = 0; tk[i]; i++) if (!strcmp(p, tk[i])) *(int *)((char *)&in + tp[i]) = y;
         }
     }
 #endif
@@ -458,8 +411,8 @@ dosver_esx:
         bar = v.bar;
         ui_draw(&v, bar);
         if (f.screen == S_WORK) {
-            /* the order for the unpack page (page 81): the choices, then 5 strings of 32 bytes (the old version of each
-               core, this version, the package names), copied through the stack */
+            /* the order for the unpack page (page 81): the choices, then 3 strings of 32 bytes (the old version of each
+               core, this version), copied through the stack */
             {
                 char bounce[64];
                 for (n = 0; n < sizeof(struct choice); n += 64) {
@@ -469,8 +422,8 @@ dosver_esx:
                     memcpy((char *)SA_AT(ord) + n, bounce, j);
                     ZXN_WRITE_REG(REG_MMU3, WIN_PAGE);
                 }
-                for (n = 0; n < 5; n++) {
-                    strcpy(bounce, n < 2 ? (in.inst[n] == I_NONE ? "-" : in.instver[n]) : n == 2 ? in.ver : pkg_name[n - 3]);
+                for (n = 0; n < 3; n++) {
+                    strcpy(bounce, n < 2 ? (in.inst[n] == I_NONE ? "-" : in.instver[n]) : in.ver);
                     ZXN_WRITE_REG(REG_MMU3, S_PAGE);
                     strcpy((char *)SA_AT(ord) + sizeof(struct choice) + n * 32, bounce);
                     ZXN_WRITE_REG(REG_MMU3, WIN_PAGE);

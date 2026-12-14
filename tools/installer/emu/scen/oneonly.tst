@@ -1,6 +1,5 @@
-os=ok
-machines=yes
-journal=none
+os=1
+machines=1
+journal=0
 free=3000
-work=ok
-roms=d32,ddos,color
+roms=034

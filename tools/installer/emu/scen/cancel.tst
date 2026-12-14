@@ -1,5 +1,4 @@
-os=ok
-machines=yes
-journal=none
-space=both
-work=ok
+os=1
+machines=1
+journal=0
+space=0

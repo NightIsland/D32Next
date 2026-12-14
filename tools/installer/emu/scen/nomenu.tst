@@ -1,6 +1,5 @@
-os=ok
-machines=yes
-journal=none
-space=dragon
-work=ok
-roms=d32,ddos
+os=1
+machines=1
+journal=0
+space=1
+roms=03

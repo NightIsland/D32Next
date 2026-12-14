@@ -21,7 +21,12 @@
 #define ORD (*(struct order *)SA_AT(ord))
 #define OLD(c) ORD.str[c]
 #define VER ORD.str[2]
+#ifdef __Z88DK
+extern const char *pkg_name[2];             /* main's (always mapped) */
+#define ZIP(c) pkg_name[c]
+#else
 #define ZIP(c) ORD.str[3 + c]
+#endif
 #define SO SWV(unsigned, o)
 #define SBRK SWV(unsigned char, brk)
 

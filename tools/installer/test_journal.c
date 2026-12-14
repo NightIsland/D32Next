@@ -298,6 +298,14 @@ int main(void)
     { int x = find("C:/tmp/d32next/journal.txt"); fs[x].size -= 3; }
     CHECK(j_recover(jv) == J_UNFINISHED); snapshot(after); CHECK(!strcmp(before, after));
 
+    /* an "add" naming a folder (a whole subfolder moved in from new/): the undo removes the folder with all in it */
+    reset(); snapshot(before);
+    { const char *old[2] = { "1.1", 0 }; j_begin("1.2", old); }
+    CHECK(j_log("add", 0, "carts") == 0);                    /* the folder is in place (moved whole) */
+    add("C:/machines/dragon/carts", 1, 0); add("C:/machines/dragon/carts/A.ROM", 0, "a"); add("C:/machines/dragon/carts/sub", 1, 0);
+    CHECK(find("C:/machines/dragon/carts/A.ROM") >= 0);
+    CHECK(j_recover(jv) == J_UNFINISHED); snapshot(after); CHECK(!strcmp(before, after));
+
     /* a failing append (card full) is reported */
     reset(); { const char *old[2] = { "1.1", 0 }; j_begin("1.2", old); failat = 1; nops = 0; CHECK(j_log("add", 0, "a.bin") != 0); failat = 0; }
 
