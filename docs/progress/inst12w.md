@@ -11,8 +11,8 @@
 - Memory plan written into the spec.
 
 ## In progress / next
-- struct win / page 81 layout (journal block first), journal add-of-a-folder undo, inflate.c, work.c, host tests
-  (fake FS, fault injection), main.c glue (win_move, ask_stop), JNext walks, release+TEST sizes.
+- DONE: winmap.h reorder (journal block after crctab), work.h/work.c (inflate+unzip+steps), journal.c undo of an added folder, test_work.c (host: 23186 checks, 0 failed, full fault+BREAK sweeps, real zips), mktestzips.py, ui_status(row, s).
+- NEXT: win.asm PAGE_81..85, main.c glue (win_move, work_ask, order copy, undo, summary, TEST hooks failat), build nex (sizes!), test_flow/test_journal case for add-folder undo, spec Screen 4/5 notes, JNext walks.
 
 ## Decisions (flag in the report)
 - install.log is written only on success, before j_finish (not journaled, not undone).
@@ -20,7 +20,7 @@
 - d32next.cfg: installed from the package only if missing; rewritten (mv aside + cfg record) only when ROM keys are set.
 
 ## Tests passed
-- (14 Dec) make test: all pass before any work-stage code.
+- (14 Dec) make test incl. build/test_work (full sweeps ~45 s).
 
 ## Pitfalls
 - see inst11.md (sccz80 constants, PAGE_80 code vanishes when slot 3 changes).

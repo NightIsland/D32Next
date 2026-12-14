@@ -119,6 +119,8 @@ int j_recover(char jv[2][14])
             bad = jf_exists(pb) && jf_rename(pb, pa);
         } else if (rec[0] == 'd')                               /* dir: remove it if empty */
             bad = jf_first(pa, pb, &isd) == 0 && jf_rmdir(pa);
+        else if (jf_first(pa, pb, &isd) >= 0)                   /* add of a whole folder (carts: moved in from new/, a free name): remove it with all in it */
+            bad = rmtree(strlen(pa));
         else                                                    /* add, rom, cfg: remove the file */
             bad = jf_exists(pa) && jf_unlink(pa);
         /* mark the record undone, so a run after a stop does not remove what an earlier record put back */

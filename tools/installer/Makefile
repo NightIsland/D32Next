@@ -17,7 +17,15 @@ build/test_journal: test_journal.c journal.c journal.h flow.h winmap.h
 build/test_chooser: test_chooser.c chooser.c rom.c crc.c chooser.h rom.h flow.h winmap.h journal.h
 	@mkdir -p build
 	cc -std=c99 -Wall -Wextra -O1 -o $@ test_chooser.c chooser.c rom.c crc.c
-test: build/test_flow build/test_crc build/test_journal build/test_chooser
+build/tz/stamp: mktestzips.py
+	@mkdir -p build/tz
+	python3 -I mktestzips.py build/tz
+	@touch $@
+build/test_work: test_work.c work.c work.h journal.c journal.h crc.c crc.h flow.h ui.h winmap.h
+	@mkdir -p build
+	cc -std=c99 -Wall -Wextra -O1 -o $@ test_work.c work.c journal.c crc.c
+test: build/test_flow build/test_crc build/test_journal build/test_chooser build/test_work build/tz/stamp
+	build/test_work build/tz
 	build/test_flow
 	build/test_journal
 	build/test_chooser

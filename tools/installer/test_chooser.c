@@ -99,7 +99,7 @@ int jf_dnext(int h, char *name, int *isdir)
     return 0;
 }
 void jf_dclose(int h) { dh[h].used = 0; }
-void ui_status(const char *s) { (void)s; statuses++; }
+void ui_status(int row, const char *s) { (void)row; (void)s; statuses++; }
 
 /* ---- ROM files ---- */
 static uint32_t tab[256];

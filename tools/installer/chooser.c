@@ -143,7 +143,7 @@ static void scan_dir(void)
         if (isdir || !kindof(nm)) continue;
         join(nm);
         strcpy(((char *)WIN_AT(pcts)), "Testing "); strcat(((char *)WIN_AT(pcts)), nm);
-        ui_status(((char *)WIN_AT(pcts)));
+        ui_status(2, ((char *)WIN_AT(pcts)));
         scan_file(0);
     }
     jf_dclose(h);

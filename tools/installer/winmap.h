@@ -12,17 +12,21 @@
 
 struct win {
     unsigned char crctab[1024];     /* crc_zxn.asm: at 0x6000, page aligned */
+    char jrec[21], jpa[80], jpb[48];/* journal.c: a record, two paths (the journal block: the same offsets in work.h's struct uwin) */
+#ifdef __Z88DK
+    struct esx_stat jst;            /* jfile_zxn.c */
+    struct esx_dirent jde;
+#endif
     struct view v;                  /* the screen being shown */
     struct inputs in;               /* main.c: the check results (flow.h) */
     struct flow f;                  /* main.c: the screens' state */
     struct choice ch;               /* the user's choices (flow.h): C7's ROM sources, then the choice screens' */
     struct chooser cs;              /* chooser.c: the file chooser's state */
     unsigned char iobuf[IOBUF];      /* file reads: CRC, zip directory, ROM tests */
-    char jrec[21], jpa[80], jpb[48];/* journal.c: a record, two paths */
     char path[72], line[40], pcts[40]; /* main.c: path being built, a name, the progress line */
 #ifdef __Z88DK
-    struct esx_stat st, sf, jst;    /* main.c, jfile_zxn.c */
-    struct esx_dirent de, jde;
+    struct esx_stat st, sf;         /* main.c */
+    struct esx_dirent de;
 #endif
 };
 

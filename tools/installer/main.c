@@ -56,7 +56,7 @@ static void pct(const char *label, uint32_t done, uint32_t total)
     j = strlen(pcts);
     if (n > 9) pcts[j++] = '0' + n / 10;
     pcts[j++] = '0' + n % 10; pcts[j++] = '%'; pcts[j] = 0;
-    ui_status(pcts);
+    ui_status(2, pcts);
 }
 
 int main(void)
@@ -130,7 +130,7 @@ dosver_esx:
                 if (crc32_update(0, (const unsigned char *)"123456789", 9) != 0xCBF43926UL) n++;
                 strcpy(line, "CRC asm PASS");
                 if (n) { strcpy(line, "CRC asm FAIL "); line[13] = '0' + n; line[14] = 0; }
-                ui_status(line);
+                ui_status(2, line);
                 for (;;);
             }
             if (!strcmp(p, "free")) { freeov = 0; while (isdigit(*val)) freeov = freeov * 10 + *val++ - '0'; continue; }
@@ -319,7 +319,7 @@ dosver_esx:
         static int src, r, m, nm, zip;
         static struct zdir zd;
 
-        ui_status("ROMs: looking");
+        ui_status(2, "ROMs: looking");
         for (i = 0; i < 2; i++) {               /* named in d32next.cfg and present */
             if (in.pkg[i] != P_GOOD) continue;
             strcpy(path, cd[i + 1]); strcat(path, "/d32next.cfg");
