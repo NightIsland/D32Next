@@ -21,9 +21,9 @@ build/tz/stamp: mktestzips.py
 	@mkdir -p build/tz
 	python3 -I mktestzips.py build/tz
 	@touch $@
-build/test_work: test_work.c work.c work.h journal.c journal.h crc.c crc.h flow.h ui.h winmap.h
+build/test_work: test_work.c unzip.c steps.c work.h journal.c journal.h crc.c crc.h flow.h ui.h winmap.h
 	@mkdir -p build
-	cc -std=c99 -Wall -Wextra -O1 -o $@ test_work.c work.c journal.c crc.c
+	cc -std=c99 -Wall -Wextra -O1 -o $@ test_work.c unzip.c steps.c journal.c crc.c
 test: build/test_flow build/test_crc build/test_journal build/test_chooser build/test_work build/tz/stamp
 	build/test_work build/tz
 	build/test_flow
@@ -33,7 +33,7 @@ test: build/test_flow build/test_crc build/test_journal build/test_chooser build
 	python3 -I -c "import zlib;b=bytes((i*7+(i>>8)+3)&255 for i in range(70000));[print(n,'%08x'%zlib.crc32(b[:n])) for n in (0,1,9,1000,70000)]" | cmp - build/crc.out && echo crc ok
 nex:
 	@mkdir -p build
-	$(ZCC) +zxn -vn -SO3 --opt-code-size -compiler=sccz80 -clib=new -startup=31 -pragma-define:CLIB_STDIO_HEAP_SIZE=0 -pragma-define:CRT_ORG_PAGE_80=0x6000 $(if $(TEST),-DTEST) win.asm main.c ui_zxn.c flow.c chooser.c rom.c journal.c jfile_zxn.c crc_zxn.asm -o build/INSTALL -subtype=nex -create-app
+	$(ZCC) +zxn -vn -SO3 --opt-code-size -compiler=sccz80 -clib=new -startup=31 -pragma-define:CLIB_STDIO_HEAP_SIZE=0 -pragma-define:CRT_ORG_PAGE_80=0x6000 -pragma-define:CRT_ORG_PAGE_81=0x6000 -pragma-define:CRT_ORG_PAGE_82=0x6000 -pragma-define:CRT_ORG_PAGE_84=0x6000 -pragma-define:CRT_ORG_PAGE_86=0x6000 $(if $(TEST),-DTEST) -m win.asm main.c ui_zxn.c flow.c chooser.c rom.c journal.c jfile_zxn.c unzip.c steps.c crc_zxn.asm crc_nib.asm -o build/INSTALL -subtype=nex -create-app
 	cp build/INSTALL.nex build/INSTALL.NEX
 clean:
 	rm -rf build

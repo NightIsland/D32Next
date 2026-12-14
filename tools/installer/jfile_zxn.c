@@ -5,6 +5,14 @@
 #include "journal.h"
 
 #include "winmap.h"
+#ifdef TEST
+unsigned jf_failat;             /* TEST scenarios: failat=N: the Nth changing operation fails (failall=1: every one after it, so an undo fails too) */
+unsigned char jf_failall;
+static unsigned nops;
+#define FAULT() (jf_failat && (++nops == jf_failat || (jf_failall && nops > jf_failat)))
+#else
+#define FAULT() 0
+#endif
 #define st (*(struct esx_stat *)WIN_AT(jst))
 #define de (*(struct esx_dirent *)WIN_AT(jde))
 
@@ -13,6 +21,7 @@ int jf_open(const char *path, int mode)
     unsigned char h;
 
     errno = 0;
+    if ((mode & 8) && FAULT()) return -1;
     h = esx_f_open(path, mode);
     if (errno) return -1;
     if (mode & 8) {
@@ -26,6 +35,7 @@ int jf_read(int h, void *buf, unsigned n) { return esx_f_read(h, buf, n); }
 
 int jf_write(int h, const void *buf, unsigned n)
 {
+    if (FAULT()) return -1;
     errno = 0;
     return esx_f_write(h, (void *)buf, n) == n && !errno ? 0 : -1;
 }
@@ -104,7 +114,7 @@ int jf_first(const char *dir, char *name, int *isdir)
     return r;
 }
 
-int jf_rename(const char *from, const char *to) { errno = 0; esx_f_rename(from, to); return errno ? -1 : 0; }
-int jf_unlink(const char *path) { errno = 0; esx_f_unlink(path); return errno ? -1 : 0; }
-int jf_mkdir(const char *path) { errno = 0; esx_f_mkdir(path); return errno ? -1 : 0; }
-int jf_rmdir(const char *path) { errno = 0; esx_f_rmdir(path); return errno ? -1 : 0; }
+int jf_rename(const char *from, const char *to) { if (FAULT()) return -1; errno = 0; esx_f_rename(from, to); return errno ? -1 : 0; }
+int jf_unlink(const char *path) { if (FAULT()) return -1; errno = 0; esx_f_unlink(path); return errno ? -1 : 0; }
+int jf_mkdir(const char *path) { if (FAULT()) return -1; errno = 0; esx_f_mkdir(path); return errno ? -1 : 0; }
+int jf_rmdir(const char *path) { if (FAULT()) return -1; errno = 0; esx_f_rmdir(path); return errno ? -1 : 0; }

@@ -11,7 +11,8 @@
 #include "ui.h"
 #include "winmap.h"
 
-struct uwin umem;
+struct ustate umem_u;
+struct sstate umem_s;
 struct win win_mem;
 unsigned char wline;
 const char *const rom_file[R_COUNT] = { "d32.rom", "d64_1.rom", "d64_2.rom", "ddos10.rom", "bas13.rom", "extbas11.rom", "disk11.rom" };
@@ -141,6 +142,11 @@ int jf_rmdir(const char *p)
     return 0;
 }
 
+int uz_call(int core, unsigned member, const char *zip, const char *dest)
+{
+    strcpy(umem_u.zip, zip); strcpy(umem_u.dest, dest); umem_u.core = core; umem_u.member = member;
+    return uz_run();
+}
 static unsigned char ring[32768];
 void win_move(int put, unsigned w, unsigned char *b, unsigned n)
 {
@@ -170,7 +176,7 @@ static char *snapshot(void)
 
 #define D(p) (find(p) >= 0 ? (char *)fs[find(p)].data : "(missing)")
 #define CHECK(c) do { checks++; if (!(c)) { failed++; printf("FAIL line %d: %s\n", __LINE__, #c); } } while (0)
-#define ORDER (*(struct order *)UW_AT(ord))
+#define ORDER (*(struct order *)SA_AT(ord))
 
 static void reset(void)
 {
@@ -180,7 +186,7 @@ static void reset(void)
     add("C:", 1, 0, 0); fs[0].used = 1;
     add("C:/machines", 1, 0, 0);
     add("C:/start", 1, 0, 0);
-    memset(&umem, 0, sizeof umem);
+    memset(&umem_u, 0, sizeof umem_u); memset(&umem_s, 0, sizeof umem_s);
 }
 
 /* the packages beside INSTALL.NEX, the ROM files, and what the order says */
@@ -214,9 +220,9 @@ static void setup(int dragon, int coco, int state)
     }
     memset(&ORDER, 0, sizeof ORDER);
     ORDER.ch.job[0] = dragon; ORDER.ch.job[1] = coco;
-    strcpy(ORDER.ver, "1.2");
-    strcpy(ORDER.old[0], state == OLD ? "1.1" : "-"); strcpy(ORDER.old[1], state == OLD ? "1.1" : "-");
-    strcpy(ORDER.zip[0], "C:/start/D32Next-1.2-Dragon.zip"); strcpy(ORDER.zip[1], "C:/start/D32Next-1.2-CoCo.zip");
+    strcpy(ORDER.str[2], "1.2");
+    strcpy(ORDER.str[0], state == OLD ? "1.1" : "-"); strcpy(ORDER.str[1], state == OLD ? "1.1" : "-");
+    strcpy(ORDER.str[3], "C:/start/D32Next-1.2-Dragon.zip"); strcpy(ORDER.str[4], "C:/start/D32Next-1.2-CoCo.zip");
     for (k = 0; k < R_COUNT; k++) ORDER.ch.member[k] = ZIP_NONE;
 }
 
@@ -405,7 +411,7 @@ int main(int argc, char **argv)
         setup(JOB_INSTALL, JOB_INSTALL, NEW);
         loadhost("C:/start/real-D.zip", "/home/claude/inst-pkg/D32Next-1.2-test-Dragon.zip");
         loadhost("C:/start/real-C.zip", "/home/claude/inst-pkg/D32Next-1.2-test-CoCo.zip");
-        strcpy(ORDER.zip[0], "C:/start/real-D.zip"); strcpy(ORDER.zip[1], "C:/start/real-C.zip");
+        strcpy(ORDER.str[3], "C:/start/real-D.zip"); strcpy(ORDER.str[4], "C:/start/real-C.zip");
         CHECK(run(0) == W_OK);
         CHECK(verify(0, 0) && verify(1, 0));
         CHECK(find("C:/machines/dragon/carts/TESTAUTO.ROM") >= 0 && find("C:/machines/coco/tapes/TESTMC.CAS") >= 0);

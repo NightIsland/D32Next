@@ -9,6 +9,7 @@
 #include <ctype.h>
 #include "ui.h"
 #include "crc.h"
+#include "work.h"
 #include "journal.h"
 #include "chooser.h"
 #include "rom.h"
@@ -32,20 +33,87 @@
 #ifdef TEST
 /* key, the values in order (the value's index is the number stored), and the field (set in main) */
 static const char *tk[] = { "os", "machines", "journal", "dragon", "coco", "dragon_inst", "coco_inst",
-    "space", "work", "undo", 0 };
+    "space", 0 };
 static const char *tv[] = { "old,ok", "no,yes", "none,finished,unfinished,undo_fails",
     "good,none,damaged,other", "good,none,damaged,other", "none,older,same,differs,newer",
-    "none,older,same,differs,newer", "both,dragon,coco,none,either", "ok,break_yes,break_no,failure,undo_fails",
-    "ok,fails" };
-static int *tp[10];
+    "none,older,same,differs,newer", "both,dragon,coco,none,either" };
+static int *tp[8];
+extern unsigned jf_failat;          /* failat=N: the Nth changing file operation fails; failall=1: and every one after it */
+extern unsigned char jf_failall;
 static const char *romname[R_COUNT] = { "d32", "d64a", "d64b", "ddos", "color", "ext", "disk" };
 #endif
 
 static unsigned dosver;
+static unsigned char mmu3;
+unsigned char wline;     /* the work: lines of screen 4 done (work.h) */
 
 #ifdef TEST
 static int romov;                /* the scenario set the ROMs (roms=): C7 is skipped */
 #endif
+
+/* page 81's calls into main (work.h): the BREAK question, and the 32 KiB window ring in pages 82-85 */
+int work_ask(void)
+{
+    static int b, k;
+    static unsigned char pg;
+
+    pg = ZXN_READ_REG(REG_MMU3);
+    ZXN_WRITE_REG(REG_MMU3, WIN_PAGE);
+    flow_answer(&f, A_BREAK);
+    flow_view(&f, &v);
+    b = v.bar;
+    ui_draw(&v, b);
+    for (;;) {
+        k = ui_key();
+        if (k == A_UP || k == A_DOWN) { b ^= 1; ui_draw(&v, b); continue; }
+        if (k == A_ENTER) k = b + 1;
+        if (k == 1 || k == 2 || k == A_DELETE) break;
+    }
+    if (k == 1) { ZXN_WRITE_REG(REG_MMU3, pg); return 1; }
+    flow_answer(&f, 2);                         /* No (or DELETE): the work goes on, its screen is drawn again */
+    flow_view(&f, &v);
+    ui_draw(&v, 0);
+    for (k = 0; k < wline; k++) ui_tick(2 + k);
+    ZXN_WRITE_REG(REG_MMU3, pg);
+    return 0;
+}
+
+/* page 82's call into page 81: the command is copied in through the stack */
+int uz_call(int core, unsigned member, const char *zip, const char *dest)
+{
+    char z[32], d[48];
+    int r;
+
+    strcpy(z, zip);
+    strcpy(d, dest);
+    ZXN_WRITE_REG(REG_MMU3, U_PAGE);
+    strcpy((char *)UA_AT(zip), z);
+    strcpy((char *)UA_AT(dest), d);
+    UWV(unsigned char, core) = core;
+    UWV(unsigned, member) = member;
+    r = uz_run();
+    ZXN_WRITE_REG(REG_MMU3, S_PAGE);
+    return r;
+}
+
+void win_move(int put, unsigned w, unsigned char *b, unsigned n)
+{
+    unsigned char t[128];
+    unsigned c;
+
+    while (n) {
+        c = 0x2000 - (w & 0x1FFF);
+        if (c > n) c = n;
+        if (c > 128) c = 128;
+        if (put) memcpy(t, b, c);
+        ZXN_WRITE_REG(REG_MMU3, W_FIRST + (w >> 13));
+        if (put) memcpy((void *)(0x6000 + (w & 0x1FFF)), t, c);
+        else memcpy(t, (void *)(0x6000 + (w & 0x1FFF)), c);
+        ZXN_WRITE_REG(REG_MMU3, U_PAGE);
+        if (!put) memcpy(b, t, c);
+        b += c; w = (w + c) & 0x7FFF; n -= c;
+    }
+}
 
 /* the one status line "<label>NN%" */
 static void pct(const char *label, uint32_t done, uint32_t total)
@@ -63,8 +131,7 @@ int main(void)
 {
     static unsigned ver;
     static unsigned char dh;
-    static int k, bar, step, auto_key, broke, fired, i, j, n;
-    static unsigned char mmu3;
+    static int k, bar, i, j, n;
     static const char *a, *b;
     static unsigned x, y;
     static int cmp, pass, ne, nl, pl;
@@ -107,7 +174,7 @@ dosver_esx:
     in.pkg[0] = in.pkg[1] = in.inst[0] = in.inst[1] = in.journal = -1;     /* -1: check (a scenario can set it) */
 #ifdef TEST
     tp[0] = &in.os_ok; tp[1] = &in.machines; tp[2] = &in.journal; tp[3] = (int *)in.pkg; tp[4] = (int *)in.pkg + 1;
-    tp[5] = (int *)in.inst; tp[6] = (int *)in.inst + 1; tp[7] = &in.space; tp[8] = &in.work; tp[9] = &in.undo_fails;
+    tp[5] = (int *)in.inst; tp[6] = (int *)in.inst + 1; tp[7] = &in.space;
     errno = 0;
     fh = esx_f_open("INSTALL.TST", ESX_MODE_OPEN_EXIST | ESX_MODE_READ);
     if (!errno) {
@@ -133,6 +200,8 @@ dosver_esx:
                 ui_status(2, line);
                 for (;;);
             }
+            if (!strcmp(p, "failat")) { while (isdigit(*val)) jf_failat = jf_failat * 10 + *val++ - '0'; continue; }
+            if (!strcmp(p, "failall")) { jf_failall = 1; continue; }
             if (!strcmp(p, "free")) { freeov = 0; while (isdigit(*val)) freeov = freeov * 10 + *val++ - '0'; continue; }
             if (!strcmp(p, "roms")) {       /* roms=d32,ddos,color */
                 memset(in.rom, 0, R_COUNT); romov = 1;
@@ -389,33 +458,37 @@ dosver_esx:
         bar = v.bar;
         ui_draw(&v, bar);
         if (f.screen == S_WORK) {
-            /* the placeholder work: each line is "done" in turn; a scenario's outcome comes after line 1 */
-            for (i = 0; i < step; i++) ui_tick(2 + i);
-            for (n = 0, j = 0; v.body[j]; j++) n += v.body[j] == '\n';
-            while (step < n) {
-                for (k = 0; k < 30 && !broke; k++) {
-                    z80_delay_ms(20);
-                    if (ui_key() == A_BREAK) broke = 1;
+            /* the order for the unpack page (page 81): the choices, then 5 strings of 32 bytes (the old version of each
+               core, this version, the package names), copied through the stack */
+            {
+                char bounce[64];
+                for (n = 0; n < sizeof(struct choice); n += 64) {
+                    j = sizeof(struct choice) - n < 64 ? sizeof(struct choice) - n : 64;
+                    memcpy(bounce, (char *)WIN_AT(ch) + n, j);
+                    ZXN_WRITE_REG(REG_MMU3, S_PAGE);
+                    memcpy((char *)SA_AT(ord) + n, bounce, j);
+                    ZXN_WRITE_REG(REG_MMU3, WIN_PAGE);
                 }
-                if (broke) { broke = 0; flow_answer(&f, A_BREAK); break; }
-                ui_tick(2 + step);
-                step++;
-                if (step == 1 && !fired) {
-                    fired = 1;
-                    if (in.work == W_FAILURE || in.work == W_UNDO_FAILS) { flow_event(&f, EV_FAIL); break; }
-                    if (in.work == W_BREAK_YES || in.work == W_BREAK_NO) {
-                        flow_answer(&f, A_BREAK);
-                        auto_key = in.work == W_BREAK_YES ? 1 : 2;
-                        break;
-                    }
+                for (n = 0; n < 5; n++) {
+                    strcpy(bounce, n < 2 ? (in.inst[n] == I_NONE ? "-" : in.instver[n]) : n == 2 ? in.ver : pkg_name[n - 3]);
+                    ZXN_WRITE_REG(REG_MMU3, S_PAGE);
+                    strcpy((char *)SA_AT(ord) + sizeof(struct choice) + n * 32, bounce);
+                    ZXN_WRITE_REG(REG_MMU3, WIN_PAGE);
                 }
             }
-            if (f.screen == S_WORK && step >= n) flow_event(&f, EV_DONE);
+            ZXN_WRITE_REG(REG_MMU3, S_PAGE);
+            k = work_run();
+            ZXN_WRITE_REG(REG_MMU3, WIN_PAGE);
+            if (k == W_OK) flow_event(&f, EV_DONE);
+            else {                  /* a stop (the question was asked and answered Yes in work_ask) or a failure: undo from the journal */
+                in.undo_fails = j_recover(in.jver) == J_UNDO_FAILS;
+                if (k == W_BREAK_YES) flow_answer(&f, 1);
+                else flow_event(&f, EV_FAIL);
+            }
             continue;
         }
         for (;;) {
-            k = auto_key ? auto_key : ui_key();
-            auto_key = 0;
+            k = ui_key();
             if (!k) continue;
             if (k == A_UP || k == A_DOWN) {
                 for (i = bar + (k == A_DOWN ? 1 : -1); i >= 0 && i < v.nitem && v.item[i].dim; i += (k == A_DOWN ? 1 : -1)) ;
