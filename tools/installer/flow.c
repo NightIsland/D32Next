@@ -72,7 +72,7 @@ void flow_init(struct flow *f, const struct inputs *in, struct choice *ch)
         case I_SAME_DIFFERS: F.job[c] = JOB_REPAIR; break;
         case I_NEWER: F.job[c] = JOB_NEWER; break;
         default:
-            if (c == CORE_DRAGON ? !dragon_complete(IN.rom) : !IN.rom[R_COLOR]) F.job[c] = JOB_ROMS;
+            if (c == CORE_DRAGON ? !dragon_complete(CH.kept) : !CH.kept[R_COLOR]) F.job[c] = JOB_ROMS;   /* none set (found files do not count) */
         }
         if (F.job[c] == JOB_NONE) continue;
         nj++;

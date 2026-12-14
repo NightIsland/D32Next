@@ -51,9 +51,16 @@ void jf_close(int h) { esx_f_close(h); }
 
 int jf_exists(const char *path)
 {
+    unsigned char h;
+
     errno = 0;
     esx_f_stat(path, &st);
-    return !errno;
+    if (!errno) return 1;
+    errno = 0;
+    h = esx_f_opendir(path);            /* (the JNext stub's f_stat does not know folders) */
+    if (errno) return 0;
+    esx_f_close(h);
+    return 1;
 }
 
 long jf_size(int h)

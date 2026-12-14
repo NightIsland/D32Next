@@ -346,7 +346,6 @@ static int unpack(int c)
 {
     uint32_t pos;
     unsigned i, pl;
-    int isd;
     char *sub;
 
     strcpy(P2, "machines/"); strcat(P2, cn[c]); strcat(P2, "/");
@@ -365,7 +364,7 @@ static int unpack(int c)
             if (strchr(sub + 1, '/')) return -1;
             *sub = 0;
             pth(P1, c, NM + pl);
-            if (jf_first(P1, DEST, &isd) < 0 && jf_mkdir(P1)) return -1;      /* (jf_exists is for files) */
+            if (!jf_exists(P1) && jf_mkdir(P1)) return -1;
             *sub = '/';
         }
         pth(P1, c, NM + pl);

@@ -108,7 +108,7 @@ int main(void)
     /* C5: every row of the table */
     setup(); in.inst[0] = I_NONE; flow_init(&f, &in, &ch); keys("e"); HAS("Dragon 32/64\n No previous install");
     setup(); in.inst[0] = I_OLDER; flow_init(&f, &in, &ch); keys("e"); HAS(" v1.1 is already installed");
-    setup(); in.inst[0] = I_SAME_OK; flow_init(&f, &in, &ch); keys("e"); HAS(" v1.2 is already installed");
+    setup(); in.inst[0] = I_SAME_OK; memcpy(ch.kept, in.rom, R_COUNT); flow_init(&f, &in, &ch); keys("e"); HAS(" v1.2 is already installed");
     setup(); in.inst[0] = I_SAME_DIFFERS; flow_init(&f, &in, &ch); keys("e"); HAS(" v1.2 is installed: repair");
     setup(); in.inst[0] = I_NEWER; strcpy(in.instver[0], "1.3"); flow_init(&f, &in, &ch); keys("e"); HAS(" v1.3 is already installed and newer");
     /* C6 */
@@ -119,9 +119,9 @@ int main(void)
     setup(); in.space = SP_NOTHING; flow_init(&f, &in, &ch); keys("e"); SCR("2s"); HAS("C: needs 1.5 MB free for the Dragon core and has 0.6 MB.");
     setup(); in.space = SP_NOTHING; in.space_core = CORE_COCO; in.space_need = 2200; in.space_free = 880; flow_init(&f, &in, &ch); keys("e"); HAS("C: needs 2.2 MB free for the CoCo core and has 0.8 MB.");
     setup(); strcpy(in.ver, "2.0"); strcpy(in.instver[0], "9.9"); in.inst[0] = I_NEWER; flow_init(&f, &in, &ch); SCR("1"); HAS("D32Next 2.0 installer"); keys("e"); HAS(" v9.9 is already installed and newer"); keys("ee1"); SCR("3b"); HAS("v9.9 of Dragon 32/64 is already installed. Replace it with v2.0?"); MENU("1 Yes, replace it|2 No, keep v9.9");
-    setup(); strcpy(in.ver, "2.0"); in.inst[0] = I_SAME_DIFFERS; in.inst[1] = I_SAME_OK; flow_init(&f, &in, &ch); keys("e"); HAS(" v2.0 is installed: repair"); HAS(" v2.0 is already installed"); keys("ee"); SCR("4"); keys("D"); HAS("Dragon 32/64 2.0 repaired.");
+    setup(); strcpy(in.ver, "2.0"); in.inst[0] = I_SAME_DIFFERS; in.inst[1] = I_SAME_OK; memcpy(ch.kept, in.rom, R_COUNT); flow_init(&f, &in, &ch); keys("e"); HAS(" v2.0 is installed: repair"); HAS(" v2.0 is already installed"); keys("ee"); SCR("4"); keys("D"); HAS("Dragon 32/64 2.0 repaired.");
     setup(); strcpy(in.instver[0], "1.0"); in.inst[0] = I_OLDER; flow_init(&f, &in, &ch); keys("e"); HAS(" v1.0 is already installed"); keys("e"); MENU("1 Dragon 32/64      update 1.0|2 Tandy CoCo 1/2    new|3 Both");
-    setup(); in.space = SP_COCO; in.inst[0] = I_SAME_OK; flow_init(&f, &in, &ch); keys("e"); HAS("Free space                  ok"); /* only one core unpacks */
+    setup(); in.space = SP_COCO; in.inst[0] = I_SAME_OK; memcpy(ch.kept, in.rom, R_COUNT); flow_init(&f, &in, &ch); keys("e"); HAS("Free space                  ok"); /* only one core unpacks */
     /* C7: the ROM lines */
     setup(); in.rom[R_DDOS] = 0; in.rom[R_D64A] = in.rom[R_D64B] = 1; in.rom[R_EXT] = 1; flow_init(&f, &in, &ch); keys("e");
     HAS("ROMs: Dragon 32, Dragon 64"); HASNOT("DragonDOS"); HAS("ROMs: Color BASIC, Ext. BASIC");
@@ -131,11 +131,11 @@ int main(void)
     /* ---- after the checks ---- */
     setup(); keys("e"); SCR("2"); keys("e"); SCR("3a");                      /* two cores have a job */
     setup(); in.space = SP_DRAGON; flow_init(&f, &in, &ch); keys("ee"); SCR("4"); HAS("Unpacking Dragon 32/64"); HASNOT("Unpacking Tandy"); /* room for one only: no menu of one, that core goes on */
-    setup(); in.inst[0] = I_SAME_OK; flow_init(&f, &in, &ch); keys("ee"); SCR("4"); /* one job, no choices */
-    setup(); in.inst[0] = I_NEWER; strcpy(in.instver[0], "1.3"); in.inst[1] = I_SAME_OK; flow_init(&f, &in, &ch); keys("ee"); SCR("3b"); /* one core, newer */
+    setup(); in.inst[0] = I_SAME_OK; memcpy(ch.kept, in.rom, R_COUNT); flow_init(&f, &in, &ch); keys("ee"); SCR("4"); /* one job, no choices */
+    setup(); in.inst[0] = I_NEWER; strcpy(in.instver[0], "1.3"); in.inst[1] = I_SAME_OK; memcpy(ch.kept, in.rom, R_COUNT); flow_init(&f, &in, &ch); keys("ee"); SCR("3b"); /* one core, newer */
     setup(); in.pkg[1] = P_NONE; memset(in.rom, 0, sizeof in.rom); flow_init(&f, &in, &ch); keys("ee"); SCR("3c"); /* Dragon ROMs missing */
     setup(); in.pkg[0] = P_NONE; in.rom[R_COLOR] = in.rom[R_EXT] = in.rom[R_DISK] = 0; flow_init(&f, &in, &ch); keys("ee"); SCR("3d"); /* CoCo ROMs missing */
-    setup(); in.inst[0] = in.inst[1] = I_SAME_OK; flow_init(&f, &in, &ch); keys("e"); SCR("2n"); /* nothing to do */
+    setup(); in.inst[0] = in.inst[1] = I_SAME_OK; memcpy(ch.kept, in.rom, R_COUNT); flow_init(&f, &in, &ch); keys("e"); SCR("2n"); /* nothing to do */
     setup(); in.os_ok = 0; flow_init(&f, &in, &ch); keys("e"); SCR("2s");
     setup(); keys("ed"); SCR("1");                                            /* DELETE */
     setup(); keys("eb"); SCR("quit?"); MENU("1 Yes|2 No"); BAR(1); keys("2"); SCR("2"); /* BREAK, No */
@@ -145,9 +145,12 @@ int main(void)
     /* 2s and 2n: any key */
     setup(); in.os_ok = 0; flow_init(&f, &in, &ch); keys("ea"); SCR("quit");
     setup(); in.os_ok = 0; flow_init(&f, &in, &ch); keys("eb"); SCR("quit");
-    setup(); in.inst[0] = in.inst[1] = I_SAME_OK; flow_init(&f, &in, &ch); keys("ea"); SCR("quit");
-    setup(); in.inst[0] = in.inst[1] = I_SAME_OK; flow_init(&f, &in, &ch); keys("e1"); SCR("quit");
-    setup(); in.inst[0] = in.inst[1] = I_SAME_OK; flow_init(&f, &in, &ch); keys("e"); HAS("Dragon 32/64 1.2 is already installed and set up."); HAS("Tandy CoCo 1/2 1.2 is already installed and set up.");
+    setup(); in.inst[0] = in.inst[1] = I_SAME_OK; memcpy(ch.kept, in.rom, R_COUNT); flow_init(&f, &in, &ch); keys("ea"); SCR("quit");
+    setup(); in.inst[0] = in.inst[1] = I_SAME_OK; memcpy(ch.kept, in.rom, R_COUNT); flow_init(&f, &in, &ch); keys("e1"); SCR("quit");
+    setup(); in.inst[0] = in.inst[1] = I_SAME_OK; memcpy(ch.kept, in.rom, R_COUNT); flow_init(&f, &in, &ch); keys("e"); HAS("Dragon 32/64 1.2 is already installed and set up."); HAS("Tandy CoCo 1/2 1.2 is already installed and set up.");
+    /* ROM files found but not set in d32next.cfg (kept 0): a ROMs-only job each; set (kept): nothing to do (above) */
+    setup(); in.inst[0] = in.inst[1] = I_SAME_OK; flow_init(&f, &in, &ch); keys("ee"); SCR("3a"); keys("3"); SCR("4"); JOBS(JOB_ROMS, JOB_ROMS);
+    setup(); in.inst[0] = in.inst[1] = I_SAME_OK; ch.kept[R_D32] = ch.kept[R_DDOS] = 1; flow_init(&f, &in, &ch); keys("ee"); SCR("4"); JOBS(JOB_NONE, JOB_ROMS);   /* Dragon set, CoCo not: one job, no 3a */
 
     /* ---- 3a: which core ---- */
     setup(); in.inst[0] = I_OLDER; flow_init(&f, &in, &ch); keys("ee");
@@ -156,8 +159,8 @@ int main(void)
     MENU("1 Dragon 32/64      repair 1.2|2 Tandy CoCo 1/2    newer 1.3|3 Both");
     setup(); in.space = SP_DRAGON; flow_init(&f, &in, &ch); keys("ee"); SCR("4"); HASNOT("Unpacking Tandy"); /* only the Dragon fits: no 3a */
     setup(); in.space = SP_COCO; flow_init(&f, &in, &ch); keys("ee"); SCR("4"); HASNOT("Unpacking Dragon"); /* only the CoCo fits: no 3a */
-    setup(); in.inst[0] = I_SAME_OK; memset(in.rom, 0, sizeof in.rom); flow_init(&f, &in, &ch); keys("ee"); MENU("1 Dragon 32/64      set up ROMs|2 Tandy CoCo 1/2    new|3 Both");
-    setup(); in.space = SP_NOTHING; in.inst[0] = I_SAME_OK; memset(in.rom, 0, sizeof in.rom); flow_init(&f, &in, &ch); keys("e"); HAS("Free space: no room for CoCo"); keys("e"); SCR("3c"); /* the ROMs-only core needs no room and is the only one left: straight to its ROMs */
+    setup(); in.inst[0] = I_SAME_OK; memset(in.rom, 0, sizeof in.rom); memcpy(ch.kept, in.rom, R_COUNT); flow_init(&f, &in, &ch); keys("ee"); MENU("1 Dragon 32/64      set up ROMs|2 Tandy CoCo 1/2    new|3 Both");
+    setup(); in.space = SP_NOTHING; in.inst[0] = I_SAME_OK; memset(in.rom, 0, sizeof in.rom); memcpy(ch.kept, in.rom, R_COUNT); flow_init(&f, &in, &ch); keys("e"); HAS("Free space: no room for CoCo"); keys("e"); SCR("3c"); /* the ROMs-only core needs no room and is the only one left: straight to its ROMs */
     HASNOT("Unpacking");
     setup(); keys("ee1"); SCR("4"); HAS("Unpacking Dragon 32/64"); HASNOT("Unpacking Tandy");     /* answer 1 */
     setup(); keys("ee2"); SCR("4"); HAS("Unpacking Tandy CoCo 1/2"); HASNOT("Unpacking Dragon");   /* answer 2 */
@@ -172,19 +175,19 @@ int main(void)
     keys("1"); SCR("3d");
 
     /* ---- 3b: replace a newer version ---- */
-    setup(); in.inst[0] = I_NEWER; strcpy(in.instver[0], "1.3"); in.inst[1] = I_SAME_OK; flow_init(&f, &in, &ch); keys("ee");
+    setup(); in.inst[0] = I_NEWER; strcpy(in.instver[0], "1.3"); in.inst[1] = I_SAME_OK; memcpy(ch.kept, in.rom, R_COUNT); flow_init(&f, &in, &ch); keys("ee");
     SCR("3b"); MENU("1 Yes, replace it|2 No, keep v1.3"); BAR(1); HAS("v1.3 of Dragon 32/64 is already installed. Replace it with v1.2?");
     keys("1"); SCR("4");                                                    /* Yes, ROMs there: work */
-    setup(); in.inst[0] = I_NEWER; strcpy(in.instver[0], "1.3"); in.inst[1] = I_SAME_OK; in.rom[R_D32] = 0; flow_init(&f, &in, &ch); keys("ee1"); SCR("3c"); /* Yes, ROMs missing */
-    setup(); in.inst[0] = I_NEWER; strcpy(in.instver[0], "1.3"); in.inst[1] = I_SAME_OK; flow_init(&f, &in, &ch); keys("ee2"); SCR("2n");   /* No, nothing else to do */
-    setup(); in.inst[0] = I_NEWER; strcpy(in.instver[0], "1.3"); in.inst[1] = I_SAME_OK; flow_init(&f, &in, &ch); keys("ee2"); HAS("Dragon 32/64 1.3 is already installed (newer)");
+    setup(); in.inst[0] = I_NEWER; strcpy(in.instver[0], "1.3"); in.inst[1] = I_SAME_OK; in.rom[R_D32] = 0; memcpy(ch.kept, in.rom, R_COUNT); flow_init(&f, &in, &ch); keys("ee1"); SCR("3c"); /* Yes, ROMs missing */
+    setup(); in.inst[0] = I_NEWER; strcpy(in.instver[0], "1.3"); in.inst[1] = I_SAME_OK; memcpy(ch.kept, in.rom, R_COUNT); flow_init(&f, &in, &ch); keys("ee2"); SCR("2n");   /* No, nothing else to do */
+    setup(); in.inst[0] = I_NEWER; strcpy(in.instver[0], "1.3"); in.inst[1] = I_SAME_OK; memcpy(ch.kept, in.rom, R_COUNT); flow_init(&f, &in, &ch); keys("ee2"); HAS("Dragon 32/64 1.3 is already installed (newer)");
     setup(); in.inst[0] = I_NEWER; strcpy(in.instver[0], "1.3"); flow_init(&f, &in, &ch); keys("ee1"); keys("2"); SCR("2n"); HAS("Dragon 32/64 1.3 is already installed (newer): left as it is."); HASNOT("Tandy"); /* the CoCo, not chosen and still to do, is not "already installed" */
     setup(); in.inst[0] = I_NEWER; strcpy(in.instver[0], "1.3"); flow_init(&f, &in, &ch); keys("ee3"); SCR("3b"); keys("2"); SCR("4"); HAS("Unpacking Tandy CoCo 1/2"); HASNOT("Unpacking Dragon"); /* No, the other core still to do */
     setup(); in.inst[0] = I_NEWER; strcpy(in.instver[0], "1.3"); flow_init(&f, &in, &ch); keys("ee1"); keys("3"); SCR("3b"); keys("1"); SCR("4"); /* both newer path via 3a: Dragon 3b, CoCo none */
-    setup(); in.inst[0] = I_NEWER; strcpy(in.instver[0], "1.3"); in.inst[1] = I_SAME_OK; flow_init(&f, &in, &ch); keys("eed"); SCR("2");   /* DELETE: to 2 (single core) */
+    setup(); in.inst[0] = I_NEWER; strcpy(in.instver[0], "1.3"); in.inst[1] = I_SAME_OK; memcpy(ch.kept, in.rom, R_COUNT); flow_init(&f, &in, &ch); keys("eed"); SCR("2");   /* DELETE: to 2 (single core) */
     setup(); in.inst[0] = I_NEWER; strcpy(in.instver[0], "1.3"); flow_init(&f, &in, &ch); keys("ee3d"); SCR("3a");                          /* DELETE: to 3a */
-    setup(); in.inst[0] = I_NEWER; strcpy(in.instver[0], "1.3"); in.inst[1] = I_SAME_OK; flow_init(&f, &in, &ch); keys("eeb"); SCR("quit?"); keys("2"); SCR("3b"); keys("b1"); SCR("quit");
-    setup(); in.inst[0] = I_NEWER; strcpy(in.instver[0], "1.3"); in.inst[1] = I_SAME_OK; flow_init(&f, &in, &ch); keys("ee3"); SCR("3b");  /* no item 3 */
+    setup(); in.inst[0] = I_NEWER; strcpy(in.instver[0], "1.3"); in.inst[1] = I_SAME_OK; memcpy(ch.kept, in.rom, R_COUNT); flow_init(&f, &in, &ch); keys("eeb"); SCR("quit?"); keys("2"); SCR("3b"); keys("b1"); SCR("quit");
+    setup(); in.inst[0] = I_NEWER; strcpy(in.instver[0], "1.3"); in.inst[1] = I_SAME_OK; memcpy(ch.kept, in.rom, R_COUNT); flow_init(&f, &in, &ch); keys("ee3"); SCR("3b");  /* no item 3 */
 
     /* ---- 3c: Dragon ROM files ---- */
     setup(); in.pkg[1] = P_NONE; memset(in.rom, 0, sizeof in.rom); in.rom[R_COLOR] = 1; flow_init(&f, &in, &ch); keys("ee");
@@ -201,7 +204,7 @@ int main(void)
     setup(); in.pkg[1] = P_NONE; memset(in.rom, 0, sizeof in.rom); in.rom[R_D64A] = in.rom[R_D64B] = 1; flow_init(&f, &in, &ch); keys("ee"); SCR("4"); /* a found machine: 3c skipped */
     setup(); memset(in.rom, 0, sizeof in.rom); flow_init(&f, &in, &ch); keys("ee3"); keys("15"); SCR("3d"); /* CoCo's screens follow */
     setup(); in.pkg[1] = P_NONE; memset(in.rom, 0, sizeof in.rom); in.rom[R_COLOR] = 1; flow_init(&f, &in, &ch); keys("ee1d"); SCR("2"); /* DELETE: previous screen */
-    setup(); in.inst[0] = I_SAME_OK; memset(in.rom, 0, sizeof in.rom); in.rom[R_COLOR] = 1; flow_init(&f, &in, &ch); keys("ee1"); keys("1"); keys("5"); SCR("4"); /* via 3a */
+    setup(); in.inst[0] = I_SAME_OK; memset(in.rom, 0, sizeof in.rom); in.rom[R_COLOR] = 1; memcpy(ch.kept, in.rom, R_COUNT); flow_init(&f, &in, &ch); keys("ee1"); keys("1"); keys("5"); SCR("4"); /* via 3a */
     setup(); memset(in.rom, 0, sizeof in.rom); in.rom[R_COLOR] = 1; flow_init(&f, &in, &ch); keys("ee1"); SCR("3c"); keys("1d"); SCR("3a"); keys("1"); SCR("3c");
     MENU(" 1 BASIC ROM   d32.rom| 2 BASIC ROM 1 needed   not set| 3 BASIC ROM 2 needed   not set| 4 DragonDOS   optional not set| 5 Done"); /* the choices made here are kept */
     setup(); in.pkg[1] = P_NONE; in.inst[0] = I_NEWER; strcpy(in.instver[0], "1.3"); memset(in.rom, 0, sizeof in.rom); in.rom[R_COLOR] = 1; flow_init(&f, &in, &ch); keys("ee1"); SCR("3c"); keys("d"); SCR("3b"); /* DELETE to 3b */
@@ -226,7 +229,7 @@ int main(void)
     setup(); in.pkg[0] = P_NONE; in.rom[R_COLOR] = in.rom[R_EXT] = in.rom[R_DISK] = 0; flow_init(&f, &in, &ch); keys("ee1b"); SCR("quit?"); keys("2"); SCR("3e"); keys("b1"); SCR("quit");
     /* a ROM found by C7: its screen is skipped */
     setup(); in.pkg[0] = P_NONE; in.rom[R_EXT] = 1; in.rom[R_DISK] = 0; flow_init(&f, &in, &ch); keys("ee"); SCR("3f");                           /* Color + Ext found: Disk BASIC only */
-    setup(); in.pkg[0] = P_NONE; in.inst[1] = I_SAME_OK; in.rom[R_EXT] = in.rom[R_DISK] = 1; flow_init(&f, &in, &ch); keys("e"); SCR("2n");           /* all found, nothing to do */
+    setup(); in.pkg[0] = P_NONE; in.inst[1] = I_SAME_OK; in.rom[R_EXT] = in.rom[R_DISK] = 1; memcpy(ch.kept, in.rom, R_COUNT); flow_init(&f, &in, &ch); keys("e"); SCR("2n");           /* all found, nothing to do */
     setup(); in.pkg[0] = P_NONE; in.rom[R_EXT] = in.rom[R_DISK] = 1; flow_init(&f, &in, &ch); keys("ee"); SCR("4");
     setup(); in.pkg[0] = P_NONE; in.inst[1] = I_OLDER; in.rom[R_EXT] = in.rom[R_DISK] = 0; flow_init(&f, &in, &ch); keys("ee"); SCR("4");                                                  /* an update never asks the optional ones */
     setup(); in.pkg[0] = P_NONE; in.rom[R_EXT] = in.rom[R_DISK] = 0; flow_init(&f, &in, &ch); keys("ee"); SCR("3e");                                           /* a new install asks the optional ones */
@@ -242,7 +245,7 @@ int main(void)
     setup(); in.inst[0] = I_OLDER; flow_init(&f, &in, &ch); keys("ee2"); SCR("4"); JOBS(JOB_NONE, JOB_INSTALL);
     setup(); in.inst[0] = I_OLDER; flow_init(&f, &in, &ch); keys("ee3"); SCR("4"); JOBS(JOB_UPDATE, JOB_INSTALL);
     setup(); in.inst[0] = I_SAME_DIFFERS; in.inst[1] = I_SAME_DIFFERS; flow_init(&f, &in, &ch); keys("ee3"); JOBS(JOB_REPAIR, JOB_REPAIR);
-    setup(); in.inst[0] = I_SAME_OK; in.rom[R_D32] = 0; flow_init(&f, &in, &ch); keys("ee1"); SCR("3c"); keys("15"); SCR("4"); JOBS(JOB_ROMS, JOB_NONE); /* a core whose only job is ROMs */
+    setup(); in.inst[0] = I_SAME_OK; in.rom[R_D32] = 0; memcpy(ch.kept, in.rom, R_COUNT); flow_init(&f, &in, &ch); keys("ee1"); SCR("3c"); keys("15"); SCR("4"); JOBS(JOB_ROMS, JOB_NONE); /* a core whose only job is ROMs */
     setup(); in.space = SP_COCO; flow_init(&f, &in, &ch); keys("ee"); SCR("4"); JOBS(JOB_NONE, JOB_INSTALL);                 /* no menu of one: the core that fits */
     /* 3a: a core that is not chosen takes none of its ROMs along; the chosen core's stay */
     setup(); keys("ee1"); JOBS(JOB_INSTALL, JOB_NONE); USE(R_D32, 1); USE(R_DDOS, 1); USE(R_COLOR, 0); USE(R_EXT, 0); USE(R_DISK, 0);
@@ -262,14 +265,14 @@ int main(void)
     setup(); in.inst[0] = I_NEWER; strcpy(in.instver[0], "1.3"); flow_init(&f, &in, &ch); keys("ee3"); keys("1"); SCR("4"); JOBS(JOB_NEWER, JOB_INSTALL);
     setup(); in.inst[0] = in.inst[1] = I_NEWER; strcpy(in.instver[0], "1.3"); strcpy(in.instver[1], "1.4"); flow_init(&f, &in, &ch); keys("ee3"); SCR("3b"); keys("2"); SCR("3b"); HAS("v1.4 of Tandy"); keys("1"); SCR("4"); JOBS(JOB_NONE, JOB_NEWER);
     setup(); in.inst[0] = in.inst[1] = I_NEWER; strcpy(in.instver[0], "1.3"); strcpy(in.instver[1], "1.4"); flow_init(&f, &in, &ch); keys("ee3"); keys("22"); SCR("2n"); /* No to both: nothing left to do */
-    setup(); in.inst[0] = I_NEWER; strcpy(in.instver[0], "1.3"); in.inst[1] = I_SAME_OK; flow_init(&f, &in, &ch); keys("ee2"); SCR("2n");   /* No to the only core */
+    setup(); in.inst[0] = I_NEWER; strcpy(in.instver[0], "1.3"); in.inst[1] = I_SAME_OK; memcpy(ch.kept, in.rom, R_COUNT); flow_init(&f, &in, &ch); keys("ee2"); SCR("2n");   /* No to the only core */
     /* 3b: DELETE back, then a different answer replaces the earlier one */
     setup(); in.inst[0] = I_NEWER; strcpy(in.instver[0], "1.3"); flow_init(&f, &in, &ch); keys("ee3"); keys("1"); JOBS(JOB_NEWER, JOB_INSTALL);
     setup(); in.inst[0] = I_NEWER; strcpy(in.instver[0], "1.3"); in.inst[1] = I_NEWER; strcpy(in.instver[1], "1.4"); in.rom[R_COLOR] = 0; flow_init(&f, &in, &ch);
     keys("ee3"); keys("2"); SCR("3b"); keys("1"); SCR("3d"); keys("d"); SCR("3b"); keys("d"); SCR("3b"); HAS("v1.3 of Dragon"); keys("1"); SCR("3b"); keys("1"); SCR("3d"); /* back to Dragon's 3b: Yes this time */
     keys("1"); keys("2"); SCR("4"); JOBS(JOB_NEWER, JOB_NEWER);
     /* 3c: what the user sees for each ROM file: the file's name; a zip member shows the zip's */
-    setup(); in.pkg[1] = P_NONE; memset(in.rom, 0, sizeof in.rom); in.rom[R_D32] = 1; in.rom[R_DDOS] = 1; in.inst[0] = I_SAME_OK; flow_init(&f, &in, &ch);
+    setup(); in.pkg[1] = P_NONE; memset(in.rom, 0, sizeof in.rom); in.rom[R_D32] = 1; in.rom[R_DDOS] = 1; in.inst[0] = I_SAME_OK; memcpy(ch.kept, in.rom, R_COUNT); flow_init(&f, &in, &ch);
     keys("e"); SCR("2n");                                               /* a complete machine and no job: nothing to do, no 3c */
     setup(); in.pkg[1] = P_NONE; memset(in.rom, 0, sizeof in.rom); in.rom[R_DDOS] = 1; strcpy(ch.file[R_DDOS], "C:/machines/dragon/DDOS10.ROM"); flow_init(&f, &in, &ch);
     keys("ee"); SCR("3c"); MENU(" 1 BASIC ROM   needed   not set| 2 BASIC ROM 1 needed   not set| 3 BASIC ROM 2 needed   not set| 4 DragonDOS   DDOS10.ROM");
@@ -332,14 +335,14 @@ int main(void)
     keys("ee3"); SCR("3b"); keys("1"); SCR("3c"); keys("15"); SCR("3d"); keys("d"); SCR("3c"); keys("d"); SCR("3b"); keys("d"); SCR("3a"); keys("d"); SCR("2"); /* DELETE walks the screens back one at a time */
     /* Settled: no menu of one */
     setup(); in.space = SP_DRAGON; flow_init(&f, &in, &ch); keys("e"); SCR("2"); keys("e"); SCR("4");
-    setup(); in.inst[0] = I_SAME_OK; in.rom[R_COLOR] = 0; in.rom[R_EXT] = in.rom[R_DISK] = 1; flow_init(&f, &in, &ch); keys("ee"); SCR("3d");   /* one job: no 3a */
+    setup(); in.inst[0] = I_SAME_OK; in.rom[R_COLOR] = 0; in.rom[R_EXT] = in.rom[R_DISK] = 1; memcpy(ch.kept, in.rom, R_COUNT); flow_init(&f, &in, &ch); keys("ee"); SCR("3d");   /* one job: no 3a */
     setup(); in.pkg[1] = P_NONE; in.inst[0] = I_NEWER; strcpy(in.instver[0], "1.3"); flow_init(&f, &in, &ch); keys("ee"); SCR("3b");
     /* Settled: the optional CoCo ROMs only when the CoCo is set up for the first time */
     setup(); in.pkg[0] = P_NONE; in.inst[1] = I_OLDER; in.rom[R_EXT] = in.rom[R_DISK] = 0; flow_init(&f, &in, &ch); keys("ee"); SCR("4");        /* an update: no 3e, no 3f */
     setup(); in.pkg[0] = P_NONE; in.inst[1] = I_SAME_DIFFERS; in.rom[R_EXT] = in.rom[R_DISK] = 0; flow_init(&f, &in, &ch); keys("ee"); SCR("4"); /* a repair: none either */
     setup(); in.pkg[0] = P_NONE; in.inst[1] = I_NEWER; strcpy(in.instver[1], "1.3"); in.rom[R_EXT] = in.rom[R_DISK] = 0; flow_init(&f, &in, &ch); keys("ee1"); SCR("4");
     setup(); in.pkg[0] = P_NONE; in.inst[1] = I_OLDER; in.rom[R_COLOR] = in.rom[R_EXT] = in.rom[R_DISK] = 0; flow_init(&f, &in, &ch); keys("ee1"); SCR("3e"); /* no Color BASIC yet counts as a first set-up */
-    setup(); in.pkg[0] = P_NONE; in.inst[1] = I_SAME_OK; in.rom[R_COLOR] = in.rom[R_EXT] = in.rom[R_DISK] = 0; flow_init(&f, &in, &ch); keys("ee1"); SCR("3e");
+    setup(); in.pkg[0] = P_NONE; in.inst[1] = I_SAME_OK; in.rom[R_COLOR] = in.rom[R_EXT] = in.rom[R_DISK] = 0; memcpy(ch.kept, in.rom, R_COUNT); flow_init(&f, &in, &ch); keys("ee1"); SCR("3e");
     /* Settled: Disk BASIC only after Extended BASIC (found or chosen) */
     setup(); in.pkg[0] = P_NONE; in.rom[R_EXT] = 1; in.rom[R_DISK] = 0; flow_init(&f, &in, &ch); keys("ee"); SCR("3f");                          /* Ext. BASIC found */
     setup(); in.pkg[0] = P_NONE; in.rom[R_EXT] = 0; in.rom[R_DISK] = 0; flow_init(&f, &in, &ch); keys("ee1"); SCR("3f");                          /* Ext. BASIC chosen */
@@ -365,12 +368,12 @@ int main(void)
     /* ---- screen 4: work ---- */
     setup(); keys("ee1"); SCR("4"); HAS("Installing"); HAS("Unpacking Dragon 32/64"); HAS("Installing the core"); HAS("Tidying up"); HAS("Setting up ROM files");
     setup(); keys("ee1"); keys("d"); SCR("4");                                  /* no way back once the work started */
-    setup(); in.inst[0] = I_SAME_OK; memset(in.rom, 0, sizeof in.rom); flow_init(&f, &in, &ch); keys("ee115"); SCR("4"); HAS("Setting up ROM files"); HASNOT("Unpacking Dragon");
+    setup(); in.inst[0] = I_SAME_OK; memset(in.rom, 0, sizeof in.rom); memcpy(ch.kept, in.rom, R_COUNT); flow_init(&f, &in, &ch); keys("ee115"); SCR("4"); HAS("Setting up ROM files"); HASNOT("Unpacking Dragon");
     setup(); keys("ee1D"); SCR("5"); HAS("Done"); HAS("Dragon 32/64 1.2 installed."); HAS("ROM files: Dragon 32, DragonDOS."); HAS("Next: open the Cores menu and choose Dragon 32/64.");
     setup(); in.inst[0] = I_OLDER; flow_init(&f, &in, &ch); keys("ee1D"); HAS("Dragon 32/64 updated to 1.2.");
     setup(); in.inst[0] = I_SAME_DIFFERS; flow_init(&f, &in, &ch); keys("ee1D"); HAS("Dragon 32/64 1.2 repaired.");
     setup(); keys("ee3D"); HAS("Tandy CoCo 1/2 1.2 installed."); HAS("choose the core.");
-    setup(); in.inst[0] = I_SAME_OK; memset(in.rom, 0, sizeof in.rom); flow_init(&f, &in, &ch); keys("ee115D"); HAS("Dragon 32/64 ROM files set up.");
+    setup(); in.inst[0] = I_SAME_OK; memset(in.rom, 0, sizeof in.rom); memcpy(ch.kept, in.rom, R_COUNT); flow_init(&f, &in, &ch); keys("ee115D"); HAS("Dragon 32/64 ROM files set up.");
     keys("a"); SCR("quit");
     setup(); keys("ee1b"); SCR("stop?"); HAS("Stop, and put the old core back?"); MENU("1 Yes|2 No"); BAR(1);   /* BREAK */
     keys("2"); SCR("4"); keys("D"); SCR("5"); HAS("Dragon 32/64 1.2 installed.");                                   /* No: the work goes on */

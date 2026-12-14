@@ -20,3 +20,4 @@ sim/golden/d32_boot/md5.new
 sim/golden/d32_boot/cmdline.txt
 tools/next/emu_out/
 tools/fastfp/*.log
+tools/installer/emu/out/
