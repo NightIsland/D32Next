@@ -178,7 +178,7 @@ void ch_view(void)
     static const char *s;
 
     memset(&V, 0, sizeof (struct view));
-    V.footer = "ENTER choose  DELETE go up";
+    V.footer = "ENTER pick DELETE up BREAK quit";
     if (C.dlg) {
         for (s = dtext[C.dlg], t = V.title; *s; s++) {
             if (*s > 5) { *t++ = *s; continue; }

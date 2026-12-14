@@ -308,7 +308,7 @@ Both
     (bar on No);
   * a file of the wrong size: "That file is 8 KiB; a Dragon 32 BASIC ROM
     is 16 KiB." `OK`;
-  * DELETE at the top folder of the chooser (or BREAK, confirmed): back here, nothing changed.
+  * DELETE at the top folder of the chooser: back here, nothing changed. BREAK: "Quit the installer?" (rule 4).
 * Choosing row 2 with a file that is IC18, or row 3 with IC17: set on the
   right row instead, with the note "That is BASIC ROM 2; set there."
 * Choosing a Dragon 64 ROM 1 also sets ROM 2 if the matching file is in
@@ -589,6 +589,35 @@ one free slot.
   a no-op there, so the host tests do not change.
 * **Walks:** JNext shows the mapping works (its MMU is exact); its esxDOS stub
   is not NextZXOS, so the rule for esxDOS buffers is checked on the Next.
+
+### Memory plan for stage 4 (inst12w, 14 Dec)
+
+Main (slots 4-7) has about 2.1 KiB of stack room to spare (release 5188 B, TEST 3406 B; rule 3 KiB), so the work stage
+(inflate, unzip, steps) cannot go into it. It goes into **page 81, the unpack page**, and the window into pages 82-85.
+* **Page 81** is in bank 40 beside page 80 (section PAGE_81, linked at 0x6000; no growth of the .NEX). Main maps it into
+  slot 3 around the one call into the work stage; main maps page 80 back for every screen, the undo and the summary.
+  Layout (all constant addresses, like struct win): crctab 1 KiB (crc_zxn.asm builds it on the first call, so CRC works
+  with either page mapped); the **journal block** (jrec, jpa, jpb, jst, jde) at the same offsets as in page 80, so
+  journal.c and jfile_zxn.c work with either page mapped; inflate tables (about 700 B) and code lengths (320 B); zip
+  input buffer 512 B; **staging buffer 1 KiB** (recent output, also the file write buffer and, between members, the
+  scratch for the manifest and d32next.cfg); the work order (a copy of struct choice plus versions, about 350 B); paths;
+  then the code: inflate, unzip, the steps. Estimated data 4.3 KiB, code 3.7 KiB or less; measured sizes are filled in below.
+* **Window** = pages 82-85 (banks 41 and 42, **+32 KiB** in the .NEX), a 32 KiB ring. Only `win_move` in main touches
+  them: it maps the page into slot 3, copies through a 128-byte bounce **on the stack**, and maps page 81 back before it
+  returns (page 81's code is invisible while a window page is in slot 3). Output goes to the staging buffer; when it has
+  about 766 bytes it is flushed: written to the file, CRC-32 updated, put into the ring. A match whose source is older
+  than the staging buffer is fetched from the ring (one `win_move` per match), the rest is copied inside the staging
+  buffer. Costs about 25 T-states per output byte for the ring, nothing per literal.
+* **Rules.** Page 81 code never calls page 80 code (chooser, rom_*, zip_*); main never calls page 81 code with another
+  page in slot 3; nothing in page 81 is touched while a window page is mapped (only `win_move` runs then). The inflate
+  state lives in page 81 (constant addresses), not in main's BSS. esxDOS buffers are all in page 81 (slot 3, mapped at
+  every call). BREAK is polled at each flush and between files; its question is asked by a function in main that maps
+  page 80 and maps page 81 back before returning.
+* **Weighed: window = the output file (write, read back for far matches).** Needs no extra pages, but every far match
+  costs a seek and a read through NextZXOS and FAT (the seek walks the cluster chain); a core has hundreds of thousands
+  of matches. Rejected for speed; the ring costs only 32 KiB of file size.
+* **Weighed: CRC read back after writing** (no table in the unpack page): rejected, the table is 1 KiB of an 8 KiB
+  page that has room, and the CRC as it goes is what this document asks for.
 
 ## How it is built and tested, step by step (user, 8 Dec)
 
