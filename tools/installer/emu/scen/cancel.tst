@@ -1,4 +1,4 @@
 os=1
-machines=1
-journal=0
-space=0
+m=1
+j=0
+sp=0

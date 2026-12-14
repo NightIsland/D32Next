@@ -32,10 +32,10 @@
 
 #ifdef TEST
 /* scenario keys (INSTALL.TST, key=number; the number is the value's index in the list given here) and the field each sets:
-   os 0 old, 1 ok; machines 0 no, 1 yes; journal 0 none, 1 finished, 2 unfinished, 3 undo_fails;
-   dragon, coco 0 good, 1 none, 2 damaged, 3 other; dragon_inst, coco_inst 0 none, 1 older, 2 same, 3 differs, 4 newer;
-   space 0 both, 1 dragon, 2 coco, 3 none, 4 either.  Also: failat=N, failall=1, free=<KiB>, roms=<digits of the ROM numbers> */
-static const char *tk[] = { "os", "machines", "journal", "dragon", "coco", "dragon_inst", "coco_inst", "space", 0 };
+   os 0 old, 1 ok; m (machines) 0 no, 1 yes; j (journal) 0 none, 1 finished, 2 unfinished, 3 undo_fails;
+   d, c (the Dragon, CoCo package) 0 good, 1 none, 2 damaged, 3 other; di, ci (installed) 0 none, 1 older, 2 same, 3 differs, 4 newer;
+   sp (space) 0 both, 1 dragon, 2 coco, 3 none, 4 either.  Also: failat=N, failall=1, free=<KiB>, roms=<digits of the ROM numbers> */
+static const char *tk[] = { "os", "m", "j", "d", "c", "di", "ci", "sp", 0 };
 static const unsigned char tp[8] = { offsetof(struct inputs, os_ok), offsetof(struct inputs, machines), offsetof(struct inputs, journal),
     offsetof(struct inputs, pkg), offsetof(struct inputs, pkg) + 2, offsetof(struct inputs, inst), offsetof(struct inputs, inst) + 2,
     offsetof(struct inputs, space) };
@@ -112,7 +112,6 @@ static void pct(const char *label, uint32_t done, uint32_t total)
 
 int main(void)
 {
-    static unsigned ver;
     static unsigned char dh;
     static int k, bar, i, j, n;
     static const char *a, *b;
@@ -121,7 +120,7 @@ int main(void)
     static uint32_t zcrc, zsz, zpos, cdpos, ptotal, pdone;
     static const char *q;
     static unsigned char fh;
-    static uint32_t crc, done, ntot;
+    static uint32_t crc, ntot;
     static unsigned nd[2], fr;
 #ifdef TEST
     char *buf = (char *)iobuf;   /* the scenario file is read before any other use of iobuf */
@@ -145,10 +144,9 @@ int main(void)
     ld   (_dosver), de
 dosver_esx:
 #endasm
-    ver = dosver;
-    in.os_ok = ver >= 0x0207;     /* 2.07 or later */
-    in.osver[0] = '0' + (ver >> 8 & 15); in.osver[1] = '.';
-    in.osver[2] = '0' + (ver >> 4 & 15); in.osver[3] = '0' + (ver & 15);
+    in.os_ok = dosver >= 0x0207;     /* 2.07 or later */
+    in.osver[0] = '0' + (dosver >> 8 & 15); in.osver[1] = '.';
+    in.osver[2] = '0' + (dosver >> 4 & 15); in.osver[3] = '0' + (dosver & 15);
     errno = 0;
     dh = esx_f_opendir("C:/machines");
     if (errno) in.machines = 0; else esx_f_close(dh);
@@ -169,7 +167,6 @@ dosver_esx:
             val = strchr(p, '=');
             if (!val) continue;
             *val++ = 0;
-            if (*val && val[strlen(val) - 1] == '\r') val[strlen(val) - 1] = 0;
             for (n = 0; isdigit(val[n]); n++) y = y * 10 + val[n] - '0';      /* y: the number of failat/free */
             if (!strcmp(p, "failat")) jf_failat = y;
             else if (!strcmp(p, "failall")) jf_failall = 1;
@@ -186,9 +183,6 @@ dosver_esx:
     nd[0] = nd[1] = 0;
     /* C3: an earlier install that did not finish (the journal puts the old core back; only when C1 and C2 passed) */
     if (in.journal < 0) in.journal = in.os_ok && in.machines ? j_recover(in.jver) : J_NONE_FOUND;
-#ifdef TEST
-    else if (in.journal == J_UNFINISHED) strcpy(in.jver[0], "1.1");
-#endif
     /* C4: each core's zip beside INSTALL.NEX (the current folder): exact name, size, CRC-32 of the whole file */
     for (i = 0; i < 2; i++) {
         if (in.pkg[i] >= 0) continue;
@@ -212,10 +206,10 @@ dosver_esx:
         esx_f_fstat(fh, &st);
         crc = 0;
         if (st.size == pkg_size[i]) {
-            for (done = 0; (n = esx_f_read(fh, iobuf, IOBUF)) > 0; ) {
+            for (pdone = 0; (n = esx_f_read(fh, iobuf, IOBUF)) > 0; ) {
                 crc = crc32_update(crc, iobuf, n);
-                done += n;
-                pct(i ? "Packages: checking CoCo " : "Packages: checking Dragon ", done, st.size);
+                pdone += n;
+                pct(i ? "Packages: checking CoCo " : "Packages: checking Dragon ", pdone, st.size);
             }
         }
         in.pkg[i] = st.size == pkg_size[i] && crc == pkg_crc[i] ? P_GOOD : P_DAMAGED;

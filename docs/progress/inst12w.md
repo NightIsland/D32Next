@@ -45,7 +45,10 @@
 ## Walk results (14 Dec, build after 1d2401a; emu/walks-work.sh, out/walks-work.log, shots emu/shots)
 - PASS: new Dragon (18 files = manifest, cfg keys), both cores, update 1.1->1.2 with user carts/disks/cfg (user folders untouched, package carts not merged: by design), ROMs only, nothing-to-do (2n renders fine), BREAK-Yes (old core back, tmp gone), BREAK-No (continues, completes), failat=60 (undone, tmp gone), failall (undo fails: tmp left, journal kept; summary shows undo-failed text).
 - Bugs found by the walks: jf_exists false for folders on the stub (fixed: opendir fallback in jfile_zxn.c); flow ROMs job decided on found ROMs (Architect: now on kept); card fixture needs C:/machines.
-- Left: repair, both, break-no re-run in progress; timing measure; TEST stack (BSS end 0xF3C6, rule 0xF358); release sizes; spec memory plan rewrite; README emu notes.
+- All walks run on the final flow (repair, both, break-no pass too). failall walk (failat=60 during unpack): no journaled change to undo, so "old core back", tmp/d32next left (rmtree fails silently, inert). Undo-fails text is host-tested only.
+- Timing: one Dragon core (2.19 MB out, 546 KB in) = about 25000 frames at 50 fps = 8.3 min, ~14e9 T at 28 MHz = ~6500 T per output byte. PC sampling (400 samples): ~40% inflate code in page 81 (decode/getbit/bits), ~30% sccz80 helpers (l_gint*, l_pint), ~15% nibble CRC; win_move and esxDOS ~0.
+- Sizes: .NEX 98816 B both. Release BSS end 0xEFD3 (stack 3973). TEST BSS end 0xF382 (stack 3030: 42 B under the 3072 rule; trimmed scenario keys to m j d c di ci sp, dropped j=2 jver and the CR strip). Open: Architect to relax or trim 42 B more.
+- Left: nothing for the report except those.
 
 ## Tests passed
 - (14 Dec) make test incl. build/test_work (full sweeps ~45 s).

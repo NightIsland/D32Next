@@ -14,7 +14,7 @@ Run (card read-only, NEX served by the esxDOS stand-in from its own directory):
 Scripted walk: `tools/installer/emu/run.sh SCENARIO.TST KEY...` (see header of run.sh; shots in $OUT, default
 /tmp/inst-run). the walk is a generated .jds script (one run, many shots; BREAK and DELETE are the Next extended keys).
 
-Happy path (scenario os=ok machines=yes journal=none dragon=good coco=good space=both work=ok;
+Happy path (scenario os=1 m=1 j=0 sp=0;
 keys ENTER ENTER ENTER DOWN ENTER; the summary appears ~100 frames after the last key, so shoot late):
 - shots/02-checking.png: screen 2 "Checking this Next": rows ok, ROM lists. OK (label reads "NextZXOS 2.10a" on the 26.11 card: fixed text or stale version string, not checked).
 - shots/03-which-core.png: menu 1 Dragon / 2 CoCo / 3 Both, Both highlighted, DELETE back. OK.
@@ -32,7 +32,7 @@ Real C1/C2 (no os/machines overrides in the scenario):
 - shots/10-real-c1-c2.png: the esxDOS stand-in reports version 1.94 (not a NextZXOS), so the real C1 shows "NextZXOS 1.94 old" and the stop path. The real read works; the happy path cannot run under the stub without os=ok.
 - shots/11-real-c2-missing.png: with os=ok, the stub has no C:/machines: real C2 stops with the "no machines folder" text. Both stop paths OK. Real version text on hardware (BCD nibbles of M_DOSVERSION, e.g. 2.08) is unverified; the stub is the only run so far.
 
-Real C4 (packages; scenario os=ok machines=yes journal=none space=both work=ok, no dragon=/coco=; test zips from
+Real C4 (packages; scenario os=1 m=1 j=0 sp=0, no d=/c=; test zips from
 `sh tools/next/release.sh 1.2-test /home/claude/relbuild /home/claude/inst-pkg`, not committed, copied beside INSTALL.NEX with
 `EXTRA="zip zip" F0=3400 OUT=... sh emu/run.sh SCENARIO enter`; F0 = frame of the first key):
 - shots/12-real-c4.png: "Packages: Dragon, CoCo  ok" after the real size + CRC-32 check of both zips (pkgsums.h made from these zips; any other zip gives P_DAMAGED).
@@ -42,7 +42,7 @@ Real C4 (packages; scenario os=ok machines=yes journal=none space=both work=ok, 
   shots/13-crc-selftest.png: scenario `crctest=1` (TEST build) shows "CRC asm PASS" (known CRCs of python zlib). Scenarios that set dragon=/coco= skip the check.
 - Not walked yet: damaged zip (wrong size/CRC) and another version's zip (P_OTHER, opendir "."): untested.
 
-Real C5 (what is installed; scenario as C4, no dragon_inst=/coco_inst=; folders reach the stub root through EXTRA, run.sh copies with -r;
+Real C5 (what is installed; scenario as C4, no di=/ci=; folders reach the stub root through EXTRA, run.sh copies with -r;
 fixtures made from the zip contents in /home/claude/inst-pkg/fx/<name>/machines, not committed; `F0=5000`, ~35 s per run; shots are LAST.png):
 - shots/14-c5-none.png: no machines/<core> folder: "No previous install" (Dragon and CoCo).
 - shots/14-c5-same.png: Dragon folder = zip contents, VERSION.TXT equal: "v1.2 is already installed" (CoCo none).

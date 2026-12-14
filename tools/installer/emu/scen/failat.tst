@@ -1,6 +1,6 @@
 os=1
-machines=1
-journal=0
-space=1
+m=1
+j=0
+sp=1
 roms=03
 failat=60
