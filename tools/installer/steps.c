@@ -141,6 +141,7 @@ static int roms(int c)
         src = ORD.ch.file[r];
         if (src[1] == ':') strcpy(P3, src);                     /* where the file is, in full (a name is relative to where INSTALL.NEX started) */
         else if (jf_cwd(P3) < 0) return -1;
+        else if (strlen(P3) + strlen(src) + 2 > 80) return -1;      /* p3 is 80 bytes */
         else { if (P3[strlen(P3) - 1] != '/') strcat(P3, "/"); strcat(P3, src); }
         if (ieq(P3, P2, 0)) continue;                           /* the file is in the core folder already */
         if (jf_exists(P2)) {
