@@ -34,15 +34,16 @@ struct win {
 #include <stddef.h>
 #define WIN_PAGE 80                 /* 16 KiB bank 40 of win.asm = pages 80 and 81 */
 #define WIN_CODE 0x1650             /* the C files' code in section PAGE_80 follows struct win from here (win.asm: keep equal) */
-/* the address of member m: a constant, which sccz80 turns into much smaller code than W->m (the offsets are
-   enumerators so that a macro of the same name as the member, as in main.c, does not disturb offsetof) */
+/* struct win is at 6000 in slot 3: win_mem is an absolute symbol (win.asm).  Not "0x6000 + offset" as a constant: sccz80
+   folds a subscript or a dereference of such a pointer constant into the constant itself (no load) */
+extern struct win win_mem;
 enum { WO_crctab = offsetof(struct win, crctab), WO_v = offsetof(struct win, v), WO_in = offsetof(struct win, in),
     WO_f = offsetof(struct win, f), WO_ch = offsetof(struct win, ch), WO_cs = offsetof(struct win, cs),
     WO_iobuf = offsetof(struct win, iobuf), WO_jrec = offsetof(struct win, jrec), WO_jpa = offsetof(struct win, jpa),
     WO_jpb = offsetof(struct win, jpb), WO_path = offsetof(struct win, path), WO_line = offsetof(struct win, line),
     WO_pcts = offsetof(struct win, pcts), WO_st = offsetof(struct win, st), WO_sf = offsetof(struct win, sf),
     WO_jst = offsetof(struct win, jst), WO_de = offsetof(struct win, de), WO_jde = offsetof(struct win, jde) };
-#define WIN_AT(m) (0x6000 + WO_##m)
+#define WIN_AT(m) ((void *)((char *)&win_mem + WO_##m))     /* (the enumerators: a macro named like the member, as in main.c, must not be expanded) */
 typedef char win_fits[sizeof(struct win) <= WIN_CODE ? 1 : -1];
 #else
 extern struct win win_mem;

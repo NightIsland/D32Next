@@ -60,22 +60,13 @@ struct sstate {
 #define U_PAGE 81
 #define S_PAGE 82
 #define W_FIRST 83              /* pages 83-86: the 32 KiB ring */
-#define U_CODE 0xA00           /* work code in section PAGE_81 / PAGE_82 follows the struct from here (win.asm: keep equal) */
+#define U_CODE 0x9C0           /* work code in section PAGE_81 / PAGE_82 follows the struct from here (win.asm: keep equal) */
 #define S_CODE 0xA00
 #define OFF(s, m) offsetof(struct s, m)
-enum { UO_buf = 0, UO_zip = OFF(ustate, zip), UO_dest = OFF(ustate, dest), UO_crc = OFF(ustate, crc), UO_done = OFF(ustate, done),
-    UO_total = OFF(ustate, total), UO_ecrc = OFF(ustate, ecrc), UO_esz = OFF(ustate, esz), UO_elho = OFF(ustate, elho),
-    UO_cdpos = OFF(ustate, cdpos), UO_enext = OFF(ustate, enext), UO_msz = OFF(ustate, msz), UO_fill = OFF(ustate, fill),
-    UO_wpos = OFF(ustate, wpos), UO_inpos = OFF(ustate, inpos), UO_incnt = OFF(ustate, incnt), UO_emeth = OFF(ustate, emeth),
-    UO_nent = OFF(ustate, nent), UO_lastpct = OFF(ustate, lastpct), UO_member = OFF(ustate, member), UO_zh = OFF(ustate, zh),
-    UO_oh = OFF(ustate, oh), UO_bitbuf = OFF(ustate, bitbuf), UO_bitcnt = OFF(ustate, bitcnt), UO_full = OFF(ustate, full),
-    UO_err = OFF(ustate, err), UO_brk = OFF(ustate, brk), UO_core = OFF(ustate, core), UO_lc = OFF(ustate, lc),
-    UO_ls = OFF(ustate, ls), UO_dc = OFF(ustate, dc), UO_ds = OFF(ustate, ds), UO_lens = OFF(ustate, lens),
-    UO_inb = OFF(ustate, inb), UO_nm = OFF(ustate, nm), UO_p1 = OFF(ustate, p1), UO_p2 = OFF(ustate, p2),
-    SO_buf = 0, SO_ord = OFF(sstate, ord), SO_inb = OFF(sstate, inb), SO_p1 = OFF(sstate, p1), SO_p2 = OFF(sstate, p2),
-    SO_p3 = OFF(sstate, p3), SO_o = OFF(sstate, o), SO_brk = OFF(sstate, brk) };
-#define UA_AT(m) (0x6000 + UO_##m)
-#define SA_AT(m) (0x6000 + SO_##m)
+extern struct ustate umem_u;                            /* absolute symbols at 6000 (win.asm), as on the host */
+extern struct sstate umem_s;
+#define UA_AT(m) (&umem_u.m)
+#define SA_AT(m) (&umem_s.m)
 enum { UJ_jst = OFF(ustate, jst), WJ_jst = OFF(win, jst), UJ_jde = OFF(ustate, jde), WJ_jde = OFF(win, jde),
     SJ_jrec = OFF(sstate, jrec), WJ_jrec = OFF(win, jrec), SJ_jde = OFF(sstate, jde), U_SIZE = sizeof(struct ustate), S_SIZE = sizeof(struct sstate) };
 typedef char u_fits[U_SIZE <= U_CODE ? 1 : -1];

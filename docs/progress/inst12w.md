@@ -19,6 +19,16 @@
 - A package subfolder (carts, disks, tapes) missing in the core folder is moved whole with one `add` record; undo removes the tree. An existing one is left alone.
 - d32next.cfg: installed from the package only if missing; rewritten (mv aside + cfg record) only when ROM keys are set.
 
+## State (14 Dec, after e916fb1)
+- Host: make test all green (work 33408 checks). Two-page design is in (page 81 unzip, 82 steps, ring 83-86), asm win_move, nibble CRC.
+- JNext walk 1 (Dragon only, scen/nomenu.tst, rom-all fixtures, WRITABLE=1, LAST=30000) ran the unpack for the first time. Found: sccz80 miscompiles
+  reads of arrays through a constant pointer ((T*)0x6300)[k], *(p+k), "0x6000+enum": no load (journal.c rec[0], main.c iobuf[k], INB[k] were all wrong).
+  Fix: struct win/ustate/sstate are absolute asm symbols (win.asm: _win_mem/_umem_u/_umem_s = 0x6000), WIN_AT/UA_AT = (&sym.member); plus local
+  pointers ib in zopen/rdent/extract (a constant offset into an array of the page was still wrong). Uncommitted until the walk passes.
+- U_CODE now 0x9C0 (page 81 code was 45 B over). TEST stack: BSS end 0xF3C6 = 2962 B < 3072: needs about -110 B in main.
+- Inflate speed: about 6-8 min per core at 28 MHz (C decode/getbit/bits dominate): asm decode may be needed.
+- Debug tooling: /tmp/zrt.py etc. (ZRCP via jnext --zrcp-port 11111; breakpoints PC=XXXXh; "enter-cpu-step" then "exit-cpu-step" to resume).
+
 ## Tests passed
 - (14 Dec) make test incl. build/test_work (full sweeps ~45 s).
 

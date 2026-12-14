@@ -275,20 +275,23 @@ static int inflate(void)
     return ERR || flush() ? -1 : 0;
 }
 
-/* the entry of the central directory at pos: name in nm, crc, size, local header, method, the next entry's position */
+/* (ib: sccz80 gets INB[3], a constant offset into an array of the page, wrong; a local pointer is right)
+   the entry of the central directory at pos: name in nm, crc, size, local header, method, the next entry's position */
 static int rdent(uint32_t pos)
 {
     int nl;
+    unsigned char *ib = INB;
 
     jf_seek(ZH, pos);
-    if (jf_read(ZH, INB, 46) != 46 || INB[0] != 'P' || INB[1] != 'K' || INB[2] != 1 || INB[3] != 2) return -1;
-    memcpy(&ECRC, INB + 16, 4);
-    memcpy(&ESZ, INB + 24, 4);
-    memcpy(&ELHO, INB + 42, 4);
-    EMETH = INB[10] | INB[11] << 8;
-    nl = INB[28];
-    ENEXT = pos + 46 + nl + (INB[30] | INB[31] << 8) + (INB[32] | INB[33] << 8);
-    if (nl > 79) { NM[0] = 0; return 0; }
+    if (jf_read(ZH, INB, 46) != 46) return -1;
+    if (ib[0] != 'P' || ib[1] != 'K' || ib[2] != 1 || ib[3] != 2) return -1;
+    memcpy(&ECRC, ib + 16, 4);
+    memcpy(&ESZ, ib + 24, 4);
+    memcpy(&ELHO, ib + 42, 4);
+    EMETH = ib[10] | ib[11] << 8;
+    nl = ib[28];
+    ENEXT = pos + 46 + nl + (ib[30] | ib[31] << 8) + (ib[32] | ib[33] << 8);
+    if (nl > 79) { *NM = 0; return 0; }
     jf_read(ZH, NM, nl);
     NM[nl] = 0;
     return 0;
@@ -298,6 +301,7 @@ static int rdent(uint32_t pos)
 static int zopen(const char *path)
 {
     long size;
+    unsigned char *ib = INB;
 
     ZH = jf_open(path, JF_READ);
     if (ZH < 0) return -1;
@@ -305,9 +309,9 @@ static int zopen(const char *path)
     if (size < 22) return -1;
     jf_seek(ZH, size - 22);
     jf_read(ZH, INB, 22);
-    if (INB[0] != 'P' || INB[1] != 'K' || INB[2] != 5 || INB[3] != 6) return -1;
-    NENT = INB[10] | INB[11] << 8;
-    memcpy(&CDPOS, INB + 16, 4);
+    if (ib[0] != 'P' || ib[1] != 'K' || ib[2] != 5 || ib[3] != 6) return -1;
+    NENT = ib[10] | ib[11] << 8;
+    memcpy(&CDPOS, ib + 16, 4);
     return 0;
 }
 
@@ -316,11 +320,13 @@ static int extract(const char *dest)
 {
     uint32_t rem;
     unsigned n;
+    unsigned char *ib = INB;
 
     if (poll()) return -1;
     jf_seek(ZH, ELHO);
-    if (jf_read(ZH, INB, 30) != 30 || INB[0] != 'P' || INB[1] != 'K' || INB[2] != 3 || INB[3] != 4) return -1;
-    jf_seek(ZH, ELHO + 30 + (INB[26] | INB[27] << 8) + (INB[28] | INB[29] << 8));
+    if (jf_read(ZH, INB, 30) != 30) return -1;
+    if (ib[0] != 'P' || ib[1] != 'K' || ib[2] != 3 || ib[3] != 4) return -1;
+    jf_seek(ZH, ELHO + 30 + (ib[26] | ib[27] << 8) + (ib[28] | ib[29] << 8));
     INPOS = INCNT = 0; BITCNT = 0; ERR = 0; FILL = 0; WPOS = 0; FULL = 0; CRC = 0; MSZ = 0;
     OH = jf_open(dest, JF_APPEND);
     if (OH < 0) return -1;

@@ -7,10 +7,16 @@
     section PAGE_80
     defs 0x1650
     section PAGE_81
-    defs 0xA00
+    defs 0x9C0
     section PAGE_82
     defs 0xA00
     section PAGE_84
     defb 0
     section PAGE_86
     defb 0
+
+; struct win, ustate and sstate are at 6000 (slot 3) whichever page is mapped there: C names them as extern objects
+    public _win_mem, _umem_u, _umem_s
+    defc _win_mem = 0x6000
+    defc _umem_u = 0x6000
+    defc _umem_s = 0x6000
