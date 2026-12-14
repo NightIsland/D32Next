@@ -595,34 +595,41 @@ one free slot.
 * **Walks:** JNext shows the mapping works (its MMU is exact); its esxDOS stub
   is not NextZXOS, so the rule for esxDOS buffers is checked on the Next.
 
-### Memory plan for stage 4 (inst12w, 14 Dec)
+### Memory plan for stage 4 (inst12w, 14 Dec; as built)
 
-Main (slots 4-7) has about 2.1 KiB of stack room to spare (release 5188 B, TEST 3406 B; rule 3 KiB), so the work stage
-(inflate, unzip, steps) cannot go into it. It goes into **page 81, the unpack page**, and the window into pages 82-85.
-* **Page 81** is in bank 40 beside page 80 (section PAGE_81, linked at 0x6000; no growth of the .NEX). Main maps it into
-  slot 3 around the one call into the work stage; main maps page 80 back for every screen, the undo and the summary.
-  Layout (all constant addresses, like struct win): crctab 1 KiB (crc_zxn.asm builds it on the first call, so CRC works
-  with either page mapped); the **journal block** (jrec, jpa, jpb, jst, jde) at the same offsets as in page 80, so
-  journal.c and jfile_zxn.c work with either page mapped; inflate tables (about 700 B) and code lengths (320 B); zip
-  input buffer 512 B; **staging buffer 1 KiB** (recent output, also the file write buffer and, between members, the
-  scratch for the manifest and d32next.cfg); the work order (a copy of struct choice plus versions, about 350 B); paths;
-  then the code: inflate, unzip, the steps. Estimated data 4.3 KiB, code 3.7 KiB or less; measured sizes are filled in below.
-* **Window** = pages 82-85 (banks 41 and 42, **+32 KiB** in the .NEX), a 32 KiB ring. Only `win_move` in main touches
-  them: it maps the page into slot 3, copies through a 128-byte bounce **on the stack**, and maps page 81 back before it
-  returns (page 81's code is invisible while a window page is in slot 3). Output goes to the staging buffer; when it has
-  about 766 bytes it is flushed: written to the file, CRC-32 updated, put into the ring. A match whose source is older
-  than the staging buffer is fetched from the ring (one `win_move` per match), the rest is copied inside the staging
-  buffer. Costs about 25 T-states per output byte for the ring, nothing per literal.
-* **Rules.** Page 81 code never calls page 80 code (chooser, rom_*, zip_*); main never calls page 81 code with another
-  page in slot 3; nothing in page 81 is touched while a window page is mapped (only `win_move` runs then). The inflate
-  state lives in page 81 (constant addresses), not in main's BSS. esxDOS buffers are all in page 81 (slot 3, mapped at
-  every call). BREAK is polled at each flush and between files; its question is asked by a function in main that maps
-  page 80 and maps page 81 back before returning.
-* **Weighed: window = the output file (write, read back for far matches).** Needs no extra pages, but every far match
-  costs a seek and a read through NextZXOS and FAT (the seek walks the cluster chain); a core has hundreds of thousands
-  of matches. Rejected for speed; the ring costs only 32 KiB of file size.
-* **Weighed: CRC read back after writing** (no table in the unpack page): rejected, the table is 1 KiB of an 8 KiB
-  page that has room, and the CRC as it goes is what this document asks for.
+Main (slots 4-7) has only about 3 KiB of stack room (rule: BSS end 0xF358 at most), so the work stage cannot go into it.
+Slot 3 (0x6000-0x7FFF) is the one swappable slot; the .NEX carries banks 40-43 (+48 KiB, 98816 B in all):
+* **Page 80** (work page): struct win (screens, choices, journal block, iobuf) and the screen code, as before.
+* **Page 81, unzip** (unzip.c): struct ustate (staging buffer 768 B = recent output and the file write buffer, zip input
+  buffer 256 B, the command, Huffman tables, paths, the journal block at the offsets of page 80's) then the code (inflate,
+  central directory, extract, unpack; from 0x9C0).
+* **Page 82, steps** (steps.c): struct sstate (d32next.cfg / manifest scratch buffer, journal block, the order, paths) then
+  the code (install, roms, work_run; from 0xA00).
+* **Pages 83-86: the 32 KiB window ring.** Only `win_move` (winmove.asm, in main) touches them: it maps the page into
+  slot 3, copies through a 128-byte bounce on the stack and maps page 81 back. A match whose source is older than the
+  staging buffer is fetched from the ring, the rest is copied inside the staging buffer.
+* **CRC-32 in page 81 and 82 is the nibble form** (crc_nib.asm, 16-entry table in code): the 1 KiB table of crc32_update is
+  built lazily at 0x6000 of whatever page is mapped, so it must never run with page 81 or 82 mapped (found on JNext: it
+  overwrote the staging buffer).
+* **Rules.** Code in one page never calls code in another; main maps the page around the one call (unzip, steps) and maps
+  page 80 back for screens, undo and summary. All esxDOS buffers lie in the mapped page. BREAK is polled at each flush and
+  between files; its question (work_ask, in main) maps page 80 and maps the page back.
+* **sccz80.** Reads through constant-address pointers ((T*)0x6300)[k], *(p+k), 0x6000+offset are miscompiled (folded to
+  the constant, or a wrong offset): the pages are absolute asm symbols (win.asm: _win_mem, _umem_u, _umem_s) and members
+  are taken as &sym.member; where a constant offset into an array of the page is still read, a local pointer is used.
+  (Writes were fine; journal.c rec[0] and main.c iobuf[k] of the C-stage code were affected.)
+* **Weighed and rejected:** window = the output file (a seek and read through FAT per far match); CRC read back after
+  writing.
+
+### Settled while building the work stage (inst12w, 14 Dec)
+* No install.log. A package folder (carts, disks, tapes) missing in the core folder goes whole with one `add` record
+  (undo removes the tree); an existing one is the user's and is left alone, so a package's demo carts are not merged into it.
+* d32next.cfg comes from the package only if missing; it is rewritten (old one moved aside, `cfg` record) only when ROM keys are set.
+* A ROMs-only job: a complete core (same version) whose machine has no ROM *set* (kept = in d32next.cfg and present) gets
+  one, whether or not ROM files were found beside INSTALL.NEX (found files are then set up automatically; none found: screens 3c-3f).
+* jf_exists also finds folders (the JNext stub's f_stat does not; real esxDOS does).
+* The inflate trusts a package whose whole-zip CRC passed, apart from bounds checks; each member is checked for size and CRC-32.
+
 
 ## How it is built and tested, step by step (user, 8 Dec)
 
