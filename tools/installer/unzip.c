@@ -120,7 +120,7 @@ static int flush(void)
 
     if (FILL) {
         if (jf_write(OH, BUF, FILL)) { ERR = 1; return -1; }
-        CRC = crc32_update(CRC, BUF, FILL);
+        CRC = crcu(CRC, BUF, FILL);
         win_move(1, WPOS, BUF, FILL);
         if (WPOS + FILL >= 32768u) FULL = 1;
         WPOS = (WPOS + FILL) & 0x7FFF;
@@ -165,12 +165,12 @@ static unsigned bits(int n)
 /* canonical Huffman decoding, a bit at a time: the symbol, or -1 */
 static int decode(const unsigned *count, const unsigned *symbol)
 {
-    int len, code = 0, first = 0, index = 0, cnt;
+    unsigned len, code = 0, first = 0, index = 0, cnt;     /* unsigned: int is 16 bits, a 15-bit code overflows it */
 
     for (len = 1; len <= 15; len++) {
         code |= getbit();
         cnt = count[len];
-        if (code - cnt < first) return symbol[index + (code - first)];
+        if (code - first < cnt) return symbol[index + code - first];
         index += cnt; first += cnt; first <<= 1; code <<= 1;
     }
     return -1;
@@ -346,6 +346,7 @@ static int unpack(int c)
 {
     uint32_t pos;
     unsigned i, pl;
+    int isd;
     char *sub;
 
     strcpy(P2, "machines/"); strcat(P2, cn[c]); strcat(P2, "/");
@@ -364,7 +365,7 @@ static int unpack(int c)
             if (strchr(sub + 1, '/')) return -1;
             *sub = 0;
             pth(P1, c, NM + pl);
-            if (!jf_exists(P1) && jf_mkdir(P1)) return -1;
+            if (jf_first(P1, DEST, &isd) < 0 && jf_mkdir(P1)) return -1;      /* (jf_exists is for files) */
             *sub = '/';
         }
         pth(P1, c, NM + pl);

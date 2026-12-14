@@ -29,6 +29,14 @@
 - Inflate speed: about 6-8 min per core at 28 MHz (C decode/getbit/bits dominate): asm decode may be needed.
 - Debug tooling: /tmp/zrt.py etc. (ZRCP via jnext --zrcp-port 11111; breakpoints PC=XXXXh; "enter-cpu-step" then "exit-cpu-step" to resume).
 
+## JNext unpack status (14 Dec, ~03:30)
+- Works: whole Dragon package unpacks on JNext (core3.bit 2192103 B, carts, all 18 members; DONE==TOTAL, CRCs ok) after two fixes:
+  (1) flush() called old crc32_update, which builds its 1 KiB table over BUF/INB of page 81: now nibble crcu; (2) unpack used jf_exists to test
+  the carts folder: false for a folder on the stub, so mkdir failed on the 2nd member: now jf_first (as journal.c does). Both in unzip.c (decode unsigned too).
+- Fails: after the unpack, j_recover is reached with a file "could not be written" screen (steps stage: install()/roms(), pages 82). Backtrace at j_recover: 9FF3, 6A51, 6AA6, 6D7E (work page code, around _install 6C3A..). Not yet found which call fails.
+- Hypothesis: jf_exists on a folder is false on the stub (steps.c:95 mkdir of core folder / dirs), or sccz80 constant-pointer miscompile in steps.c page 82 accessors.
+- Next: map the return addresses to install()/work_run lines (build/*.map, z88dk-dis), break on _jf_mkdir/_jf_rename/_jf_open to see the failing call; then rerun walk (~7 min).
+
 ## Tests passed
 - (14 Dec) make test incl. build/test_work (full sweeps ~45 s).
 
