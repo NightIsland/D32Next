@@ -232,7 +232,7 @@ int main(void)
     setup(); in.pkg[1] = P_NONE; in.inst[0] = I_NEWER; strcpy(in.instver[0], "1.3"); memset(in.rom, 0, sizeof in.rom); in.rom[R_COLOR] = 1; flow_init(&f, &in, &ch); keys("ee1"); SCR("3c"); keys("d"); SCR("3b"); /* DELETE to 3b */
     setup(); in.pkg[1] = P_NONE; memset(in.rom, 0, sizeof in.rom); in.rom[R_COLOR] = 1; flow_init(&f, &in, &ch); keys("eeb"); SCR("quit?"); keys("2"); SCR("3c"); keys("b1"); SCR("quit");
     setup(); in.pkg[1] = P_NONE; memset(in.rom, 0, sizeof in.rom); flow_init(&f, &in, &ch); keys("ee"); flow_view(&f, &v); count++;
-    if (strcmp(v.item[0].pre, "Dragon 32") || strcmp(v.item[1].pre, "Dragon 64") || strcmp(v.item[3].pre, "Both")) fail("3c headings", __LINE__, v.item[1].pre, "Dragon 64");
+    if (strcmp(v.item[0].pre, "Dragon 32") || strcmp(v.item[1].pre, "\nDragon 64") || strcmp(v.item[3].pre, "\nBoth")) fail("3c headings", __LINE__, v.item[1].pre, "Dragon 64");
     setup(); in.pkg[1] = P_NONE; memset(in.rom, 0, sizeof in.rom); in.rom[R_COLOR] = 1; flow_init(&f, &in, &ch); keys("ee1"); keys("6"); SCR("3c");
 
     /* ---- 3d-3f: CoCo ROM files ---- */
@@ -411,6 +411,12 @@ int main(void)
     setup(); keys("ee1b1a"); SCR("quit");
 
     printf("%d table-row and screen checks\n", count);
+    /* ---- an installed version that came out empty (an empty VERSION.TXT, a scenario override) never shows as a bare "v" ---- */
+    setup(); in.inst[0] = I_OLDER; in.inst[1] = I_NEWER; in.instver[0][0] = in.instver[1][0] = 0; flow_init(&f, &in, &ch); keys("e"); SCR("2");
+    HAS("v1.1 is already installed"); HAS("v1.1 is already installed and newer");
+    keys("e"); SCR("3a"); MENU("1 Dragon 32/64      update 1.1|2 Tandy CoCo 1/2    newer 1.1|3 Both");
+    keys("2"); SCR("3b"); HAS("v1.1 of Tandy CoCo 1/2 is already installed. Replace it with v1.2?"); MENU("1 Yes, replace it|2 No, keep v1.1");
+
     /* ---- every screen reachable, and no dead ends: random walks over random scenarios ---- */
     memset(seen, 0, sizeof seen);
     for (walk = 0; walk < 30000; walk++) {

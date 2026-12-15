@@ -99,7 +99,7 @@ void ui_draw(const struct view *v, int bar)
         row = text(v->item[i].text, row, v->item[i].dim ? DIMATTR : NORMAL);
     }
 #ifdef TEST
-    if (row > 23) ui_over = 1;          /* the body and menu overlap the footer row */
+    if (row > 22) ui_over = 1;          /* the body and menu must leave row 22 blank above the footer */
 #endif
     if (v->nitem && itemrow[bar] < 24) memset(UIATT + itemrow[bar] * 32, BARATTR, 32);
     text(v->footer, 23, NORMAL);

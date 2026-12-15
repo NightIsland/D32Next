@@ -232,6 +232,7 @@ dosver_esx:
                     esx_f_close(dh);
                     line[n > 0 ? n : 0] = 0;
                     for (n = strlen(line); n && line[n - 1] <= ' '; ) line[--n] = 0;
+                    if (!isdigit(line[0])) strcpy(line, "1.1");     /* an empty or unreadable VERSION.TXT: the 1.1 core, which had none */
                 }
                 strcpy(in.instver[i], line);
                 /* this installer's version is in the package name: D32Next-<version>-Dragon.zip */

@@ -1,6 +1,7 @@
 /* flow.c - the installer's screens and what leads where (plain C, no Next
    calls; docs/investigations/installer-c.md).  GPLv3. */
 #include <string.h>
+#include <ctype.h>
 #include "flow.h"
 
 /* the one flow, inputs, choices and screen text: absolute addresses in the work page on the Next (much smaller code
@@ -52,7 +53,7 @@ static int dragon_complete(const unsigned char *r)
     return r[R_D32] || (r[R_D64A] && r[R_D64B]);
 }
 
-void flow_init(struct flow *f, const struct inputs *in, struct choice *ch)
+void flow_init(struct flow *f, struct inputs *in, struct choice *ch)
 {
     static int c, nj, nunpack;
 
@@ -66,6 +67,7 @@ void flow_init(struct flow *f, const struct inputs *in, struct choice *ch)
     memcpy(CH.use, IN.rom, R_COUNT);
     for (c = 0; c < 2; c++) {
         if (IN.pkg[c] != P_GOOD) continue;
+        if (IN.inst[c] != I_NONE && !isdigit((unsigned char)IN.instver[c][0])) strcpy(IN.instver[c], "1.1");   /* never "v" alone on a screen */
         switch (IN.inst[c]) {
         case I_NONE: F.job[c] = JOB_INSTALL; break;
         case I_OLDER: F.job[c] = JOB_UPDATE; break;
@@ -304,7 +306,7 @@ void flow_view(const struct flow *f, struct view *v)
             }
             put(b, IN.pkg[0] == P_GOOD && IN.pkg[1] == P_GOOD ? "Packages: Dragon, CoCo" :
                 IN.pkg[0] == P_GOOD ? "Package: Dragon" : "Package: CoCo", 28);
-            strcat(b, "ok\n");
+            strcat(b, "ok\n\n");
             for (c = 0; c < 2; c++) {
                 if (IN.pkg[c] != P_GOOD) continue;
                 strcat(b, cname[c]); strcat(b, "\n ");
@@ -329,10 +331,10 @@ void flow_view(const struct flow *f, struct view *v)
                     if (IN.rom[R_EXT]) addn(t, "Ext. BASIC");
                     if (IN.rom[R_DISK]) addn(t, "Disk BASIC");
                 }
-                strcat(b, *t ? "\n" : "none yet\n");
+                strcat(b, *t ? "\n\n" : "none yet\n\n");
             }
             if (F.stop == STOP_SPACE) {
-                strcat(b, "\nC: needs ");
+                strcat(b, "C: needs ");
                 for (i = 0; i < 2; i++) {       /* MB with one decimal: the need rounded up, the free space down */
                     k = i ? IN.space_free * 5 / 512 : (IN.space_need * 5 + 511) / 512;
                     d[0] = '0' + k / 10; d[1] = '.'; d[2] = '0' + k % 10; d[3] = 0;
@@ -355,8 +357,8 @@ void flow_view(const struct flow *f, struct view *v)
             if (IN.pkg[c] != P_GOOD || (F.job[c] && F.job[c] != JOB_NEWER)) continue;   /* a core that still has a job is not "already installed" */
             strcat(b, cname[c]);
             strcat(b, " "); strcat(b, IN.inst[c] == I_NEWER ? IN.instver[c] : IN.ver);
-            strcat(b, IN.inst[c] == I_NEWER ? " is already installed (newer): left as it is.\n" :
-                " is already installed and set up.\n");
+            strcat(b, IN.inst[c] == I_NEWER ? " is already installed (newer): left as it is.\n\n" :
+                " is already installed and set up.\n\n");
         }
         V.footer = "Press any key to quit";
         break;
@@ -405,10 +407,10 @@ void flow_view(const struct flow *f, struct view *v)
             else { put(t, i == 3 ? "optional" : "needed", 9); strcat(t, "not set"); }
         }
         strcpy(V.item[0].pre, "Dragon 32");
-        strcpy(V.item[1].pre, "Dragon 64");
-        strcpy(V.item[3].pre, "Both");
+        strcpy(V.item[1].pre, "\nDragon 64");
+        strcpy(V.item[3].pre, "\nBoth");
         V.nitem = 4;
-        if (dragon_complete(CH.use)) { strcpy(V.item[4].text, " 5 Done"); V.nitem = 5; V.bar = 4; }
+        if (dragon_complete(CH.use)) { strcpy(V.item[4].pre, "\n"); strcpy(V.item[4].text, " 5 Done"); V.nitem = 5; V.bar = 4; }
         break;
     case S_COLOR:
         strcpy(V.title, "Tandy CoCo ROM files");
@@ -469,7 +471,7 @@ void flow_view(const struct flow *f, struct view *v)
         } else if (F.outcome == O_UNDO_FAILED)
             strcpy(b, "The install stopped and could not be undone. Run the installer again: it will finish putting the old core back.");
         else {
-            strcpy(b, "The install did not finish. The old core is back as it was.\n");
+            strcpy(b, "The install did not finish. The old core is back as it was.\n\n");
             strcat(b, F.outcome == O_STOPPED ? "You stopped it." : "A file could not be written.");
         }
         V.footer = "Press any key to quit";

@@ -95,7 +95,7 @@ struct view {
 };
 
 struct flow {
-    const struct inputs *in;
+    struct inputs *in;
     struct choice *ch;
     int want;                   /* the screen wants the file chooser for ROM slot want-1 (0 = no); answer with flow_rom */
     int screen, core;
@@ -106,7 +106,7 @@ struct flow {
 };
 
 /* ch.rom: the ROMs C7 set or found (file, member, kept) must be in it before this call */
-void flow_init(struct flow *f, const struct inputs *in, struct choice *ch);
+void flow_init(struct flow *f, struct inputs *in, struct choice *ch);
 /* an answer (1-9, A_ENTER, A_DELETE, A_BREAK, A_ANY); 0 = nothing happened */
 int flow_answer(struct flow *f, int a);
 /* the file chooser's answer (chooser.h) for ROM slot r: ok = 1: it wrote the slot's source into ch->file, member and

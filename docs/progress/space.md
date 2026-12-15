@@ -17,3 +17,8 @@ D. make test, release + TEST builds, walks, full Dragon install under real NextZ
 
 ## Results
 - A done (not yet walked): journal.c `tmp` record + drop(); test_journal / test_work cases pass (journal 1253, work 44514 checks).
+- B done: spacing = leading/trailing "\n" in flow.c texts (checks groups, 2n, 5), item heading "\n" (3c groups, Done; chooser entries), ui_draw TEST check row<=22 (blank row above footer). No view had to drop a gap (host tests pass). Work screen list kept together (tick rows 2+wline).
+- Coordinator 15 Dec: bare "v" = stub scenario (di=/ci= leave instver empty) AND a real bug: empty/non-numeric VERSION.TXT gave "v" and I_SAME_OK. Fixed main.c (non-digit -> "1.1") + flow_init guard (instver "" -> "1.1"), host test in test_flow.c; walks use real fixtures (inst-11-11, inst-99-none) for update/newer/3b.
+- Shots: emu/walks-space.sh before|after [PATTERN] (REAL=1 for chooser/work/real fixtures), emu/sheet.py; builds in emu/out/{before,after}/INSTALL.NEX.
+## Results
+- make test: all pass (flow 1280972, journal 1253, work 44514, chooser 508).

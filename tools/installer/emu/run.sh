@@ -12,7 +12,7 @@ sc=${1:?scenario}; shift
 here=$(cd "$(dirname "$0")" && pwd)
 OUT=${OUT:-/tmp/inst-run}
 rm -rf "${OUT:?}"; mkdir -p "$OUT/w"
-cp "$here/../build/INSTALL.NEX" "$OUT/w/"
+cp "${NEX:-$here/../build/INSTALL.NEX}" "$OUT/w/"
 [ -z "$EXTRA" ] || cp -r $EXTRA "$OUT/w/"   # EXTRA="files..." beside INSTALL.NEX (e.g. the test zips)
 [ "$sc" = - ] || cp "$sc" "$OUT/w/INSTALL.TST"
 j=$OUT/w/run.jds; f=${F0:-600}; n=0   # F0: first key frame (a slow start, e.g. the CRC check, needs more)

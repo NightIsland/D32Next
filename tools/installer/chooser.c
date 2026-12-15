@@ -203,6 +203,7 @@ void ch_view(void)
     for (i = 0; i < C.nctl + C.nent; i++) {
         t = V.item[i].text;
         t[0] = '1' + i; t[1] = ' ';
+        if (i == C.nctl) V.item[i].pre[0] = '\n';      /* the entries are a group of their own */
         if (i >= C.nctl) {
             strcpy(t + 2, C.name[i - C.nctl]);
             if (C.page * PER + i - C.nctl < C.nd) strcat(t, "/");
