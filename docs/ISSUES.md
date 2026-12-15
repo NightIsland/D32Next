@@ -1690,3 +1690,19 @@ Done (branch bootcard, 2 Dec; firmware, installer and docs only, no rtl/):
 * INSTALL.BAS: guided flow, ROM files picked from a list (any names), Next
   core version check; the FB cores are no longer packaged.
 
+
+## 2026-12-15 — The installer is now INSTALL.NEX (release 1.2)
+
+The entries above that name `INSTALL.BAS` describe the NextBASIC installer
+of the 1.0 and 1.1 work. It is gone: release 1.2 ships `INSTALL.NEX`, an
+installer written in C (tools/installer/, design in
+docs/investigations/installer-c.md), beside the two zips and never inside
+them. How to use it: GUIDE.md section 3 (copy the two zips and
+`INSTALL.NEX` to one folder on the card, start it from the Browser).
+Known limits of the new installer:
+* It writes only to C: (the card the Next started from) and needs a
+  `machines` folder there. The old installer's "install on the other card"
+  and "Tidy" are gone.
+* It does not install `FIXCAS.DOT` as a dot command; copy it to `C:/dot`
+  (as `FIXCAS`) by hand if wanted (GUIDE.md section 8).
+* It writes no `install.log`.

@@ -6,13 +6,20 @@ Dragon 32, a Dragon 64 or a Tandy Colour Computer 2. It is a hardware
 reimplementation of the original chips, not an emulator program, and every
 part of it is checked cycle by cycle against the XRoar 1.12.1 emulator.
 
-**Status:** version 1.1 (2 December 2026; 1.0 was released on 30 November). Running on real KS3 hardware
+**Status:** version 1.2 (December 2026; 1.0 was released on 30 November). Running on real KS3 hardware
 since 21 November 2026 (Dragon 32 and 64, DragonDOS, disks, tapes,
 cartridges, turbo up to 16x), on several testers' machines and screens. The
 few points marked "to be confirmed on hardware" in the guide are still being
 checked.
 
 **No ROM images are included.** You supply your own Dragon or CoCo ROMs.
+
+**Installing:** copy the two zips and `INSTALL.NEX` to the same folder on
+the Next's SD card, and start `INSTALL.NEX` from the Browser. It checks
+the Next and the zips, asks what to install, puts the core in `C:/machines`
+(BREAK stops it and puts the old core back) and finds your ROM files by
+itself, or lets you choose them with its own file chooser. Details:
+[docs/GUIDE.md](docs/GUIDE.md), section 3.
 
 ## Documentation
 
@@ -43,7 +50,9 @@ checked.
 * HDMI (720x576 50 Hz Dragon, 720x480 60 Hz CoCo, genlocked) and VGA;
   membrane and PS/2 keyboards, joysticks, audio, EAR/MIC.
 * Becker port for DriveWire (Pi link in development).
-* An installer (`INSTALL.BAS`) that puts the cores and your ROMs on the
+* Snapshots: save the whole machine and carry on later (quick save and
+  load on F5 / F6).
+* An installer (`INSTALL.NEX`) that puts the cores and your ROMs on the
   Next's boot card.
 
 ## Repository layout
@@ -57,7 +66,8 @@ checked.
 | `tools/xroar-ref/` | patches and scripts for the instrumented, headless XRoar that writes the reference traces |
 | `tools/gates.sh` | the test runner (targeted gates, smoke, full suite, result cache) |
 | `tools/vivado/` | bitstream build and power report scripts |
-| `tools/next/` | SD-card package, release script, installer, splash images |
+| `tools/next/` | SD-card package, release script, splash images, `FIXCAS.DOT` |
+| `tools/installer/` | `INSTALL.NEX`, the installer (C, z88dk; host tests with `make test`) |
 | `tools/dw/`, `tools/os9dw/`, `tools/pi/` | DriveWire server for the tests, OS-9 DriveWire images, Pi check script |
 
 ## Building the bitstreams
@@ -75,7 +85,8 @@ Each run ends with `WNS=... WHS=...`; both must be >= 0 or the bitstream
 must not be used. Batch: `D32_MACHINE=coco vivado -mode batch
 -source tools/vivado/build.tcl`. (`D32_FB=1` builds the frame buffer
 fallback; it is not shipped: known faults in docs/ISSUES.md.) Then `sh tools/next/release.sh <version>
-build out` writes the SD-card package (no ROMs) and a source zip. Full
+build out` writes the two zips (no ROMs), `INSTALL.NEX` (needs z88dk) and
+a source zip. Full
 details: docs/BOARD.md.
 
 ## Running the tests (Linux)
