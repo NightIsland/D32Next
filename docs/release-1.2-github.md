@@ -40,8 +40,9 @@ Needs a KS3, System/Next 26.11 firmware and NextZXOS 2.07 or later.
 * `INSTALL.NEX`: the installer. It goes beside the zips, not inside them.
 * `D32Next-1.2-src.zip`: the source code (GPLv3), with the Vivado build steps.
 
-**No ROMs are included.** You need your own Dragon or CoCo ROM files; the
-installer finds them for you.
+**No ROMs are included.** You need your own Dragon or CoCo ROM files: put
+them (or a zip of them) beside `INSTALL.NEX` and the installer sets them up,
+or choose them with its file chooser.
 
 ## Credits
 
