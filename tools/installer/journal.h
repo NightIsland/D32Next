@@ -27,9 +27,9 @@ int jf_unlink(const char *path);
 int jf_mkdir(const char *path);
 int jf_rmdir(const char *path);
 
-/* cores: 0 Dragon (machines/dragon), 1 CoCo (machines/coco) */
-/* start a journal: the folders, the header; old[c] = the version the core has now ("-": none), NULL: the core is not in this run */
-int j_begin(const char *ver, const char *old[2]);
+/* cores: 0 Dragon (machines/dragon), 1 CoCo (machines/coco), 2 the dot command folder C:/dot (FIXCAS; journal letter T) */
+/* start a journal: the folders, the header; old[c] = the version the core has now ("-": none), NULL: the core is not in this run; old[2] != NULL: FIXCAS is in this run (its old/ and new/ folders are made) */
+int j_begin(const char *ver, const char *old[3]);
 /* append a record; add/rom/cfg are refused (-1) when that name already exists in the core folder (move it aside with an mv record first) (verb "mv ", "add", "rom", "cfg", "dir", name <= 13 chars, longer: refused (-1), "" = the core folder) BEFORE making the change */
 int j_log(const char *verb, int core, const char *name);
 /* all done: append "end", delete the folder */

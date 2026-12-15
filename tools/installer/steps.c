@@ -30,7 +30,7 @@ extern const char *pkg_name[2];             /* main's (always mapped) */
 #define SO SWV(unsigned, o)
 #define SBRK SWV(unsigned char, brk)
 
-static const char *const cn[2] = { "dragon", "coco" };
+static const char *const cn[3] = { "dragon", "coco", "dot" };
 static const char *const where[3] = { "C:/machines/", "C:/tmp/d32next/old/", "C:/tmp/d32next/new/" };
 static const char *const ckey[R_COUNT] = { "rom", "d64rom1", "d64rom2", "dos", "rom", "ext", "dos" };
 
@@ -47,11 +47,11 @@ static int ieq(const char *a, const char *b, unsigned n)
     return 1;
 }
 
-/* the path of name in the core folder (w = 0), old/ (1) or new/ (2); a blank name is the folder itself */
+/* the path of name in the core folder (w = 0), old/ (1) or new/ (2); a blank name is the folder itself; core 2 is C:/dot (FIXCAS) */
 static void pth(char *d, int w, int c, const char *name)
 {
-    strcpy(d, where[w]);
-    strcat(d, cn[c]);
+    if (c > 1 && !w) strcpy(d, "C:/dot");
+    else { strcpy(d, where[w]); strcat(d, cn[c]); }
     if (*name) { strcat(d, "/"); strcat(d, name); }
 }
 
@@ -85,7 +85,8 @@ static int listed(const char *name, int isd, int c)
 }
 
 /* step 2: new/<core>/ into the core folder; what is there is moved aside first.  A folder (carts, disks, tapes)
-   that the core folder does not have goes whole, with one add record; one it has is the user's and stays. */
+   that the core folder does not have goes whole, with one add record; one it has is the user's and stays.
+   Core 2: new/dot/FIXCAS into C:/dot (no manifest; C:/dot is made, journaled, when it is missing). */
 static int install(int c)
 {
     int h, i, k, got, isd, last;
@@ -104,7 +105,7 @@ static int install(int c)
         if (poll()) return -1;
         pth(P1, 2, c, nm);
         pth(P2, 0, c, nm);
-        if (!listed(nm, isd, c)) continue;
+        if (c < 2 && !listed(nm, isd, c)) continue;
         pth(P1, 2, c, nm);
         if (jf_exists(P2) && (isd || ieq(nm, "d32next.cfg", 0))) continue;      /* the user's */
         if (jf_exists(P2)) {
@@ -204,19 +205,23 @@ static int roms(int c)
 
 int work_run(void)
 {
-    static int c, rc, j, anyrom;
-    const char *old[2];
+    static int c, rc, j, anyrom, dot;
+    const char *old[3];
 
     SBRK = 0; wline = 0;
     for (c = 0, anyrom = 0; c < R_COUNT; c++) anyrom |= ORD.ch.use[c] && !ORD.ch.kept[c];
     for (c = 0; c < 2; c++) old[c] = ORD.ch.job[c] ? OLD(c) : 0;
+    for (c = 0, dot = 0; c < 2; c++) dot |= ORD.ch.job[c] && ORD.ch.job[c] != JOB_ROMS;    /* FIXCAS goes in when a package is unpacked: from the first one */
+    old[2] = dot ? "" : 0;
     rc = j_begin(VER, old);
     for (c = 0; c < 2 && !rc; c++) {
         j = ORD.ch.job[c];
         if (!j || j == JOB_ROMS) continue;
-        rc = uz_call(c, 0xFFFF, ZIP(c), "");
+        rc = uz_call(c, 0xFFFF, ZIP(c), dot ? "x" : "");        /* dest "x": this zip's FIXCAS.DOT goes to new/dot/FIXCAS too */
         if (rc == -2) SBRK = 1;
         if (!rc) { ui_tick(2 + wline); wline++; rc = install(c); }
+        if (!rc && dot) rc = install(2);
+        dot = 0;
         if (!rc) { ui_tick(2 + wline); wline++; }
     }
     if (!rc && anyrom) {

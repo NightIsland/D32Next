@@ -136,7 +136,7 @@ static void reset(void)
 /* the work stage, in the order the spec gives: begin, aside, add, rom, cfg, [end] */
 static void work(int core_folder_new, int finish)
 {
-    const char *old[2] = { "1.1", core_folder_new ? "-" : 0 };
+    const char *old[3] = { "1.1", core_folder_new ? "-" : 0 };
     char p[100], q[100];
     int c;
 
@@ -179,6 +179,28 @@ static void work(int core_folder_new, int finish)
     if (finish) j_finish();
 }
 
+/* FIXCAS (core 2, journal letter T = C:/dot): pre 0 no C:/dot, 1 a C:/dot with a file of the user's, 2 and the user's FIXCAS */
+static void dotpre(int pre)
+{
+    if (pre) { add("C:/dot", 1, 0); add("C:/dot/OTHER", 0, "other"); }
+    if (pre > 1) add("C:/dot/FIXCAS", 0, "OLD-FIX");
+}
+static void dotwork(int finish)
+{
+    const char *old[3] = { "1.1", 0, "" };
+
+    CHECK(j_begin("1.2", old) == 0);
+    if (find("C:/dot") < 0) { CHECK(j_log("dir", 2, "") == 0); add("C:/dot", 1, 0); }
+    add("C:/tmp/d32next/new/dot/FIXCAS", 0, "NEW-FIX");
+    if (find("C:/dot/FIXCAS") >= 0) {
+        CHECK(j_log("mv ", 2, "FIXCAS") == 0);
+        CHECK(jf_rename("C:/dot/FIXCAS", "C:/tmp/d32next/old/dot/FIXCAS") == 0);
+    }
+    CHECK(j_log("add", 2, "FIXCAS") == 0);
+    CHECK(jf_rename("C:/tmp/d32next/new/dot/FIXCAS", "C:/dot/FIXCAS") == 0);
+    if (finish) j_finish();
+}
+
 int main(void)
 {
     static char before[8192], after[8192], jv[2][14];
@@ -204,7 +226,7 @@ int main(void)
     CHECK(find("C:/tmp") < 0);
     reset(); add("C:/tmp", 1, 0); work(0, 1);                           /* there before: kept */
     CHECK(find("C:/tmp") >= 0 && find("C:/tmp/d32next") < 0);
-    reset(); { const char *old[2] = { "1.1", 0 }; j_begin("1.2", old); add("C:/tmp/other.txt", 0, "o"); j_finish(); }   /* made, not empty at the end: kept */
+    reset(); { const char *old[3] = { "1.1", 0 }; j_begin("1.2", old); add("C:/tmp/other.txt", 0, "o"); j_finish(); }   /* made, not empty at the end: kept */
     CHECK(find("C:/tmp") >= 0 && find("C:/tmp/other.txt") >= 0 && find("C:/tmp/d32next") < 0);
     reset(); work(1, 0);                                                /* the undo of the same run (BREAK, failure) */
     CHECK(find("C:/tmp") >= 0); CHECK(j_recover(jv) == J_UNFINISHED); CHECK(find("C:/tmp") < 0);
@@ -229,7 +251,7 @@ int main(void)
     /* each action type alone */
     {
         static const char *const v[] = { "mv ", "add", "rom", "cfg", "dir" };
-        const char *old[2] = { "1.1", 0 };
+        const char *old[3] = { "1.1", 0 };
         for (k = 0; k < 5; k++) {
             reset(); if (k == 3) jf_unlink("C:/machines/dragon/d32next.cfg");
             snapshot(before); CHECK(j_begin("1.2", old) == 0);
@@ -247,7 +269,7 @@ int main(void)
 
     /* rule: add/rom/cfg of a name that exists is refused; the user's file survives */
     {
-        const char *old[2] = { "1.1", 0 };
+        const char *old[3] = { "1.1", 0 };
         reset(); snapshot(before); j_begin("1.2", old);
         CHECK(j_log("add", 0, "keep.txt") != 0); CHECK(j_log("rom", 0, "d32.rom") != 0); CHECK(j_log("cfg", 0, "d32next.cfg") != 0);
         CHECK(j_log("mv ", 0, "keep.txt") == 0);       /* mv needs no free name */
@@ -262,7 +284,7 @@ int main(void)
 
     /* both cores in the run, changes only in the Dragon: no line for the CoCo; a 13-character version fits jv; a long name is refused */
     {
-        const char *old[2] = { "1.1", "1234567890abc" };
+        const char *old[3] = { "1.1", "1234567890abc" };
         reset(); snapshot(before); j_begin("1.2", old);
         CHECK(j_log("mv ", 0, "d32.rom") == 0); jf_rename("C:/machines/dragon/d32.rom", "C:/tmp/d32next/old/dragon/d32.rom");
         CHECK(j_recover(jv) == J_UNFINISHED); CHECK(!strcmp(jv[0], "1.1") && !jv[1][0]);
@@ -283,7 +305,7 @@ int main(void)
     }
 
     /* a dir that got the user's files meanwhile is kept, not an error */
-    reset(); { const char *old[2] = { "1.1", 0 }; j_begin("1.2", old); j_log("dir", 0, "sub"); add("C:/machines/dragon/sub", 1, 0); add("C:/machines/dragon/sub/u.txt", 0, "u"); }
+    reset(); { const char *old[3] = { "1.1", 0 }; j_begin("1.2", old); j_log("dir", 0, "sub"); add("C:/machines/dragon/sub", 1, 0); add("C:/machines/dragon/sub/u.txt", 0, "u"); }
     CHECK(j_recover(jv) == J_UNFINISHED); CHECK(find("C:/machines/dragon/sub/u.txt") >= 0 && find("C:/tmp/d32next") < 0);
 
     /* an undo that stops at every possible operation leaves the journal; the next run finishes it */
@@ -308,7 +330,7 @@ int main(void)
     { int x = find("C:/tmp/d32next/journal.txt"); fs[x].size -= 7; }
     CHECK(j_recover(jv) == J_UNFINISHED); snapshot(after); CHECK(!strcmp(before, after));
     /* cut in the header: no change recorded, the folder is just deleted */
-    reset(); snapshot(before); { const char *old[2] = { "1.1", 0 }; j_begin("1.2", old); }
+    reset(); snapshot(before); { const char *old[3] = { "1.1", 0 }; j_begin("1.2", old); }
     { int x = find("C:/tmp/d32next/journal.txt"); fs[x].size = 30; }
     CHECK(j_recover(jv) == J_FINISHED); snapshot(after); CHECK(!strcmp(before, after)); CHECK(find("C:/tmp/d32next") < 0);
     /* a cut "end" record: counts as unfinished, the old core comes back */
@@ -318,14 +340,43 @@ int main(void)
 
     /* an "add" naming a folder (a whole subfolder moved in from new/): the undo removes the folder with all in it */
     reset(); snapshot(before);
-    { const char *old[2] = { "1.1", 0 }; j_begin("1.2", old); }
+    { const char *old[3] = { "1.1", 0 }; j_begin("1.2", old); }
     CHECK(j_log("add", 0, "carts") == 0);                    /* the folder is in place (moved whole) */
     add("C:/machines/dragon/carts", 1, 0); add("C:/machines/dragon/carts/A.ROM", 0, "a"); add("C:/machines/dragon/carts/sub", 1, 0);
     CHECK(find("C:/machines/dragon/carts/A.ROM") >= 0);
     CHECK(j_recover(jv) == J_UNFINISHED); snapshot(after); CHECK(!strcmp(before, after));
 
+    /* FIXCAS in C:/dot: finished stays; undone, the card is as it was (C:/dot made by the run is removed again, the user's C:/dot and FIXCAS come back) */
+    for (k = 0; k < 3; k++) {
+        reset(); dotpre(k); dotwork(1);
+        CHECK(find("C:/tmp") < 0 && !strcmp((char *)fs[find("C:/dot/FIXCAS")].data, "NEW-FIX") && (find("C:/dot/OTHER") >= 0) == (k > 0));
+        reset(); dotpre(k); snapshot(before); dotwork(0);
+        CHECK(strstr((char *)fs[find("C:/tmp/d32next/journal.txt")].data, "dir T ") != 0 || k > 0);
+        CHECK(strstr((char *)fs[find("C:/tmp/d32next/journal.txt")].data, "mv  T FIXCAS") != 0 || k < 2);
+        CHECK(strstr((char *)fs[find("C:/tmp/d32next/journal.txt")].data, "add T FIXCAS") != 0);
+        snapshot(after); CHECK(strcmp(before, after));
+        CHECK(j_recover(jv) == J_UNFINISHED);
+        snapshot(after); CHECK(!strcmp(before, after)); CHECK((find("C:/dot") >= 0) == (k > 0));
+        CHECK(k < 2 || !strcmp((char *)fs[find("C:/dot/FIXCAS")].data, "OLD-FIX"));
+        CHECK(find("C:/tmp") < 0 && !jv[0][0] && !jv[1][0]);        /* no core had a change: no version line */
+        for (n = 1; n < 80; n++) {                                  /* an undo that stops at every operation, finished by a second run */
+            reset(); dotpre(k); snapshot(before); dotwork(0);
+            failat = n; nops = 0;
+            r = j_recover(jv);
+            if (r != J_UNDO_FAILS && failat > nops) break;
+            failat = 0;
+            if (r == J_UNDO_FAILS) CHECK(j_recover(jv) == J_UNFINISHED);
+            snapshot(after); CHECK(!strcmp(before, after));
+        }
+        CHECK(n > 4);
+        reset(); dotpre(k); snapshot(before); dotwork(0);           /* a crash before the add record: the user's FIXCAS (moved aside) comes back */
+        { int x = find("C:/tmp/d32next/journal.txt"); fs[x].size -= 7; }
+        jf_rename("C:/dot/FIXCAS", "C:/tmp/d32next/new/dot/FIXCAS");
+        CHECK(j_recover(jv) == (k == 1 ? J_FINISHED : J_UNFINISHED));   /* k 1: the cut add was the only change */ snapshot(after); CHECK(!strcmp(before, after));
+    }
+
     /* a failing append (card full) is reported */
-    reset(); { const char *old[2] = { "1.1", 0 }; j_begin("1.2", old); failat = 1; nops = 0; CHECK(j_log("add", 0, "a.bin") != 0); failat = 0; }
+    reset(); { const char *old[3] = { "1.1", 0 }; j_begin("1.2", old); failat = 1; nops = 0; CHECK(j_log("add", 0, "a.bin") != 0); failat = 0; }
 
     printf("journal: %d checks, %d failed\n", checks, failed);
     return failed != 0;

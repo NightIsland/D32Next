@@ -4,22 +4,22 @@
 #include "journal.h"
 #include "winmap.h"
 
-#define RL 20                                   /* a record: "vvv c name(13)\n" */
+#define RL 20                                   /* a record: "vvv c name(13)\n"; c = D, C (a core folder) or T (C:/dot) */
 #define JDIR "C:/tmp/d32next"
 #define JFILE JDIR "/journal.txt"
 
-static const char *const cn[2] = { "dragon", "coco" };
+static const char *const cn[3] = { "dragon", "coco", "dot" };
 static const char *const base[3] = { "C:/machines/", JDIR "/old/", JDIR "/new/" };   /* where: 0 core folder, 1 old, 2 new */
 #define rec ((char *)WIN_AT(jrec))
 #define pa ((char *)WIN_AT(jpa))
 #define pb ((char *)WIN_AT(jpb))
 static int isd, mk;                             /* mk: C:/tmp is this run's own (made by j_begin, or a "tmp" record found) */
 
-/* the path of <name> (blank: the folder) in the core folder (0), old/ (1) or new/ (2) */
+/* the path of <name> (blank: the folder) in the core folder (0), old/ (1) or new/ (2); core 2 is C:/dot (FIXCAS) */
 static void jpath(char *d, int where, int core, const char *name)
 {
-    strcpy(d, base[where]);
-    strcat(d, cn[core]);
+    if (core > 1 && !where) strcpy(d, "C:/dot");
+    else { strcpy(d, base[where]); strcat(d, cn[core]); }
     if (*name) { strcat(d, "/"); strcat(d, name); }
 }
 
@@ -34,7 +34,7 @@ int j_log(const char *verb, int core, const char *name)
     }
     memset(rec, ' ', RL);
     memcpy(rec, verb, 3);
-    rec[4] = core ? 'C' : 'D';
+    rec[4] = "DCT"[core];
     for (n = 0; name[n] && n < 13; n++) rec[6 + n] = name[n];
     rec[RL - 1] = '\n';
     h = jf_open(JFILE, JF_APPEND);
@@ -68,14 +68,14 @@ static void drop(void)
     if (mk) jf_rmdir("C:/tmp");                 /* a failure (something else is in it) is ignored */
 }
 
-int j_begin(const char *ver, const char *old[2])
+int j_begin(const char *ver, const char *old[3])
 {
     int i, k, c;
 
     mk = 0;
-    for (i = 0; i < 4; i++) {                   /* old/<core> and new/<core> of each core in this run, with their parents */
-        if (!old[i & 1]) continue;
-        jpath(pa, 1 + (i >> 1), i & 1, "");
+    for (i = 0; i < 6; i++) {                   /* old/<core> and new/<core> of each core in this run (and of the dot: old[2]), with their parents */
+        if (!old[i % 3]) continue;
+        jpath(pa, 1 + i / 3, i % 3, "");
         for (k = 3; ; k++) {
             if (pa[k] != '/' && pa[k]) continue;
             c = pa[k]; pa[k] = 0;
@@ -104,12 +104,12 @@ void j_finish(void)
 
 int j_recover(char jv[2][14])
 {
-    static int h, k, c, chg[2], bad;
+    static int h, k, c, chg[3], bad;
     static long pos;
 
     jv[0][0] = jv[1][0] = 0;
     if (jf_first(JDIR, pb, &isd) < 0) return J_NONE_FOUND;
-    chg[0] = chg[1] = bad = mk = 0;
+    chg[0] = chg[1] = chg[2] = bad = mk = 0;
     h = jf_open(JFILE, JF_UPDATE);
     if (h < 0 && jf_exists(JFILE)) return J_UNDO_FAILS;
     /* the whole records (a partial one at the end is ignored), then back from the last */
@@ -118,7 +118,7 @@ int j_recover(char jv[2][14])
         pos -= RL;
         if (jf_seek(h, pos) || jf_read(h, rec, RL) != RL) { bad = 1; break; }
         if (rec[0] == 'e') break;                               /* finished: nothing to undo */
-        c = rec[4] == 'C';
+        c = rec[4] == 'T' ? 2 : rec[4] == 'C';
         rec[RL - 1] = 0;
         for (k = RL - 2; rec[k] == ' '; k--) rec[k] = 0;
         if (rec[0] == 'o') {
@@ -144,5 +144,5 @@ int j_recover(char jv[2][14])
     if (h >= 0) jf_close(h);
     if (bad) return J_UNDO_FAILS;
     drop();
-    return chg[0] || chg[1] ? J_UNFINISHED : J_FINISHED;
+    return chg[0] || chg[1] || chg[2] ? J_UNFINISHED : J_FINISHED;
 }

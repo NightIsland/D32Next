@@ -60,7 +60,7 @@ uint32_t crc32n_update(uint32_t crc, const unsigned char *p, unsigned n);
 
 #define BUFLIM (UBUF - 258)     /* flush at this many bytes: room for a match */
 
-static const char *const cn[2] = { "dragon", "coco" };
+static const char *const cn[3] = { "dragon", "coco", "dot" };
 static const char *const lab[2] = { "Unpacking Dragon 32/64      ", "Unpacking Tandy CoCo 1/2    " };
 static const unsigned lbase[29] = { 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258 };
 static const unsigned char lext[29] = { 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0 };
@@ -81,7 +81,7 @@ static int ieq(const char *a, const char *b, unsigned n)
     return 1;
 }
 
-/* the path of name in new/<core>/ */
+/* the path of name in new/<core>/ (core 2: new/dot/) */
 static void pth(char *d, int c, const char *name)
 {
     strcpy(d, "C:/tmp/d32next/new/");
@@ -354,10 +354,15 @@ static int unpack(int c)
     TOTAL = 0; DONE = 0; LASTPCT = 200;
     for (i = 0, pos = CDPOS; i < NENT; i++, pos = ENEXT) {      /* the total size */
         if (rdent(pos)) return -1;
-        if (ieq(NM, P2, pl) && NM[pl] && NM[strlen(NM) - 1] != '/') TOTAL += ESZ;
+        if ((ieq(NM, P2, pl) && NM[pl] && NM[strlen(NM) - 1] != '/') || (*DEST && ieq(NM, "FIXCAS.DOT", 0))) TOTAL += ESZ;
     }
     for (i = 0, pos = CDPOS; i < NENT; i++, pos = ENEXT) {
         if (rdent(pos)) return -1;
+        if (*DEST && ieq(NM, "FIXCAS.DOT", 0)) {                 /* the top-level dot command: new/dot/FIXCAS */
+            pth(P1, 2, "FIXCAS");
+            if (extract(P1)) return -1;
+            continue;
+        }
         if (!ieq(NM, P2, pl) || !NM[pl] || NM[strlen(NM) - 1] == '/') continue;
         sub = strchr(NM + pl, '/');
         if (sub) {                                              /* one folder level: carts/X.ROM */

@@ -31,6 +31,9 @@ members = {  # name: (data, compress_type, level)
 def info(name, t, lvl):
     zi = zipfile.ZipInfo(name, (2026, 12, 14, 12, 0, 0)); zi.compress_type = t; zi.external_attr = 0o644 << 16
     return zi
+fixcas = rb(2000) + text[:9000]
+os.makedirs(out, exist_ok=True)
+open(out + "/FIXCAS.DOT", "wb").write(fixcas)
 for core in ("dragon", "coco"):
     d = {k: v for k, v in members.items()}
     if core == "coco": d["d32next.cfg"] = (b"machine=coco\nrom=\next=\ndos=\n", zipfile.ZIP_DEFLATED, 6)
@@ -40,6 +43,7 @@ for core in ("dragon", "coco"):
     allm["extra.txt"] = (b"not in the manifest\n", zipfile.ZIP_DEFLATED, 6)     # a member the manifest does not list
     z = zipfile.ZipFile("%s/D32Next-1.2-%s.zip" % (out, "Dragon" if core == "dragon" else "CoCo"), "w")
     z.writestr(zipfile.ZipInfo("GUIDE.md", (2026, 12, 14, 12, 0, 0)), b"guide", zipfile.ZIP_DEFLATED)
+    z.writestr(zipfile.ZipInfo("FIXCAS.DOT", (2026, 12, 14, 12, 0, 0)), fixcas, zipfile.ZIP_DEFLATED)    # top level: the installer puts it in C:/dot/FIXCAS
     for k in ("machines/", "machines/%s/" % core, "machines/%s/carts/" % core):
         zi = zipfile.ZipInfo(k, (2026, 12, 14, 12, 0, 0)); zi.external_attr = 0o40755 << 16; z.writestr(zi, b"")
     for k, (data, t, lvl) in allm.items():

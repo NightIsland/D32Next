@@ -21,6 +21,7 @@ const char *const rom_file[R_COUNT] = { "d32.rom", "d64_1.rom", "d64_2.rom", "dd
 static struct { char path[100]; int used, dir; unsigned char *data; long size; } fs[NF];
 static struct { int idx, used; long pos; int n; } hd[8];
 static int failat, nops, checks, failed;
+static int dotst;                               /* before the run: 0 no C:/dot, 1 C:/dot (with another file), 2 and the user's FIXCAS */
 static const char *tz = "build/tz";
 
 static int find(const char *p) { int i; for (i = 0; i < NF; i++) if (fs[i].used && !strcmp(fs[i].path, p)) return i; return -1; }
@@ -219,6 +220,8 @@ static void setup(int dragon, int coco, int state)
         adds("C:/machines/coco/core3.bit", "OLD-COCO");
         adds("C:/machines/coco/d32next.cfg", "machine=coco\nrom=bas.rom\n");
     }
+    if (dotst) { add("C:/dot", 1, 0, 0); adds("C:/dot/OTHER", "other"); }
+    if (dotst > 1) adds("C:/dot/FIXCAS", "OLDFIX");
     memset(&ORDER, 0, sizeof ORDER);
     ORDER.ch.job[0] = dragon; ORDER.ch.job[1] = coco;
     strcpy(ORDER.str[2], "1.2");
@@ -252,6 +255,24 @@ static int verify(int c, const char *cfgsame)
     return ok;
 }
 
+/* C:/dot/FIXCAS is the package's FIXCAS.DOT (once, whatever the cores), the user's old one is in nobody's way: gone with the move (it is in tmp, deleted) */
+static int fixcas(void)
+{
+    char p[200];
+    int x = find("C:/dot/FIXCAS"), n = 0;
+    FILE *f;
+    unsigned char *b;
+    sprintf(p, "%s/FIXCAS.DOT", tz);
+    f = fopen(p, "rb");
+    if (!f || x < 0) return 0;
+    b = malloc(fs[x].size + 1);
+    n = fread(b, 1, fs[x].size + 1, f);
+    fclose(f);
+    n = n == fs[x].size && !memcmp(b, fs[x].data, n);
+    free(b);
+    return n;
+}
+
 /* run the work; on a stop or a failure the undo, and then the card must be as it was */
 static int run(const char *before)
 {
@@ -281,6 +302,7 @@ int main(int argc, char **argv)
     CHECK(find("C:/tmp/d32next") < 0 && find("C:/machines/dragon/carts/A.ROM") >= 0 && find("C:/machines/dragon/tapes/T.CAS") >= 0);
     CHECK(find("C:/machines/dragon/empty.dat") >= 0 && fs[find("C:/machines/dragon/empty.dat")].size == 0 && find("C:/machines/dragon/empty2.dat") >= 0);
     CHECK(ticks == 3 && wline == 3);                         /* unpacking, installing, tidying up */
+    CHECK(fixcas() && find("C:/dot") >= 0);                  /* FIXCAS.DOT of the package: C:/dot made, FIXCAS in it */
     CHECK(find("C:/tmp") < 0);                               /* this run made C:/tmp and it is empty again */
     setup(JOB_INSTALL, 0, NEW); add("C:/tmp", 1, 0, 0);
     CHECK(run(0) == W_OK && find("C:/tmp") >= 0 && find("C:/tmp/d32next") < 0);     /* there before: kept */
@@ -289,7 +311,11 @@ int main(int argc, char **argv)
     setup(JOB_INSTALL, JOB_INSTALL, NEW);
     CHECK(run(0) == W_OK);
     CHECK(verify(0, 0) && verify(1, 0) && find("C:/machines/coco/carts/B.ROM") >= 0);
-    CHECK(ticks == 5);
+    CHECK(ticks == 5 && fixcas());
+    dotst = 2; setup(JOB_INSTALL, 0, NEW); dotst = 0;
+    CHECK(run(0) == W_OK && fixcas() && find("C:/dot/OTHER") >= 0 && find("C:/tmp") < 0);     /* a C:/dot of the user's: kept, the old FIXCAS replaced */
+    setup(0, JOB_INSTALL, NEW);
+    CHECK(run(0) == W_OK && fixcas());                        /* the CoCo zip alone: its FIXCAS.DOT is the same file */
 
     /* an update over the user's files: the user's stay, the cfg too, existing carts left alone, new folders added */
     setup(JOB_UPDATE, 0, OLD);
@@ -340,7 +366,7 @@ int main(int argc, char **argv)
     CHECK(run(0) == W_OK);
     CHECK(!memcmp((unsigned char *)D("C:/machines/dragon/core3.bit"), "OLD-BIT", 7) && !memcmp((unsigned char *)D("C:/machines/dragon/d32.rom"), "OLDROM", 6));
     CHECK(!strcmp(D("C:/machines/dragon/d32next.cfg"), "machine=d32\nrom=my.rom\nfoo=1\ndos=ddos10.rom\n"));
-    CHECK(ticks == 2 && wline == 2);
+    CHECK(ticks == 2 && wline == 2 && find("C:/dot") < 0);    /* ROMs only: FIXCAS is not touched */
     setup(JOB_ROMS, 0, NEW);
     add("C:/machines/dragon", 1, 0, 0);
     ORDER.ch.use[R_DDOS] = 1; strcpy(ORDER.ch.file[R_DDOS], "C:/start/ddos10.rom");
@@ -371,6 +397,7 @@ int main(int argc, char **argv)
     CHECK(strstr(D("C:/machines/dragon/d32next.cfg"), "d64rom1=d64_1.rom\n") != 0 && find("C:/tmp/d32next") < 0);
     cwd = "C:/";
 
+    for (dotst = 0; dotst < 3; dotst++) {                      /* the BREAK and fault sweeps with no C:/dot, C:/dot with a file, and the user's FIXCAS */
     /* BREAK: No goes on; Yes at every poll point, undone to the exact card (an update with ROMs and an install of both) */
     for (w = 0; w < 4; w++) {
         setup(w & 1 ? JOB_INSTALL : JOB_UPDATE, w & 2 ? JOB_UPDATE : 0, w & 1 ? NEW : OLD);
@@ -393,7 +420,7 @@ int main(int argc, char **argv)
             r = run(before);
             CHECK(r == W_BREAK_YES || (k == nk && r == W_OK));
         }
-        printf("  break sweep %d: %d poll points\n", w, nk);
+        printf("  break sweep %d (dot %d): %d poll points\n", w, dotst, nk);
     }
 
     /* a failed write, rename, mkdir or create at every changing operation: undone to the exact card */
@@ -412,8 +439,11 @@ int main(int argc, char **argv)
             CHECK(r == W_FAILURE || r == W_OK);                  /* W_OK: the failure was in the clean-up or the log, which are not fatal */
             if (r == W_OK) { char *s = snapshot(); CHECK(strstr(s, "C:/machines/dragon/d32next.cfg") != 0); }
         }
-        printf("  fault sweep %d: %d operations\n", w, n);
+        printf("  fault sweep %d (dot %d): %d operations\n", w, dotst, n);
     }
+
+    }
+    dotst = 0;
 
     /* the damaged package: a flipped byte in a member's data is caught by the CRC (or the inflate), and undone */
     setup(JOB_UPDATE, 0, OLD);
