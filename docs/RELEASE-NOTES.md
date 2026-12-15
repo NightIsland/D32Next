@@ -1,17 +1,18 @@
 # D32Next release notes
 
-**Version:** 1.1
-**Date:** 2 December 2026
+**Version:** 1.2
+**Date:** December 2026
 
 D32Next is a Dragon 32, Dragon 64 and Tandy CoCo 2 core for the ZX
-Spectrum Next KS3. Version 1.1 follows the first public release (1.0, 30
-November 2026); what is new is under "Changes in 1.1". How to install and
+Spectrum Next KS3. Version 1.2 follows the first public release (1.0, 30
+November 2026); what is new is under "Changes in 1.2". How to install and
 use it: [GUIDE.md](GUIDE.md).
 
 ## Headline features
 
 * **Two cores:** Dragon 32/64 (switch between the two in the menu) and
-  Tandy CoCo 1/2 (a 64K NTSC CoCo 2).
+  Tandy CoCo 1/2 (a 64K NTSC CoCo 2), with an installer, `INSTALL.NEX`,
+  that sets them up on the card and finds your ROM files.
 * **Bus-cycle-exact** against the XRoar emulator in simulation (below).
 * **On-screen media menu (F11)**, with the machine paused while it is open:
   * four disk drives, with changes saved back to the image files;
@@ -20,8 +21,8 @@ use it: [GUIDE.md](GUIDE.md).
   * ROM cartridges (up to 16 KiB; 4 KiB and 8 KiB images repeat, as on a
     real cartridge);
   * new blank disks and tapes;
-  * snapshots: save the whole machine and carry on later (quick save and
-    load on NMI + 5 / NMI + 6);
+  * snapshots: save the whole machine and carry on later, with undo
+    (quick save and load on NMI + 5 / NMI + 6);
   * Power cycle (a cold reset, memory cleared).
   Files come from either SD card, and the last disks, tape and cartridge
   are loaded again at start-up.
@@ -91,19 +92,49 @@ there is hardware evidence otherwise.
   64 BASIC for a Dragon 64), Colour BASIC and Extended Colour BASIC for the
   CoCo, and a DOS ROM for disk use. Names, sizes and checksums are in
   GUIDE.md section 2.
+* For `INSTALL.NEX`: NextZXOS 2.07 or later, and a `machines` folder on
+  the boot card.
 * An SD card formatted FAT12, FAT16 or FAT32. A second card in the External
   slot is optional (needed for New disk and New tape).
 
-## Changes since 1.1
+## Changes in 1.2
 
-* **Fast tape loading on the Dragon 64 in 64K mode** too (it was 32K mode
-  only): BASIC's tape routines in the 64K BASIC are taken over as in 32K
-  mode. 64K BASIC runs from RAM, so the core first checks it is really
-  there; if a program has changed it, the tape loads at real speed
-  (GUIDE.md section 8).
-* **Snapshots:** save the whole machine (CPU, memory, video and sound
-  chips, settings, and which disks, tape and cartridge are in) and carry
-  on later from exactly that point (GUIDE.md section 6).
+Version 1.1 was prepared but never released, so its changes are included
+here.
+
+### Installer
+
+* **A new installer, `INSTALL.NEX`.** It replaces the NextBASIC
+  `INSTALL.BAS`. Copy the two zips and `INSTALL.NEX` to one folder on the
+  card and start it from the Browser. It never sits inside a zip: it
+  knows the exact size and checksum of the zips of its own release.
+  * It looks at everything first: the NextZXOS version, the zips (a
+    damaged one is named and not used), what is installed (new, update,
+    already installed, repair), the free space and which ROM files it can
+    find. Then it asks only what it cannot work out, and does the work on
+    one screen with a progress line for each step.
+  * It installs to `C:/machines` and never writes to another card. Your
+    settings, disks, tapes, cartridges, snapshots and ROM files are kept.
+  * **BREAK stops it and puts the old core back.** If the power fails or
+    the card is removed half way, the next start puts the old core back
+    too.
+  * **ROM files are found automatically** (by CRC-32, or by their contents
+    for another version) in its own folder, in a zip of ROMs there, or in
+    the core's folder. Otherwise you choose them with its own **file
+    chooser**: folders, `.ROM`, `.BIN` and `.ZIP` files, either card, or
+    *Use this folder* to set every ROM it recognises at once. ROMs that
+    are already set are kept and not asked again.
+  * It works with one zip or both, and running it again is safe.
+  * It does not install `FIXCAS.DOT`: copy it to `C:/dot` as `FIXCAS`
+    if you want the dot command (GUIDE.md sections 3 and 8).
+* **Separate Dragon and CoCo packages.** Each release is two zips,
+  `D32Next-<version>-Dragon.zip` and `D32Next-<version>-CoCo.zip`.
+
+### Snapshots
+
+* **Save the whole machine** (CPU, memory, video and sound chips,
+  settings, and which disks, tape and cartridge are in) and carry on later
+  from exactly that point (GUIDE.md section 6).
   * **Snapshots** is the top row of the menu (NMI + M / F11): **Save
     snapshot** asks for a name (up to 8 letters and digits; it starts as
     the name of the cartridge, disk or tape you are using) and asks before
@@ -118,36 +149,49 @@ there is hardware evidence otherwise.
     (quick saves in `snaps/quick/`); the core makes the folders the first
     time you save. Disks, tapes and cartridges are stored by file name
     and loaded again with the snapshot.
+  * **You can save with the tape motor on** (a game that loads from tape
+    and leaves the motor running): the tape carries on after a load. While
+    a tape is being read the screen says "The tape is being read. Try
+    again when it stops." instead of the general busy message.
+
+### Tape
+
+* **Fast tape loading** (new **Fast tape** row, off by default; saved as
+  `fasttape=`): as XRoar's "fast" tape option, BASIC's tape routines
+  (`CLOAD`, `CLOADM`, `SKIPF`, data files) read straight from the `.CAS`
+  file, so a program loads in a second or two, and short-leader archive
+  tapes load without FIXCAS.DOT. Programs with their own loaders still load
+  at real speed, and real-time loading stays the default (GUIDE.md
+  section 8).
+  * It works on the Dragon 32 and on the Dragon 64 in both 32K and 64K
+    mode. 64K BASIC runs from RAM, so the core first checks it is really
+    there; if a program has changed it, the tape loads at real speed.
+
+### Speed
+
 * **Fast FP** (above 1x turbo): BASIC's floating-point multiply uses a
   faster routine, so BASIC using `SIN`, `SQR` and `*` runs about 1.6 times
   faster on top of the turbo, with exactly the same results. The Turbo row
   shows "+FP" when it is in use. It needs a standard ROM (Dragon 32 BASIC,
   Dragon 64 in 32K mode, CoCo Colour BASIC 1.3); with another ROM it is
   simply not used (GUIDE.md section 11).
-* **A clearer ROM page.** It shows one machine and only the ROM files that
-  machine needs: **Machine** (Enter switches between the Dragon 32 and 64),
-  then its BASIC ROM ("not set: needed to start" until you choose one) and
-  the DOS ROM ("not set: optional"). You only need ROM files for the
-  machine you use. The CoCo page shows Color BASIC, Extended BASIC and the
-  DOS ROM (which needs Extended BASIC).
-* **The menus name the Next's own keys first** (the membrane keyboard has
-  no function keys): `NMI+M/F11 close`, `NMI+5 save  NMI+6 load`, and so
-  on.
-* **Separate Dragon and CoCo packages and a guided installer.** Each
-  release is two zips, `D32Next-<version>-Dragon.zip` and
-  `D32Next-<version>-CoCo.zip`, with `INSTALL.BAS` beside them. The
-  installer unzips the package you choose, asks only Y/N questions and
-  menus (no typed paths), finds your ROM files through the Next's Browser
-  (a folder or a zip of ROMs) and identifies them, offers a ROMs-only
-  update for an installed core, and is safe to run again: it never loses
-  your settings, media, snapshots or ROM files (GUIDE.md section 3).
-* **More room in the core's helper firmware:** the New disk and New tape
-  forms now run from `d32mon.bin`, like Snapshots and the debug monitor,
-  which keeps a safe margin for future features. Copy the whole core
-  folder when you update: without the matching `d32mon.bin`, these rows
-  say "Needs d32mon.bin".
 
-## Changes in 1.1
+### Video and reset
+
+* **A reset no longer upsets HDMI or VGA screens** (a tester's HDMI
+  monitor lost the picture after a reset). The Dragon's reset (red
+  button, F4/F12, NMI + 4, also one pressed while the debug monitor is
+  open) restarts its video timing, as on a real Dragon; the core now
+  keeps the HDMI/VGA signal steady through it: the screen shows the
+  border colour for two or three frames and then the Dragon again, with
+  no break in the signal. The Dragon itself behaves exactly as before.
+* **The fallback HDMI (frame buffer) cores are no longer in the package**:
+  they have known faults (garbage over the picture, a blank screen while
+  the ROM page is open). Every tester's display has taken the normal
+  cores. If yours shows no picture with the core, please report it
+  (GUIDE.md section 16).
+
+### ROMs and settings
 
 * **The boot card is found automatically.** On some Nexts (a tester's,
   with Next core 3.02.04) the boot card sits on the other SD chip select,
@@ -157,39 +201,27 @@ there is hardware evidence otherwise.
   folder and `core3.bit`), so it matches NextZXOS's C: on every Next core
   version. Tested on Next core 3.03.03 (System/Next 26.11); 3.02.04 is now
   handled too (GUIDE.md section 2).
+* **A clearer ROM page.** It shows one machine and only the ROM files that
+  machine needs: **Machine** (Enter switches between the Dragon 32 and 64),
+  then its BASIC ROM ("not set: needed to start" until you choose one) and
+  the DOS ROM ("not set: optional"). You only need ROM files for the
+  machine you use. The CoCo page shows Color BASIC, Extended BASIC and the
+  DOS ROM (which needs Extended BASIC).
 * **A failed settings save is shown on the menu:** `Settings NOT saved
   (C: d32next.cfg)` stays on the status line until a save works (before,
   only the helper's console said so).
-* **The menu names the Next's keys** in its bottom line: `Bksp/DELETE`,
-  `Esc/BREAK`, `Tab/EXTEND`. EXTEND now switches the file browser to the
-  other card, as Tab does.
-* **Step-by-step installer.** `INSTALL.BAS` now goes through the cores,
-  then your ROM files, then a check: it asks where your ROM files are now
-  (any folder, long names with spaces too), lists the `.ROM` files there,
-  whatever they are called, and asks which is which, one key each; it
-  copies them to the core's folder and names them in `d32next.cfg`, then
-  shows what each core will use ("Dragon 32 BASIC: d32.rom ok") and the
-  next step. It also shows the Next's core version and recommends 3.03.03
-  or later. Tidying old folders on the other card is its T key.
-* **The fallback HDMI (frame buffer) cores are no longer in the package**:
-  they have known faults (garbage over the picture, a blank screen while
-  the ROM page is open). Every tester's display has taken the normal
-  cores. If yours shows no picture with the core, please report it
-  (GUIDE.md section 16).
-* **A reset no longer upsets HDMI or VGA screens** (a tester's HDMI
-  monitor lost the picture after a reset). The Dragon's reset (red
-  button, F4/F12, NMI + 4, also one pressed while the debug monitor is
-  open) restarts its video timing, as on a real Dragon; the core now
-  keeps the HDMI/VGA signal steady through it: the screen shows the
-  border colour for two or three frames and then the Dragon again, with
-  no break in the signal. The Dragon itself behaves exactly as before.
-* **Fast tape loading** (new **Fast tape** row, off by default; saved as
-  `fasttape=`): as XRoar's "fast" tape option, BASIC's tape routines
-  (`CLOAD`, `CLOADM`, `SKIPF`, data files) read straight from the `.CAS`
-  file, so a program loads in a second or two, and short-leader archive
-  tapes load without FIXCAS.DOT. Programs with their own loaders still load
-  at real speed, and real-time loading stays the default (GUIDE.md section 8).
-  Dragon 64: in 32K mode; 64K mode loads at real speed for now.
+
+### Menus and helper firmware
+
+* **The menus name the Next's own keys first** (the membrane keyboard has
+  no function keys): `NMI+M/F11 close`, `NMI+5 save  NMI+6 load`, and so
+  on. The bottom line names `Bksp/DELETE`, `Esc/BREAK` and `Tab/EXTEND`;
+  EXTEND switches the file browser to the other card, as Tab does.
+* **More room in the core's helper firmware:** the New disk and New tape
+  forms now run from `d32mon.bin`, like Snapshots and the debug monitor,
+  which keeps a safe margin for future features. Copy the whole core
+  folder when you update (the installer does): without the matching
+  `d32mon.bin`, these rows say "Needs d32mon.bin".
 
 ## Changes in 1.0
 
