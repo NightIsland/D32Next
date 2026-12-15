@@ -20,8 +20,17 @@
 - BUG 1 (flicker) so far: ui_status() clears the 8 pixel rows of the status line and redraws glyph by glyph on every 2 KiB read
   (PC samples in JNext during the CRC pass: ~1/3 of the time in ui_status/text/glyph, ~1/3 crc, rest esx). The line is half-drawn
   in many frames (JNext shots at frame boundaries show "Packages: che_"): visible flicker. To fix: draw only changed cells / only when percent changes.
+- FIXES (uncommitted until verified): jf_hasd (M_GETSETDRV, journal.h/jfile_zxn.c/chooser.c); ui_status redraws cells in place, no
+  clear (JNext per-frame check of the status line during the CRC pass: original 31/100 frames damaged + 1 blank, fixed 0/100);
+  glyph/text/ui_status clip to row 23 (TEST: ui_over + a white dot at the last pixel); host tests draw every flow view and every
+  chooser view through ui_zxn.c on a host array (test_flow.c, test_chooser.c; a deliberate 25-line view proves the detector);
+  ui_key: `fresh` (set by ui_draw) ignores keys until all are released.
+- Held-ENTER bug REPRODUCED in JNext (ENTER pressed during the checks and held: original skips the intro screen at once; fixed build waits).
+- Full Dragon install under real NextZXOS with the first fix build: reached "Done" (Dragon 32/64 1.2 installed), 0 writes to 0x5B00-0x5FFF by our code.
+- Sizes: release .NEX 98816, BSS end 0xF065 (orig 0xEFC7), stack 3571; TEST BSS end 0xF44B: stack 2829 (< the 3072 rule; it was 3030).
 ## In progress / next
-- Apply M_GETSETDRV fix (done in chooser.c, uncommitted), fix ui_status flicker, clip rows, host test for views <= 24 rows,
-  re-walk under real NextZXOS (full Dragon install), stub walks, make test, sizes.
+- inst2 run (fix2.NEX, emu/out/inst2.jds, log inst2.log): Done -> key -> BASIC, stack bands (STK-A..D log lines), W5B.
+- Then stub walks, commit, report.
+
 ## Pitfalls
 - JNext --load without --esxdos-stub runs the NEX directly on a warm-start NextZXOS recording (not via the Browser).

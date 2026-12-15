@@ -88,6 +88,30 @@ int jf_cwd(char *d)
     return 0;
 }
 
+/* not an opendir of "D:/": with no D: mapped, NextZXOS's F_OPENDIR does not return to the caller (KS3: reset to the welcome
+   screen).  M_GETSETDRV fails with carry instead; the default drive is put back. */
+static unsigned char od, none;
+
+int jf_hasd(void)
+{
+#asm
+    xor a                   ; the default drive
+    rst 8
+    defb $89
+    ld  (_od),a
+    ld  a,25                ; set the default drive to D: (bits 7..3 = 3, bit 0 so that A is not 0)
+    rst 8
+    defb $89
+    sbc a,a                 ; carry = no D:
+    ld  (_none),a
+    ld  a,(_od)
+    or  1
+    rst 8
+    defb $89
+#endasm
+    return !none;
+}
+
 int jf_dopen(const char *dir)
 {
     unsigned char h;

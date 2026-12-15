@@ -17,6 +17,7 @@ void jf_close(int h);
 int jf_exists(const char *path);                         /* 1 if the file or folder exists */
 long jf_size(int h);                                     /* the size of an open file */
 int jf_cwd(char *dir);                                   /* the current folder as "X:/a/b" (no closing / but at the root; up to 63 characters): 0, or -1 */
+int jf_hasd(void);                                          /* 1 if drive D: exists */
 int jf_dopen(const char *dir);                           /* a folder to list: a handle (>= 0) or -1 */
 int jf_dnext(int h, char *name, int *isdir);             /* the next entry (not . or ..; name <= 13 characters): 1; no more: 0 */
 void jf_dclose(int h);

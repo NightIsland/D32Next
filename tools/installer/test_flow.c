@@ -5,6 +5,18 @@
 #include <string.h>
 #include "flow.h"
 
+/* the real screen code (ui_zxn.c) on a host array: every view the flow produces is drawn, and none may run past
+   row 23 (ui_over) or write beyond the 6912 screen bytes (the guard after them: on the Next that is NextZXOS's 0x5B00) */
+#define TEST
+#define UISCR host_scr
+#define UIATT (host_scr + 6144)
+#define z80_outp(a, b) ((void)0)
+#define z80_inp(a) 0
+#define ZXN_WRITE_REG(r, v) ((void)0)
+#define ZXN_READ_REG(r) 0
+unsigned char host_scr[6912 + 256], font_8x8_clairsys[96 * 8];
+#include "ui_zxn.c"
+
 static struct inputs in;
 static struct flow f;
 static struct choice ch;
@@ -74,6 +86,16 @@ static const char *M_YN = "1 Yes|2 No";
 
 int main(void)
 {
+    {   /* the detector itself: 25 body lines cannot fit */
+        static struct view big;
+        int i;
+        memset(&big, 0, sizeof big);
+        strcpy(big.title, "T"); big.footer = "F";
+        for (i = 0; i < 25; i++) strcat(big.body, "a line\n");
+        ui_draw(&big, 0);
+        if (!ui_over) fail("the row detector does not see an overflowing view", __LINE__, "fits", "overflow");
+        ui_over = 0;
+    }
     int i, j, n, walk;
     unsigned seed = 1;
 
@@ -426,6 +448,11 @@ int main(void)
                 if (ch.use[R_DISK] && !ch.use[R_EXT] && !ch.kept[R_DISK]) fail("Disk BASIC without Extended BASIC", __LINE__, "4", "no Disk BASIC");
             }
             flow_view(&f, &v);
+            memset(host_scr, 0, sizeof host_scr);
+            ui_draw(&v, v.bar);
+            for (i = 6912, count++; i < (int)sizeof host_scr; i++) if (host_scr[i]) ui_over = 1;
+            if (ui_over) fail("view does not fit in 24 rows", __LINE__, flow_name(f.screen), "rows 0-22 and the footer");
+            ui_over = 0;
             if (v.nitem > 8 || (v.nitem && v.bar >= v.nitem)) fail("bar", __LINE__, flow_name(f.screen), "a bar on an item");
             for (i = 0; i < v.nitem; i++) {
                 const char *t = v.item[i].text + (v.item[i].text[0] == ' ');

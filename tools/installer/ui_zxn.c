@@ -2,34 +2,54 @@
    inverse highlight bar, dimmed items; keys read from the keyboard ports. GPLv3.
    The font is z88dk's font_8x8_clairsys (library, 96 characters from space). */
 #include <string.h>
+#ifdef __Z88DK
 #include <z80.h>
 #include <arch/zxn.h>
+#endif
 #include "ui.h"
+
+/* the ULA screen: pixels, then the 24 x 32 attributes (0x5800-0x5AFF; 0x5B00 on is NextZXOS's).  The host test
+   (test_flow.c) includes this file with UISCR / UIATT pointing at an array. */
+#ifndef UISCR
+#define UISCR ((unsigned char *)0x4000)
+#define UIATT ((unsigned char *)0x5800)
+#endif
 
 extern unsigned char font_8x8_clairsys[];
 
 #define COLS 32
 #define NORMAL 0x07
-#define TITLE  0x47
+#define TITATTR  0x47
 #define BARATTR 0x38
 #define DIMATTR 0x01
 
 static unsigned char itemrow[9];
+static unsigned char fresh;             /* a screen was drawn: no key counts until every key has been let go */
+#ifdef TEST
+unsigned char ui_over;                  /* TEST: a view ran past row 23 (marked by a white dot at the screen's last pixel) */
+#endif
 
 void ui_init(void)
 {
     z80_outp(0xFE, 0);                  /* black border */
     ZXN_WRITE_REG(0x07, 3);             /* 28 MHz */
-    memset((void *)0x4000, 0, 6144);
-    memset((void *)0x5800, NORMAL, 768);
+    memset(UISCR, 0, 6144);
+    memset(UIATT, NORMAL, 768);
 }
 
-/* one character cell */
+/* one character cell (rows 0-23 only: below that is not the screen) */
 static void glyph(int row, int col, char ch)
 {
-    unsigned char *d = (unsigned char *)0x4000 + ((row & 0x18) << 8) + ((row & 7) << 5) + col;
+    unsigned char *d = UISCR + ((row & 0x18) << 8) + ((row & 7) << 5) + col;
     const unsigned char *g = font_8x8_clairsys + ((unsigned char)ch - 32) * 8;
     int s;
+    if (row > 23) {
+#ifdef TEST
+        ui_over = 1;
+        UISCR[6143] = 0xFF;
+#endif
+        return;
+    }
     for (s = 0; s < 8; s++, d += 256) *d = g[s];
 }
 
@@ -41,22 +61,22 @@ static int text(const char *s, int row, unsigned char attr)
     const char *e, *p;
     while (*s) {
         e = strchr(s, '\n');
-        n = e ? e - s : strlen(s);
+        n = e ? (int)(e - s) : (int)strlen(s);
         if (n <= COLS) {                /* a short line goes as it is */
             for (i = 0; i < n; i++) glyph(row, i, s[i]);
-            memset((void *)(0x5800 + row * 32), attr, 32);
+            if (row < 24) memset(UIATT + row * 32, attr, 32);
             row++;
         } else {
             col = 0;
             p = s;
             while (p < s + n) {
                 for (w = 0; p + w < s + n && p[w] != ' '; w++);
-                if (col && col + w > COLS) { memset((void *)(0x5800 + row * 32), attr, 32); row++; col = 0; }
+                if (col && col + w > COLS) { if (row < 24) memset(UIATT + row * 32, attr, 32); row++; col = 0; }
                 for (i = 0; i < w; i++) glyph(row, col++, p[i]);
                 p += w;
                 while (p < s + n && *p == ' ') { p++; if (col < COLS && col) glyph(row, col++, ' '); }
             }
-            memset((void *)(0x5800 + row * 32), attr, 32);
+            if (row < 24) memset(UIATT + row * 32, attr, 32);
             row++;
         }
         s += n;
@@ -68,24 +88,38 @@ static int text(const char *s, int row, unsigned char attr)
 void ui_draw(const struct view *v, int bar)
 {
     int row, i;
-    memset((void *)0x4000, 0, 6144);
-    memset((void *)0x5800, NORMAL, 768);
-    row = text(v->title, 0, TITLE) + 1;
+    fresh = 1;
+    memset(UISCR, 0, 6144);
+    memset(UIATT, NORMAL, 768);
+    row = text(v->title, 0, TITATTR) + 1;
     if (v->body[0]) row = text(v->body, row, NORMAL) + 1;
     for (i = 0; i < v->nitem; i++) {
         if (v->item[i].pre[0]) row = text(v->item[i].pre, row, NORMAL);
         itemrow[i] = row;
         row = text(v->item[i].text, row, v->item[i].dim ? DIMATTR : NORMAL);
     }
-    if (v->nitem) memset((void *)(0x5800 + itemrow[bar] * 32), BARATTR, 32);
+#ifdef TEST
+    if (row > 23) ui_over = 1;          /* the body and menu overlap the footer row */
+#endif
+    if (v->nitem && itemrow[bar] < 24) memset(UIATT + itemrow[bar] * 32, BARATTR, 32);
     text(v->footer, 23, NORMAL);
 }
 
+/* a status line of up to 32 characters, every cell redrawn in place.  No clearing first: a line that is blanked and
+   redrawn on every file read is blank or half drawn in many frames (it flickered on the KS3); a cell that did not
+   change is rewritten with the same bytes */
 void ui_status(int row, const char *s)
 {
     int i;
-    for (i = 0; i < 8; i++) memset((void *)(0x4000 + ((row & 0x18) << 8) + ((row & 7) << 5) + i * 256), 0, 32);
-    text(s, row, NORMAL);
+
+    if (row > 23) {
+#ifdef TEST
+        ui_over = 1;
+#endif
+        return;
+    }
+    for (i = 0; i < COLS; i++) glyph(row, i, *s ? *s++ : ' ');
+    memset(UIATT + row * 32, NORMAL, 32);
 }
 
 void ui_tick(int row)
@@ -125,7 +159,8 @@ int ui_key(void)
     else if (r0 & 0x05) { k = A_DOWN; any = 1; }
     if (r1 & 0x80) { k = A_DELETE; any = 1; }
     if (r1 & 0x20) { k = A_BREAK; any = 1; }
-    if (!any) { last = 0; return 0; }
+    if (!any) { last = fresh = 0; return 0; }
+    if (fresh) return 0;                /* a key still down from the last screen (or the checks) is not an answer to this one */
     if (k == last) return 0;
     last = k;
     return k;

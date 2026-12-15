@@ -11,6 +11,27 @@
 #include "crc.h"
 #include "ui.h"
 
+/* the real screen code on a host array, as in test_flow.c: every chooser view must fit rows 0-22 + footer */
+#define TEST
+#define UISCR host_scr
+#define UIATT (host_scr + 6144)
+#define z80_outp(a, b) ((void)0)
+#define z80_inp(a) 0
+#define ZXN_WRITE_REG(r, v) ((void)0)
+#define ZXN_READ_REG(r) 0
+#define ui_status ui_status_real
+#define ui_init ui_init_real
+#define ui_draw ui_draw_real
+#define ui_tick ui_tick_real
+#define ui_key ui_key_real
+unsigned char host_scr[6912 + 256], font_8x8_clairsys[96 * 8];
+#include "ui_zxn.c"
+#undef ui_status
+#undef ui_init
+#undef ui_draw
+#undef ui_tick
+#undef ui_key
+
 struct win win_mem;
 
 /* ---- the fake card: "C:/start" is the folder INSTALL.NEX started from; entries in the order they were made ---- */
@@ -71,6 +92,7 @@ int jf_seek(int h, long pos) { hd[h].pos = pos; return 0; }
 void jf_close(int h) { hd[h].used = 0; }
 long jf_size(int h) { return fs[hd[h].idx].size; }
 int jf_cwd(char *d) { if (!cwdp) return -1; strcpy(d, cwdp); return 0; }
+int jf_hasd(void) { return hasd; }
 int jf_dopen(const char *p)
 {
     char t[96]; int i, x;
@@ -158,6 +180,11 @@ static void show(void)
 {
     int i;
     ch_view();
+    memset(host_scr, 0, sizeof host_scr);
+    ui_draw_real(&win_mem.v, win_mem.v.bar);
+    { int i; for (i = 6912; i < (int)sizeof host_scr; i++) if (host_scr[i]) ui_over = 1; }
+    checks++;
+    if (ui_over) { failed++; printf("FAIL: chooser view \"%s\" does not fit in 24 rows\n", win_mem.v.title); ui_over = 0; }
     items[0] = 0;
     for (i = 0; i < win_mem.v.nitem; i++) { if (i) strcat(items, "|"); strcat(items, win_mem.v.item[i].text); }
 }
