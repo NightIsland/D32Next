@@ -39,20 +39,16 @@
 #
 # OUTDIR/machines/DIR/VERSION.TXT (one line: VERSION, environment, default
 # "dev") and MANIFEST.TXT ("file size CRC-32" per file of the folder, itself
-# excepted): the 1.2 installer checks the files against it and reads the
-# installed version from VERSION.TXT (docs/investigations/installer-1.2.md).
-# OUTDIR/INSTALL.TXT + INSTALL.BAS: the NextBASIC installer (tools/next/install.txt
-# with the version in line 20; the same for every package), tokenised by txt2bas
-# (MIT, npm txt2bas@1.22.3; TXT2BAS=path, default txt2bas on PATH; without it
-# only INSTALL.TXT, with a warning).
+# excepted): INSTALL.NEX checks the files against it and reads the installed
+# version from VERSION.TXT (docs/investigations/installer-c.md).
 # OUTDIR/FIXCAS.DOT: the tape fixer, a dot command (tools/next/fixcas/, built by its
 # build.sh with z88dk and committed): a copy of a .CAS with short leaders lengthened
-# and an end byte added (GUIDE.md section 8); INSTALL.BAS installs it as C:/dot/FIXCAS.
+# and an end byte added (GUIDE.md section 8); the user copies it to C:/dot/FIXCAS.
 #
-# Copy OUTDIR/machines onto the root of the Next SD card, or run INSTALL.BAS
-# on the Next (GUIDE.md section 3).
+# Copy OUTDIR/machines onto the root of the Next SD card, or run INSTALL.NEX
+# (built by release.sh, not here) on the Next (GUIDE.md section 3).
 set -e
-[ $# -ge 3 ] && [ $# -le 5 ] || { sed -n '2,51p' "$0"; exit 2; }
+[ $# -ge 3 ] && [ $# -le 5 ] || { sed -n '2,49p' "$0"; exit 2; }
 bit=$1; roms=$2; out=$3
 pub=; [ "$roms" = none ] && pub=1
 here=$(cd "$(dirname "$0")" && pwd)
@@ -105,11 +101,7 @@ installer() {
     v=${VERSION:-dev}; echo "$v" > "$d/VERSION.TXT"
     (cd "$d" && find . -type f ! -name MANIFEST.TXT | sed 's|^\./||' | LC_ALL=C sort | while read -r f; do
         echo "$f $(size "$f") $(crc "$f")"; done) > "$d/MANIFEST.TXT"
-    sed "s/@VER@/$v/" "$here/install.txt" > "$out/INSTALL.TXT"
-    t=${TXT2BAS:-txt2bas}
     install -m 644 "$here/fixcas/FIXCAS.DOT" "$out/"
-    if command -v "$t" > /dev/null; then "$t" -i "$out/INSTALL.TXT" -o "$out/INSTALL.BAS"
-    else echo "warning: no txt2bas (TXT2BAS=...): INSTALL.BAS not made" >&2; fi
 }
 if [ "${MACHINE:-dragon}" = coco ]; then           # M7: the CoCo bitstream
     dir=${4:-coco}; name=${5:-Tandy CoCo 1/2}; d=$out/machines/$dir
@@ -140,7 +132,7 @@ ROMs: the core loads the files named in machines/coco/d32next.cfg (ext=,
 rom=, dos=), usually extbas11.rom (Extended Colour BASIC 1.1),
 bas13.rom (Colour BASIC 1.3) and disk11.rom (RS-DOS 1.1) in machines/coco/.
 Choose them on the media menu's ROM page, which opens by itself while no
-BASIC ROM is chosen, or let INSTALL.BAS copy them and fill them in.$([ -n "$pub" ] && printf '\nNo ROMs are included: copy your own into machines/coco/ (GUIDE.md section 2).')
+BASIC ROM is chosen, or let INSTALL.NEX find them and fill them in.$([ -n "$pub" ] && printf '\nNo ROMs are included: copy your own into machines/coco/ (GUIDE.md section 2).')
 Keep this folder on the Next's boot card (C:): the core reads its ROMs and
 settings from there only; a ROM on the other card is used only if you choose
 it on the ROM page.
@@ -198,7 +190,7 @@ machines/dragon/ (GUIDE.md section 2): ")d32.rom (Dragon 32 BASIC, CRC-32 E38793
 ROMs: the core loads the files named in machines/dragon/d32next.cfg: rom= (Dragon 32 BASIC), dos= (none: no DOS), d64rom1=/d64rom2=
 (Dragon 64).  A name alone is a file in machines/dragon/.  Choose them on the
 media menu's ROM page (F11, "ROMs"), which opens by itself while no BASIC ROM
-is chosen, or let INSTALL.BAS copy your ROMs and fill the names in.
+is chosen, or let INSTALL.NEX find your ROMs and fill the names in.
 Changing a ROM restarts the Dragon (cold reset, memory cleared).  Known ROMs
 are checked by CRC-32; another file is used with a warning on the menu.
 Keep this folder on the Next's boot card (C:): the core reads its ROMs and
