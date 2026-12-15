@@ -5,7 +5,7 @@
 ZCC = zcc
 export ZCCCFG ?= /home/claude/ref/z88dk/lib/config
 export PATH := /home/claude/ref/z88dk/bin:$(PATH)
-build/test_flow: test_flow.c flow.c flow.h ui_zxn.c ui.h
+build/test_flow: test_flow.c flow.c flow.h ui_zxn.c ui.h test_ui.h
 	@mkdir -p build
 	cc -std=c99 -Wall -Wextra -O1 -o $@ test_flow.c flow.c
 build/test_crc: test_crc.c crc.c crc.h
@@ -14,7 +14,7 @@ build/test_crc: test_crc.c crc.c crc.h
 build/test_journal: test_journal.c journal.c journal.h flow.h winmap.h
 	@mkdir -p build
 	cc -std=c99 -Wall -Wextra -O1 -o $@ test_journal.c journal.c
-build/test_chooser: test_chooser.c chooser.c rom.c crc.c chooser.h rom.h flow.h winmap.h journal.h ui_zxn.c ui.h
+build/test_chooser: test_chooser.c chooser.c rom.c crc.c chooser.h rom.h flow.h winmap.h journal.h ui_zxn.c ui.h test_ui.h
 	@mkdir -p build
 	cc -std=c99 -Wall -Wextra -O1 -o $@ test_chooser.c chooser.c rom.c crc.c
 build/tz/stamp: mktestzips.py

@@ -16,6 +16,7 @@
 #define ZXN_READ_REG(r) 0
 unsigned char host_scr[6912 + 256], font_8x8_clairsys[96 * 8];
 #include "ui_zxn.c"
+#include "test_ui.h"
 
 static struct inputs in;
 static struct flow f;
@@ -86,6 +87,7 @@ static const char *M_YN = "1 Yes|2 No";
 
 int main(void)
 {
+    memset(font_8x8_clairsys + 8, 0xFF, sizeof font_8x8_clairsys - 8);     /* every glyph but the space is a block: a row with text is not blank */
     {   /* the detector itself: 25 body lines cannot fit */
         static struct view big;
         int i;
@@ -459,6 +461,8 @@ int main(void)
             for (i = 6912, count++; i < (int)sizeof host_scr; i++) if (host_scr[i]) ui_over = 1;
             if (ui_over) fail("view does not fit in 24 rows", __LINE__, flow_name(f.screen), "rows 0-22 and the footer");
             ui_over = 0;
+            count++;
+            { const char *gm = gapcheck(&v); if (gm) fail(gm, __LINE__, flow_name(f.screen), "the spacing rule"); }
             if (v.nitem > 8 || (v.nitem && v.bar >= v.nitem)) fail("bar", __LINE__, flow_name(f.screen), "a bar on an item");
             for (i = 0; i < v.nitem; i++) {
                 const char *t = v.item[i].text + (v.item[i].text[0] == ' ');

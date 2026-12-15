@@ -21,3 +21,4 @@ for core in sorted(os.listdir(d + "/machines")) if os.path.isdir(d + "/machines"
     if "d32next.cfg" in [os.path.basename(x) for x in have] or os.path.exists(base + "/d32next.cfg"):
         print(open(base + "/d32next.cfg").read().strip().replace("\n", " | "))
 print("tmp/d32next:", "left: " + str(os.listdir(d + "/tmp/d32next")) if os.path.exists(d + "/tmp/d32next") else "gone")
+print("tmp:", "left: " + str(os.listdir(d + "/tmp")) if os.path.exists(d + "/tmp") else "gone")

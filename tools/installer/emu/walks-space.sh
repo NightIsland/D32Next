@@ -50,4 +50,4 @@ rm -rf $FX/inst-done; cp -r $FX/inst-same-same $FX/inst-done
 for c in dragon coco; do cp $FX/rom-all/* $FX/inst-done/machines/$c/; done
 printf 'machine=d32\nrom=d32.rom\ndos=ddos10.rom\n' >$FX/inst-done/machines/dragon/d32next.cfg
 printf 'machine=coco\nrom=bas13.rom\next=extbas11.rom\ndos=disk11.rom\n' >$FX/inst-done/machines/coco/d32next.cfg
-r nothing   scen/real.tst "$ZD $ZC $FX/inst-done/machines" $F 90 "02:2n-nothing" enter enter
+r nothing   scen/real.tst "$ZD $ZC $FX/inst-done/machines" 9000 90 "01:2n-nothing" enter

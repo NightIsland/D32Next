@@ -26,6 +26,7 @@
 #define ui_key ui_key_real
 unsigned char host_scr[6912 + 256], font_8x8_clairsys[96 * 8];
 #include "ui_zxn.c"
+#include "test_ui.h"
 #undef ui_status
 #undef ui_init
 #undef ui_draw
@@ -185,6 +186,7 @@ static void show(void)
     { int i; for (i = 6912; i < (int)sizeof host_scr; i++) if (host_scr[i]) ui_over = 1; }
     checks++;
     if (ui_over) { failed++; printf("FAIL: chooser view \"%s\" does not fit in 24 rows\n", win_mem.v.title); ui_over = 0; }
+    { const char *gm = gapcheck(&win_mem.v); checks++; if (gm) { failed++; printf("FAIL: chooser view \"%s\": %s\n", win_mem.v.title, gm); } }
     items[0] = 0;
     for (i = 0; i < win_mem.v.nitem; i++) { if (i) strcat(items, "|"); strcat(items, win_mem.v.item[i].text); }
 }
@@ -219,6 +221,7 @@ static void setrow(int r, const char *f) { ct.use[r] = 1; strcpy(ct.file[r], f);
 int main(void)
 {
     int i, r;
+    memset(font_8x8_clairsys + 8, 0xFF, sizeof font_8x8_clairsys - 8);
     char n[96];
     uint32_t zc[4], zs[4];
 

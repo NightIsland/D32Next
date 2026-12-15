@@ -22,3 +22,12 @@ D. make test, release + TEST builds, walks, full Dragon install under real NextZ
 - Shots: emu/walks-space.sh before|after [PATTERN] (REAL=1 for chooser/work/real fixtures), emu/sheet.py; builds in emu/out/{before,after}/INSTALL.NEX.
 ## Results
 - make test: all pass (flow 1280972, journal 1253, work 44514, chooser 508).
+- Coordinator 2nd message (spacing "barely changed"): measured on the shots: every view already had a blank row after the title and
+  before the first item/body (rows e.g. 3a [0,1,_,3..], quit [0,_,2,3], ch-size [0,1,_,3]); the rule is in ui_draw (row = title + 1,
+  body + 1, footer row 23 with row 22 blank). Added test_ui.h (gapcheck in test_flow + test_chooser, with block glyphs): blank after the
+  title, before the menu, between body and menu, row 22; a mutation (no gap after title) fails 81370 checks. 0 views lost a gap.
+- Sizes: release .NEX 98816 B, BSS end 0xF17F (was 0xF065): stack 3545 B; TEST .NEX 98816, BSS end 0xF565 (was 0xF44B): stack 2547 B.
+- C:/tmp walks (JNext stub, writable C:): real Dragon install: before build leaves empty C:/tmp, after build: tmp gone;
+  C3 after a crash: fixture unfinished-tmp (tmp record first) -> core restored, tmp gone; fixture unfinished (no record) -> tmp kept.
+- Real NextZXOS full install: not run (hwfix's emu/out/real.sh and w6.jds are not in this container).
+- Contact sheets: emu/out/space-sheet.png (after), space-sheet-before.png; shots emu/shots/26-space-{before,after}-*.png (34 each).

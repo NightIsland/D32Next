@@ -52,6 +52,27 @@ with a short summary. Five stages, always in this order:
    they are finished with (see the journal). `C:/tmp` itself is removed too,
    but only if the run made it and nothing else is in it.
 
+10. **Spacing** (user, 15 Dec: "the occasional blank line would go a long
+    way"). One layout for every screen, rows 0-23:
+    * the title, then **a blank line**; a title that wraps is still one block;
+    * the body is **paragraphs separated by a blank line** (`\n\n`); the lines
+      of a list (the check results, the work's steps, the summary's cores)
+      stay together, one per row, with a blank line only between the list's
+      groups (the checks: the system lines, then one block per core, then
+      free space);
+    * **a blank line between the body and the menu**;
+    * **a blank line between menu groups** where the mockups group items
+      (3c: Dragon 32 / Dragon 64 / Both / Done; the file chooser: its two
+      controls, then the entries). Code: a heading or item whose text starts
+      with `\n` gets the blank row first (`struct item.pre`); the items
+      themselves are never separated;
+    * the footer is fixed on row 23 and **row 22 is always blank**: a view
+      whose body and menu reach row 22 does not fit. The host tests draw every
+      view through `ui_zxn.c` and fail on it (`ui_over`).
+    No view had to give up a gap (the host tests draw every reachable
+    view; the fullest, screen 2 with wrapped lines, stays clear of row 22). Screen 4's step list is one
+    list (its tick and percentage rows are fixed from row 2).
+
 ## Flow map
 
 ```mermaid
@@ -123,12 +144,15 @@ Checking this Next
 
 NextZXOS 2.10a              ok
 Packages: Dragon, CoCo      ok
+
 Dragon 32/64
  v1.1 is already installed
  ROMs: Dragon 32, DragonDOS
+
 Tandy CoCo 1/2
  No previous install
  ROMs: none yet
+
 Free space                  ok
 
 ENTER continue   BREAK quit
@@ -230,7 +254,7 @@ one or two lines on what to do, then `Press any key to quit`. No choices.
 ### Screen 2n: Nothing to do
 
 "Dragon 32/64 1.2 is already installed and set up." (and the same for the
-CoCo), then `Press any key to quit`.
+CoCo, a blank line between the two), then `Press any key to quit`.
 
 ## Screen 3a: Which core
 
@@ -288,11 +312,14 @@ Fill in one machine, or both.
 
 Dragon 32
  1 BASIC ROM   d32.rom
+
 Dragon 64
  2 BASIC ROM 1 needed   not set
  3 BASIC ROM 2 needed   not set
+
 Both
  4 DragonDOS   optional not set
+
  5 Done
 ```
 * A row that is set shows only its file name; one that is not shows
@@ -507,7 +534,7 @@ Press any key to quit
 ```
 * One line per core installed, updated, repaired or set up.
 * Stopped or failed: "The install did not finish. The old core is back as
-  it was." (and the reason in one line), then `Press any key to quit`.
+  it was." (and, after a blank line, the reason in one line), then `Press any key to quit`.
 * A flashed copy of the core (a core slot): one more line, "The Next asks
   once to update the core in its slot."
 
