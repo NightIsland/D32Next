@@ -11,4 +11,8 @@ Ship INSTALL.NEX beside the two zips (no INSTALL.BAS, no txt2bas); docs for INST
 `sh tools/next/release.sh 1.2 /home/claude/bld-beb4678 /home/claude/rel-1.2`; verify; JNext run; commit pkgsums.h.
 
 ## Done
-- (update as steps finish)
+- Done and committed: package.sh/release.sh (INSTALL.NEX, no BAS), install.txt + tools/next/emu.py removed, test_install.sh = package test,
+  README/GUIDE/ISSUES, RELEASE-NOTES 1.2, docs/release-1.2-github.md, release built into /home/claude/rel-1.2, pkgsums.h committed.
+- Verified: zips (core3 tail 2,000,000 B equal to bld-beb4678, VERSION 1.2, MANIFEST OK, no ROM/INSTALL.BAS), make -C tools/installer test.
+- Running: JNext install (TEST build + nomenu.tst; release NEX stops at C1 in the stub: it reports NextZXOS 1.94), output rel12-logs/run2 (untracked).
+- To do: check run2 C: (manifest CRCs, tmp gone), final report.
