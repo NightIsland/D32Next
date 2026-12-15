@@ -46,6 +46,6 @@ installer finds them for you.
 ## Credits
 
 By Claude Opus and Ian Wellock. Reference: XRoar by Ciaran Anscomb. Beta
-testing: James Williams and Julian Brown. Thanks to Marco Kuhnel (EISENSEIL).
+testing: James Williams and Julian Brown. Thanks to Marco Kühnel (EISENSEIL).
 Also includes Greg Miller's 6809 core, the official ZX Next board files,
 PicoRV32 and ChaN's FatFs; see `RELEASE-NOTES.md`. GPLv3.
