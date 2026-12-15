@@ -13,7 +13,7 @@ static const char *const base[3] = { "C:/machines/", JDIR "/old/", JDIR "/new/" 
 #define rec ((char *)WIN_AT(jrec))
 #define pa ((char *)WIN_AT(jpa))
 #define pb ((char *)WIN_AT(jpb))
-static int isd;
+static int isd, mk;                             /* mk: C:/tmp is this run's own (made by j_begin, or a "tmp" record found) */
 
 /* the path of <name> (blank: the folder) in the core folder (0), old/ (1) or new/ (2) */
 static void jpath(char *d, int where, int core, const char *name)
@@ -44,26 +44,6 @@ int j_log(const char *verb, int core, const char *name)
     return n;
 }
 
-int j_begin(const char *ver, const char *old[2])
-{
-    int i, k, c;
-
-    for (i = 0; i < 4; i++) {                   /* old/<core> and new/<core> of each core in this run, with their parents */
-        if (!old[i & 1]) continue;
-        jpath(pa, 1 + (i >> 1), i & 1, "");
-        for (k = 3; ; k++) {
-            if (pa[k] != '/' && pa[k]) continue;
-            c = pa[k]; pa[k] = 0;
-            if (jf_first(pa, pb, &isd) < 0 && jf_mkdir(pa)) return -1;
-            pa[k] = c;
-            if (!c) break;
-        }
-    }
-    if (j_log("ver", 0, ver)) return -1;
-    for (i = 0; i < 2; i++) if (old[i] && j_log("old", i, old[i])) return -1;
-    return 0;
-}
-
 /* delete the folder in pa (length n) with everything in it: any entry, until none is left */
 static int rmtree(int n)
 {
@@ -80,11 +60,46 @@ static int rmtree(int n)
     return r < 0 || jf_rmdir(pa) ? -1 : 0;
 }
 
+/* the work folder goes (the end of every run, and a j_begin that fails), and C:/tmp with it when it is this run's own and empty */
+static void drop(void)
+{
+    strcpy(pa, JDIR);
+    rmtree(strlen(pa));
+    if (mk) jf_rmdir("C:/tmp");                 /* a failure (something else is in it) is ignored */
+}
+
+int j_begin(const char *ver, const char *old[2])
+{
+    int i, k, c;
+
+    mk = 0;
+    for (i = 0; i < 4; i++) {                   /* old/<core> and new/<core> of each core in this run, with their parents */
+        if (!old[i & 1]) continue;
+        jpath(pa, 1 + (i >> 1), i & 1, "");
+        for (k = 3; ; k++) {
+            if (pa[k] != '/' && pa[k]) continue;
+            c = pa[k]; pa[k] = 0;
+            if (jf_first(pa, pb, &isd) < 0) {
+                if (jf_mkdir(pa)) goto bad;
+                mk |= k == 6;                   /* "C:/tmp" itself did not exist */
+            }
+            pa[k] = c;
+            if (!c) break;
+        }
+    }
+    if (mk && j_log("tmp", 0, "")) goto bad;    /* first: a crash from here on still lets C3 remove C:/tmp */
+    if (j_log("ver", 0, ver)) goto bad;
+    for (i = 0; i < 2; i++) if (old[i] && j_log("old", i, old[i])) goto bad;
+    return 0;
+bad:
+    drop();                                     /* nothing was changed yet: the folders made so far go again */
+    return -1;
+}
+
 void j_finish(void)
 {
     j_log("end", 0, "");
-    strcpy(pa, JDIR);
-    rmtree(strlen(pa));
+    drop();
 }
 
 int j_recover(char jv[2][14])
@@ -94,11 +109,11 @@ int j_recover(char jv[2][14])
 
     jv[0][0] = jv[1][0] = 0;
     if (jf_first(JDIR, pb, &isd) < 0) return J_NONE_FOUND;
-    chg[0] = chg[1] = bad = 0;
+    chg[0] = chg[1] = bad = mk = 0;
     h = jf_open(JFILE, JF_UPDATE);
     if (h < 0 && jf_exists(JFILE)) return J_UNDO_FAILS;
     /* the whole records (a partial one at the end is ignored), then back from the last */
-    for (pos = 0; h >= 0 && jf_read(h, rec, RL) == RL; ) pos += RL;
+    for (pos = 0; h >= 0 && jf_read(h, rec, RL) == RL; ) { pos += RL; mk |= rec[0] == 't'; }
     while (pos && !bad) {
         pos -= RL;
         if (jf_seek(h, pos) || jf_read(h, rec, RL) != RL) { bad = 1; break; }
@@ -110,7 +125,7 @@ int j_recover(char jv[2][14])
             if (chg[c]) strcpy(jv[c], rec + 6);
             continue;
         }
-        if (rec[0] == 'v') continue;
+        if (rec[0] == 'v' || rec[0] == 't') continue;
         chg[c] = 1;
         if (rec[0] == '-') continue;                            /* undone by an earlier run */
         jpath(pa, 0, c, rec + 6);
@@ -128,7 +143,6 @@ int j_recover(char jv[2][14])
     }
     if (h >= 0) jf_close(h);
     if (bad) return J_UNDO_FAILS;
-    strcpy(pa, JDIR);
-    rmtree(strlen(pa));
+    drop();
     return chg[0] || chg[1] ? J_UNFINISHED : J_FINISHED;
 }

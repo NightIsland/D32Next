@@ -255,10 +255,11 @@ static int verify(int c, const char *cfgsame)
 /* run the work; on a stop or a failure the undo, and then the card must be as it was */
 static int run(const char *before)
 {
-    int r = work_run();
+    int pre = find("C:/tmp") >= 0, r = work_run();
     char jv[2][14];
     if (r != W_OK) {
         CHECK(j_recover(jv) != J_UNDO_FAILS);
+        CHECK((find("C:/tmp") >= 0) == pre);                  /* C:/tmp is gone after an undo only if this run made it */
         if (before) { if (strcmp(before, snapshot())) { failed++; checks++; { const char *a = before, *b = snapshot(); while (*a == *b) { a++; b++; } printf("FAIL undo left a different card (result %d, op %d, key %d)\n   before ...%.60s\n   after  ...%.60s\n", r, nops, keycalls, a, b); } } else checks++; }
     }
     return r;
@@ -280,6 +281,9 @@ int main(int argc, char **argv)
     CHECK(find("C:/tmp/d32next") < 0 && find("C:/machines/dragon/carts/A.ROM") >= 0 && find("C:/machines/dragon/tapes/T.CAS") >= 0);
     CHECK(find("C:/machines/dragon/empty.dat") >= 0 && fs[find("C:/machines/dragon/empty.dat")].size == 0 && find("C:/machines/dragon/empty2.dat") >= 0);
     CHECK(ticks == 3 && wline == 3);                         /* unpacking, installing, tidying up */
+    CHECK(find("C:/tmp") < 0);                               /* this run made C:/tmp and it is empty again */
+    setup(JOB_INSTALL, 0, NEW); add("C:/tmp", 1, 0, 0);
+    CHECK(run(0) == W_OK && find("C:/tmp") >= 0 && find("C:/tmp/d32next") < 0);     /* there before: kept */
 
     /* both cores */
     setup(JOB_INSTALL, JOB_INSTALL, NEW);

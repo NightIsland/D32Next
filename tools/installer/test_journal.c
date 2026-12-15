@@ -199,6 +199,23 @@ int main(void)
     work(0, 0); CHECK(j_log("end", 0, "") == 0);
     CHECK(j_recover(jv) == J_FINISHED); CHECK(find("C:/tmp/d32next") < 0);
 
+    /* C:/tmp: removed with the work folder only when this run made it and nothing else is in it */
+    reset(); work(0, 1);                                                /* made by the run, empty at the end: gone */
+    CHECK(find("C:/tmp") < 0);
+    reset(); add("C:/tmp", 1, 0); work(0, 1);                           /* there before: kept */
+    CHECK(find("C:/tmp") >= 0 && find("C:/tmp/d32next") < 0);
+    reset(); { const char *old[2] = { "1.1", 0 }; j_begin("1.2", old); add("C:/tmp/other.txt", 0, "o"); j_finish(); }   /* made, not empty at the end: kept */
+    CHECK(find("C:/tmp") >= 0 && find("C:/tmp/other.txt") >= 0 && find("C:/tmp/d32next") < 0);
+    reset(); work(1, 0);                                                /* the undo of the same run (BREAK, failure) */
+    CHECK(find("C:/tmp") >= 0); CHECK(j_recover(jv) == J_UNFINISHED); CHECK(find("C:/tmp") < 0);
+    reset(); add("C:/tmp", 1, 0); work(1, 0);
+    CHECK(j_recover(jv) == J_UNFINISHED); CHECK(find("C:/tmp") >= 0 && find("C:/tmp/d32next") < 0);
+    reset(); work(0, 0); add("C:/tmp/other.txt", 0, "o");               /* crash, then C3: undone, the folder gone, tmp kept (not empty) */
+    CHECK(j_recover(jv) == J_UNFINISHED); CHECK(find("C:/tmp") >= 0 && find("C:/tmp/d32next") < 0);
+    CHECK(jf_unlink("C:/tmp/other.txt") == 0);
+    reset(); work(0, 0); CHECK(j_log("end", 0, "") == 0);               /* crash between "end" and the delete: C3 still removes tmp */
+    CHECK(j_recover(jv) == J_FINISHED); CHECK(find("C:/tmp") < 0);
+
     /* round trip, Dragon update plus a CoCo new install: undo restores exactly */
     reset(); snapshot(before); work(1, 0);
     snapshot(after); CHECK(strcmp(before, after));
@@ -279,6 +296,7 @@ int main(void)
             CHECK(find("C:/tmp/d32next/journal.txt") >= 0);
             failat = 0;
             r = j_recover(jv); if (r != J_UNFINISHED) printf("n=%d second run %d\n", n, r); CHECK(r == J_UNFINISHED);
+            CHECK(find("C:/tmp") < 0);                  /* the "tmp" record survived the stop: the next run removes C:/tmp too */
         }
         snapshot(after); if (strcmp(before, after)) printf("n=%d r=%d\n%s\n%s\n", n, r, before, after); CHECK(!strcmp(before, after));
     }

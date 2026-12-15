@@ -49,7 +49,8 @@ with a short summary. Five stages, always in this order:
    It may read packages and ROM files from anywhere (the file chooser can reach
    D:), but it never changes anything on another card.
 9. **Temporary files** live only in `C:/tmp/d32next/` and are removed when
-   they are finished with (see the journal).
+   they are finished with (see the journal). `C:/tmp` itself is removed too,
+   but only if the run made it and nothing else is in it.
 
 ## Flow map
 
@@ -398,7 +399,7 @@ The steps (for each chosen core in turn):
    disk11.rom); the d32next.cfg keys are set (rom=, d64rom1=, d64rom2=,
    dos=; CoCo rom=, ext=, dos=); every other line is kept.
 4. **Tidying up**: the journal is marked finished, then `C:/tmp/d32next/`
-   is deleted.
+   is deleted, and `C:/tmp` too if this run made it and it is empty.
 
 **The journal** (`C:/tmp/d32next/journal.txt`) is written before the first
 change and updated after every single change (each file moved aside, each
@@ -422,6 +423,7 @@ a record cut short by a power failure is recognised by the file size):
 vvv c nnnnnnnnnnnnn\n      vvv = verb, c = D (Dragon) or C (CoCo), n = name, padded with spaces
 ```
 ```
+tmp D                header: C:/tmp did not exist when the run began and this run made it (only then; first record)
 ver - 1.2            header: this installer's version
 old D 1.1            header: the version the Dragon core had (- = a new install); one line per core in this run
 dir D                folder created: the core folder itself (name blank) or a folder in it
@@ -464,9 +466,21 @@ end                  finished
   `end` record counts as unfinished, so the complete install is put back
   (safe, the installer is simply run again).
 * After a successful undo, or after `end`, `C:/tmp/d32next/` is deleted
-  whole (files first, then folders). Only that folder and what is under it:
-  never `C:/tmp` itself or anything else in it. A failure of that delete is ignored:
+  whole (files first, then folders). Only that folder and what is under it
+  goes by the recursive delete: never anything else in `C:/tmp`. A failure of that delete is ignored:
   leftovers are deleted by the next start (check C3, "no journal").
+* **`C:/tmp` itself** is removed only when this run made it: `j_begin` finds
+  it missing, makes it, and writes the `tmp` record first, before `ver` (a
+  crash after that still lets C3's cleanup see it). After the delete of
+  `C:/tmp/d32next/` (finish, undo at BREAK or failure, C3 after a crash,
+  also when only `end` was written) a plain `rmdir C:/tmp` follows if the
+  journal has a `tmp` record. It fails, and `C:/tmp` stays, when anything
+  else is in it (another program's files, or a folder the user put there);
+  that failure is ignored. A `C:/tmp` that existed when the run began (empty
+  or not) is never removed. If `j_begin` itself fails, it deletes the
+  folders it made. The one gap: a crash after `mkdir C:/tmp` and before the
+  `tmp` record is written leaves an empty `C:/tmp` (harmless; C3 cannot tell
+  it from the user's own).
 * C3's line names each core that had changes undone: "Restored Dragon 32/64
   1.1" (the `old` version); a core that had no earlier version (a new
   install) gives "Restored Dragon 32/64" without a version.

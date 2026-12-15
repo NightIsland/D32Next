@@ -16,3 +16,4 @@ D. make test, release + TEST builds, walks, full Dragon install under real NextZ
 (nothing yet)
 
 ## Results
+- A done (not yet walked): journal.c `tmp` record + drop(); test_journal / test_work cases pass (journal 1253, work 44514 checks).
