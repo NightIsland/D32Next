@@ -1,5 +1,6 @@
 /* chooser.c - the file chooser (chooser.h).  One instance, in the work page (C).  GPLv3. */
 #include <string.h>
+#include <arch/zxn/esxdos.h>
 #include <ctype.h>
 #include "chooser.h"
 #include "rom.h"
@@ -149,6 +150,8 @@ static void scan_dir(void)
     jf_dclose(h);
 }
 
+static unsigned char od, dnone;
+
 void ch_open(struct choice *ct, int r)
 {
     static int h;
@@ -156,8 +159,19 @@ void ch_open(struct choice *ct, int r)
     memset(&C, 0, sizeof C);
     C.ct = ct;
     C.r = r;
-    h = jf_dopen("D:/");
-    if (h >= 0) { C.hasd = 1; jf_dclose(h); }
+    od = esx_m_getdrv();
+#asm
+    ld  a,25                ; set the default drive to D: (bits 7..3 = 3)
+    rst 8
+    defb $89
+    sbc a,a                 ; carry = no D:
+    ld  (_dnone),a
+    ld  a,(_od)
+    or  1
+    rst 8
+    defb $89
+#endasm
+    C.hasd = !dnone;
     C.nctl = C.hasd + 1;
     if (jf_cwd(C.dir) < 0) C.dir[0] = 0;
     else if (strlen(C.dir) < 40) { strcpy(C.home, C.dir); if (!C.home[3]) C.home[2] = 0; }
