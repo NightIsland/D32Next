@@ -27,10 +27,18 @@
   ui_key: `fresh` (set by ui_draw) ignores keys until all are released.
 - Held-ENTER bug REPRODUCED in JNext (ENTER pressed during the checks and held: original skips the intro screen at once; fixed build waits).
 - Full Dragon install under real NextZXOS with the first fix build: reached "Done" (Dragon 32/64 1.2 installed), 0 writes to 0x5B00-0x5FFF by our code.
-- Sizes: release .NEX 98816, BSS end 0xF065 (orig 0xEFC7), stack 3571; TEST BSS end 0xF44B: stack 2829 (< the 3072 rule; it was 3030).
+- Sizes (final): .NEX 98816 B both. Release BSS end 0xF065 (was 0xEFC7): stack 3827 B. TEST BSS end 0xF44B (was 0xF382): stack 2829 B
+  (the 3072 rule was already broken by 42 B; now 243 B). Real use: during the full Dragon install under real NextZXOS nothing wrote
+  below 0xFA00 (jds write rules, PC>=0x8000, frames 1830-40100): stack depth < 1368 B.
+- inst2 run (fix2, real NextZXOS, full Dragon install): Done screen reached; key at Done -> NextZXOS "Welcome" screen. That is how a NEX ends
+  (crt __Exit pops the loader's stack word at 0xFF58 and rets to 0 = reset); same in the original, not a crash. W5B hits: 0 during the run.
+- Real NextZXOS with a second card (jnext --sdcard2 emu/out/d2.img, MBR+FAT16 made with mformat): chooser shows "Switch to D:", D:/ lists: the
+  hasd path works too.
+- The JNext esxDOS stub answers M_GETSETDRV with an error (no D:), so under the STUB the chooser has no "Switch to D:" and its item numbers
+  shift by one (emu/walks-chooser.sh keys/README assume D:); host test_chooser covers D: (fake jf_hasd). Walk scripts not renumbered.
 ## In progress / next
-- inst2 run (fix2.NEX, emu/out/inst2.jds, log inst2.log): Done -> key -> BASIC, stack bands (STK-A..D log lines), W5B.
-- Then stub walks, commit, report.
+- walks-choices.sh (17 walks, TEST build): all ran, screens/keys as before. walks-work.sh and walks-chooser.sh not re-run (see above).
+- DONE: report to the coordinator. Not merged, not pushed.
 
 ## Pitfalls
 - JNext --load without --esxdos-stub runs the NEX directly on a warm-start NextZXOS recording (not via the Browser).
