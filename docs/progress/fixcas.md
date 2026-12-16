@@ -7,8 +7,10 @@
 4. Do not merge, push, tag, or run tools/next/release.sh.
 
 ## Design
-- Journal core letter T (index 2) = C:/dot: `dir T` (C:/dot made), `mv  T FIXCAS` (old/dot/FIXCAS), `add T FIXCAS`.
-- unzip page: the first unpacked core's zip also extracts top-level FIXCAS.DOT to new/dot/FIXCAS; steps page: install(2) after that core's install.
+- Journal core letter T (index 2) = C:/dot: `dir T`, `mv  T FIXCAS` (old/dot/FIXCAS), `add T FIXCAS`; no `old` header for it; C3 shows no line for T.
+- main (C5) notes the zip entry of FIXCAS.DOT (dotm[core] = 1+index); steps page (82) extracts it with the one-member command to new/dot/FIXCAS, then install(2). Page 81 unchanged (28 B free).
 
-## Done
-(nothing yet)
+## Done (16 Dec)
+- Code + host tests committed (journal, steps, main, flow Done line, test_journal/test_work/test_flow). Docs/credits/date/spec edited (uncommitted until walks).
+- Sizes: release BSS end 0xF104 (stack 3668 B), TEST 0xF4DA (2686 B); page 82 0x1C06; page 81 0x1FE4 (unchanged). NEX 98816 B.
+- Walks: emu/out/fixwalk.sh fresh|break (logs emu/out/fixw-*), results below.

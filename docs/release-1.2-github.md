@@ -1,5 +1,7 @@
 # D32Next 1.2
 
+Released 12 December 2026.
+
 D32Next is a Dragon 32/64 and Tandy CoCo 1/2 core for the ZX Spectrum Next
 KS3, checked cycle by cycle against the XRoar emulator. Version 1.2 follows
 1.0 and adds an installer, snapshots, fast tape loading and fixes found by
@@ -47,6 +49,6 @@ or choose them with its file chooser.
 ## Credits
 
 By Claude Opus and Ian Wellock. Reference: XRoar by Ciaran Anscomb. Beta
-testing: James Williams and Julian Brown. Thanks to Marco Kühnel (EISENSEIL).
+testing: James Williams, Julian Brown, Steve Payne and Tim Gilberts. Thanks to Marco Kühnel (EISENSEIL).
 Also includes Greg Miller's 6809 core, the official ZX Next board files,
 PicoRV32 and ChaN's FatFs; see `RELEASE-NOTES.md`. GPLv3.

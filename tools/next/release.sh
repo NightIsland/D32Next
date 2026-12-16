@@ -55,7 +55,7 @@ updates safely.
 By hand: copy the machines folder onto the root of the boot card, then your
 ROM files into machines/$c/ (GUIDE.md sections 2 and 3).
 A tape image that gives ?IO ERROR or never finishes loading: FIXCAS.DOT
-makes a copy that loads (GUIDE.md section 8).
+makes a copy that loads (INSTALL.NEX puts it in C:/dot as FIXCAS; GUIDE.md section 8).
 What is new and what is known: RELEASE-NOTES.md.
 Source code: D32Next-$ver-src.zip (core-$h/).
 EOF

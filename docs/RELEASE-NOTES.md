@@ -1,7 +1,7 @@
 # D32Next release notes
 
 **Version:** 1.2
-**Date:** December 2026
+**Date:** 12 December 2026
 
 D32Next is a Dragon 32, Dragon 64 and Tandy CoCo 2 core for the ZX
 Spectrum Next KS3. Version 1.2 follows the first public release (1.0, 30
@@ -125,8 +125,9 @@ here.
     *Use this folder* to set every ROM it recognises at once. ROMs that
     are already set are kept and not asked again.
   * It works with one zip or both, and running it again is safe.
-  * It does not install `FIXCAS.DOT`: copy it to `C:/dot` as `FIXCAS`
-    if you want the dot command (GUIDE.md sections 3 and 8).
+  * It puts `FIXCAS.DOT` in `C:/dot` as `FIXCAS` (the dot command), once
+    per run; an older `FIXCAS` there is replaced, and put back if the
+    install is stopped (GUIDE.md section 8).
 * **Separate Dragon and CoCo packages.** Each release is two zips,
   `D32Next-<version>-Dragon.zip` and `D32Next-<version>-CoCo.zip`.
 
@@ -239,7 +240,7 @@ here.
   dot command applies the same rule and gives the same bytes, ZEsarUX).
 * `INSTALL.BAS`'s Quit clears it away (`NEW`) and returns to the NextZXOS
   main menu, not the NextBASIC editor (no reset).
-* Credits: beta testers James Williams and Julian Brown.
+* Credits: beta testers James Williams, Julian Brown, Steve Payne and Tim Gilberts.
 * The source holds no ROM-derived data: the tests make their XRoar
   references, the cold-boot one included, from your own ROMs.
 
@@ -385,6 +386,7 @@ against its committed checksums).
     other checks.
   * Julian Brown: found the DragonDOS disk controller bug (sector reads
     overrunning their buffer; fixed in RC3).
+  * Steve Payne and Tim Gilberts: beta testing of 1.2.
 * **Thanks:** Marco Kühnel aka EISENSEIL, for diagnosing the bitstream
   header problem on the KS3.
 

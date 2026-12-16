@@ -425,6 +425,13 @@ The steps (for each chosen core in turn):
    d64_1.rom, d64_2.rom, ddos10.rom; CoCo bas13.rom, extbas11.rom,
    disk11.rom); the d32next.cfg keys are set (rom=, d64rom1=, d64rom2=,
    dos=; CoCo rom=, ext=, dos=); every other line is kept.
+   **FIXCAS** (once per run, with the first package that is unpacked and has
+   `FIXCAS.DOT` at the top of the zip; a ROMs-only run, and a run with nothing
+   to do, do not touch it; an update or a repair does): `FIXCAS.DOT` is
+   unpacked (CRC-32 checked) to `new/dot/FIXCAS`, `C:/dot` is made if missing
+   (`dir T`), an existing `C:/dot/FIXCAS` is moved aside (`mv  T`), then the
+   new one is moved in (`add T`). BREAK or a failure puts the old one back
+   and removes a `C:/dot` this run made (when empty).
 4. **Tidying up**: the journal is marked finished, then `C:/tmp/d32next/`
    is deleted, and `C:/tmp` too if this run made it and it is empty.
 
@@ -447,22 +454,29 @@ record exactly 20 bytes** (so the undo can read it backwards by seeking, and
 a record cut short by a power failure is recognised by the file size):
 
 ```
-vvv c nnnnnnnnnnnnn\n      vvv = verb, c = D (Dragon) or C (CoCo), n = name, padded with spaces
+vvv c nnnnnnnnnnnnn\n      vvv = verb, c = D (Dragon), C (CoCo) or T (C:/dot, FIXCAS), n = name, padded with spaces
 ```
 ```
 tmp D                header: C:/tmp did not exist when the run began and this run made it (only then; first record)
 ver - 1.2            header: this installer's version
 old D 1.1            header: the version the Dragon core had (- = a new install); one line per core in this run
 dir D                folder created: the core folder itself (name blank) or a folder in it
+dir T                C:/dot created by this run (name blank; undone if empty)
 mv  D d32.rom        file moved aside: machines/<core>/<name> -> tmp/d32next/old/<core>/<name>
 add D core3.bit      file added: moved from tmp/d32next/new/<core>/<name> into machines/<core>/
+mv  T FIXCAS         the user's C:/dot/FIXCAS moved aside to tmp/d32next/old/dot/FIXCAS
+add T FIXCAS         FIXCAS added: moved from tmp/d32next/new/dot/FIXCAS into C:/dot/
 rom D d32.rom        ROM copied into machines/<core>/
 cfg D d32next.cfg    d32next.cfg written (an old one was moved aside first, with its own mv record: a rename, never a copy)
 end                  finished
 ```
 * Names are files or folders directly in the core folder (8.3, at most 13
   characters). The paths are always `C:/machines/<core>/<name>` (dragon,
-  coco) and `C:/tmp/d32next/old/<core>/<name>`.
+  coco) and `C:/tmp/d32next/old/<core>/<name>`. The core letter `T` is the
+  dot command folder: its names are in `C:/dot/` (the only one is `FIXCAS`),
+  moved aside to `C:/tmp/d32next/old/dot/`; it has no `old` header record
+  (it has no version) and C3 shows no line for it (a run that changed only
+  C:/dot is undone silently).
 * **Write ahead:** the record is appended (open, write, close = flushed)
   *before* the change it names. A record whose change did not happen is
   harmless, because every undo step accepts "already as it should be".
@@ -532,7 +546,8 @@ choose Dragon 32/64.
 
 Press any key to quit
 ```
-* One line per core installed, updated, repaired or set up.
+* One line per core installed, updated, repaired or set up; "FIXCAS is in
+  C:/dot." follows when a package was unpacked (not for a ROMs-only run).
 * Stopped or failed: "The install did not finish. The old core is back as
   it was." (and, after a blank line, the reason in one line), then `Press any key to quit`.
 * A flashed copy of the core (a core slot): one more line, "The Next asks
@@ -661,6 +676,11 @@ Slot 3 (0x6000-0x7FFF) is the one swappable slot; the .NEX carries banks 40-43 (
   (Writes were fine; journal.c rec[0] and main.c iobuf[k] of the C-stage code were affected.)
 * **Weighed and rejected:** window = the output file (a seek and read through FAT per far match); CRC read back after
   writing.
+
+* **FIXCAS (fixcas, 16 Dec):** page 81 was 28 B from full, so its code is unchanged: check C5 (main, always mapped) notes the
+  central directory entry of `FIXCAS.DOT` (`dotm[core]`, 1 + index, 0 = none) while it reads the directory, and the steps page
+  extracts that entry with the existing one-member command. Page 82 grew by 333 B (0x1AB9 -> 0x1C06, of 0x2000); BSS end 0xF104
+  (release, stack 3668 B), 0xF4DA (TEST, stack 2686 B).
 
 ### Settled while building the work stage (inst12w, 14 Dec)
 * No install.log. A package folder (carts, disks, tapes) missing in the core folder goes whole with one `add` record

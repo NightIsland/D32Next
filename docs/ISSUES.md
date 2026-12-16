@@ -1703,6 +1703,4 @@ Known limits of the new installer:
 * It writes only to C: (the card the Next started from) and needs a
   `machines` folder there. The old installer's "install on the other card"
   and "Tidy" are gone.
-* It does not install `FIXCAS.DOT` as a dot command; copy it to `C:/dot`
-  (as `FIXCAS`) by hand if wanted (GUIDE.md section 8).
 * It writes no `install.log`.

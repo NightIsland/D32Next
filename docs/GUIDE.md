@@ -59,7 +59,7 @@ There are two zips, `D32Next-<version>-Dragon.zip` and
 comes `INSTALL.NEX`, the installer (section 3); it is never inside a zip.
 Each core folder also holds `VERSION.TXT` (the version) and
 `MANIFEST.TXT` (every file with its size and CRC-32, which the installer
-checks). Each zip also has `FIXCAS.DOT`, a tape fixer (section 8).
+checks). Each zip also has `FIXCAS.DOT`, a tape fixer that `INSTALL.NEX` puts in `C:/dot` (section 8).
 
 **Not included:** no ROMs and no disk images. The Dragon and CoCo BASIC
 ROMs and the disk operating systems (DragonDOS, RS-DOS) are still under
@@ -204,8 +204,8 @@ again is always safe: with the same version already installed and
 complete it says there is nothing to do (it sets up ROMs only if a machine
 has none yet), and a damaged core folder is repaired.
 
-`INSTALL.NEX` does not install `FIXCAS.DOT` (section 8); copy it yourself
-if you want the dot command.
+`INSTALL.NEX` also puts `FIXCAS.DOT` in `C:/dot` as `FIXCAS` (section 8),
+replacing an older one there; a run that only sets up ROMs leaves it alone.
 
 Instead of copying your ROMs, you can leave them on the other card and
 choose them in the core's ROM page (section 10). Copying them is better:
@@ -587,7 +587,7 @@ because two things a real recording has are missing:
 
 `FIXCAS.DOT`, in the root of each zip, makes a copy that loads. Open it
 in the Browser: the Browser's file list appears; choose the tape and press
-Enter (Space cancels). Or, once you have copied it to `C:/dot` as `FIXCAS`
+Enter (Space cancels). Or, once `INSTALL.NEX` has put it in `C:/dot` as `FIXCAS`
 (no extension), type `.fixcas GAME.CAS` in the folder holding the tape. It
 writes `GAME-fix.cas` next to the original, which it leaves alone: leaders shorter than 256 sync bytes are lengthened
 to 256 (a real `CSAVE` writes about 230), an end byte is added, and every
