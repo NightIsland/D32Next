@@ -14,3 +14,6 @@
 - Code + host tests committed (journal, steps, main, flow Done line, test_journal/test_work/test_flow). Docs/credits/date/spec edited (uncommitted until walks).
 - Sizes: release BSS end 0xF104 (stack 3668 B), TEST 0xF4DA (2686 B); page 82 0x1C06; page 81 0x1FE4 (unchanged). NEX 98816 B.
 - Walks: emu/out/fixwalk.sh fresh|break (logs emu/out/fixw-*), results below.
+- Walks (JNext stub, WRITABLE, TEST build, nomenu.tst, rel-1.2 Dragon zip + rom-all): fresh install: manifest ok, C:/dot/FIXCAS == zip's FIXCAS.DOT, tmp gone, Done shows "FIXCAS is in C:/dot.".
+  BREAK-Yes with a user C:/dot/FIXCAS + OTHER (BREAK ~540 frames after the work started, i.e. after the ~285-frame FIXCAS extract): old FIXCAS content back, OTHER kept, no core, tmp gone. emu/out/fixwalk.sh, logs emu/out/fixw-*.
+- make test all green (work 136005 checks, journal 1540, flow 1455342).
