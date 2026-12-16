@@ -121,6 +121,7 @@ int main(void)
     setup(); in.journal = J_FINISHED; flow_init(&f, &in, &ch); keys("e"); SCR("2"); HASNOT("Restored");
     setup(); in.journal = J_UNFINISHED; strcpy(in.jver[0], "1.1"); flow_init(&f, &in, &ch); keys("e"); SCR("2"); HAS("Restored Dragon 32/64 1.1   ok"); HASNOT("Restored Tandy");
     setup(); in.journal = J_UNFINISHED; strcpy(in.jver[0], "1.1"); strcpy(in.jver[1], "-"); flow_init(&f, &in, &ch); keys("e"); HAS("Restored Dragon 32/64 1.1   ok"); HAS("Restored Tandy CoCo 1/2     ok");
+    setup(); in.journal = J_UNFINISHED; in.jver[0][0] = in.jver[1][0] = 0; flow_init(&f, &in, &ch); keys("e"); HASNOT("Restored");     /* only C:/dot (FIXCAS) was undone: no core line, no garbage */
     setup(); in.journal = J_UNDO_FAILS; flow_init(&f, &in, &ch); keys("e"); SCR("2s"); HAS("could not be undone"); HAS("journal.txt"); HASNOT("Packages");
     /* C4 */
     setup(); in.pkg[1] = P_NONE; flow_init(&f, &in, &ch); keys("e"); SCR("2"); HAS("Package: Dragon"); HASNOT("Tandy CoCo");
@@ -393,11 +394,11 @@ int main(void)
     setup(); keys("ee1"); SCR("4"); HAS("Installing"); HAS("Unpacking Dragon 32/64"); HAS("Installing the core"); HAS("Tidying up"); HAS("Setting up ROM files");
     setup(); keys("ee1"); keys("d"); SCR("4");                                  /* no way back once the work started */
     setup(); in.inst[0] = I_SAME_OK; memset(in.rom, 0, sizeof in.rom); memcpy(ch.kept, in.rom, R_COUNT); flow_init(&f, &in, &ch); keys("ee115"); SCR("4"); HAS("Setting up ROM files"); HASNOT("Unpacking Dragon");
-    setup(); keys("ee1D"); SCR("5"); HAS("Done"); HAS("Dragon 32/64 1.2 installed."); HAS("ROM files: Dragon 32, DragonDOS."); HAS("Next: open the Cores menu and choose Dragon 32/64.");
+    setup(); keys("ee1D"); SCR("5"); HAS("Done"); HAS("Dragon 32/64 1.2 installed."); HAS("ROM files: Dragon 32, DragonDOS."); HAS("FIXCAS is in C:/dot."); HAS("Next: open the Cores menu and choose Dragon 32/64.");
     setup(); in.inst[0] = I_OLDER; flow_init(&f, &in, &ch); keys("ee1D"); HAS("Dragon 32/64 updated to 1.2.");
     setup(); in.inst[0] = I_SAME_DIFFERS; flow_init(&f, &in, &ch); keys("ee1D"); HAS("Dragon 32/64 1.2 repaired.");
     setup(); keys("ee3D"); HAS("Tandy CoCo 1/2 1.2 installed."); HAS("choose the core.");
-    setup(); in.inst[0] = I_SAME_OK; memset(in.rom, 0, sizeof in.rom); memcpy(ch.kept, in.rom, R_COUNT); flow_init(&f, &in, &ch); keys("ee115D"); HAS("Dragon 32/64 ROM files set up.");
+    setup(); in.inst[0] = I_SAME_OK; memset(in.rom, 0, sizeof in.rom); memcpy(ch.kept, in.rom, R_COUNT); flow_init(&f, &in, &ch); keys("ee115D"); HAS("Dragon 32/64 ROM files set up."); HASNOT("FIXCAS");
     keys("a"); SCR("quit");
     setup(); keys("ee1b"); SCR("stop?"); HAS("Stop, and put the old core back?"); MENU("1 Yes|2 No"); BAR(1);   /* BREAK */
     keys("2"); SCR("4"); keys("D"); SCR("5"); HAS("Dragon 32/64 1.2 installed.");                                   /* No: the work goes on */

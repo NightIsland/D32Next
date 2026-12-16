@@ -440,9 +440,10 @@ void flow_view(const struct flow *f, struct view *v)
     case S_SUMMARY:
         strcpy(V.title, F.outcome == O_OK ? "Done" : "Not finished");
         if (F.outcome == O_OK) {
-            for (c = 0, k = 0; c < 2; c++) {
+            for (c = 0, k = 0, n = 0; c < 2; c++) {
                 if (!CH.job[c]) continue;
                 k++;
+                n |= CH.job[c] != JOB_ROMS;
                 strcat(b, cname[c]);
                 switch (CH.job[c]) {
                 case JOB_INSTALL: strcat(b, " \1 installed.\n"); break;
@@ -451,6 +452,7 @@ void flow_view(const struct flow *f, struct view *v)
                 default: strcat(b, " ROM files set up.\n");
                 }
             }
+            if (n) strcat(b, "FIXCAS is in C:/dot.\n");        /* the unpacked package's FIXCAS.DOT */
             t = b + strlen(b);
             for (c = 0; c < 2; c++) {
                 if (!CH.job[c]) continue;

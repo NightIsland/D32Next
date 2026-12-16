@@ -46,6 +46,7 @@ extern unsigned char jf_failall;
 static unsigned dosver;
 static unsigned char mmu3;
 unsigned char wline;     /* the work: lines of screen 4 done (work.h) */
+unsigned dotm[2];        /* each package's FIXCAS.DOT: 1 + its entry in the zip's directory, 0 = none (read in C5; steps.c) */
 
 #ifdef TEST
 static int romov;                /* the scenario set the ROMs (roms=): C7 is skipped */
@@ -274,6 +275,7 @@ dosver_esx:
                     if (nl > 60) continue;
                     esx_f_read(fh, path + 3, nl);
                     path[3 + nl] = 0;
+                    if (!pass && !strcmp(path + 3, "FIXCAS.DOT")) dotm[i] = j + 1;
                     if (strncmp(path + 3, q, pl) || !path[3 + pl] || strchr(path + 3 + pl, '/') ||
                         !strcmp(path + 3 + pl, "d32next.cfg")) continue;
                     if (!pass) { ptotal += zsz; continue; }

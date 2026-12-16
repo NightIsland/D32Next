@@ -15,6 +15,7 @@ struct ustate umem_u;
 struct sstate umem_s;
 struct win win_mem;
 unsigned char wline;
+unsigned dotm[2];
 const char *const rom_file[R_COUNT] = { "d32.rom", "d64_1.rom", "d64_2.rom", "ddos10.rom", "bas13.rom", "extbas11.rom", "disk11.rom" };
 
 #define NF 400
@@ -191,6 +192,19 @@ static void reset(void)
     memset(&umem_u, 0, sizeof umem_u); memset(&umem_s, 0, sizeof umem_s);
 }
 
+/* what main reads in C5: 1 + the central directory entry of FIXCAS.DOT in the zip at path (0 = none) */
+static unsigned dotidx(const char *path)
+{
+    unsigned char *d = fs[find(path)].data, *e;
+    long n = fs[find(path)].size;
+    unsigned i, ne = d[n - 12] | d[n - 11] << 8;
+
+    e = d + (d[n - 6] | d[n - 5] << 8 | d[n - 4] << 16);
+    for (i = 0; i < ne; i++, e += 46 + (e[28] | e[29] << 8) + (e[30] | e[31] << 8) + (e[32] | e[33] << 8))
+        if (e[28] == 10 && !memcmp(e + 46, "FIXCAS.DOT", 10)) return i + 1;
+    return 0;
+}
+
 /* the packages beside INSTALL.NEX, the ROM files, and what the order says */
 enum { NEW, OLD };
 static void setup(int dragon, int coco, int state)
@@ -200,6 +214,7 @@ static void setup(int dragon, int coco, int state)
     reset();
     sprintf(p, "%s/D32Next-1.2-Dragon.zip", tz); loadhost("C:/start/D32Next-1.2-Dragon.zip", p);
     sprintf(p, "%s/D32Next-1.2-CoCo.zip", tz); loadhost("C:/start/D32Next-1.2-CoCo.zip", p);
+    dotm[0] = dotidx("C:/start/D32Next-1.2-Dragon.zip"); dotm[1] = dotidx("C:/start/D32Next-1.2-CoCo.zip");
     sprintf(p, "%s/roms.zip", tz); loadhost("C:/start/ROMS.ZIP", p);
     sprintf(p, "%s/rom/d32.rom", tz); loadhost("C:/start/D32.ROM", p);
     sprintf(p, "%s/rom/ddos10.rom", tz); loadhost("C:/start/ddos10.rom", p);
@@ -302,7 +317,7 @@ int main(int argc, char **argv)
     CHECK(find("C:/tmp/d32next") < 0 && find("C:/machines/dragon/carts/A.ROM") >= 0 && find("C:/machines/dragon/tapes/T.CAS") >= 0);
     CHECK(find("C:/machines/dragon/empty.dat") >= 0 && fs[find("C:/machines/dragon/empty.dat")].size == 0 && find("C:/machines/dragon/empty2.dat") >= 0);
     CHECK(ticks == 3 && wline == 3);                         /* unpacking, installing, tidying up */
-    CHECK(fixcas() && find("C:/dot") >= 0);                  /* FIXCAS.DOT of the package: C:/dot made, FIXCAS in it */
+    CHECK(dotm[0] == 2 && fixcas() && find("C:/dot") >= 0);                  /* FIXCAS.DOT of the package: C:/dot made, FIXCAS in it */
     CHECK(find("C:/tmp") < 0);                               /* this run made C:/tmp and it is empty again */
     setup(JOB_INSTALL, 0, NEW); add("C:/tmp", 1, 0, 0);
     CHECK(run(0) == W_OK && find("C:/tmp") >= 0 && find("C:/tmp/d32next") < 0);     /* there before: kept */
@@ -463,6 +478,7 @@ int main(int argc, char **argv)
         loadhost("C:/start/real-D.zip", "/home/claude/inst-pkg/D32Next-1.2-test-Dragon.zip");
         loadhost("C:/start/real-C.zip", "/home/claude/inst-pkg/D32Next-1.2-test-CoCo.zip");
         strcpy(ORDER.str[3], "C:/start/real-D.zip"); strcpy(ORDER.str[4], "C:/start/real-C.zip");
+        dotm[0] = dotidx("C:/start/real-D.zip"); dotm[1] = dotidx("C:/start/real-C.zip");
         CHECK(run(0) == W_OK);
         CHECK(verify(0, 0) && verify(1, 0));
         CHECK(find("C:/machines/dragon/carts/TESTAUTO.ROM") >= 0 && find("C:/machines/coco/tapes/TESTMC.CAS") >= 0);

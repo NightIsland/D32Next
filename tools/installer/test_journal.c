@@ -354,6 +354,7 @@ int main(void)
         CHECK(strstr((char *)fs[find("C:/tmp/d32next/journal.txt")].data, "dir T ") != 0 || k > 0);
         CHECK(strstr((char *)fs[find("C:/tmp/d32next/journal.txt")].data, "mv  T FIXCAS") != 0 || k < 2);
         CHECK(strstr((char *)fs[find("C:/tmp/d32next/journal.txt")].data, "add T FIXCAS") != 0);
+        CHECK(!strstr((char *)fs[find("C:/tmp/d32next/journal.txt")].data, "old T") && strstr((char *)fs[find("C:/tmp/d32next/journal.txt")].data, "old D 1.1"));   /* old records for cores 0/1 only */
         snapshot(after); CHECK(strcmp(before, after));
         CHECK(j_recover(jv) == J_UNFINISHED);
         snapshot(after); CHECK(!strcmp(before, after)); CHECK((find("C:/dot") >= 0) == (k > 0));

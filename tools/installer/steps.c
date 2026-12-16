@@ -27,6 +27,7 @@ extern const char *pkg_name[2];             /* main's (always mapped) */
 #else
 #define ZIP(c) ORD.str[3 + c]
 #endif
+extern unsigned dotm[2];                    /* main's (a host test's): 1 + the central directory entry of the zip's FIXCAS.DOT, 0 = none */
 #define SO SWV(unsigned, o)
 #define SBRK SWV(unsigned char, brk)
 
@@ -211,17 +212,22 @@ int work_run(void)
     SBRK = 0; wline = 0;
     for (c = 0, anyrom = 0; c < R_COUNT; c++) anyrom |= ORD.ch.use[c] && !ORD.ch.kept[c];
     for (c = 0; c < 2; c++) old[c] = ORD.ch.job[c] ? OLD(c) : 0;
-    for (c = 0, dot = 0; c < 2; c++) dot |= ORD.ch.job[c] && ORD.ch.job[c] != JOB_ROMS;    /* FIXCAS goes in when a package is unpacked: from the first one */
-    old[2] = dot ? "" : 0;
+    for (c = 0, dot = 0; c < 2; c++) dot |= ORD.ch.job[c] && ORD.ch.job[c] != JOB_ROMS && dotm[c];     /* FIXCAS goes in when a package is unpacked: from the first one that has it */
+    old[2] = 0;
+    if (dot) old[2] = "";
     rc = j_begin(VER, old);
     for (c = 0; c < 2 && !rc; c++) {
         j = ORD.ch.job[c];
         if (!j || j == JOB_ROMS) continue;
-        rc = uz_call(c, 0xFFFF, ZIP(c), dot ? "x" : "");        /* dest "x": this zip's FIXCAS.DOT goes to new/dot/FIXCAS too */
+        if (dot && dotm[c]) {
+            dot = 0;
+            pth(P1, 2, 2, "FIXCAS");
+            rc = uz_call(c, dotm[c] - 1, ZIP(c), P1);
+            if (!rc) rc = install(2);
+        }
+        if (!rc) rc = uz_call(c, 0xFFFF, ZIP(c), "");
         if (rc == -2) SBRK = 1;
         if (!rc) { ui_tick(2 + wline); wline++; rc = install(c); }
-        if (!rc && dot) rc = install(2);
-        dot = 0;
         if (!rc) { ui_tick(2 + wline); wline++; }
     }
     if (!rc && anyrom) {
