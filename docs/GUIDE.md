@@ -242,6 +242,11 @@ Start the core from the Next:
    `d32_dragon` and `d32_coco` (one per folder, so both can be flashed
    side by side).
 
+   **Firmware 1.48 and later** (TBBLUE.FW) also reads the version in the core
+   file (1.02.01 for release 1.2.1), so it shows whether a core file is an
+   update to the one flashed, and a flashed core no longer needs its
+   `core3.bit` on the card.
+
 **Updating from 1.0-RC1.** The RC1 bitstreams had a long header that the
 Next firmware does not accept, and all four were called `ks3_top`, so they
 did not survive flashing. Copy the new `machines` folders over the old ones

@@ -203,11 +203,14 @@ older):
 | no folder, or a folder without core.cfg | `No previous install` | install (the user's files in the folder are kept) |
 | an older version | `v1.1 is already installed` | update |
 | this version, files match the package | `v1.2 is already installed` | nothing (ROMs only, if a machine has none) |
-| this version, a core file differs or is missing | `v1.2 is installed: repair` | repair (as an update) |
+| this version, a core file differs or is missing (`core3.bit` may be missing) | `v1.2 is installed: repair` | repair (as an update) |
 | a newer version | `v1.3 is already installed and newer` (wrapped) | ask (screen 3b) |
 
 The "files match" test compares the installed core files with the CRCs in
-the package's manifest.
+the package's manifest. A missing `core3.bit` is not damage: with
+TBBLUE.FW 1.48 a flashed core needs no `core3.bit` on the card, so the folder
+still counts as matching. A `core3.bit` that is present but differs is damage
+(repair), and an update or a new install installs it as always.
 
 **C6. Free space on C:** for each core with a job: the unpacked package
 plus 64 KiB.
@@ -681,6 +684,13 @@ Slot 3 (0x6000-0x7FFF) is the one swappable slot; the .NEX carries banks 40-43 (
   central directory entry of `FIXCAS.DOT` (`dotm[core]`, 1 + index, 0 = none) while it reads the directory, and the steps page
   extracts that entry with the existing one-member command. Page 82 grew by 333 B (0x1AB9 -> 0x1C06, of 0x2000); BSS end 0xF104
   (release, stack 3668 B), 0xF4DA (TEST, stack 2686 B).
+
+### Settled for 1.2.1 (rel121, 20 Dec)
+* **Missing core3.bit is not damage** (TBBLUE.FW 1.48: extra cores are version-checked through the .bit header UserID, and a
+  flashed core no longer needs its core3.bit in the machine folder). main.c's same-version check skips a core3.bit that
+  cannot be opened; a present one is compared as before. Cost: 30 B of main code (release BSS end 0xF261 -> 0xF27F).
+* Version "1.2.1" needs no code: the version text comes from the package name up to the first character that is not a digit
+  or a dot (ver[8] holds 5 + NUL), VERSION.TXT is compared part by part (1.2 < 1.2.1), and the screens only paste the text.
 
 ### Settled while building the work stage (inst12w, 14 Dec)
 * No install.log. A package folder (carts, disks, tapes) missing in the core folder goes whole with one `add` record

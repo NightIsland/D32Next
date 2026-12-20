@@ -1,11 +1,12 @@
 # D32Next release notes
 
-**Version:** 1.2
-**Date:** 12 December 2026
+**Version:** 1.2.1
+**Date:** 20 December 2026
 
 D32Next is a Dragon 32, Dragon 64 and Tandy CoCo 2 core for the ZX
-Spectrum Next KS3. Version 1.2 follows the first public release (1.0, 30
-November 2026); what is new is under "Changes in 1.2". How to install and
+Spectrum Next KS3. Version 1.2.1 follows 1.2 (12 December 2026) and the first public release
+(1.0, 30 November 2026); what is new is under "Changes in 1.2.1" and
+"Changes in 1.2". How to install and
 use it: [GUIDE.md](GUIDE.md).
 
 ## Headline features
@@ -96,6 +97,18 @@ there is hardware evidence otherwise.
   the boot card.
 * An SD card formatted FAT12, FAT16 or FAT32. A second card in the External
   slot is optional (needed for New disk and New tape).
+
+## Changes in 1.2.1
+
+Released 20 December 2026. The cores are the same as in 1.2.
+
+* **Core files carry their version** (1.02.01) for Next firmware (TBBLUE.FW)
+  1.48 and later, so the firmware can tell whether a core file is an update
+  to the one you have flashed.
+* **A flashed core no longer needs `core3.bit` on the card** (firmware 1.48
+  and later). The installer no longer offers a repair when it is missing.
+* **Installing over 1.2 is a quick update:** run the new `INSTALL.NEX` with
+  the 1.2.1 zips.
 
 ## Changes in 1.2
 

@@ -146,6 +146,11 @@ int main(void)
     setup(); strcpy(in.ver, "2.0"); strcpy(in.instver[0], "9.9"); in.inst[0] = I_NEWER; flow_init(&f, &in, &ch); SCR("1"); HAS("D32Next 2.0 installer"); keys("e"); HAS(" v9.9 is already installed and newer"); keys("ee1"); SCR("3b"); HAS("v9.9 of Dragon 32/64 is already installed. Replace it with v2.0?"); MENU("1 Yes, replace it|2 No, keep v9.9");
     setup(); strcpy(in.ver, "2.0"); in.inst[0] = I_SAME_DIFFERS; in.inst[1] = I_SAME_OK; memcpy(ch.kept, in.rom, R_COUNT); flow_init(&f, &in, &ch); keys("e"); HAS(" v2.0 is installed: repair"); HAS(" v2.0 is already installed"); keys("ee"); SCR("4"); keys("D"); HAS("Dragon 32/64 2.0 repaired.");
     setup(); strcpy(in.instver[0], "1.0"); in.inst[0] = I_OLDER; flow_init(&f, &in, &ch); keys("e"); HAS(" v1.0 is already installed"); keys("e"); MENU("1 Dragon 32/64      update 1.0|2 Tandy CoCo 1/2    new|3 Both");
+    /* 1.2 -> 1.2.1: a three-part version on every screen that shows it */
+    setup(); strcpy(in.ver, "1.2.1"); strcpy(in.instver[0], "1.2"); in.inst[0] = I_OLDER; flow_init(&f, &in, &ch); SCR("1"); HAS("D32Next 1.2.1 installer"); keys("e"); HAS(" v1.2 is already installed"); keys("e"); MENU("1 Dragon 32/64      update 1.2|2 Tandy CoCo 1/2    new|3 Both"); keys("1"); SCR("4"); HAS("Unpacking Dragon"); keys("D"); HAS("Dragon 32/64 updated to 1.2.1.");
+    setup(); strcpy(in.ver, "1.2.1"); in.inst[0] = I_SAME_OK; flow_init(&f, &in, &ch); keys("e"); HAS(" v1.2.1 is already installed");
+    setup(); strcpy(in.ver, "1.2.1"); in.inst[0] = I_SAME_DIFFERS; flow_init(&f, &in, &ch); keys("e"); HAS(" v1.2.1 is installed: repair");
+    setup(); strcpy(in.ver, "1.2.1"); strcpy(in.instver[0], "1.2.2"); in.inst[0] = I_NEWER; flow_init(&f, &in, &ch); keys("e"); HAS(" v1.2.2 is already installed and newer"); keys("ee1"); SCR("3b"); HAS("Replace it with v1.2.1?");
     setup(); in.space = SP_COCO; in.inst[0] = I_SAME_OK; memcpy(ch.kept, in.rom, R_COUNT); flow_init(&f, &in, &ch); keys("e"); HAS("Free space                  ok"); /* only one core unpacks */
     /* C7: the ROM lines */
     setup(); in.rom[R_DDOS] = 0; in.rom[R_D64A] = in.rom[R_D64B] = 1; in.rom[R_EXT] = 1; flow_init(&f, &in, &ch); keys("e");

@@ -281,7 +281,7 @@ dosver_esx:
                     if (!pass) { ptotal += zsz; continue; }
                     errno = 0;
                     dh = esx_f_open(path, ESX_MODE_OPEN_EXIST | ESX_MODE_READ);
-                    if (errno) { in.inst[i] = I_SAME_DIFFERS; break; }
+                    if (errno) { if (strcmp(path + 3 + pl, "core3.bit")) in.inst[i] = I_SAME_DIFFERS; continue; }   /* TBBLUE.FW 1.48+: a flashed core needs no core3.bit */
                     esx_f_fstat(dh, &sf);
                     crc = 0;
                     if (sf.size != zsz) in.inst[i] = I_SAME_DIFFERS;
