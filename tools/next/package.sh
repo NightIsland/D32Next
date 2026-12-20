@@ -60,7 +60,7 @@ crc() { python3 -c 'import sys, zlib; print("%08X" % zlib.crc32(open(sys.argv[1]
 # a short header and files a core under the design name in field a.  cores()
 # writes $d/core3.bit (26.11 firmware, KS3; no core.bit or core2.bit: an older
 # board, issue 2/3/4, must never be offered a KS3 bitstream) with the short header:
-# a = "d32_DIR;UserID=0XFFFFFFFF", Vivado's b/c/d, the payload unchanged; then
+# a = "d32_DIR;UserID=<version, see below>", Vivado's b/c/d, the payload unchanged; then
 # checks every core in OUTDIR: sync word in the first 512 bytes, a unique
 # d32_ name per folder, the new payload identical to Vivado's.
 cores() {
@@ -75,7 +75,14 @@ def parse(b):
     return f, b[p+5:]
 src, d = sys.argv[1:]
 f, data = parse(open(src, 'rb').read())
-f['a'] = b'd32_%s;UserID=0XFFFFFFFF\0' % os.path.basename(d).encode()
+# TBBLUE.FW 1.48+ reads the core's version from the UserID (Phoebus, corever
+# 1.1): two decimal digits per group, so 1.2 = 01020000 (shown 1.02.00) and
+# 1.10 = 01100000; anything but a plain release version (dev, 1.2-test) stays
+# 0XFFFFFFFF, "no version".  Keep the d32_ design names: the firmware matches
+# a core file to a flashed core by its design name.
+v = os.environ.get('VERSION', '').split('.')
+uid = ''.join('%02d' % int(g) for g in v + ['0'] * (4 - len(v))) if 1 <= len(v) <= 4 and all(g.isdigit() and len(g) <= 2 for g in v) else '0XFFFFFFFF'
+f['a'] = b'd32_%s;UserID=%s\0' % (os.path.basename(d).encode(), uid.encode())
 hdr = pre + b''.join(k.encode() + len(v).to_bytes(2, 'big') + v for k, v in sorted(f.items()))
 open(os.path.join(d, 'core3.bit'), 'wb').write(hdr + b'e' + len(data).to_bytes(4, 'big') + data)
 seen = {}
