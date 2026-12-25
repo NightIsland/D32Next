@@ -1,4 +1,4 @@
-// con.h - debug console (helper CON register; sim/board prints it)
+// console.h - debug console (helper CON register; sim/board prints it)
 #pragma once
 #include <stdint.h>
 void con_putc(char c);

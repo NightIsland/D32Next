@@ -27,6 +27,12 @@ set -e
 [ $# = 3 ] || { sed -n "2,25p" "$0"; exit 2; }
 ver=$1; bld=$2; out=$(mkdir -p "$3" && cd "$3" && pwd)
 root=$(cd "$(dirname "$0")/../.." && pwd)
+# every tracked name must check out on Windows and macOS too (25 Dec: fw/con.c broke
+# Git for Windows clones: CON, PRN, AUX, NUL, COM1-9, LPT1-9 are reserved names there)
+bad=$(git -C "$root" ls-files | grep -i -E '(^|/)(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.[^/]*)?$|[:*?"<>|\\]|[. ]$' || true)
+[ -z "$bad" ] || { echo "release: names that Windows can't check out: $bad" >&2; exit 1; }
+dup=$(git -C "$root" ls-files | tr 'A-Z' 'a-z' | sort | uniq -d)
+[ -z "$dup" ] || { echo "release: names that differ only in case: $dup" >&2; exit 1; }
 h=$(git -C "$root" rev-parse --short HEAD)
 git -C "$root" diff --quiet HEAD || echo "warning: uncommitted changes are not in the source zip (HEAD $h)" >&2
 

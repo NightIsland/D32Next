@@ -63,7 +63,7 @@
 #include "blockdev.h"
 #include "board_cfg.h"
 #include "osd.h"
-#include "con.h"
+#include "console.h"
 #include "hw.h"
 #include "mon.h"
 #include <string.h>

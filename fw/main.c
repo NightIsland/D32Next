@@ -9,7 +9,7 @@
 #include "blockdev.h"
 #include "menu.h"
 #include "media.h"
-#include "con.h"
+#include "console.h"
 #include "sd.h"
 #include "mon.h"
 #include "build_id.h"

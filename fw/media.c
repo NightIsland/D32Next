@@ -48,7 +48,7 @@
 #include "blockdev.h"
 #include "board_cfg.h"
 #include "hw.h"
-#include "con.h"
+#include "console.h"
 #include "caswr.h"
 #include "mon.h"
 #include <string.h>

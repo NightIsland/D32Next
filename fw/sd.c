@@ -5,7 +5,7 @@
 #include "sd.h"
 #include "hw.h"
 #include "board_cfg.h"
-#include "con.h"
+#include "console.h"
 
 static uint8_t sd_type[2];          // 0 none, 1 SDSC, 2 SDHC (block address)
 static uint8_t cur_div = SD_DIV_SLOW;
