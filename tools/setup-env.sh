@@ -20,7 +20,7 @@
 # dosfstools; gcc-riscv64-unknown-elf 13.2 + picolibc for fw/), GitHub
 # (lwtools, ToolShed, NitrOS-9 at the commits tools/os9l2/build.sh names), npm (txt2bas 1.22.3).
 # Idempotent: what exists is kept (delete a directory to rebuild it).
-#   sh tools/setup-env.sh snapshot OUTDIR
+#   sh tools/setup-env.sh snapshot OUTDIR [public]
 # writes OUTDIR/ws.tgz.00, .01, ... (20 MiB each: device_commit_files takes
 # at most 25 MB per staged file) + SHA256SUMS: a tar of
 # ref/ (with ref/debs, the apt packages verilator/yosys came from),
@@ -37,7 +37,12 @@ export D32_REF=$REF
 case $1 in
 snapshot)
 	O=$(mkdir -p "$2" && cd "$2" && pwd); rm -f "$O"/ws.tgz.* "$O/SHA256SUMS"
-	tar -C /home/claude -czf - ref gatecache.txt d32next/roms | split -b 20M -d - "$O/ws.tgz."
+	# "public" (for other developers, 26 Dec): no ROMs, no commercial disk images,
+	# no other people's cores; they supply their own ROMs (names and CRCs above)
+	if [ "${3:-}" = public ]; then set -- --exclude=ref/os9 --exclude=ref/os9-tandy \
+		--exclude=ref/tools/src/toolshed/cocoroms --exclude=ref/nextcores --exclude=ref/zesarux ref gatecache.txt
+	else set -- ref gatecache.txt d32next/roms; fi
+	tar -C /home/claude -czf - "$@" | split -b 20M -d - "$O/ws.tgz."
 	(cd "$O" && sha256sum ws.tgz.* > SHA256SUMS); ls -l "$O"; exit 0 ;;
 restore)
 	P=$(cd "$2" && pwd); ROOT=${ROOT:-/home/claude}
